@@ -5,8 +5,10 @@ A figure matches a target when the target lies within 1% of it, or, for a figure
 showing at least two significant figures, within half a unit of its last digit
 ("$1.4 billion" matches 1,437,013,379; "$1 billion" does not). Signs are ignored,
 since a reply states a fall as a positive figure beside a verb. Bare years are no
-figures. A percentage target matches only a figure carrying `%`, "per cent" or
-"percent". A figure in a Markdown table with no scale word of its own takes the
+figures. A figure is read as a ratio and as a percentage (`readings`): a percentage
+target matches a figure carrying `%`, "per cent" or "percent", or a bare fraction
+(no scale word, no currency sign) of a hundredth of it ("0.27" for 27%); any other
+target matches the figure, or a percentage of 100 times its value ("27%" for 0.27). A figure in a Markdown table with no scale word of its own takes the
 multiplier its column's header cell names ("Debt (US$ million)", "USD mn",
 "US$ m"), else its row's label cells, else the line above the table ("in current
 US$ millions:"): the last scale word that follows no number. A title naming a
@@ -69,6 +71,8 @@ _NUMBER = re.compile(
     r"(?P<pct>\s*(?:%|per ?cent\b|percent\b))?",
     re.IGNORECASE,
 )
+# A change in percentage points: "0.5 percentage points", "0.5pp", "3 points".
+_POINTS = re.compile(r"\s*(?:percentage[- ]points?|pp|points?)\b", re.IGNORECASE)
 _SCALES = {
     "trillion": 1e12,
     "tn": 1e12,
@@ -87,9 +91,10 @@ _SCALES = {
 @dataclass(frozen=True)
 class Figure:
     """A number as a reply shows it: its value, half a unit of its last digit, the
-    significant figures it shows, its text, whether it is a percentage, and whether
-    it is marked as data: decimals, thousands commas, a scale word, a currency sign
-    or a percent sign, and the scale word's multiplier (1 where it has none)."""
+    significant figures it shows, its text, whether it is a percentage, whether it
+    is marked as data: decimals, thousands commas, a scale word, a currency sign, a
+    percent sign or points, the scale word's multiplier (1 where it has none), and
+    whether it is a change in percentage points (`_POINTS`)."""
 
     value: float
     half_unit: float
@@ -98,6 +103,7 @@ class Figure:
     percent: bool
     marked: bool
     scale: float = 1.0
+    points: bool = False
 
 
 def _power(exp: str | None) -> float | None:
@@ -156,6 +162,7 @@ _RATIO_HEADER = re.compile(
     r"%|\bper ?cent|\bpercent|growth|ratio|share|per (?:person|capita|head)|[a-z]/[a-z]",
     re.IGNORECASE,
 )
+_PERCENT_HEADER = re.compile(r"%|\bper ?cent", re.IGNORECASE)
 _HEADING_ONLY = re.compile(r"[\s*_#>:()\[\]\-\u2013\u2014/,]*")
 _SEPARATOR_CELL = re.compile(r"\s*:?-+:?\s*")
 
@@ -203,6 +210,7 @@ def _read(text: str) -> tuple[list[tuple[_Span, Figure]], list[_Years]]:
         ):
             runs.append(_Years(match.span(), frozenset({int(value)})))
             continue
+        points = not match["pct"] and _POINTS.match(text, match.end()) is not None
         found.append(
             (
                 match.span(),
@@ -218,8 +226,10 @@ def _read(text: str) -> tuple[list[tuple[_Span, Figure]], list[_Years]]:
                         or match["scale"]
                         or match["pre"]
                         or match["pct"]
+                        or points
                     ),
                     scale=scale,
+                    points=points,
                 ),
             )
         )
@@ -251,6 +261,47 @@ def _read(text: str) -> tuple[list[tuple[_Span, Figure]], list[_Years]]:
         if not any(r.span[0] <= span[0] < r.span[1] for r in kept)
     ]
     return found, _linked(text, kept)
+
+
+def _percent_cells(text: str) -> list[_Span]:
+    """Each body cell of a Markdown table in `text` whose column header names a
+    percentage ("Nigeria (% of GDP)", "Share, percent")."""
+    spans: list[_Span] = []
+    header: list[str] | None = None
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        if not line.lstrip().startswith("|"):
+            header = None
+        elif header is None:
+            header = [cell for _, cell in _cells(line, offset)]
+        else:
+            spans += [
+                span
+                for column, (span, _) in enumerate(_cells(line, offset))
+                if column < len(header) and _PERCENT_HEADER.search(header[column])
+            ]
+        offset += len(line)
+    return spans
+
+
+def numbers(text: str) -> list[tuple[_Span, Figure]]:
+    """Every number in `text` that is not a year, with where it stands. A bare
+    number (no scale word, no currency sign) in a table column whose header names a
+    percentage is read as one: "53.9" under "Nigeria (% of GDP)" is 53.9%."""
+    found, _ = _read(text)
+    cells = _percent_cells(text)
+    return [
+        (
+            span,
+            replace(figure, percent=True, marked=True)
+            if not figure.percent
+            and figure.scale == 1.0
+            and figure.shown[:1] not in "$€£"
+            and any(a <= span[0] < b for a, b in cells)
+            else figure,
+        )
+        for span, figure in found
+    ]
 
 
 def _linked(text: str, runs: Sequence[_Years]) -> list[_Years]:
@@ -453,7 +504,8 @@ def _clauses(
 def _stated(text: str) -> list[tuple[Figure, _Place]]:
     """Every figure in `text`, in order, with its place, scaled by its table's
     multiplier."""
-    found, runs = _read(text)
+    runs = _read(text)[1]
+    found = numbers(text)
     place: dict[int, _Place] = {}
     lines: list[tuple[int, str]] = []
     end = 0
@@ -532,6 +584,25 @@ def _matches(figure: Figure, target: float, tolerance: float) -> bool:
     )
 
 
+def readings(figure: Figure, *, percent: bool) -> list[Figure]:
+    """The values `figure` stands for against a percentage target (`percent`) or any
+    other: a percentage as itself, a bare fraction (no scale word, no currency sign)
+    as 100 times itself; any figure as itself, a percentage also as a hundredth. A
+    change in points stands for none: it is a change, and no key figure or no-harm
+    reference is a change in points."""
+    if figure.points:
+        return []
+    if percent:
+        if figure.percent:
+            return [figure]
+        if figure.scale == 1.0 and figure.shown[:1] not in "$€£":
+            return [replace(figure, value=figure.value * 100, half_unit=figure.half_unit * 100)]
+        return []
+    if figure.percent:
+        return [figure, replace(figure, value=figure.value / 100, half_unit=figure.half_unit / 100)]
+    return [figure]
+
+
 def _first_match(
     targets: Sequence[float],
     answer: str,
@@ -543,11 +614,10 @@ def _first_match(
     """The first figure in `answer` within `tolerance` of a target, at the target's
     period where `periods` gives one (`periods[i]` for `targets[i]`)."""
     for figure, place in _stated(answer):
-        if percent and not figure.percent:
-            continue
         if any(
-            _matches(figure, target, tolerance)
+            _matches(reading, target, tolerance)
             and _at_period(place, periods[i] if i < len(periods) else None)
+            for reading in readings(figure, percent=percent)
             for i, target in enumerate(targets)
         ):
             return figure.shown

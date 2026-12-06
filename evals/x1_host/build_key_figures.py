@@ -2,7 +2,13 @@
 results on dev.
 
     uv run --package harness python evals/x1_host/build_key_figures.py \\
-        --recordings evals/planner_entry/.results/recordings/<day> --out KEY_FIGURES
+        --recordings evals/planner_entry/.results/recordings/<day> \\
+        --out evals/x1_host/cases/key_figures.json
+
+`evals/x1_host/cases/key_figures.json` is the committed key `run.py`, `studio.py`
+and `score.py` read by default; it is rebuilt by this command over a dated set
+`refresh.py` and `conventions.py` wrote, run from the repository root so the key
+names its set by a relative path.
 
 Each task's payloads are the re-pinned ones in `<recordings>/payloads/` where the
 set holds them, else the task file's; its results are
@@ -10,9 +16,11 @@ set holds them, else the task file's; its results are
 under a label of its own in `<recordings>/conventions/<task>.json`
 (`{label: payload}`), whose result `conventions.py` stored under the same label in
 `<recordings>/convention_results/<task>.json`. Each open task must hold every label
-`x1host.conventions.expected_labels` names, unless `<recordings>/conventions/waivers.json`
-(`{task: {label: reason}}`, written at the human read) waives it with a reason, and
-no figure may hold more than four values.
+`x1host.conventions.expected_labels` names, unless its waivers waive it with a
+reason, and no figure may hold more than four values unless they give a reason
+under `"cap"`. A task's waivers (`{task: {label: reason}}`) are the committed
+`cases/key_waivers.json` with the set's `<recordings>/conventions/waivers.json`,
+written at the human read, over them (`waivers`).
 
 Each task's key holds one group of figures per entry in `--asks`
 (`cases/question_asks.json`, `{"tasks": {task: [[ask index, ...], ...]}}`): the asks
@@ -46,6 +54,14 @@ from x1host import cases, conventions, key_figures, scoring
 RESULT_DIRS = ("reference_results", "convention_results")
 WAIVERS = Path("conventions") / "waivers.json"
 QUESTION_ASKS = Path(__file__).resolve().parent / "cases" / "question_asks.json"
+
+
+def waivers(recordings: Path, committed: Path = cases.KEY_WAIVERS) -> dict[str, dict[str, str]]:
+    """Each task's waivers: `committed`'s, with the set's own over them label by label."""
+    held = json.loads(committed.read_text()) if committed.exists() else {}
+    path = recordings / WAIVERS
+    written = json.loads(path.read_text()) if path.exists() else {}
+    return {task: {**held.get(task, {}), **written.get(task, {})} for task in {*held, *written}}
 
 
 def _payloads(task_id: str, recordings: Path) -> dict[str, Any]:
@@ -128,7 +144,7 @@ def task_figures(
         if r.get("result") is not None and r["label"] in payloads
     }
     faults += conventions.label_faults(task_id, axes, held, waivers.get(task_id) or {})
-    faults += conventions.cap_faults(task_id, figures)
+    faults += conventions.cap_faults(task_id, figures, waivers.get(task_id) or {})
     return figures, faults
 
 
@@ -174,8 +190,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--asks", type=Path, default=QUESTION_ASKS)
     args = parser.parse_args(argv)
     sets = cases.load_sets()
-    waivers_path = args.recordings / WAIVERS
-    waivers = json.loads(waivers_path.read_text()) if waivers_path.exists() else {}
+    waived = waivers(args.recordings)
     question_asks = json.loads(args.asks.read_text())["tasks"]
     tasks: dict[str, Any] = {}
     faults = [
@@ -184,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if task_id not in sets.main
     ]
     for task_id, axes in sets.main.items():
-        key, found = task_key(task_id, axes, args.recordings, waivers, question_asks.get(task_id))
+        key, found = task_key(task_id, axes, args.recordings, waived, question_asks.get(task_id))
         faults += found
         if key is not None:
             tasks[task_id] = key_figures.key_to_json(key)

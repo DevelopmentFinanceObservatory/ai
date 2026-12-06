@@ -4,7 +4,9 @@
 each question leaves open, the 16 dropped for leaving all three open, and the five
 dropped tasks the cost pilot runs. `cases/no_harm.yaml` holds the 22 no-harm cases;
 the eight that share a planner_entry task's id and question are run once, as the
-main task, and scored both ways.
+main task, and scored both ways. `cases/key_figures.json` is the key the main tasks
+are scored against (`KEY_FIGURES`), as `build_key_figures.py` writes it, and
+`cases/key_waivers.json` (`KEY_WAIVERS`) the waivers every rebuild of it takes.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent.parent
 TASKS_DIR = HERE.parent / "planner_entry" / "tasks"
+KEY_FIGURES = HERE / "cases" / "key_figures.json"
+KEY_WAIVERS = HERE / "cases" / "key_waivers.json"
 
 
 @dataclass(frozen=True)

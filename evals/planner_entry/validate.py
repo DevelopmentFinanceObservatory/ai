@@ -54,6 +54,7 @@ from data_mcp.server import mcp as data_mcp
 from entry import (
     KINDS,
     TASKS_DIR,
+    AskedOutput,
     EntrySettings,
     EntrySurface,
     ModelRequest,
@@ -185,12 +186,14 @@ def _kinds(payload: Mapping[str, Any]) -> set[str]:
 @dataclass(frozen=True)
 class Payload:
     """One plan a task states: what `propose_plan` is sent, the refusal it answers
-    first if any, and what the accepted plan does with its years."""
+    first if any, what the accepted plan does with its years, and the asks it is
+    admitted under where they are not the task's (`entry.Alternative.asks`)."""
 
     label: str
     body: Mapping[str, Any]
     refusal: str | None
     years: PeriodReduction
+    asks: Sequence[str | AskedOutput] | None = None
 
 
 def task_payloads(task: Task) -> list[Payload]:
@@ -204,6 +207,7 @@ def task_payloads(task: Task) -> list[Payload]:
             alt.payload,
             alt.first_proposal_refusal,
             alt.period_reduction or task.period_reduction,
+            alt.asks,
         )
         for index, alt in enumerate(task.alternative_payloads)
     ]
@@ -293,6 +297,8 @@ async def accepted_run(
     With `surface`, the planner's tool calls go to it, and the entry holds the
     compiled pins `aligned` names. The proposals are cut after `timeout_s`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
+    if payload.asks is not None:
+        task = task.model_copy(update={"asks": list(payload.asks)})
     state = (await served_state(task, recording, surface=surface, aligned=aligned)).state
     translate = (
         None
@@ -497,7 +503,10 @@ async def check_task(task: Task) -> list[str]:
     translation = TranslationCalls(held, schemas=await tool_schemas())
     for payload in task_payloads(task):
         label, kinds = payload.label, _kinds(payload.body)
-        witnessed |= kinds
+        # A payload under asks of its own answers a reading the task's asks do not
+        # state, so it says nothing of the kinds a run on those asks may use.
+        if payload.asks is None:
+            witnessed |= kinds
         if not required <= kinds:
             faults.append(f"{label} lacks required kinds {sorted(required - kinds)}")
         if task.required_one_of and not kinds & set(task.required_one_of):

@@ -4,22 +4,29 @@
         --arm seven --out evals/x1_host/.results/pilot-hydrogen \\
         --notes NOTES_DIR
     uv run --package harness python evals/x1_host/run.py --host gemini --stage 0 \\
-        --arm seven --reps 1,2 --key-figures KEY_FIGURES --out DIR \\
+        --arm seven --reps 1,2 --out DIR \\
         --notes NOTES_DIR
     uv run --package harness python evals/x1_host/run.py --host gemini --stage 1 \\
-        --arm seven --arm plan --base-url X1_URL --key-figures KEY_FIGURES --out DIR \\
+        --arm seven --arm plan --base-url X1_URL --out DIR \\
         --notes NOTES_DIR
     uv run --package harness python evals/x1_host/run.py --host gemini --stage 2 \\
-        --arm seven --arm plan --base-url X1_URL --key-figures KEY_FIGURES --out DIR \\
+        --arm seven --arm plan --base-url X1_URL --out DIR \\
         --notes NOTES_DIR
 
 A stage starts only under frozen notes (`x1host.notes`) and writes `manifest.json`,
 with the notes' sha256, the host's thinking level and the harness build at the
 stage's start and end (`x1host.build`), one trace per attempt under `traces/` and one record
 per attempt to `records.jsonl` in `--out`, which `decide.py` reads. A void attempt
-(`x1host.voids`) runs again, twice at most. Stage 2 runs reps 2 and 3, in both
+(`x1host.voids`) runs again, twice at most. Each main reply is scored by the
+judge (`x1host.judge`), with the rule's verdict kept beside it; one Jev call before
+the stage's first host call checks the judge can answer, and a Jev failure later
+records a null verdict, which `score.py` fills. Disagreements between the two
+scorers go to `disagreements.jsonl` and `disagreements.md`. Stage 2 runs reps 2 and 3, in both
 arms, of each task whose arms disagreed on rep 1 in the same directory. A second
-invocation on a directory skips the runs it holds, in every set. `--max-cost` stops the
+invocation on a directory skips the runs it holds, in every set, and refuses before
+any host call when a held record names another scorer than this code's under this
+key figures file (`x1host.records.resumable`). A stage that ends with a record holding no verdict
+exits 1. `--max-cost` stops the
 stage once its runs have cost that many dollars, and `--max-wall` once it has run that many
 seconds, each between runs and with the build at the stage's end recorded. A stage killed
 from outside records no end build, and `decide.py` refuses it, so a run cut into chunks
@@ -30,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import random
 import sys
@@ -41,9 +47,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx2
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from x1host import cases, cost, key_figures, notes, scoring, voids
+from x1host import cases, cost, judge, key_figures, notes, scoring, voids
+from x1host import records as stored
 from x1host.adapters import claude, gemini
 from x1host.build import deployed_build
 from x1host.session import fetch_surface
@@ -61,11 +70,6 @@ def _model_ids(host: str, usage: dict[str, Any]) -> list[str]:
     return [m] if (m := usage.get("model_resolved")) else []
 
 
-def _read_records(out: Path) -> list[dict[str, Any]]:
-    path = out / "records.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-
-
 def _schedule(
     args: argparse.Namespace, run_cases: Sequence[cases.Case], records: Sequence[dict[str, Any]]
 ) -> list[tuple[cases.Case, str, int]]:
@@ -76,22 +80,18 @@ def _schedule(
         if r["void"] is None or r["attempt"] >= ATTEMPTS
     }
     if args.stage == "2":
-        first = {
-            (r["task"], r["arm"]): r["passed"]
-            for r in records
-            if r["rep"] == 1 and r["void"] is None and r["set"] != "no_harm"
-        }
+        try:
+            rep_one = stored.checked([r for r in records if r["rep"] == 1 and r["void"] is None])
+        except stored.RecordsRefusedError as error:
+            raise SystemExit(f"stage 2 cannot pick its tasks: {error}") from None
+        first = {(r["task"], r["arm"]): r["passed"] for r in rep_one if r["set"] != "no_harm"}
         disagree = {
             task
             for (task, arm), passed in first.items()
             if arm == "plan" and (task, "seven") in first and first[(task, "seven")] != passed
         }
         # A main task that is also a no-harm case is rerun when either scoring disagrees.
-        harm_first = {
-            (r["task"], r["arm"]): r["passed"]
-            for r in records
-            if r["rep"] == 1 and r["void"] is None and r["set"] == "no_harm"
-        }
+        harm_first = {(r["task"], r["arm"]): r["passed"] for r in rep_one if r["set"] == "no_harm"}
         disagree |= {
             task
             for (task, arm), passed in harm_first.items()
@@ -126,7 +126,8 @@ def _score(
     figures: dict[str, key_figures.Key],
     harm: dict[str, dict[str, Any]],
 ) -> list[tuple[str, bool, dict[str, Any]]]:
-    """(set, passed, detail) for each way the run is scored."""
+    """(set, passed, detail) for each way the rule scores the run; `judge.overlay`
+    then scores a main reply."""
     scored = []
     if case.set == "main":
         score = scoring.key_pass(figures[case.id], trace.answer)
@@ -147,7 +148,12 @@ async def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--arm", action="append", choices=("seven", "plan"), required=True)
     parser.add_argument("--base-url", default=DEV_BASE_URL)
     parser.add_argument("--reps", default="1", help="comma-separated reps (stages pilot, 0 and 1)")
-    parser.add_argument("--key-figures", type=Path, help="key_figures.json (stages 0 to 2)")
+    parser.add_argument(
+        "--key-figures",
+        type=Path,
+        default=cases.KEY_FIGURES,
+        help="the key stages 0 to 2 score against (default: the committed cases/key_figures.json)",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--notes", type=Path, required=True, help="directory holding the frozen notes"
@@ -163,12 +169,12 @@ async def main(argv: Sequence[str] | None = None) -> int:
     host = HOSTS[args.host]
     sets = cases.load_sets()
     harm = {c["id"]: c for c in cases.load_no_harm()}
+    key_sha256: str | None = None
     if args.stage == "pilot":
         run_cases = cases.pilot_list(sets)
         figures: dict[str, key_figures.Key] = {}
     else:
-        if args.key_figures is None:
-            raise SystemExit("stages 0 to 2 score against --key-figures")
+        key_sha256 = key_figures.file_sha256(args.key_figures)
         run_cases = cases.run_list(sets, list(harm.values()))
         figures = {
             t: key_figures.key_from_json(f)
@@ -176,17 +182,35 @@ async def main(argv: Sequence[str] | None = None) -> int:
         }
         if missing := [c.id for c in run_cases if c.set == "main" and c.id not in figures]:
             raise SystemExit(f"--key-figures lacks {len(missing)} tasks: {missing[:5]}")
+        if unitless := judge.unitless(figures):
+            raise SystemExit(f"--key-figures holds figures with no unit: {unitless[:5]}")
     frozen_notes = notes.digests(args.notes, notes.names_for(args.stage))
     endpoints = {arm: arm_endpoint(args.base_url, arm) for arm in args.arm}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "traces").mkdir(exist_ok=True)
-    records = _read_records(args.out)
+    records = stored.read(args.out)
+    try:
+        stored.resumable(
+            records, main=judge.identity(key_sha256), other=judge.rule_identity(key_sha256)
+        )
+    except stored.RecordsRefusedError as error:
+        raise SystemExit(f"{args.out}: {error}") from None
     schedule = _schedule(args, run_cases, records)
     print(f"{args.host} stage {args.stage}: {len(schedule)} runs to make -> {args.out}")
     if args.dry_run:
         for case, arm, rep in schedule:
             print(f"  {case.id} {arm} r{rep}")
         return 0
+
+    jev_client = httpx2.AsyncClient()
+    jev = None
+    if any(case.set == "main" for case, _, _ in schedule):
+        try:
+            jev = judge.connect(jev_client)
+            await jev.preflight()
+        except (judge.JudgeUnavailableError, judge.JudgeAnswerError) as error:
+            await jev_client.aclose()
+            raise SystemExit(f"the judge cannot score this stage: {error}") from None
 
     manifest_path = args.out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"stages": []}
@@ -208,9 +232,8 @@ async def main(argv: Sequence[str] | None = None) -> int:
         "base_url": args.base_url,
         "seed": args.seed,
         "notes": frozen_notes,
-        "key_figures_sha256": (
-            hashlib.sha256(args.key_figures.read_bytes()).hexdigest() if args.key_figures else None
-        ),
+        "scorer": judge.identity(key_sha256),
+        "key_figures_sha256": key_sha256,
         "arms": surfaces,
         "build": asdict(deployed_build(args.base_url)),
         "build_end": None,
@@ -279,7 +302,17 @@ async def main(argv: Sequence[str] | None = None) -> int:
                             "passed": passed,
                             **detail,
                             "cost_usd": run_cost if index == 0 else 0.0,
+                            "scorer": judge.rule_identity(key_sha256),
                         }
+                        if set_name == "main" and jev is not None:
+                            record = await judge.overlay(
+                                record,
+                                figures[case.id],
+                                case.question,
+                                trace.answer,
+                                jev=jev,
+                                key_figures_sha256=key_sha256,
+                            )
                         sink.write(json.dumps(record) + "\n")
                         sink.flush()
                         records.append(record)
@@ -290,11 +323,17 @@ async def main(argv: Sequence[str] | None = None) -> int:
                     if void is None:
                         break
         print(f"done: ${spent:.2f} spent in {args.out}")
+        if unscored := stored.refusals(records):
+            print("; ".join(unscored))
+            return 1
         return 0
     finally:
+        await jev_client.aclose()
         # A deploy while the stage ran shows as a build at its end other than its start.
         stage_entry["build_end"] = asdict(deployed_build(args.base_url))
         manifest_path.write_text(json.dumps(manifest, indent=1))
+        if jev is not None:
+            stored.write_disagreements(records, args.out)
 
 
 if __name__ == "__main__":

@@ -187,12 +187,17 @@ class PeriodReduction(StrEnum):
 
 class Alternative(_Strict):
     """Another plan a model could correctly write for a task. `period_reduction` is set
-    when the plan does something else with its years than the task's reference."""
+    when the plan does something else with its years than the task's reference.
+    `asks` states the asks this plan answers where the task's own asks read only the
+    reference's reading, as "in each year" refuses a sum over the years. They hold
+    only when this payload is admitted (`validate.accepted_run`); the brief and every
+    live run keep the task's asks."""
 
     description: str
     payload: dict[str, Any]
     first_proposal_refusal: str | None = None
     period_reduction: PeriodReduction | None = None
+    asks: list[str | AskedOutput] | None = None
 
 
 class Amendment(_Strict):
