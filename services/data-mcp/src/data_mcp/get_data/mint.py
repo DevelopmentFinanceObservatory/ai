@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import functools
 import json
 import logging
@@ -155,16 +156,43 @@ _MINT_WAIT_MARGIN_S = 0.5
 # the `UpstreamError` it raised.
 type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 
-# Each mint POST still open, under its caller class and request key (`_post_mint`),
-# and the future set when it ends: to its outcome, to `None` when it was never
-# written out, or cancelled when it was written out and ended without one. Per
-# process. Only the POST that added an entry removes it.
-_open_mint_posts: dict[tuple[bool, str], asyncio.Future[_MintOutcome | None]] = {}
+
+@dataclass(eq=False)
+class _OpenPost:
+    """One mint POST still open (`_post_mint`): the task that sends it, the future set
+    when it ends, to its outcome, to `None` when it was never written out, or cancelled
+    when it was written out and ended without one, and how many calls wait on it.
+
+    The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
+    that sent it and the calls that joined it wait on it alike, each until its own
+    deadline. It runs while any of them waits, and the last to stop waiting closes it,
+    so a POST no call waits on ends when its sender stops waiting, as it did when it
+    ran inside that call. apis runs on a mint whose client went away (`_send_mint`).
+    """
+
+    task: asyncio.Task[_MintOutcome]
+    ended: asyncio.Future[_MintOutcome | None]
+    waiting: int = 0
+
+    async def wait(self, timeout_s: float) -> None:
+        """Wait up to `timeout_s` for the POST to end, closing it on the way out when no
+        other call waits on it."""
+        self.waiting += 1
+        try:
+            await asyncio.wait({self.ended}, timeout=max(timeout_s, 0.0))
+        finally:
+            self.waiting -= 1
+            if self.waiting == 0 and not self.task.done():
+                self.task.cancel()
+                await asyncio.wait({self.task})
 
 
-def _open_post_for(
-    request_key: str, *, joins_outside: bool
-) -> asyncio.Future[_MintOutcome | None] | None:
+# Each mint POST still open, under its caller class and request key (`_post_mint`).
+# Per process. Only the POST that added an entry removes it, when it ends.
+_open_mint_posts: dict[tuple[bool, str], _OpenPost] = {}
+
+
+def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None:
     """The open POST of `request_key` a call joins, or `None`.
 
     `joins_outside` is true for an outside call, one under a budget that does not wait
@@ -880,6 +908,13 @@ async def _post_mint(
     so no other call joins a POST that may never be sent. A POST of the same request
     that opens during the wait ends the wait, and the call joins it.
 
+    The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
+    sees the caller that sent it, and this call waits on it like any call that joins
+    it: until what `deadline` leaves before `post_mint_reserve_s`, the end its POST
+    had when it ran inside the call. A POST still open then refuses `mint_unanswered`,
+    or `mint_not_sent` when its body's write had not begun, as a POST cut at that
+    moment did (`_send_mint`), and runs on while another call waits on it.
+
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
     its entry. The dedupe therefore holds across every call this process serves,
@@ -932,38 +967,80 @@ async def _post_mint(
     if isinstance(held, ToolRefusal):
         return to_tool_result(held)
     post_key = (outside, request_key)
-    ended: asyncio.Future[_MintOutcome | None] = asyncio.get_running_loop().create_future()
-    _open_mint_posts[post_key] = ended
-    _mint_ledger.wake_waiters()
     written = _WrittenOut(on_sent=on_sent, held=held, clock=deadline.clock)
-    outcome: _MintOutcome | None = None
-    try:
-        sent = await _send_mint(
-            client,
-            request_body,
-            held=held,
-            spec_id=spec_id,
-            deadline=deadline,
-            admission=admission,
-            written=written,
+
+    async def send() -> _MintOutcome:
+        try:
+            return await _send_mint(
+                client,
+                request_body,
+                held=held,
+                spec_id=spec_id,
+                deadline=deadline,
+                admission=admission,
+                written=written,
+            )
+        except UpstreamError as exc:
+            return exc
+
+    started_at = deadline.clock()
+    post = _OpenPost(
+        task=asyncio.create_task(send(), context=contextvars.copy_context()),
+        ended=asyncio.get_running_loop().create_future(),
+    )
+    post.task.add_done_callback(
+        functools.partial(_post_ended, post_key=post_key, post=post, written=written, held=held)
+    )
+    _open_mint_posts[post_key] = post
+    _mint_ledger.wake_waiters()
+    budget = current_call_budget()
+    await post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
+    if not post.task.done() or post.task.cancelled():
+        now = deadline.clock()
+        refusal = (
+            ToolRefusal.mint_unanswered(
+                spec_id=spec_id,
+                elapsed_s=now - started_at,
+                retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
+                waits_out_sync_mint=budget.waits_out_sync_mint,
+            )
+            if written.sent
+            else ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
         )
-        outcome = sent
-    except UpstreamError as exc:
-        outcome = exc
-        raise
-    finally:
-        if not written.sent:
-            ended.set_result(None)
-        elif outcome is None:
-            ended.cancel()
-        else:
-            ended.set_result(outcome)
-        del _open_mint_posts[post_key]
+        return to_tool_result(refusal)
+    sent = post.task.result()
+    if isinstance(sent, UpstreamError):
+        raise sent
     return to_tool_result(sent) if isinstance(sent, ToolRefusal) else sent
 
 
+def _post_ended(
+    task: asyncio.Task[_MintOutcome],
+    *,
+    post_key: tuple[bool, str],
+    post: _OpenPost,
+    written: _WrittenOut,
+    held: HeldMint | None,
+) -> None:
+    """Remove the ended POST `post` from `_open_mint_posts` and settle its `ended`.
+
+    `held` is freed again when nothing was sent: `_send_mint` frees it on every such
+    path, but a POST closed before its task first ran never reached `_send_mint`, and
+    `MintLedger.release` leaves a freed slot alone.
+    """
+    del _open_mint_posts[post_key]
+    if not written.sent:
+        if held is not None:
+            _mint_ledger.release(held)
+        post.ended.set_result(None)
+    elif task.cancelled() or task.exception() is not None:
+        post.ended.cancel()
+    else:
+        post.ended.set_result(task.result())
+
+
 async def _joined_outcome(
-    open_post: asyncio.Future[_MintOutcome | None], *, spec_id: str, deadline: CallDeadline
+    open_post: _OpenPost, *, spec_id: str, deadline: CallDeadline
 ) -> _MintOutcome | None:
     """How `open_post` ended, for a foreground call that joined it, or `None` when
     apis started nothing for it, which leaves the call to post its own: the POST was
@@ -972,16 +1049,16 @@ async def _joined_outcome(
     once it holds its ledger slot (`_post_mint`), so no ledger refusal reaches a joiner.
 
     The call waits while `deadline` leaves more than `post_mint_reserve_s`, the most
-    its own POST could have waited. A POST still open then, or one that ended
-    cancelled after it was sent, refuses `mint_joined_unanswered`: apis may still be
-    running it, and a repeat call joins it again or finds the frame it built.
+    its own POST could have waited (`_OpenPost.wait`). A POST still open then, or one
+    that ended cancelled after it was sent, refuses `mint_joined_unanswered`: apis may
+    still be running it, and a repeat call joins it again or finds the frame it built.
     """
     budget = current_call_budget()
     joined_at = deadline.clock()
-    wait_s = deadline.reserving(budget.post_mint_reserve_s).remaining()
-    await asyncio.wait({open_post}, timeout=max(wait_s, 0.0))
-    if open_post.done() and not open_post.cancelled():
-        outcome = open_post.result()
+    await open_post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
+    ended = open_post.ended
+    if ended.done() and not ended.cancelled():
+        outcome = ended.result()
         if (
             isinstance(outcome, UpstreamError)
             and outcome.extensions.get(CONSTRAINT_ID_KEY) == BACKGROUND_DECLINED
@@ -1097,10 +1174,12 @@ async def _send_mint(
     A `"background"` `admission` sends `MINT_ADMISSION_HEADER` on the POST
     (`data_mcp.get_data.admission`), so apis admits the mint only while it has room.
 
-    The current `CallBudget` sizes it: the POST gets `mint_timeout_s` at most and must
-    end with `post_mint_reserve_s` of `deadline` left. With less than
-    `min_mint_timeout_s` to offer it, this frees `held` and refuses without sending. An
-    apis ID token that cannot be minted refuses `service_unavailable` the same way.
+    The current `CallBudget` sizes it. With less than `min_mint_timeout_s` left of
+    `deadline` before `post_mint_reserve_s`, this frees `held` and refuses without
+    sending. An apis ID token that cannot be minted refuses `service_unavailable` the
+    same way. Otherwise the POST gets `mint_timeout_s` from now, its own bound, which
+    `held.answer_by` takes: the calls that wait on it (`_OpenPost`) each stop at their
+    own deadline, and the POST runs on while any of them waits.
 
     Whether the body was written out decides the rest:
 
@@ -1109,9 +1188,9 @@ async def _send_mint(
       freed at once, and an `UpstreamTransportError` refuses `mint_not_sent` with
       `DEADLINE_RETRY_AFTER_S`.
     - Written out with no answer, the body's write begun (a write cancelled or timed
-      out before it reported complete, a read timeout, whether `mint_timeout_s` or the
-      deadline ended it, a connection that broke before the answer, or a call
-      cancelled while it waited): apis does not cancel a mint whose client went away,
+      out before it reported complete, a read timeout at `mint_timeout_s`, a
+      connection that broke before the answer, or a POST closed once no call waited
+      on it): apis does not cancel a mint whose client went away,
       so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
       would have stopped running the mint, and an `UpstreamTransportError` refuses
       `mint_unanswered` with the time left in that window.
@@ -1131,6 +1210,9 @@ async def _send_mint(
             _mint_ledger.release(held)
         return _too_little_time(timeout_s)
     started_at = deadline.clock()
+    post_deadline = CallDeadline.after(budget.mint_timeout_s, clock=deadline.clock)
+    if held is not None:
+        held.answer_by = post_deadline.expires_at
     try:
         response = await client.request(
             "POST",
@@ -1138,8 +1220,8 @@ async def _send_mint(
             route="/api/datasets",
             json=request_body,
             retry=False,
-            timeout=timeout_s,
-            deadline=mint_deadline,
+            timeout=budget.mint_timeout_s,
+            deadline=post_deadline,
             headers=admission_headers(admission),
             on_sent=written.mark,
         )
