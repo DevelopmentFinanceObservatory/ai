@@ -424,6 +424,33 @@ async def test_a_call_names_its_caller_turn_and_shared_surface(
     assert result.structured_content == dict(zip(("caller", "turn", "surface"), named, strict=True))
 
 
+async def test_a_call_naming_another_surface_inside_shared_work_is_refused() -> None:
+    """Shared work serves one surface, so a call inside it that names another reaches
+    no child and raises as a fault of this process, which no retry mends: it would be
+    logged under a surface it does not serve."""
+    analysis = FastMCP(name="analysis-mcp")
+    called: list[str] = []
+
+    @analysis.tool(name="aggregate")
+    async def aggregate() -> str:
+        called.append("aggregate")
+        return "ok"
+
+    surface = ParentSurface(
+        servers=(analysis,),
+        executor=vouched_executor,
+        caller=lambda: CallerTurn(None, None, "website"),
+    )
+
+    async def call() -> Any:
+        return await surface.call_tool(op="aggregate", arguments={})
+
+    with pytest.raises(ValueError, match="website"):
+        await asyncio.create_task(call(), context=shared_work_context(surface="studio"))
+
+    assert called == []
+
+
 class _Listings(Middleware):
     """Counts the listings a child is asked for, and holds each one while `hold` is
     set."""

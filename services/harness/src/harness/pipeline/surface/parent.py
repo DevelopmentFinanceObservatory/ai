@@ -47,6 +47,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Protocol
 
 from common.service.caller import (
+    current_shared_surface,
     in_shared_work,
     set_supplied_caller,
     set_supplied_turn,
@@ -337,6 +338,8 @@ class ParentSurface:
                 op (not retryable, recorded `unrouted_op`); if the servers' tools
                 could not be read to route it, the call raised, or it ran past
                 its deadline.
+            ValueError: The call names another surface than the shared work it
+                runs in (`call_child`).
         """
         try:
             listing = self._listing or await self._read()
@@ -465,13 +468,17 @@ async def call_child(
             named, the call ran past `timeout_s` (the child's tool was
             cancelled), the child raised, or the child cancelled itself with its
             caller not cancelled.
+        ValueError: The call names another surface than the shared work it runs in
+            (`_call_context`); nothing was sent.
         asyncio.CancelledError: The awaiting task was cancelled; the child's tool
             was cancelled too.
     """
     try:
-        context = _call_context(caller())
+        named = caller()
     except Exception as exc:
         raise ChildCallError(exc, reached_child=False) from exc
+    # A surface other than the shared work's is a fault of this process, raised as it is.
+    context = _call_context(named)
     # Compared on a cancel, as `asyncio.timeout` compares: only a cancel of this
     # task made while the call runs is the caller's.
     task = asyncio.current_task()
@@ -515,13 +522,21 @@ def _call_context(caller: CallerTurn) -> contextvars.Context:
     caller and turn, or for shared work, which names no caller, its surface
     (`common.service.caller.shared_work_context`) and turn. A call made inside shared
     work copies that work's context, so it nests under the work's own spans; a
-    caller naming a surface outside shared work gets a fresh shared context."""
+    caller naming a surface outside shared work gets a fresh shared context.
+
+    Raises:
+        ValueError: The call names another surface than the shared work it runs in.
+    """
     if caller.caller is None and caller.surface is not None:
-        context = (
-            contextvars.copy_context()
-            if in_shared_work()
-            else shared_work_context(surface=caller.surface)
-        )
+        if not in_shared_work():
+            context = shared_work_context(surface=caller.surface)
+        elif caller.surface == current_shared_surface():
+            context = contextvars.copy_context()
+        else:
+            raise ValueError(
+                f"a call naming the surface {caller.surface!r} inside shared work of "
+                f"{current_shared_surface()!r}"
+            )
     else:
         context = contextvars.copy_context()
         context.run(set_supplied_caller, caller.caller)

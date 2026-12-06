@@ -45,6 +45,7 @@ from harness.studio.refresh import (
     HARD_STOP_GRACE_S,
     REFRESH_CODES,
     RUN_SPAN,
+    RUN_TRACE_SPAN,
     LiveRefresh,
     _analysis_tools,
     build_live_refresh,
@@ -1017,6 +1018,40 @@ async def test_a_refresh_runs_under_one_span_of_its_own_beside_the_request_that_
     ]
 
 
+async def test_each_request_that_waits_on_a_run_names_its_trace(
+    apis: RecordedApis, exported_spans: InMemorySpanExporter
+) -> None:
+    """The request that started a run and one that joined it each record the run's
+    trace on their own, so an operator reading either finds the run."""
+    replayer = Replayer(apis)
+    replayer.gate = asyncio.Event()
+    service = service_over(apis, replayer)
+    tracer = trace.get_tracer(__name__)
+
+    async def request(name: str) -> trace.SpanContext:
+        with tracer.start_as_current_span(name) as span:
+            await service.answer(component_id=CARD, revision=1)
+        return span.get_span_context()
+
+    started = asyncio.create_task(request("started"))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    joined = asyncio.create_task(request("joined"))
+    await asyncio.sleep(0)
+    replayer.gate.set()
+    requests = await asyncio.gather(started, joined)
+
+    spans = exported_spans.get_finished_spans()
+    (run,) = [span for span in spans if span.name == RUN_SPAN]
+    named = {
+        span.parent.span_id: (span.attributes or {}).get("dfo.run_trace_id")
+        for span in spans
+        if span.name == RUN_TRACE_SPAN and span.parent is not None
+    }
+    assert replayer.entered == 1
+    assert named == {request.span_id: format(run.context.trace_id, "032x") for request in requests}
+
+
 @pytest.mark.parametrize("reason", ["mint_queued", "deadline", "busy"])
 async def test_a_replay_that_has_not_finished_answers_pending_with_its_wait(
     apis: RecordedApis, reason: Any
@@ -1296,7 +1331,7 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
     after = await service.answer(component_id=other, revision=1)
 
     assert over.outcome == "pending:in_flight"
-    assert run.result().outcome == "redrawn"
+    assert run.result().answer.outcome == "redrawn"
     assert after.outcome == "redrawn"
     assert replayer.entered == 2
     assert (service._in_flight, service._runs) == (0, {})

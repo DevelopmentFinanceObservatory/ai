@@ -52,6 +52,7 @@ from typing import Any, Protocol
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
+from common.service.caller import shared_work_context
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,12 @@ class ApisPlaceOptions:
             raise PlacesNotServedError(role)
         running = self._running.get(key)
         if running is None:
-            running = asyncio.ensure_future(self._lookup(key, identity=identity, role=role))
+            # Reads of every conversation join the lookup, so it holds nothing of the
+            # read that started it (`common.service.caller.shared_work_context`).
+            running = asyncio.create_task(
+                self._lookup(key, identity=identity, role=role),
+                context=shared_work_context(surface=None),
+            )
             self._running[key] = running
             running.add_done_callback(self._landed)
         # A read that gives up, at its deadline say, leaves the lookup to the
