@@ -22,7 +22,7 @@ callback, and a call past its deadline cancelled in the child and raised as
 record the caller as a stored frame's `writer`, and forward caller and turn to
 dfo-apis. presentation-mcp ignores both: a component id grants reads, and the
 `write_token` a create returns grants revises
-(`common.mcp_telemetry.WRITE_TOKEN_KEY`).
+(`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
 
 Context discipline: what these return into session state and node payloads
 is digest-sized. The resolver maps the search envelope down to its digest
@@ -81,21 +81,19 @@ from functools import partial
 from typing import Any, Literal, NoReturn
 
 from analysis_mcp.runner_client import DerivedUnread
-from common.held_back import held_back_of
-from common.held_note import (
+from common.apis.held_back import held_back_of
+from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
+from common.reading.held_note import (
     drawn_window,
     held_period,
     held_runs,
-    period_year,
     reaches,
 )
-from common.materialisation import (
-    FrameRef,
-)
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.period_note import period_note
-from common.refusal import REFUSAL_META_KEY, refusal_code
-from common.telemetry import root_if_span_ended, start_telemetry_flush, turn_call_meta
+from common.reading.period_note import period_note
+from common.reading.periods import period_year
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
+from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from compiler.parent_surface import CallDeadlines, ChildCaller, ChildCallError, call_child
 from compiler.surface import (
     ProgressCallback,
@@ -286,7 +284,7 @@ def _record_get_data(record: Callable[..., None], *, background: bool) -> None:
     """Add a `get_data` call's `dfo.tool_result` with `record`. A background
     call (an early mint) can finish after the stream that offered it ended
     its segment, so its observation goes into a short-lived root on the
-    turn's trace (`common.telemetry.root_if_span_ended`), and no flush of
+    turn's trace (`common.telemetry.tracing.root_if_span_ended`), and no flush of
     that stream is left to export it. The call starts a flush and does not
     wait for it (`start_telemetry_flush`). A mint that ends while its
     response waits for it (`harness.early_mint.EarlyMints.settle`) then
@@ -1613,12 +1611,12 @@ def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[st
     the card reaches, as wire `HeldPeriod` dicts.
 
     Each retrieval's runs are read from its own manifest
-    (`common.held_note.held_runs`), so a projected run ends where that
+    (`common.reading.held_note.held_runs`), so a projected run ends where that
     retrieval's frame ends it. A run the card does not reach
-    (`common.held_note.reaches`, against `drawn`, the window the card draws
+    (`common.reading.held_note.reaches`, against `drawn`, the window the card draws
     as `{start, end}` period labels) is dropped, and a drawn (`served`) run
     is cut to the years of `drawn`. A card stating no window end reads the
-    span of its manifests' windows instead (`common.held_note.drawn_window`).
+    span of its manifests' windows instead (`common.reading.held_note.drawn_window`).
     The reply reads the runs the turn's card entry keeps, each from its own
     first year (`harness.studio_state.card_runs`).
     """

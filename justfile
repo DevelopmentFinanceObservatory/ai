@@ -434,6 +434,10 @@ lint:
     uv run ruff check .
     uv run ruff format --check .
 
+# Check the import contracts between workspace distributions
+lint-imports:
+    uv run lint-imports
+
 # Lint and format, applying fixes
 fix:
     uv run ruff check --fix .
@@ -444,6 +448,7 @@ fix:
 # services/harness/pyproject.toml's tool.uv.build-backend.module-name)
 typecheck:
     uv run ty check packages/common/src
+    uv run ty check packages/testkit/src
     uv run ty check services/harness/src
     uv run ty check services/data-mcp/src
     uv run ty check services/analysis-mcp/src
@@ -472,7 +477,7 @@ workflow-lint:
 #
 # The lint, test and workflow-lint jobs CI runs, one after another. Green
 # predicts green
-check: lint typecheck fixture-copies workflow-lint test
+check: lint lint-imports typecheck fixture-copies workflow-lint test
 
 # Build context is the repo root, so the Dockerfile's paths resolve from there.
 #

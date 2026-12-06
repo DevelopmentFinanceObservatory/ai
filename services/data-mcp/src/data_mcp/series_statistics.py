@@ -66,8 +66,8 @@ from typing import Any, NamedTuple
 import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
-from common.call_limit import CallDeadline
-from common.caller import current_surface, shared_work_context
+from common.service.call_limit import CallDeadline
+from common.service.caller import current_surface, shared_work_context
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -166,7 +166,7 @@ class _TableKey(NamedTuple):
 class _FlightKey(NamedTuple):
     """What one fetch reads: the table it verifies, the pair and transport it
     reads the link and the bytes through, and the surface its dfo-apis calls
-    name (`common.caller.current_surface` of the request that started it)."""
+    name (`common.service.caller.current_surface` of the request that started it)."""
 
     table: _TableKey
     subject_id: str
@@ -219,7 +219,7 @@ class _VerifiedTables:
     ) -> asyncio.Task[pa.Table]:
         """The fetch of `key` in flight, started as `fetch()` when none is.
 
-        The fetch runs in `common.caller.shared_work_context`, since every
+        The fetch runs in `common.service.caller.shared_work_context`, since every
         caller missing the table joins it: its dfo-apis calls name no caller
         and no turn, whichever request started it. They name `key.surface`,
         and only requests of that surface join it: the harness's executor and

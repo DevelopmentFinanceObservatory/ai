@@ -2,7 +2,7 @@ import dataclasses
 import math
 
 import pytest
-from common.call_limit import EXTERNAL_CALL_LIMIT_S, EXTERNAL_CALL_MARGIN_S, CallDeadline
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S, EXTERNAL_CALL_MARGIN_S, CallDeadline
 from data_mcp.deadline import (
     DIRECT_CALL_BUDGET,
     EXTERNAL_CALL_BUDGET,
@@ -11,18 +11,11 @@ from data_mcp.deadline import (
     use_call_budget,
 )
 from data_mcp.settings import Settings
-
-
-class _FakeClock:
-    def __init__(self, now: float = 100.0) -> None:
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
+from testkit.clock import FakeClock
 
 
 def test_remaining_counts_down_on_the_injected_clock() -> None:
-    clock = _FakeClock()
+    clock = FakeClock(100.0)
     deadline = CallDeadline.after(10.0, clock=clock)
 
     assert deadline.expires_at == 110.0
@@ -33,7 +26,7 @@ def test_remaining_counts_down_on_the_injected_clock() -> None:
 
 
 def test_remaining_goes_negative_once_the_deadline_passes() -> None:
-    clock = _FakeClock()
+    clock = FakeClock(100.0)
     deadline = CallDeadline.after(1.0, clock=clock)
 
     clock.now += 3.0
@@ -48,7 +41,7 @@ def test_default_clock_is_monotonic_real_time() -> None:
 
 
 def test_reserving_brings_the_deadline_forward_by_the_given_seconds() -> None:
-    clock = _FakeClock()
+    clock = FakeClock(100.0)
     deadline = CallDeadline.after(30.0, clock=clock)
 
     reserved = deadline.reserving(10.0)

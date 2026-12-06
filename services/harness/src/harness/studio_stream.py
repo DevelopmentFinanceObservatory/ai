@@ -84,7 +84,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final, Protocol
 
-from common.telemetry import (
+from common.telemetry.tracing import (
     EventLevel,
     end_turn_segment,
     flush_telemetry,

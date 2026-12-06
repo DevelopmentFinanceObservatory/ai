@@ -19,11 +19,12 @@ import httpx2
 import pytest
 import tiktoken
 from analysis_mcp.server import mcp as analysis_mcp
-from common import auth as mcp_auth
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.materialisation import FrameRef, MintRecord
-from common.materialisation import get_store as get_frame_store
-from common.next_moves import MOVES_META_KEY, FrameMoves, Move
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.moves.rules import MOVES_META_KEY, FrameMoves, Move
+from common.service import auth as mcp_auth
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
 from data_mcp import client_holder, get_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store
@@ -56,6 +57,8 @@ from harness.settings import Settings
 from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
+from testkit.clock import until
+from testkit.env import clean_env
 
 from .resolved_revision import resolved_revision
 from .test_combined_mcp import (
@@ -64,16 +67,12 @@ from .test_combined_mcp import (
     _envelope,
     _minted_with_a_scalar_rank_by,
     _StubPlatform,
-    _until,
 )
 
 COMBINED = "/mcp/"
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture(autouse=True)
@@ -442,7 +441,7 @@ async def test_a_call_holds_the_slots_its_cost_names_or_none(
         Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client,
     ):
         unit = asyncio.create_task(client.call_tool("hold", {"key": "unit"}))
-        await _until(lambda: started == ["unit"])
+        await until(lambda: started == ["unit"])
         refused = await client.call_tool("heavy", {}, raise_on_error=False)
         count_while_refused = limits.in_flight.count
         releases["unit"].set()

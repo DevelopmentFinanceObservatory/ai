@@ -190,11 +190,11 @@ from typing import Any
 
 import httpx2
 import pyarrow as pa
-from common.breakdown_labels import Cell, breakdown_axis, code_label
-from common.call_limit import CallDeadline
-from common.materialisation import FrameRef
-from common.refusal import internal_error_message
-from common.telemetry import current_trace_id
+from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import internal_error_message
+from common.reading.breakdown_labels import Cell, breakdown_axis, code_label
+from common.service.call_limit import CallDeadline
+from common.telemetry.tracing import current_trace_id
 from compiler.arguments import literal_argument_errors
 from compiler.capabilities import CAPABILITIES, Extract, ToolCapability
 from compiler.compile import sources_named_by_parts, wholes_on_their_sources
@@ -634,7 +634,7 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
 async def default_label_refs(cells: Sequence[Cell]) -> Mapping[Cell, str]:
     """The names the graph gives `cells`, through `data_mcp.node_lookup.describe_nodes`:
     `execute_approved_plan`'s default `label_refs`. A breakdown cell takes the label of a
-    code of its own axis, as the figures name it (`common.breakdown_labels.code_label`), and
+    code of its own axis, as the figures name it (`common.reading.breakdown_labels.code_label`), and
     any other cell its node's label."""
     nodes = await describe_nodes(list(dict.fromkeys(dcid for _, dcid in cells)))
     labels: dict[Cell, str] = {}
@@ -3099,7 +3099,7 @@ class _Run:
         """The plain stop for a call `tool` refused, carrying `failure` as its payload.
 
         The detail reaches the planner's replan prompt. A refusal's text ends
-        in its JSON envelope (`common.refusal.refusal_text`), so the detail
+        in its JSON envelope (`common.mcp.refusal.refusal_text`), so the detail
         takes the structured `message`. A result with no refusal payload,
         such as a tool that raised, has only its text, which carries no
         envelope.

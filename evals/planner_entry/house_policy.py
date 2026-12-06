@@ -12,7 +12,7 @@ The user's words are the task's question and brief (and an amendment's text). Th
 license an option in three ways:
 
 - Search's stated-scope reader (`POST /api/search/stated-scope`,
-  `common.live_apis.LiveApisClient.read_stated_scopes`) reads the option from them,
+  `common.apis.client.LiveApisClient.read_stated_scopes`) reads the option from them,
   on the axes it reads (provider and measure basis);
 - an explicit entry's words (`data_mcp.scope.TextOrigin`), which Search's binder
   read from a search part, occur in them, as for sector and region words;
@@ -40,7 +40,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from common.live_apis import LiveApisClient
+from common.apis.client import LiveApisClient
 from compiler.sources import readable_wire_groups
 from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.node_lookup import NodeOutcome
@@ -111,7 +111,7 @@ async def read_texts(texts: Sequence[str], *, base_url: str) -> Texts:
     """`texts` as Search's stated-scope reader at `base_url` reads them.
 
     Raises:
-        common.live_apis.LiveApisError: The reader refused the call or answered
+        common.apis.errors.LiveApisError: The reader refused the call or answered
             outside its contract.
     """
     async with LiveApisClient(base_url=base_url) as client:

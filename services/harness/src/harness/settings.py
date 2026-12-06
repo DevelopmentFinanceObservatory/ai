@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Literal
 
-from common.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
 
@@ -118,8 +118,8 @@ class Settings(BaseServiceSettings):
     these five `session_store_*` fields, and `database_url` itself,
     collapses a blank value to unset, like `studio_api_token` below.
 
-    `mcp_api_token` and `mcp_auth_disabled` (`common.settings.BaseServiceSettings`)
-    gate the combined server at `/mcp/` (`common.auth`).
+    `mcp_api_token` and `mcp_auth_disabled` (`common.service.settings.BaseServiceSettings`)
+    gate the combined server at `/mcp/` (`common.service.auth`).
 
     `mcp_call_timeout_s` and `mcp_list_timeout_s` feed
     `harness.agents.studio_deadlines`, which turns them (plus
@@ -163,7 +163,7 @@ class Settings(BaseServiceSettings):
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the
     combined server runs at once, per instance. The token bucket limits how
     often calls start, and each call can run for up to 45 s
-    (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
+    (`common.service.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
     connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s
@@ -238,7 +238,7 @@ class Settings(BaseServiceSettings):
     """
 
     # The model the orchestrator and the Edit Card call run on. It overrides
-    # `common.settings.BaseServiceSettings.model_name`, which the MCP services
+    # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
     # carry unused.
     model_name: str = "gemini-4-hydrogen"
     database_url: str | None = None
@@ -342,14 +342,11 @@ class Settings(BaseServiceSettings):
             )
         return value
 
-    @field_validator("studio_api_token", "live_refresh_principal", mode="before")
-    @classmethod
-    def _blank_token_is_unset(cls, value: object) -> object:
-        # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-        # leaves the setting unset.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
+    # leaves the setting unset.
+    _blank_token_is_unset = field_validator(
+        "studio_api_token", "live_refresh_principal", mode="before"
+    )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")
     @classmethod
@@ -359,20 +356,15 @@ class Settings(BaseServiceSettings):
             return value.strip().upper() or cls.model_fields[info.field_name or ""].default
         return value
 
-    @field_validator(
+    # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
+    # the field unset, matching `_blank_token_is_unset` above.
+    _blank_session_backend_field_is_unset = field_validator(
         "database_url",
         "session_store_instance_connection_name",
         "session_store_database",
         "session_store_runtime_db_user",
         mode="before",
-    )
-    @classmethod
-    def _blank_session_backend_field_is_unset(cls, value: object) -> object:
-        # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
-        # the field unset, matching `_blank_token_is_unset` above.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    )(blank_is_unset)
 
     @field_validator("studio_cors_origins", "lapsed_ledger_leases", mode="before")
     @classmethod

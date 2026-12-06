@@ -11,7 +11,6 @@ A caller's `CallDeadline` shortens it and bounds the probe as well.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import random
 import time
@@ -20,10 +19,11 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any, Self
 
 import httpx2
-from common.apis_auth import ApisAuthError, AuthProvider
-from common.call_limit import CallDeadline
-from common.caller import vouched_caller_headers
-from common.logging import JSON_FIELDS
+from common.apis.auth import ApisAuthError, AuthProvider
+from common.http import default_sleep, parse_problem_json
+from common.service.call_limit import CallDeadline
+from common.service.caller import vouched_caller_headers
+from common.service.logging import JSON_FIELDS
 from opentelemetry import trace
 
 from data_mcp.errors import (
@@ -175,11 +175,6 @@ _LINK_REDIRECT_STATUSES = frozenset({302, 303, 307})
 SleepFn = Callable[[float], Awaitable[None]]
 
 
-async def _default_sleep(seconds: float) -> None:
-    """Real sleep; tests inject a fake to keep backoff assertions fast."""
-    await asyncio.sleep(seconds)
-
-
 def _time_left(budget: CallDeadline, deadline: CallDeadline | None) -> float:
     """Seconds left before the retry budget or the caller's deadline, whichever ends first."""
     if deadline is None:
@@ -192,28 +187,6 @@ def _spent_limit(budget: CallDeadline, deadline: CallDeadline | None, budget_s: 
     if deadline is not None and deadline.remaining() <= budget.remaining():
         return "the call deadline"
     return f"the call's {budget_s:.1f}s retry budget"
-
-
-def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
-    """Parse `body` as an apis service problem document, ignoring `Content-Type`.
-
-    Returns `None` unless `retryable` is present as a real bool, which is what
-    separates an apis service problem (`dfo_platform/problem.py`) from a proxy's
-    `{"error": "unavailable"}` on the same status. `isinstance` rather than
-    truthiness, since `isinstance(True, int)` would admit `retryable: 1`.
-    Callers fall back to `_RETRYABLE_STATUS_FALLBACK` on `None`.
-    """
-    if not body:
-        return None
-    try:
-        parsed = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    if not isinstance(parsed.get("retryable"), bool):
-        return None
-    return parsed
 
 
 def _retry_after_s(response: httpx2.Response) -> float | None:
@@ -256,7 +229,7 @@ class UpstreamClient:
         *,
         settings: Settings,
         auth: AuthProvider | None = None,
-        sleep: SleepFn = _default_sleep,
+        sleep: SleepFn = default_sleep,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         """Build a client from `settings`.
@@ -266,7 +239,7 @@ class UpstreamClient:
                 the `upstream_*` timeout/retry knobs.
             auth: Async credential provider, called once per call rather than
                 per attempt. The surface probe sends its headers too. The
-                deployed client gets `common.apis_auth.apis_auth_provider`'s
+                deployed client gets `common.apis.auth.apis_auth_provider`'s
                 Cloud Run ID token. Injects nothing by default.
             sleep: Backoff sleep, which tests replace to avoid waiting.
             transport: `httpx2` transport override, `httpx2.MockTransport` in
@@ -322,7 +295,7 @@ class UpstreamClient:
         """The headers that name the current request's caller to dfo-apis, sent on
         every `request` and on `stream_link`'s first hop.
 
-        `common.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
+        `common.service.caller.vouched_caller_headers` of `Settings.dfo_caller_principal`.
         For an `ip:` or `user:` caller the website named, they are `x-dfo-caller-principal`,
         `x-dfo-caller`, `x-dfo-surface: mcp`, `x-dfo-user-agent`, the whole
         User-Agent clipped to 256 characters, and `x-dfo-mcp-client`, the name
@@ -613,7 +586,7 @@ class UpstreamClient:
         """
         # Parse in full, cap only what is kept. Capping first truncates an
         # oversized problem mid-JSON and loses the `code` #26 reads.
-        problem = _parse_problem_json(response.content)
+        problem = parse_problem_json(response.content)
         body = response.content[:_ERROR_BODY_CAP_BYTES]
         if problem is None:
             return UpstreamError(

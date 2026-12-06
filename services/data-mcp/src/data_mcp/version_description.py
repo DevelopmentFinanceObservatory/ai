@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 
-from common.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from data_mcp.client_holder import get_client

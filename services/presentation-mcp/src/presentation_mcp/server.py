@@ -34,10 +34,10 @@ tool-less instead.
 Refusals leave as MCP error results (`isError: true`) in the envelope
 data-mcp and analysis-mcp answer with: `structuredContent` is `{code,
 retry_mode, message, fix}`, with `retry_after_s` when the refusal names a
-wait, and `content` is `common.refusal.refusal_text` of it. write_component
+wait, and `content` is `common.mcp.refusal.refusal_text` of it. write_component
 and describe_component send a client `_view_support` answers as an MCP Apps
 host a one-line Prefab notice view in `structuredContent` instead. Every
-refusal also carries its code in `_meta` (`common.refusal.refusal_meta`),
+refusal also carries its code in `_meta` (`common.mcp.refusal.refusal_meta`),
 where the harness's combined server reads it.
 """
 
@@ -53,30 +53,27 @@ from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
 
-from common.apis_auth import apis_auth_provider
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_schema
-from common.logging import configure_logging
-from common.materialisation import (
-    aclose_record_lookup,
-    install_record_lookup,
-    install_store_if_unset,
+from common.apis.auth import apis_auth_provider
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.factory import install_store_if_unset
+from common.mcp.declaration import declared_schema
+from common.mcp.public_shape import PublicShape, is_public_surface
+from common.mcp.refusal import (
+    detail_sentence,
+    internal_error_message,
+    log_unexpected_error,
 )
-from common.mcp_telemetry import (
+from common.mcp.refusal_result import refusal_result
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.service.auth import BearerTokenVerifier, apply_gate
+from common.service.logging import configure_logging
+from common.telemetry.mcp_middleware import (
     WRITE_TOKEN_KEY,
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
     from_harness,
 )
-from common.public_shape import PublicShape, is_public_surface
-from common.refusal import (
-    detail_sentence,
-    internal_error_message,
-    log_unexpected_error,
-)
-from common.refusal_result import refusal_result
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.telemetry.tracing import init_telemetry
 from fastmcp import Context, FastMCP
 from fastmcp.apps import (
     UI_EXTENSION_ID,
@@ -137,8 +134,8 @@ logger = logging.getLogger(__name__)
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`),
-    one Studio makes in process (`common.supplied_call`). `EXTERNAL` for every
+    `FIRST_PARTY` for the harness's own call (`common.telemetry.mcp_middleware.from_harness`),
+    one Studio makes in process (`common.service.supplied_call`). `EXTERNAL` for every
     other call: one through the harness's combined server, a standalone
     deployment of this server, or one with no HTTP request behind it that the
     harness did not mark as its own.
@@ -199,7 +196,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 type IncludeProjection = Literal["auto", "full", "none"]
 
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
-# server's own (`common.public_shape`). A public describe_frame or create builds a frame
+# server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
 _PUBLIC_FRAME_TOOL = PublicShape(
@@ -248,7 +245,7 @@ def _refusal_result(
 
     `structuredContent` is the envelope, `{code, retry_mode, message, fix}`
     and `retry_after_s` when set, or `view` when given. `content` is
-    `common.refusal.refusal_text` of it. The message is `refusal.detail`,
+    `common.mcp.refusal.refusal_text` of it. The message is `refusal.detail`,
     followed by `refusal.fix` when that is display text. `fix` holds only
     what a corrected call can use. For `request_invalid` that is `tool`, one
     `field: problem` line and the arguments `tool` accepts, as the combined
@@ -738,7 +735,7 @@ def _register_tools(
 
     FastMCP keeps parsing incoming arguments against the function signatures,
     which stay permissive on purpose. Only what is advertised changes. Each
-    advertised schema is `common.declaration.declared_schema` of the
+    advertised schema is `common.mcp.declaration.declared_schema` of the
     assembled one, against the tool's own description.
 
     write_component and describe_component are Prefab app tools. Their
@@ -998,7 +995,7 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it. The dfo-apis client
     that resolves a frame the store holds no mint record for
-    (`common.materialisation.install_record_lookup`) is held with the same bucket, under
+    (`common.materialisation.records.record_lookup.install_record_lookup`) is held with the same bucket, under
     its own startup failure, and released on shutdown after the platform client closes,
     even when building or closing that client raises; the services of one process share
     it, and the last to exit closes it.
@@ -1079,7 +1076,7 @@ def _renderer_result() -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
     and stylesheet, and the payload's stylesheets, load from those origins. Read
-    through a public parent (`common.public_shape.is_public_surface`), the page's
+    through a public parent (`common.mcp.public_shape.is_public_surface`), the page's
     re-read calls the parent's `describe`."""
     csp = ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
     return ResourceResult(

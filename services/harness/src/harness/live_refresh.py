@@ -20,13 +20,13 @@ One refresh (`LiveRefresh._refresh`):
    (`_listed_stamp`), which is the stamp of the replay's kind file and of the mint
    record the replay keeps. The route is read once per dataset in a refresh
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
-   pair stands and each root's identity (`common.recipe.root_identity`: the pair,
+   pair stands and each root's identity (`dfo_analysis_engine.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`common.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
+   (`dfo_analysis_engine.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
    gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
    replays once for each change of a root's pair or stamp: the runner stores the
@@ -36,7 +36,7 @@ One refresh (`LiveRefresh._refresh`):
    the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
    calls name the `website` surface with no caller: each run is shared work
-   (`common.caller.shared_work_context`), joined by every request for the card.
+   (`common.service.caller.shared_work_context`), joined by every request for the card.
 6. Has apis render the stored revision on the frame, and answers the render
    as apis gave it.
 
@@ -65,29 +65,21 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, S
 from dataclasses import dataclass
 from typing import Any, Final
 
-from common import live_apis
-from common.apis_auth import apis_auth_provider
-from common.call_limit import CallDeadline
-from common.caller import WEBSITE_SURFACE, shared_work_context
-from common.live_apis import (
-    DatasetVersion,
-    FramePair,
-    LiveApisClient,
-    LiveApisError,
-    LiveApisNotConfigured,
-    LiveApisTransportError,
-    RefreshResult,
-)
-from common.materialisation import (
-    MintRecord,
-    get_store,
-    read_mint_record,
-)
-from common.recipe import recipe_migration, replay_key, root_identity
-from common.telemetry import EventLevel, use_request_span
+from common.apis import models
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError, LiveApisNotConfigured, LiveApisTransportError
+from common.apis.models import DatasetVersion, FramePair, RefreshResult
+from common.apis.recipe import recipe_migration
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.stores.holder import get_store
+from common.service.call_limit import CallDeadline
+from common.service.caller import WEBSITE_SURFACE, shared_work_context
+from common.telemetry.tracing import EventLevel, use_request_span
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint
+from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -351,7 +343,7 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
 
     Raises:
         _Refusal: `recipe_not_migrated`, checked first, for a recipe dfo-apis' recipe
-            migration has not made canonical (`common.recipe.recipe_migration`). Its
+            migration has not made canonical (`common.apis.recipe.recipe_migration`). Its
             roots may hold a request that does not say the party kinds it reads, such
             as a flow root recorded with no columns, so neither `current` nor a stored
             replay can vouch for the card until the migration has run.
@@ -431,8 +423,8 @@ class _RootCheck:
 
     def identity(self) -> dict[str, str]:
         """The root's identity on the dataset pair the refresh answered
-        (`common.recipe.root_identity`). Not for a `Pending` answer."""
-        assert not isinstance(self.result, live_apis.Pending)
+        (`dfo_analysis_engine.recipe.root_identity`). Not for a `Pending` answer."""
+        assert not isinstance(self.result, models.Pending)
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 
 
@@ -462,7 +454,7 @@ def _listed_stamp(
 
     Not for a `Pending` answer.
     """
-    assert not isinstance(result, live_apis.Pending)
+    assert not isinstance(result, models.Pending)
     version = next((v for v in versions if v.content_version == result.frame.content_version), None)
     stamp = None if version is None else version.enrichment_stamp
     if stamp is None and record.enrichment_stamp is not None:
@@ -619,7 +611,7 @@ class LiveRefresh:
         waits = [
             check.result.retry_after_s
             for check in checks
-            if isinstance(check.result, live_apis.Pending)
+            if isinstance(check.result, models.Pending)
         ]
         if waits:
             return _pending(max(waits), reason="root_rebuilding")
@@ -640,7 +632,7 @@ class LiveRefresh:
             root_identity(record.dataset.model_dump(), enrichment_stamp=record.enrichment_stamp)
             for record in records
         ]
-        if all(isinstance(check.result, live_apis.Current) for check in checks) and (
+        if all(isinstance(check.result, models.Current) for check in checks) and (
             [check.identity() for check in checks] == recorded
         ):
             return _CURRENT

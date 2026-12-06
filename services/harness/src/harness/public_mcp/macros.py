@@ -2,14 +2,14 @@
 
 A macro is a named way to select one call the engine stated over its frame and that
 runs. It reads the move facts dfo-apis states over the frame
-(`common.move_facts.MoveFacts`) through a `FactsOf` such as `stated_facts`, which takes
+(`common.apis.move_facts.MoveFacts`) through a `FactsOf` such as `stated_facts`, which takes
 an earlier step's facts from its result and any other frame's from dfo-apis, lists the
 calls they state (`harness.public_mcp.stated.menu`) and selects one with the model's words
 (`harness.public_mcp.stated.choose`). `top_n`, `change_over` and `total_by` are each a pure
 expansion (`expand`), which returns the whole call or the refusal, and a runner, which
 sends that call or raises the refusal before any call. Facts that cannot be read refuse
 `facts_unavailable`, naming the verb to call directly, except over a `spec_` frame whose
-mint record read refuses (`common.materialisation.Verdict`), which refuses as every
+mint record read refuses (`common.materialisation.records.record_verdict.Verdict`), which refuses as every
 reader of the frame does (`_frame_refusal`): `service_unavailable` after a delay for a
 read that failed, `rendering_not_recorded` for a frame fetched with options no read
 carries, mended by `get_data` without the options in `fix.options`, `frame_expired` for a frame whose file dfo-apis no longer serves and
@@ -54,10 +54,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from common.call_limit import current_call_deadline
-from common.materialisation import RecordVerdict, frame_verdict
-from common.move_facts import MoveFacts
-from common.refusal import RetryMode
+from common.apis.move_facts import MoveFacts
+from common.materialisation.records.record_verdict import RecordVerdict, frame_verdict
+from common.mcp.refusal import RetryMode
+from common.service.call_limit import current_call_deadline
 from data_mcp import client_holder
 from data_mcp.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
@@ -104,7 +104,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | 
       the newest stored analysis answer naming the pair stated;
     - a `spec_` frame: the `move_facts` of the snapshot `artifacts[]` entry
       (`SNAPSHOT_ROUTE`) whose `artifact_digest` is the one its mint record names
-      (`common.materialisation.frame_verdict`), read at the dataset version the
+      (`common.materialisation.records.record_verdict.frame_verdict`), read at the dataset version the
       record names. A frame `get_data` fetched is held under a pair dfo-apis never
       stored, so its record names the version and the file.
 

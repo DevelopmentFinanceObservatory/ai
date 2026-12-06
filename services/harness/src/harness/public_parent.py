@@ -20,11 +20,11 @@ adds it outermost first:
 - `_ExternalCallBudget` runs each call under data-mcp's
   `EXTERNAL_CALL_BUDGET`, whose `get_data` deadline ends 3 s inside the
   call limit.
-- `_RecordReads` runs each tool call under one `common.materialisation.lookups_for_call`,
+- `_RecordReads` runs each tool call under one `common.materialisation.records.record_verdict.lookups_for_call`,
   so the call reads each frame's mint record once and every reader in it, in-process
   children included, answers the same verdict.
 - `_PublicSurface` runs each resource read as a public one
-  (`common.public_shape.on_public_surface`), so presentation-mcp's view page names
+  (`common.mcp.public_shape.on_public_surface`), so presentation-mcp's view page names
   the parent's `describe` as the call its view re-reads a component with.
 - `_RequestLog` runs each tool call, resource read and resource listing in a span the
   telemetry backend records, marks a refusal or a raised exception on that
@@ -76,7 +76,7 @@ write is immediate and spends no time from it.
 
 The refusals a parent writes itself (`rate_limited`, `service_unavailable`,
 `tool_not_found`, `request_invalid`, `internal_error`) carry their envelope
-in the text, and their code in `_meta`, through `common.refusal_result.refusal_result`,
+in the text, and their code in `_meta`, through `common.mcp.refusal_result.refusal_result`,
 as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so its
 failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
@@ -107,23 +107,23 @@ from typing import Any, override
 from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from analysis_mcp.server import healthz as analysis_healthz
 from analysis_mcp.server import mcp as analysis_mcp
-from common.auth import BearerTokenVerifier
-from common.call_limit import EXTERNAL_CALL_MARGIN_S
-from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
-from common.echoed_text import truncate_value
-from common.logging import JSON_FIELDS
-from common.materialisation import get_store as get_frame_store
-from common.materialisation import lookups_for_call
-from common.public_shape import PublicShape, on_public_surface
-from common.refusal import (
+from common.materialisation.records.record_verdict import lookups_for_call
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.echoed_text import truncate_value
+from common.mcp.public_shape import PublicShape, on_public_surface
+from common.mcp.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
     internal_error_message,
     log_unexpected_error,
 )
-from common.refusal_result import refusal_result
-from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
-from common.uri_redaction import loggable_uri
+from common.mcp.refusal_result import refusal_result
+from common.service.auth import BearerTokenVerifier
+from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
+from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
+from common.service.logging import JSON_FIELDS
+from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span
+from common.telemetry.uri_redaction import loggable_uri
 from data_mcp.deadline import (
     DEADLINE_RETRY_AFTER_S,
     EXTERNAL_CALL_BUDGET,
@@ -317,7 +317,7 @@ def build_public_parent(
     The caller hides the tools it does not serve, with `disable` and `enable`, since
     presentation-mcp mounts its tools at startup. The parent carries its own
     `BearerTokenVerifier`; a child's `auth` is never consulted under a parent. Call
-    `common.auth.apply_gate` on the result before building its app, as for every
+    `common.service.auth.apply_gate` on the result before building its app, as for every
     other mount.
 
     `limits` holds the in-flight count and token bucket the parent admits calls
@@ -429,7 +429,7 @@ def _refusal(
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, built by `common.refusal_result.refusal_result`
+    """A refusal the parent writes itself, built by `common.mcp.refusal_result.refusal_result`
     as the children's `to_tool_result` build theirs."""
     return refusal_result(
         code=code,
@@ -486,7 +486,7 @@ class _ExternalCallBudget(Middleware):
 
 
 class _RecordReads(Middleware):
-    """Runs each tool call under one `common.materialisation.lookups_for_call`, so every
+    """Runs each tool call under one `common.materialisation.records.record_verdict.lookups_for_call`, so every
     read of a frame's mint record in it, the macros', `chart`'s and each in-process
     child verb's, reads the store and dfo-apis once per pair and answers one verdict."""
 
@@ -501,7 +501,7 @@ class _RecordReads(Middleware):
 
 
 class _PublicSurface(Middleware):
-    """Runs each resource read as a public one (`common.public_shape.on_public_surface`).
+    """Runs each resource read as a public one (`common.mcp.public_shape.on_public_surface`).
     A read on a child server directly, as Studio's in-process calls make, runs as
     that server's own."""
 
@@ -522,7 +522,7 @@ class _RequestLog(Middleware):
     each initialize request too, with the same fields.
 
     `user_agent` is the request's whole `User-Agent`
-    (`common.caller.current_user_agent`, cut to 256 characters), as a JSON
+    (`common.service.caller.current_user_agent`, cut to 256 characters), as a JSON
     string, or `None`. Every request carries it, so it names the client on the
     calls of a stateless session that log no `clientInfo`. The initialize line
     pairs it with `clientInfo`. It is the last field on both lines, because the
@@ -544,8 +544,8 @@ class _RequestLog(Middleware):
     whole, and any other URI as its scheme and host alone.
 
     fastmcp opens a SERVER span per request around this whole chain, and an
-    `internal_error`'s logged trace id (`common.refusal.log_unexpected_error`) is
-    that span's trace. `common.telemetry.use_request_span` covers the two cases where
+    `internal_error`'s logged trace id (`common.mcp.refusal.log_unexpected_error`) is
+    that span's trace. `common.telemetry.tracing.use_request_span` covers the two cases where
     that trace would not open in the backend: under Langfuse, which exports
     only its own spans, it adds a Langfuse observation in the same trace; with
     no tracer provider it makes one random id current, so the log lines of one
@@ -555,7 +555,7 @@ class _RequestLog(Middleware):
 
     The outcome is `ok`, the refusal's code, or the name of the exception the
     call raised. A refusal's code is the one every mounted service writes in
-    the result's `_meta` under `REFUSAL_META_KEY` (`common.refusal.refusal_meta`),
+    the result's `_meta` under `REFUSAL_META_KEY` (`common.mcp.refusal.refusal_meta`),
     since presentation-mcp's `structuredContent` names it `error`, or holds a
     view in its place for an MCP Apps host. No line carries a header other than
     the caller and the user agent, a tool's arguments or its result.
@@ -637,7 +637,7 @@ class _RequestLog(Middleware):
 # platform's `release_mismatch` is a catalogue release this deployment does not
 # serve, or a stored payload awaiting migration (503), and `capability_unavailable`
 # a surface or format this deployment does not mount (501).
-# `service_unavailable` includes a call the frame row budget (`common.row_budget`)
+# `service_unavailable` includes a call the frame row budget (`common.service.row_budget`)
 # had no room for, which marks an instance sized below its load, as data-mcp's
 # `mint_slots_full` does for apis mint slots. `run_steps` answers `steps_not_run` when
 # the call's deadline cut a step of a plan none of whose steps refused.

@@ -105,7 +105,7 @@ and `share_of` takes `quotient_of`'s with `operation="quotient"`.
 **`packages/common`** holds the small pieces of shared internals every
 service needs: a settings base class, a logging setup, a telemetry
 bootstrap, and the bearer-token verifier the MCP servers share
-(`common.auth`). It's the analogue of a `_shared` package in a typical
+(`common.service.auth`). It's the analogue of a `_shared` package in a typical
 monorepo. Nothing in it is deployed on its own.
 
 Spec models, spec-id hashing, and the manifest and component-spec schemas
@@ -155,7 +155,7 @@ server at `/mcp/`, and `/mcp/presentation` serves presentation-mcp's theme
 stylesheet alone.
 
 **MCP auth.** The combined server at `/mcp/` requires a bearer token
-(`FastMCP(auth=...)`, `common.auth`). Setting `MCP_API_TOKEN` makes that
+(`FastMCP(auth=...)`, `common.service.auth`). Setting `MCP_API_TOKEN` makes that
 token the one required. Left unset (the default), the harness mints one at
 startup, so every caller is refused. `MCP_AUTH_DISABLED=true` turns the gate off, for a raw client
 with no bearer token to present. It logs at error level and is never
@@ -201,7 +201,7 @@ orchestrator's prompt, which includes the canvas and conversation digests, the
 planner's brief, and each model response, on Pydantic AI's `chat` spans; tool
 arguments and results at digest level, on its `execute_tool` spans; and
 refusal codes with the refusal fields recorded on the trace events below.
-`common.telemetry.init_telemetry` sets
+`common.telemetry.tracing.init_telemetry` sets
 `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY` when the
 environment leaves it unset, which is what puts prompts, responses and tool
 content on those spans; `NO_CONTENT` keeps them off. A streamed response
@@ -225,7 +225,7 @@ level, `failed`, `unclosed` and `unsaved` at `ERROR`, and `cancelled`, `left`
 and `lost` at `WARNING`.
 
 A zero-duration observation on the same trace
-(`common.telemetry.record_turn_outcome`) is written beside each `studio.turn`
+(`common.telemetry.tracing.record_turn_outcome`) is written beside each `studio.turn`
 log line: a `turn` for each turn close a `StudioStore` write commits, and a
 `turn.pause` for each pause the turn's cursor write commits
 (`harness.turn.store.TurnStore.pause`), so the line, the observation and the
@@ -243,7 +243,7 @@ that key. A turn that paused holds a
 resolves by the rule the log line's dbt model uses: the latest close that is
 not `abandoned`, else the latest close, else the latest pause.
 
-Every studio stream calls `common.telemetry.flush_telemetry` after its segment span ends and before its response ends, so queued spans export while the request still has CPU. `POST /api/studio/cancel` calls it when it closes a paused turn, since no stream runs then.
+Every studio stream calls `common.telemetry.tracing.flush_telemetry` after its segment span ends and before its response ends, so queued spans export while the request still has CPU. `POST /api/studio/cancel` calls it when it closes a paused turn, since no stream runs then.
 
 **Evals.** `evals/` holds the planner's eval (`planner_entry`, which runs the planner one entry at a time against recorded data-mcp answers), the studio's eval (`studio`, which drives the studio's HTTP surface), and the rolling-anchor counts (`rolling_anchor`). Runs that drive a real model need a live credential, and the judged cases need a judge model on top of that, so they are not run in CI. Each service's `tests/` directory holds the CI gates, which use no model, and `evals/README.md` says which part of each eval set CI runs.
 
@@ -276,7 +276,7 @@ under `services/<name>/tests/`. Package names are `harness`, `data_mcp`,
 expected to move to a DFO GitHub org and be renamed `ai` later, and internal
 names should stay org-agnostic until then.
 
-Config uses `pydantic-settings`, subclassing `common.settings.BaseServiceSettings` and
+Config uses `pydantic-settings`, subclassing `common.service.settings.BaseServiceSettings` and
 driven entirely by environment variables. Each service has one `Settings`
 class for the service itself; harness carries a second,
 `planner.settings.AgentSettings`, so the planner pins its own model without

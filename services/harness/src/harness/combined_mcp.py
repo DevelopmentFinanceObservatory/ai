@@ -57,8 +57,8 @@ from contextlib import asynccontextmanager
 from typing import Any, override
 
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.caller import MCP_SURFACE
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.service.caller import MCP_SURFACE
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
@@ -221,7 +221,7 @@ def build_combined_mcp(
     every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
     period follows the latest data, and without it such a card refuses
     `rolling_replay_not_configured`. Call
-    `common.auth.apply_gate` on the result before building its app.
+    `common.service.auth.apply_gate` on the result before building its app.
     """
     executor = ChildExecutor(servers=CHILDREN)
     # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`

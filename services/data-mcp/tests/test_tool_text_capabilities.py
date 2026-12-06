@@ -31,8 +31,7 @@ from typing import Any
 import pytest
 from data_mcp.server import mcp
 from fastmcp import Client
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _CAPABILITIES = json.loads((_FIXTURES / "graph_api_capabilities.json").read_text())

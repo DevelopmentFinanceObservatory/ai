@@ -1,0 +1,85 @@
+import pytest
+from common.service.settings import BaseServiceSettings, FrameServiceSettings
+from testkit.env import clean_env
+
+_BASE_FIELDS = (
+    "PORT",
+    "MODEL_NAME",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+    "MCP_API_TOKEN",
+    "MCP_AUTH_DISABLED",
+    "FRAME_ROWS_IN_FLIGHT_MAX",
+    "MAX_FRAME_ROWS",
+)
+
+
+_clean_env = clean_env(_BASE_FIELDS)
+
+
+@pytest.mark.parametrize(
+    ("env", "field", "expected"),
+    [
+        ({}, "mcp_auth_disabled", False),
+        ({"MCP_AUTH_DISABLED": "true"}, "mcp_auth_disabled", True),
+        ({}, "frame_rows_in_flight_max", 1_100_000),
+    ],
+    ids=["auth-on-by-default", "auth-disabled-from-env", "in-flight-rows-default"],
+)
+def test_a_base_setting_reads_its_default_or_env(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], field: str, expected: object
+) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    assert getattr(BaseServiceSettings(), field) == expected
+
+
+def test_an_in_flight_row_budget_below_one_row_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FRAME_ROWS_IN_FLIGHT_MAX", "0")
+
+    with pytest.raises(ValueError, match="frame_rows_in_flight_max"):
+        BaseServiceSettings()
+
+
+def test_a_blank_mcp_api_token_is_unset(monkeypatch) -> None:
+    monkeypatch.setenv("MCP_API_TOKEN", "")
+    assert BaseServiceSettings().mcp_api_token is None
+    monkeypatch.setenv("MCP_API_TOKEN", "s3cret")
+    assert BaseServiceSettings().mcp_api_token == "s3cret"
+
+
+def test_unknown_env_vars_are_ignored(monkeypatch) -> None:
+    monkeypatch.setenv("DFO_APIS_URL", "https://example.org")
+
+    settings = BaseServiceSettings()
+
+    assert not hasattr(settings, "dfo_apis_url")
+
+
+def test_the_default_budget_admits_a_full_frame_at_the_default_ceiling() -> None:
+    settings = FrameServiceSettings()
+
+    assert settings.frame_rows_in_flight_max >= settings.max_frame_rows
+
+
+def test_a_budget_of_exactly_one_frame_at_the_ceiling_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAX_FRAME_ROWS", "300000")
+    monkeypatch.setenv("FRAME_ROWS_IN_FLIGHT_MAX", "300000")
+
+    assert FrameServiceSettings().frame_rows_in_flight_max == 300_000
+
+
+def test_a_budget_below_one_frame_at_the_ceiling_fails_naming_both_fixes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAX_FRAME_ROWS", "300000")
+    monkeypatch.setenv("FRAME_ROWS_IN_FLIGHT_MAX", "299999")
+
+    with pytest.raises(ValueError, match=r"lower MAX_FRAME_ROWS or raise FRAME_ROWS_IN_FLIGHT_MAX"):
+        FrameServiceSettings()

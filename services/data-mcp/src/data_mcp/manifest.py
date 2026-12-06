@@ -20,8 +20,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
-from common.held_back import HeldBack, ReportedShare, valid_entries
-from common.move_facts import LineOnly, MoveFacts
+from common.apis.held_back import HeldBack, ReportedShare, valid_entries
+from common.apis.move_facts import LineOnly, MoveFacts
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -80,7 +80,7 @@ class CoverageDimension(BaseModel):
     parses.
 
     `noun` is what apis calls the role's members
-    (`common.period_note` counts them by it). It is absent for `years`, for a
+    (`common.reading.period_note` counts them by it). It is absent for `years`, for a
     role apis words no noun for, and from an apis service that predates the
     field; a noun of any other shape reads as absent, so it fails no
     retrieval.
@@ -371,7 +371,7 @@ class Manifest(BaseModel):
     incomplete_after: list[IncompleteAfter] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
-    # The facts the `Next:` line reads (`common.move_facts`), left out of the dump, which
+    # The facts the `Next:` line reads (`common.apis.move_facts`), left out of the dump, which
     # is apis' document as the harness reads it.
     move_facts: Annotated[MoveFacts | None, LineOnly] = Field(default=None, exclude=True)
 
@@ -380,7 +380,7 @@ class Manifest(BaseModel):
     def _drop_unreadable_held_entries(cls, data: object) -> object:
         """`data` with each `coverage.held_back` and `incomplete_after` entry outside
         the contract dropped, with a warning naming the spec_id
-        (`common.held_back.valid_entries`).
+        (`common.apis.held_back.valid_entries`).
 
         apis can add a status or kind before this service reads it, and one such
         entry must not refuse the rows the rest of the manifest serves.

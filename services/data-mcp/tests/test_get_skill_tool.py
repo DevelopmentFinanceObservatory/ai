@@ -8,15 +8,15 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.apis_auth import ApisAuthError
-from common.supplied_call import HARNESS_MCP_CLIENT, supplying_call
+from common.apis.auth import ApisAuthError
+from common.service.supplied_call import HARNESS_MCP_CLIENT, supplying_call
 from data_mcp import skill_read_log, skills_client
 from data_mcp.server import mcp
 from data_mcp.skills_client import PAGE_CHARS
 from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .skills_fixtures import (
     REFERENCES,
     SKILL_ID,
@@ -524,7 +524,7 @@ async def test_a_harness_read_logs_studio_and_its_turn(
     read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A read the harness makes in process, with no HTTP request
-    (`common.supplied_call`), is Studio's, and names the harness's client."""
+    (`common.service.supplied_call`), is Studio's, and names the harness's client."""
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "turn-1")
 
     with supplying_call(meta=None, on_progress=None):

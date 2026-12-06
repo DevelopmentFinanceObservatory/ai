@@ -24,12 +24,12 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.live_apis import LiveApisError
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.place_type import IDENTITY_KEY_AXES
+from common.apis.errors import LiveApisError
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definition_store import InMemoryDefinitionStore, canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from dfo_frame_grammar import Frame
 from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
@@ -3731,7 +3731,7 @@ def _sum_recipe(
 ) -> dict[str, Any]:
     """The recipe dfo-apis' runner stores for the sum by year and recipient
     of the retrieval the store holds as `stored` and the data API serves as
-    `served`, each node naming its frame (`common.recipe`)."""
+    `served`, each node naming its frame (`common.apis.recipe`)."""
     return {
         "schema_version": 1,
         "tree": {

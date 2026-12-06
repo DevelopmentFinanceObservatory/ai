@@ -40,9 +40,10 @@ import pytest
 import rfc8785
 from analysis_mcp import runner_client
 from analysis_mcp.runner_client import RunnerClient, runner_holder
-from common.breakdown_labels import NODES_PATH
-from common.materialisation import FrameRef, get_store
 from common.materialisation.frame_codec import frame_to_parquet_bytes
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import get_store
+from common.reading.breakdown_labels import NODES_PATH
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
@@ -175,7 +176,7 @@ class ReplayedRunner:
     replay key, so a fake of dfo-apis can hold what the runner stored for this
     test alone.
 
-    A graph nodes read (`common.breakdown_labels.NODES_PATH`), which labels a
+    A graph nodes read (`common.reading.breakdown_labels.NODES_PATH`), which labels a
     digest's breakdown cells, answers every dcid as not held, so each cell keeps
     its value, and is kept in `node_reads`. An unrecorded request answers 409
     with the problem code `unrecorded`, which the tools refuse at once and no

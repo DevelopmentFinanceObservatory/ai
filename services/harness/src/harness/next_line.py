@@ -1,20 +1,20 @@
 """The `Next:` line the public parent appends to a frame's digest.
 
 data-mcp's `get_data` and every analysis verb put the moves their result's frame admits
-in the result's `_meta` under `common.next_moves.MOVES_META_KEY` and write no line. The
+in the result's `_meta` under `common.moves.rules.MOVES_META_KEY` and write no line. The
 public parent registers a `NextLine` with an `Offer`, which projects a result's moves
 into the operations the parent offers (`harness.public_mcp.next_projection`). For a
 successful result carrying moves, `NextLine`:
 
 - projects the moves through the parent's `Offer`;
 - asks Jev to order them for the call's `goal`, reading the digest the child carries
-  beside its moves (`common.next_moves.FrameMoves.digest`), else the result's text,
-  waiting at most `common.next_moves.JEV_TIMEOUT_S` and never past the call's deadline
-  (`common.call_limit.current_call_deadline`);
+  beside its moves (`common.moves.rules.FrameMoves.digest`), else the result's text,
+  waiting at most `common.moves.jev.JEV_TIMEOUT_S` and never past the call's deadline
+  (`common.service.call_limit.current_call_deadline`);
 - appends the line to the digest, the result's first text block, and drops the moves
   from `_meta`.
 
-A child hands its moves over before it returns (`common.next_moves.MovesTaker`), so
+A child hands its moves over before it returns (`common.moves.rules.MovesTaker`), so
 the line starts, and Jev ranks the moves, while the child finishes: `get_data` during its
 breakdown-label read. The analysis verbs are reached only through `run_steps`, which
 renders their lines itself (`offered_line`).
@@ -43,18 +43,17 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
-from common.call_limit import current_call_deadline
-from common.logging import JSON_FIELDS
-from common.next_moves import (
+from common.moves.jev import PendingLine, start_next_line
+from common.moves.rules import (
     MOVES_META_KEY,
     FrameMoves,
     Move,
     MovesTaker,
-    PendingLine,
     frame_moves,
-    start_next_line,
     taking_moves,
 )
+from common.service.call_limit import current_call_deadline
+from common.service.logging import JSON_FIELDS
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers.fastmcp_provider import FastMCPProviderTool
 from fastmcp.tools.base import ToolResult
@@ -88,11 +87,11 @@ type Offer = Callable[[FrameMoves], Awaitable[Sequence[Move] | Projecting]]
 class NextLine(Middleware):
     """Renders the `Next:` line of a result's moves for the public parent.
 
-    A call that enters a mounted child runs with a `common.next_moves.MovesTaker`, so a
+    A call that enters a mounted child runs with a `common.moves.rules.MovesTaker`, so a
     child that hands over its moves before it returns, as `get_data` does before its
     label read, starts the line then, and with it any read its `Offer` waits on
     (`Projecting`). Jev reads the digest the child hands over
-    (`common.next_moves.FrameMoves.digest`). A call to one of the parent's own tools,
+    (`common.moves.rules.FrameMoves.digest`). A call to one of the parent's own tools,
     such as `run_steps`, runs without one, so the children it calls start no line of
     this call.
 
@@ -170,7 +169,7 @@ class NextLine(Middleware):
 @dataclass(kw_only=True)
 class _EarlyLine:
     """The line of one call that enters a mounted child, started from the moves the
-    child hands over before it returns (`common.next_moves.MovesTaker`)."""
+    child hands over before it returns (`common.moves.rules.MovesTaker`)."""
 
     offer: Offer
     goal: object
@@ -229,7 +228,7 @@ async def offered_line(
         offer: The parent's `Offer`.
         goal: The call's `goal` argument as sent; anything but a string is no goal.
         body: The digest the line follows, which Jev reads unless `meta` carries the
-            digest it reads (`common.next_moves.FrameMoves.digest`).
+            digest it reads (`common.moves.rules.FrameMoves.digest`).
         tool: The tool the line belongs to, for the log.
     """
     try:
@@ -279,7 +278,7 @@ async def _started(
     carried: FrameMoves, *, offer: Offer, goal: object, body: str, tool: str
 ) -> _Started:
     """The line of `carried`'s moves as `offer` offers them, started now, with Jev
-    reading `body` (`common.next_moves.start_next_line`)."""
+    reading `body` (`common.moves.jev.start_next_line`)."""
     offered = await offer(carried)
     projecting = offered if isinstance(offered, Projecting) else None
     asked = offered.asked if isinstance(offered, Projecting) else offered

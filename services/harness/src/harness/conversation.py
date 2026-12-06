@@ -2,7 +2,7 @@
 
 `harness.studio` sets it for the duration of each streamed segment. Every
 child call the harness makes reads it through `current_caller_turn`, which
-names the conversation to the child servers (`common.caller`,
+names the conversation to the child servers (`common.service.caller`,
 `compiler.parent_surface.call_child`), and data-mcp and analysis-mcp record it
 as a stored frame's `writer`. It is a contextvar
 because the value has to cross the graph: studio -> turn engine -> graph
@@ -37,8 +37,8 @@ from collections.abc import Callable
 from contextvars import Context, ContextVar
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from common import caller as common_caller
-from common.caller import conversation_caller
+from common.service import caller as common_caller
+from common.service.caller import conversation_caller
 from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from google.genai import types
@@ -143,8 +143,8 @@ def current_conversation_caller() -> str | None:
     caller rather than one every conversation-less call would share.
 
     `None` too inside work several requests join
-    (`common.caller.in_shared_work`), so a task run in
-    `common.caller.shared_work_context` names no conversation even where it
+    (`common.service.caller.in_shared_work`), so a task run in
+    `common.service.caller.shared_work_context` names no conversation even where it
     keeps the conversation's ids, as `harness.recipe_replay`'s node tasks do.
     """
     conversation = current_conversation_id.get()
@@ -158,7 +158,7 @@ def current_caller_turn() -> CallerTurn:
     conversation's caller (`current_conversation_caller`) and, inside one, the
     current Studio turn. Outside any conversation it names neither, and inside
     shared work it names the surface the work serves
-    (`common.caller.current_shared_surface`)."""
+    (`common.service.caller.current_shared_surface`)."""
     caller = current_conversation_caller()
     if caller is None:
         return CallerTurn(None, surface=common_caller.current_shared_surface())
@@ -172,12 +172,12 @@ def shared_work_context(*, surface: str = common_caller.STUDIO_SURFACE) -> Conte
     For a task several requests join, such as a card's replay two conversations
     both wait on (`harness.rolling_cards`). The task's MCP clients name no
     caller and no turn, only the Studio surface (`current_caller_turn`), and its
-    in-process dfo-apis calls none either (`common.caller.shared_work_context`),
+    in-process dfo-apis calls none either (`common.service.caller.shared_work_context`),
     so no conversation's identity is attached to the shared work, and its
     dfo-apis calls still count as `surface`'s. The copy holds an
     empty OpenTelemetry context too, so the task records on no turn's trace
     and its MCP calls carry no turn's Langfuse session, user or tags
-    (`common.telemetry.turn_call_meta`), as work outside any turn does. It
+    (`common.telemetry.tracing.turn_call_meta`), as work outside any turn does. It
     reports its fetches to no turn's spec-use sink (`current_spec_uses`) and its
     model calls to no turn's usage sink (`current_model_usage`).
     """

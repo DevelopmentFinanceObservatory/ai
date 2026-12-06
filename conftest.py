@@ -19,13 +19,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common import auth as mcp_auth
-from common.materialisation import record_lookup_held, reset_record_lookup
-from common.row_budget import set_row_budget
+from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
+from common.service import auth as mcp_auth
+from common.service.row_budget import set_row_budget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+# `pg_empty_engine`, which the harness suite and the evals build on.
+pytest_plugins = ["testkit.postgres"]
 
 # presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and
 # any suite that starts presentation-mcp (the harness runs it in process) or calls its
@@ -115,7 +118,7 @@ def _isolate_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_auth_gate() -> Any:
-    """`common.auth` resolves its bearer-token policy once per process
+    """`common.service.auth` resolves its bearer-token policy once per process
     (first caller wins), and every member's suite runs in this one process,
     so a test that resolves it (directly, or by building any FastMCP app
     that calls `apply_gate`) must not leak into a later, unrelated test.
@@ -126,7 +129,7 @@ def _reset_mcp_auth_gate() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_row_budget() -> Any:
-    """`common.row_budget` holds one budget per process, and every member's
+    """`common.service.row_budget` holds one budget per process, and every member's
     suite runs in this one process, so a budget a test installs, and any
     claim it leaves open, must not reach a later test. The next
     `row_budget()` builds a fresh one from settings.
@@ -137,7 +140,7 @@ def _reset_row_budget() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_record_lookup() -> Any:
-    """`common.materialisation.record_lookup` holds one dfo-apis client per process,
+    """`common.materialisation.records.record_lookup` holds one dfo-apis client per process,
     which a service lifespan with a frame store bucket installs and, on exit, closes,
     after which a lookup answers `NameUnread`. Every member's suite runs in this one
     process, so neither the client, left open, nor the closed state may reach a later

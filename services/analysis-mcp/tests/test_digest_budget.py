@@ -13,7 +13,6 @@ review artifact.
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +24,7 @@ from analysis_mcp.digest import (
     render_summary_digest,
     result_warnings,
 )
-from common.echoed_text import truncate_value
+from common.mcp.echoed_text import truncate_value
 from digest_corpus import (
     CASES,
     CEILING,
@@ -43,6 +42,7 @@ from digest_corpus import (
     SUM_OF_CASES,
     VECTOR_CASES,
 )
+from testkit.digest_budget import assert_ids_match, regenerate_baseline_if_requested
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
 _BASELINE_PATH = Path(__file__).resolve().parent / "digest_baseline.json"
@@ -79,9 +79,7 @@ def _regenerate_baseline_if_requested(measurements: dict[str, dict[str, Any]]) -
     """Rewrite the committed baseline when `DIGEST_BASELINE_UPDATE=1`, following
     `data_mcp`'s own precedent for a manually-invoked write (the `just
     analysis-digest-baseline` recipe)."""
-    if os.environ.get("DIGEST_BASELINE_UPDATE") == "1":
-        payload = {"cases": sorted(measurements.values(), key=lambda case: case["id"])}
-        _BASELINE_PATH.write_text(json.dumps(payload, indent=2) + "\n")
+    regenerate_baseline_if_requested(_BASELINE_PATH, measurements)
 
 
 @pytest.fixture(scope="module")
@@ -100,18 +98,7 @@ def baseline_by_id(baseline: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_corpus_and_baseline_ids_match_exactly(
     measurements: dict[str, dict[str, Any]], baseline_by_id: dict[str, dict[str, Any]]
 ) -> None:
-    corpus_ids = set(measurements)
-    baseline_ids = set(baseline_by_id)
-    missing_from_baseline = sorted(corpus_ids - baseline_ids)
-    missing_from_corpus = sorted(baseline_ids - corpus_ids)
-    assert not missing_from_baseline, (
-        f"corpus cases with no baseline row: {missing_from_baseline}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
-    assert not missing_from_corpus, (
-        f"baseline rows with no corresponding corpus case: {missing_from_corpus}. "
-        f"Regenerate the baseline: {_REGENERATE}"
-    )
+    assert_ids_match(measurements, baseline_by_id, regenerate=_REGENERATE)
 
 
 # Gate 2: every case's digest stays under the ceiling ------------------------------

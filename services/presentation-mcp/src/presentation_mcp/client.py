@@ -17,7 +17,6 @@ on the wire.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import random
 import re
@@ -28,36 +27,25 @@ from dataclasses import dataclass, replace
 from typing import Any, Self
 
 import httpx2
-from common.apis_auth import ApisAuthError, AuthProvider
-from common.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
-from common.derived_replay import (
+from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.client import LiveApisClient
+from common.apis.derived_replay import (
     DEFAULT_RETRY_AFTER_S,
     ReplayBusy,
     ReplayFailed,
     ReplayPending,
     replay_derived,
 )
-from common.echoed_text import truncate_value
-from common.live_apis import (
-    Current,
-    FramePair,
-    LiveApisClient,
-    LiveApisError,
-    LiveApisNotConfigured,
-    Moved,
-    Pending,
-)
-from common.materialisation import (
-    WITHOUT_PARTY_TOTALS,
-    FrameRef,
-    MintRecord,
-    RecordVerdict,
-    Verdict,
-    frame_ref_for,
-    frame_verdict,
-    record_bare_read,
-    write_mint_record,
-)
+from common.apis.errors import LiveApisError, LiveApisNotConfigured
+from common.apis.models import Current, FramePair, Moved, Pending
+from common.http import default_sleep, parse_problem_json
+from common.materialisation.frame_name import WITHOUT_PARTY_TOTALS, frame_ref_for
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import record_bare_read, write_mint_record
+from common.mcp.echoed_text import truncate_value
+from common.service.caller import WEBSITE_CALLER, current_caller, vouched_caller_headers
 from opentelemetry import trace
 from pydantic import ValidationError
 
@@ -127,11 +115,6 @@ _WRITE_REFUSED_FIX = (
 DEFAULT_ACCEPT_HEADER = "application/json"
 
 SleepFn = Callable[[float], Awaitable[None]]
-
-
-async def _default_sleep(seconds: float) -> None:
-    """Real sleep; tests inject a fake to keep backoff assertions fast."""
-    await asyncio.sleep(seconds)
 
 
 def _new_write_token() -> str:
@@ -218,7 +201,7 @@ def _frame_lost(exc: PlatformError, spec_id: str) -> bool:
     back as the retryable refusals they are. With `rebuild_lost_frames`, the frame is then built again as the analysis
     verbs' rebuild builds it, a `spec_` frame in the rendering it holds
     (`_lost_spec_frame`) and an `ops_` frame computed again from its recipe
-    (`common.derived_replay`)."""
+    (`common.apis.derived_replay`)."""
     return (
         exc.code == "frame_unavailable"
         and exc.status == httpx2.codes.NOT_FOUND
@@ -304,7 +287,7 @@ def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
 
 def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
     """The refusal of the frame `spec_id`, `asked` whose record read gave `read`
-    (`common.materialisation.verdict_of`) before the platform is called, `None` for a
+    (`common.materialisation.records.record_verdict.verdict_of`) before the platform is called, `None` for a
     verdict that sends a pair. The one place this module turns a verdict into a refusal
     that names no platform answer."""
     match read.verdict:
@@ -326,7 +309,7 @@ def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal |
 @dataclass(frozen=True, kw_only=True)
 class _Sent:
     """The pair the platform is sent for a frame_ref, and the verdict of its record read
-    (`common.materialisation.frame_verdict`). A rebuild of the frame reads this verdict,
+    (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the frame reads this verdict,
     so dfo-apis is asked once per frame."""
 
     pair: tuple[str, str]
@@ -436,7 +419,7 @@ async def _named_frame(answer: Current | Moved, record: MintRecord | None) -> _R
 
 async def _record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
     """Write the mint record of the pair a create resolved the bare `spec_id` to, which
-    the reply's provenance names (`common.materialisation.record_bare_read`)."""
+    the reply's provenance names (`common.materialisation.rendering.record_bare_read`)."""
     version = _input_version(reply.resolved_payload, spec_id)
     if isinstance(version, str):
         await record_bare_read(spec_id, version, logger=logger)
@@ -473,26 +456,6 @@ def _frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None
             pointer="/frame_ref/content_version",
         )
     return spec_id, content_version
-
-
-def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
-    """Parse `body` as an apis service problem document, ignoring `Content-Type`.
-
-    Returns `None` unless `retryable` is present as a real bool, which is
-    what separates an apis service problem (`dfo_platform.problem.ProblemDetails`)
-    from a proxy's `{"error": "unavailable"}` on the same status.
-    """
-    if not body:
-        return None
-    try:
-        parsed = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    if not isinstance(parsed.get("retryable"), bool):
-        return None
-    return parsed
 
 
 def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
@@ -572,7 +535,7 @@ class PlatformAssembler:
         *,
         settings: Settings,
         auth: AuthProvider | None = None,
-        sleep: SleepFn = _default_sleep,
+        sleep: SleepFn = default_sleep,
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         """Build a client from `settings`.
@@ -582,7 +545,7 @@ class PlatformAssembler:
                 the `upstream_*` timeout/retry knobs.
             auth: Async credential provider, called once per call rather than
                 per attempt. The deployed assembler gets
-                `common.apis_auth.apis_auth_provider`'s Cloud Run ID token.
+                `common.apis.auth.apis_auth_provider`'s Cloud Run ID token.
                 Injects nothing by default. The refresh client sends the same one.
             sleep: Backoff sleep, which tests replace to avoid waiting.
             transport: `httpx2` transport override, `httpx2.MockTransport` in
@@ -869,7 +832,7 @@ class PlatformAssembler:
         return replayed
 
     async def _post_analysis(self, path: str, body: Mapping[str, Any]) -> httpx2.Response | Refusal:
-        """POST `body` to apis' analysis `path` once, for `common.derived_replay`.
+        """POST `body` to apis' analysis `path` once, for `common.apis.derived_replay`.
         Returns the response whatever its status, or `transient_unavailable` for a
         call that got none. It names the caller and turn as analysis-mcp's own
         analysis calls do (`vouched_caller_headers`): an `ip:` or `user:` caller with its
@@ -1036,7 +999,7 @@ class PlatformAssembler:
     ) -> Mapping[str, Any] | Refusal:
         """The view of `spec_id` at its newest version, which apis resolves and
         names in the body. The pair it names gets a mint record
-        (`common.materialisation.record_bare_read`), so a later call can name it."""
+        (`common.materialisation.rendering.record_bare_read`), so a later call can name it."""
         path = _SPEC_FRAME_ROUTE.format(spec_id=spec_id)
         view = await self._frame_view(path, route=_SPEC_FRAME_ROUTE, params=params)
         match view:
@@ -1253,7 +1216,7 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> _Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of the record read that named it (`common.materialisation.frame_verdict`), or the
+        of the record read that named it (`common.materialisation.records.record_verdict.frame_verdict`), or the
         refusal of a frame no pair can be sent for (`_verdict_refusal`).
 
         A record names the dataset pair (`MintRecord.dataset`); one holding an option no
@@ -1425,7 +1388,7 @@ class PlatformAssembler:
         unparsed 4xx as not, leaving `code` as `None` either way -- `code` is
         only ever read off the wire.
         """
-        problem = _parse_problem_json(response.content)
+        problem = parse_problem_json(response.content)
         if problem is None:
             return PlatformError(
                 status=response.status_code,

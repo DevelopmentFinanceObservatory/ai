@@ -15,7 +15,7 @@ A fetched frame (`spec_`) exports its long layout, with a `_label` column beside
 code. A derived frame (`ops_`) exports its own columns, which carry no labels. A bare
 `spec_id` goes to dfo-apis alone, which exports the newest version it holds and names the
 pair it resolved; the result names that pair, and the tool writes its mint record
-(`common.materialisation.record_bare_read`), so a later call can export it by name. Any
+(`common.materialisation.rendering.record_bare_read`), so a later call can export it by name. Any
 other bare id refuses `frame_ref_incomplete`.
 
 A `spec_` pair `get_data` fetched with options, such as the type columns, is held under a
@@ -25,7 +25,7 @@ that frame, or the name dfo-apis keeps for it, names the dataset version dfo-api
 names the pair the caller passed and the version exported. A summed frame (a `breakdown`
 or a `stat_vars` sum) exports the same way: its mint record names the dataset pair whose
 file holds the summed rows. A pair neither the store nor dfo-apis names
-(`common.materialisation.frame_verdict`) goes to dfo-apis as given, and dfo-apis refuses
+(`common.materialisation.records.record_verdict.frame_verdict`) goes to dfo-apis as given, and dfo-apis refuses
 it unless it is a stored version's own pair. Before any call to dfo-apis, a record
 naming an option no stored file is read with refuses `rendering_not_recorded`, a record
 that does not decode `frame_integrity_failed`, and a failed read of the record
@@ -41,20 +41,16 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from common.call_limit import (
+from common.apis.client import ARTIFACT_EXPIRED, SNAPSHOT_REVOKED
+from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import record_bare_read
+from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
     CallDeadline,
     current_call_deadline,
-)
-from common.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.live_apis import ARTIFACT_EXPIRED, SNAPSHOT_REVOKED
-from common.materialisation import (
-    FrameRef,
-    RecordVerdict,
-    Verdict,
-    frame_verdict,
-    record_bare_read,
 )
 from fastmcp.tools import ToolResult
 from mcp.types import ResourceLink, TextContent
@@ -143,7 +139,7 @@ async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] 
     dataset pair (`MintRecord.dataset`), summed or not, and a pair neither the store nor
     dfo-apis names (`Verdict.SEND_AS_GIVEN`) is exported as given, as every other reader
     sends it. Every other verdict of the record read
-    (`common.materialisation.frame_verdict`) refuses as `_record_refusal` says. A pair
+    (`common.materialisation.records.record_verdict.frame_verdict`) refuses as `_record_refusal` says. A pair
     that is no frame's goes to dfo-apis, which refuses it.
     """
     if not spec_id.startswith(_FETCHED_PREFIX):

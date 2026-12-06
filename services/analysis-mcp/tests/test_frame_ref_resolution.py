@@ -17,7 +17,8 @@ from analysis_mcp.frame_ref_resolution import (
 from analysis_mcp.identity import op_spec_hash_for
 from analysis_mcp.op_spec import AggregateOpSpec
 from analysis_mcp.trace import AppliedPolicy, ExecutionRecord, Trace
-from common.materialisation import FrameRef, get_content_version_deriver
+from common.materialisation.content_version import get_content_version_deriver
+from common.materialisation.frame_ref import FrameRef
 from dfo_frame_grammar import Frame
 from engine_identity import EXECUTION_IDENTITY
 
@@ -96,7 +97,7 @@ def _frame_with_periods(*periods: str) -> Frame:
 def test_derive_frame_content_version_is_registered_as_the_stores_deriver() -> None:
     """Importing this module (transitively, as every verb tool already does) registers
     `derive_frame_content_version` into `common.materialisation.content_version`'s
-    registry -- `common.materialisation.build_store` resolves this same registered
+    registry -- `common.materialisation.stores.factory.build_store` resolves this same registered
     deriver when a service asks for `verify_content_version_on_read`, regardless of
     which service's own lifespan builds the store."""
     registered = get_content_version_deriver()

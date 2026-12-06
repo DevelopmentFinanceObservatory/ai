@@ -9,34 +9,11 @@ called from `server.py`'s lifespan on shutdown.
 
 from __future__ import annotations
 
-from common.apis_auth import apis_auth_provider
+from common.apis.auth import apis_auth_provider
+from common.service.holder import Holder
 
 from data_mcp.client import UpstreamClient
 from data_mcp.settings import Settings
-
-
-class _ClientHolder:
-    """Module-level holder for the upstream client tools call."""
-
-    def __init__(self) -> None:
-        self._client: UpstreamClient | None = None
-
-    def set(self, client: UpstreamClient | None) -> None:
-        self._client = client
-
-    def get(self) -> UpstreamClient:
-        if self._client is None:
-            self._client = build_client(Settings())
-        return self._client
-
-    async def aclose(self) -> None:
-        # Checked directly rather than routed through `get()`, so shutdown
-        # never lazily constructs a client that no call ever used. Cleared
-        # after closing, so a later `get()` (a second server lifespan)
-        # rebuilds instead of handing out the closed client.
-        if self._client is not None:
-            await self._client.aclose()
-            self._client = None
 
 
 def build_client(settings: Settings) -> UpstreamClient:
@@ -46,7 +23,11 @@ def build_client(settings: Settings) -> UpstreamClient:
     )
 
 
-_holder = _ClientHolder()
+def _default_client() -> UpstreamClient:
+    return build_client(Settings())
+
+
+_holder: Holder[UpstreamClient] = Holder(default_factory=_default_client)
 
 
 def get_client() -> UpstreamClient:

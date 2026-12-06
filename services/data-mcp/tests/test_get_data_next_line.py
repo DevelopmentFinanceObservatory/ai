@@ -1,6 +1,6 @@
 """The `Next:` line of the moves `get_data` puts in its result's `_meta`, over recorded
 manifests, rendered from the moves as the result carries them, each under the verb that
-names it (`common.next_moves.start_next_line`, in `_served`). The `/mcp` parent offers
+names it (`common.moves.jev.start_next_line`, in `_served`). The `/mcp` parent offers
 the same moves as `run_steps` operations (`harness.public_mcp.next_projection`). A test
 that needs stated move facts takes them from the pinned engine over the frame it serves
 (`_engine_facts`)."""
@@ -23,14 +23,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
-from common import next_moves
-from common.next_moves import (
-    MOVES_META_KEY,
-    JevSettings,
-    frame_moves,
-    jev_settings,
-    start_next_line,
-)
+from common.moves import jev as jev_
+from common.moves import rules as next_moves
+from common.moves.jev import JevSettings, jev_settings, start_next_line
+from common.moves.rules import MOVES_META_KEY, frame_moves
 from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
@@ -45,8 +41,8 @@ from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 from mcp.types import TextContent
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import text_of
 from .test_get_data_tool import (
     _BACKGROUND_META,
@@ -233,8 +229,8 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     async def shared() -> httpx2.AsyncClient:
         return client
 
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
     plain = await _get_data(manifest)
     asked = await _get_data(manifest, goal=goal)
 

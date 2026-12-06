@@ -95,7 +95,6 @@ it timed out and `discovery_budget_exhausted` otherwise (`_budget_referral`).
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import uuid
@@ -118,6 +117,7 @@ from typing import Any, Literal, NamedTuple, cast
 from weakref import WeakValueDictionary
 
 import rfc8785
+from common.canonical import canonical_digest
 from compiler.evidence import (
     BoundEntity,
     bound_refs_of,
@@ -1382,7 +1382,7 @@ def requirement_revision(requirement: DatasetRequirement) -> str:
         content["source_exclude"] = True
     if requirement.source_code is not None:
         content["source_code"] = requirement.source_code
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+    return canonical_digest(content)
 
 
 def _budget_error(
@@ -2478,7 +2478,7 @@ def _canonical(value: Mapping[str, Any]) -> bytes:
 
 def _resolved_key(arguments: Mapping[str, object]) -> str:
     """The session state key the part a `resolve_definition` call with `arguments` answered is stored under."""
-    return RESOLVED_STATE_PREFIX + hashlib.sha256(_canonical(arguments)).hexdigest()
+    return RESOLVED_STATE_PREFIX + canonical_digest(dict(arguments))
 
 
 def _resolved_at_key(stored_key: str) -> str:

@@ -21,8 +21,8 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
-from common.call_limit import CallDeadline
-from common.mcp_telemetry import call_meta
+from common.service.call_limit import CallDeadline
+from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import (
@@ -528,7 +528,7 @@ async def _register_definitions(envelope: Mapping[str, Any]) -> ToolResult | Non
 
 
 def _request_context() -> object | None:
-    """The context the current call's `_meta` carries (`common.mcp_telemetry.
+    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.
     call_meta`, an in-process call's included), unread; `None` when it carries
     none or no call is in flight."""
     meta = call_meta()
@@ -764,7 +764,7 @@ async def search(
     # `search`'s own budget bounds the resolve and the documentation reads after
     # it. The documentation reads also end inside the deadline of the call running
     # now, while the resolve is left to that call's own limit, which stops it with
-    # its own refusal (`common.call_limit`).
+    # its own refusal (`common.service.call_limit`).
     own = _call_deadline(SEARCH_CALL_BUDGET_S)
     envelope = await resolve_and_register(wire, deadline=own)
     if isinstance(envelope, ToolResult):

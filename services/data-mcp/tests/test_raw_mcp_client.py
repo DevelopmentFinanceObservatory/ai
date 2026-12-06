@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.auth import apply_gate
+from common.service.auth import apply_gate
 from data_mcp import client_holder, get_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, set_store
@@ -29,8 +29,8 @@ from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
 from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceLink, TextContent
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_get_data_tool import _manifest_response, _stored_definition, mint_pair
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
@@ -70,12 +70,12 @@ def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str
 @asynccontextmanager
 async def _raw_session() -> AsyncIterator[ClientSession]:
     """A raw `ClientSession` over streamable HTTP, ASGI-mounted with no sockets --
-    `net_guard`'s `no_network` fixture applies here too, and is what proves the "no agent framework, no
+    `testkit.net`'s `no_network` fixture applies here too, and is what proves the "no agent framework, no
     network" claim. `app.router.lifespan_context(app)` is required: the mounted FastMCP
     app's `StreamableHTTPSessionManager` only starts inside its own lifespan, the same
     contract `harness/server.py` documents for `combine_lifespans`.
     """
-    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.auth`),
+    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.service.auth`),
     # not resolved to an actual token until something calls `apply_gate`.
     # `data_mcp.server.main()` and `harness.server.create_app` both do that.
     # This raw session builds `.http_app()` directly, so it has to as well,

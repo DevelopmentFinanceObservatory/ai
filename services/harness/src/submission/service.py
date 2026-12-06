@@ -55,7 +55,8 @@ from itertools import chain
 from typing import Annotated, Any, Literal, NamedTuple, Protocol, cast, get_args
 
 import rfc8785
-from common.held_back import HeldBack
+from common.apis.held_back import HeldBack
+from common.reading.lists import joined
 from compiler.evidence import named_members, named_refs, open_axes_for
 from compiler.sources import (
     PROVIDER_ACCOUNT,
@@ -3536,7 +3537,7 @@ def _held_back_years_read(plan: Plan, sources: SourceReadings) -> dict[str, obje
     the user's words do not license, or `None`.
 
     Search states on a pin's coverage the runs of years it holds back
-    (`common.held_back.HeldBack`): a source's partly reported years and the
+    (`common.apis.held_back.HeldBack`): a source's partly reported years and the
     projected years that continue a reported series. A step's read is refused at a
     stated run whose class the user's words (`Plan.named_years`,
     `Plan.projection_asked`) do not license its period to serve
@@ -8210,7 +8211,7 @@ def _whole_shares(
     same = part is not None and part == whole
     if same:
         alike.append("providers")
-    named = ", ".join(alike[:-1]) + f" and {alike[-1]}" if len(alike) > 1 else "".join(alike)
+    named = joined(alike, oxford=False)
     if same or (part is None and whole is None):
         return f", so both sides count the same {named}." if named else "."
     # A part with no scope record of its own names its option as the whole's

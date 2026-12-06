@@ -1,7 +1,7 @@
 """The one reader of move facts on `/mcp`: the calls they state, and the one a
 `run_steps` macro or `chart` sends.
 
-dfo-apis states over a frame (`common.move_facts.MoveFacts`) the `rank` and `growth`
+dfo-apis states over a frame (`common.apis.move_facts.MoveFacts`) the `rank` and `growth`
 calls the engine checked, each with every argument but its frame and the refusal code
 that exact call gives, and the refusal code of each `aggregate` sum: `sum_all` for
 `group_by=["time_period"]` and a role's `MoveRole.sum_over` for
@@ -50,8 +50,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from common.echoed_text import truncate_value
-from common.move_facts import UNREAD_CODE, MoveFacts
+from common.apis.move_facts import UNREAD_CODE, MoveFacts
+from common.mcp.echoed_text import truncate_value
 from pydantic import JsonValue
 
 from harness.public_mcp.roles import ROLE_WORDS

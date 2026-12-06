@@ -20,9 +20,10 @@ from typing import Any
 import pytest
 import rfc8785
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import CallDeadline
-from common.derived_replay import ANALYSIS_PATH
-from common.materialisation import FrameRef, get_store
+from common.apis.derived_replay import ANALYSIS_PATH
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import get_store
+from common.service.call_limit import CallDeadline
 from compiler.parent_surface import ParentSurface
 from compiler.surface import ToolCallResult
 from data_mcp import client_holder, frame_materialisation
@@ -33,6 +34,7 @@ from harness.public_mcp.ops import vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import Settings
+from testkit.env import clean_env
 
 from .replay_support import (
     FIRST,
@@ -53,10 +55,7 @@ _LATEST = {"anchor": "latest", "offset": 0, "rule": "half1"}
 _POPULATIONS = [{"spec_id": SPEC, "bindings": {}}]
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture(autouse=True)

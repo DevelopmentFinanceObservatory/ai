@@ -9,13 +9,10 @@ from typing import Any
 
 import pyarrow as pa
 import pytest
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameNotNamed,
-    FrameRef,
-    MintRecord,
-    verdict_of,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_lookup import FrameNotNamed
+from common.materialisation.records.record_verdict import verdict_of
 from dfo_frame_grammar import Frame
 from harness import frame_rows
 from harness.chart_binding import FrameColumns, every_series_selects

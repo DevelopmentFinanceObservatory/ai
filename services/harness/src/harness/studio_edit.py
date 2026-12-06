@@ -43,9 +43,10 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, get_args
 
-from common.materialisation import lookups_for_call
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.refusal import internal_error_message
+from common.materialisation.records.record_verdict import lookups_for_call
+from common.mcp.refusal import internal_error_message
+from common.reading.lists import joined
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError, transient
 from mcp import MCPError
 from pydantic import BaseModel
@@ -74,7 +75,6 @@ from harness.card_unit import (
     drawn_year,
     encoded,
     facets_held,
-    joined_words,
     kept_card,
     kept_window,
     place_labels,
@@ -1065,7 +1065,7 @@ def _named(label: str) -> str:
 def _renamed_places(title: str, move: ChangeMove) -> str | None:
     """`title` naming the places the role now shows where it named the ones it
     showed (`move.old`, `move.new`): their words as a reader lists them
-    (`joined_words`) replaced whole; else, for a change swapping places one
+    (`joined`) replaced whole; else, for a change swapping places one
     for one, each place it left named once in the title replaced by the one
     that took its place. `None` when neither holds, when the title already
     names a place the change brings, or when a place the card left is still
@@ -1079,10 +1079,10 @@ def _renamed_places(title: str, move: ChangeMove) -> str | None:
         # "Aid to Kenya compared with Uganda" would read "Uganda compared
         # with Uganda".
         return None
-    joined = joined_words(old)
+    listed = joined(old, oxford=False)
     renamed: str | None = None
-    if re.search(_named(joined), title):
-        renamed = re.sub(_named(joined), lambda _: joined_words(new), title, count=1)
+    if re.search(_named(listed), title):
+        renamed = re.sub(_named(listed), lambda _: joined(new, oxford=False), title, count=1)
     elif (
         len(old) == len(new)
         and len(left) == len(arrived)
@@ -1135,12 +1135,12 @@ def _fitting(labels: list[str], room: int) -> str | None:
     """`labels` as a reader lists them in at most `room` characters: every one
     where they fit, else the first ones and "and N others". `None` when not
     even one fits."""
-    whole = joined_words(labels)
+    whole = joined(labels, oxford=False)
     if len(whole) <= room:
         return whole
     for kept in range(len(labels) - 1, 0, -1):
         rest = len(labels) - kept
-        words = joined_words([*labels[:kept], f"{rest} other" + ("s" if rest > 1 else "")])
+        words = joined([*labels[:kept], f"{rest} other" + ("s" if rest > 1 else "")], oxford=False)
         if len(words) <= room:
             return words
     return None
@@ -1162,7 +1162,8 @@ def _places_words(
     named = {role: [labels[ref] for ref in refs] for role, refs in shown.items()}
     words: str | None
     whole_flow = (
-        f"{joined_words(named.get('origin', []))} to {joined_words(named.get('destination', []))}"
+        f"{joined(named.get('origin', []), oxford=False)} to "
+        f"{joined(named.get('destination', []), oxford=False)}"
     )
     if set(named) == {"origin", "destination"} and len(whole_flow) <= room:
         words = whole_flow
@@ -2962,9 +2963,7 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
             )
         case "one_span":
             named = [_SPAN_TYPES[one] for one in fix.get("types") or []]
-            shown = (
-                f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
-            )
+            shown = joined(named, conjunction="or")
             return f"This {kind}'s data covers one span, so change the card type to {shown}."
     return None
 

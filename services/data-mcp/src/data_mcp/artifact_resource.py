@@ -45,12 +45,12 @@ from collections.abc import Mapping
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
-from common.refusal import (
+from common.mcp.refusal import (
     internal_error_message,
     log_unexpected_error,
     render_validation_errors_without_input,
 )
-from common.telemetry import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from fastmcp.exceptions import ResourceError
 from pydantic import ValidationError
 

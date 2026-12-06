@@ -16,7 +16,7 @@ from typing import Any, override
 
 import mcp.types as mt
 import pytest
-from common.supplied_call import supplied_call_meta
+from common.service.supplied_call import supplied_call_meta
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult

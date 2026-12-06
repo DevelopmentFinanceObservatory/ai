@@ -37,22 +37,19 @@ import httpx2
 import jsonschema
 import pytest
 import resvg_py
-from common import refusal as refusal_module
-from common.apis_auth import AuthProvider, IdTokenProvider
-from common.caller import CALLER_HEADER, supplied_caller
-from common.declaration import declared_schema
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    aclose_record_lookup,
-    install_record_lookup,
-    record_lookup,
-    set_store,
-)
+from common.apis.auth import AuthProvider, IdTokenProvider
 from common.materialisation import content_version as content_version_module
-from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
-from common.supplied_call import supplying_call
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_lookup
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp import refusal as refusal_module
+from common.mcp.declaration import declared_schema
+from common.mcp.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
+from common.service.caller import CALLER_HEADER, supplied_caller
+from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -108,8 +105,8 @@ from presentation_mcp.tool_schema import (
     describe_frame_schema,
     write_component_schema,
 )
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .stub_assembler import StubAssembler, load_release, resolved_revision
 
 RELEASE = load_release()
@@ -2741,7 +2738,7 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 async def test_a_write_reads_its_caller_from_the_in_process_mark(
     monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only the harness's in-process call (`common.supplied_call`) writes as first
+    """Only the harness's in-process call (`common.service.supplied_call`) writes as first
     party, so only Studio's cards go out under the publish principal. A request
     over HTTP is external whatever its ASGI scope carries."""
     seen: list[Caller] = []

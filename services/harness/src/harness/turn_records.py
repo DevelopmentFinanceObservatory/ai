@@ -27,13 +27,14 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from datetime import datetime
 from typing import Any, Literal, NamedTuple, cast
 
-from common.held_back import HeldBack
-from common.held_note import (
+from common.apis.held_back import HeldBack
+from common.reading.held_note import (
     NO_PROJECTIONS_NOTE,
     held_fact_line,
     held_period_facts,
     held_period_notes,
 )
+from common.reading.lists import joined
 from compiler.evidence import read_unit_currency, read_unit_dcid
 from compiler.sources import PROVIDER_ACCOUNT, block_concept_label, stat_var_count, warning_code
 from data_mcp.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
@@ -765,7 +766,7 @@ class SearchReading(StrictModel):
     refuses. It is stored and not rendered, as is `observed_at`. `held_back`
     is each run of partial or projected years the part's read reached
     (`resolved.coverage.held_back`), rendered as the data line a get_data
-    digest gives it (`common.held_note.held_fact_line`), such as
+    digest gives it (`common.reading.held_note.held_fact_line`), such as
     "held: 2026-2030 projected (World Bank IDS), left out".
     """
 
@@ -1446,19 +1447,12 @@ def _lacks(reading: SearchReading, block: Mapping[str, Any]) -> str:
         dict.fromkeys(word for role in reading.asked_roles for word in _FLOW_PARTIES.get(role, ()))
     )
     no_parties = bool(parties) and _measures_money(block) and not sides & FLOW_ROLE_COLUMNS.keys()
-    detail = f"no {_either(parties)} detail"
+    detail = f"no {joined(parties, conjunction='or')} detail"
     if worldwide and no_parties:
         return f", {_WORLDWIDE} and {detail}"
     if worldwide:
         return f", {_WORLDWIDE}"
     return f", with {detail}" if no_parties else ""
-
-
-def _either(words: Sequence[str]) -> str:
-    """`words` as alternatives: "donor or recipient", "donor, recipient, creditor, or debtor"."""
-    if len(words) <= 2:
-        return " or ".join(words)
-    return f"{', '.join(words[:-1])}, or {words[-1]}"
 
 
 def _worldwide(block: Mapping[str, Any]) -> bool:
@@ -1639,8 +1633,8 @@ TURN_CARD_SPECS = "specs"
 def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool) -> str | None:
     """The sentences saying the turn's cards drew, or stopped short of,
     partial or projected years: each run a card reaches (`_said_runs`) said
-    once across the cards, in the words `common.held_note` gives it, the
-    runs a card drew first (`common.held_note.held_period_notes`). A run is
+    once across the cards, in the words `common.reading.held_note` gives it, the
+    runs a card drew first (`common.reading.held_note.held_period_notes`). A run is
     worded from its own first year, so a card drawing part of a projected
     run names the latest reported year before it, and a drawn run ends where
     the card's window ends. Where the turn's own words asked about
@@ -1677,7 +1671,7 @@ def projection_chip(
     spec_ids of the first card leaving the run out, `TURN_CARD_SPECS`, whose
     block `block_of` finds and names), or sending the label where none does.
     The first such run gives it, its years merged across the cards as the
-    closing line merges them (`common.held_note.held_period_facts`); `None`
+    closing line merges them (`common.reading.held_note.held_period_facts`); `None`
     when there is none.
 
     Args:

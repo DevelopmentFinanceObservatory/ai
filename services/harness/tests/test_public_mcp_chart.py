@@ -29,33 +29,33 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
-from common.call_limit import CallDeadline, use_call_deadline
-from common.caller import MCP_SURFACE
-from common.echoed_text import MAX_LABEL_CHARS
-from common.materialisation import (
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_verdict
+from common.materialisation.records.mint_record import (
     DEFAULT_MINT_OPTIONS,
-    FrameGone,
-    FrameIntegrityError,
-    FrameNotNamed,
-    FrameRef,
-    FrameRevoked,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
     MintRecord,
-    StoreUnread,
-    holder,
-    lookups_for_call,
     read_mint_record,
-    record_verdict,
+)
+from common.materialisation.records.record_lookup import (
+    FrameGone,
+    FrameNotNamed,
+    FrameRevoked,
     reset_record_lookup,
     set_record_lookup,
-    set_store,
-    verdict_of,
 )
-from common.next_moves import MOVES_META_KEY
-from common.refusal import RetryMode
-from common.refusal_result import refusal_result
-from common.row_budget import RowBudget
+from common.materialisation.records.record_verdict import lookups_for_call, verdict_of
+from common.materialisation.store import FrameIntegrityError
+from common.materialisation.stores import holder
+from common.materialisation.stores.holder import StoreUnread, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.mcp.echoed_text import MAX_LABEL_CHARS
+from common.mcp.refusal import RetryMode
+from common.mcp.refusal_result import refusal_result
+from common.moves.rules import MOVES_META_KEY
+from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.caller import MCP_SURFACE
+from common.service.row_budget import RowBudget
 from data_mcp import client_holder
 from data_mcp.deadline import current_call_budget
 from data_mcp.definition_store import DefinitionStoreUnavailable, StoredDefinition

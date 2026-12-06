@@ -62,12 +62,13 @@ from typing import TYPE_CHECKING, Any
 
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread
-from common.materialisation import FrameRef
 from common.materialisation.frame_name import KIND_COLUMNS, WITHOUT_PARTY_TOTALS
-from common.materialisation.rendering import DEFAULT_MINT_OPTIONS
-from common.place_type import IDENTITY_KEY_AXES
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
+from common.reading.lists import joined
+from common.reading.periods import period_year
 from data_mcp.frame_materialisation import complete_rendering
-from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, PLACE_ROLE
+from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PLACE_ROLE
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from harness import model_facing_limits
@@ -187,7 +188,7 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
     derived frame `frame` (`harness.derived_frames.derived_recipe`), records:
     `None` unless its tree is one `aggregate` node with `aggregation` `sum`
     whose one input is the root node of its one root (`{"frame", "root"}` in
-    `common.recipe`), its `group_by` keeps the period, it names no parameter
+    `common.apis.recipe`), its `group_by` keeps the period, it names no parameter
     `aggregate` does not take, it pins no unit but by ref (a change binds the
     pinned unit on its refetch, `root_facets`), it has no rolling anchor, and
     its root was minted with no scope member a `get_data` scope does not
@@ -1315,8 +1316,7 @@ def kept_card(
 def _year(value: Any) -> int | None:
     """The calendar year `value`, a fact summary's period, names: its first
     four digits when it opens on them, else `None`."""
-    text = str(value) if isinstance(value, int | str) else ""
-    return int(text[:4]) if len(text) >= 4 and text[:4].isdigit() else None
+    return period_year(str(value)) if isinstance(value, int | str) else None
 
 
 def years_held(block: Mapping[str, Any]) -> tuple[int, int, list[int]] | None:
@@ -2029,20 +2029,13 @@ def _places_move(
         replace(card, labels=kept, shown={**drawn_places(card, block), change.role: picked}),
         change,
         scope,
-        joined_words(list(new)),
+        joined(new, oxford=False),
         offer,
         dict(block),
         old=tuple(o.label for o in places.chosen),
         new=new,
         listed=listed,
     )
-
-
-def joined_words(words: list[str]) -> str:
-    """`words` as a reader lists them: "A", "A and B", "A, B and C"."""
-    if len(words) <= 2:
-        return " and ".join(words)
-    return f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def stored_block(

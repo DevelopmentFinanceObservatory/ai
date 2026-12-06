@@ -46,7 +46,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
-from common.telemetry import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from google.genai import types
 from harness.gemini_agent import (
     NO_REQUEST_LIMIT,

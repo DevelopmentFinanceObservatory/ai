@@ -17,12 +17,10 @@ from analysis_mcp import verbs
 from analysis_mcp.digest import _paired_label, render_summary_digest
 from analysis_mcp.op_spec import compare_on, tool_arguments
 from analysis_mcp.summary import LIST_CAP, Bounded, PairedFacts, VerbSummary
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    set_store,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 from digest_corpus import CEILING
 from engine_summaries import bodies as engine_bodies

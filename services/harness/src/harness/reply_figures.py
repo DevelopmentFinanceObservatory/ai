@@ -15,7 +15,7 @@ A breakdown cell (`stat_var_<axis>`) may hold a code's dcid, and a place or part
 role cell (`financingRecipient`) a place's or a party's. `labelled` names a table's
 series by the texts of its cells, a dcid cell as its label with the dcid after it,
 and a name matches a series or a coordinate by that text, by the label alone or by
-the cell value (`common.breakdown_labels`).
+the cell value (`common.reading.breakdown_labels`).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import pyarrow as pa
-from common.breakdown_labels import NO_LABELS, Cell, CellLabels
+from common.reading.breakdown_labels import NO_LABELS, Cell, CellLabels
 from dfo_frame_grammar import array_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,

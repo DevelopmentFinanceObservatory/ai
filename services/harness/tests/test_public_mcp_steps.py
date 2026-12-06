@@ -15,9 +15,9 @@ from typing import Any
 import pytest
 from analysis_mcp.digest import result_warnings_block
 from analysis_mcp.fixtures import seed_fixture_store
-from common.call_limit import CallDeadline, use_call_deadline
-from common.materialisation import get_store as get_frame_store
-from common.refusal import REFUSAL_META_KEY, RetryMode
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
+from common.service.call_limit import CallDeadline, use_call_deadline
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
@@ -43,6 +43,7 @@ from harness.public_parent import AdmissionCost, PublicLimits, public_tool
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
+from testkit.clock import until
 
 from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
 
@@ -123,13 +124,6 @@ class _Held:
             )
 
         return handle
-
-
-async def _until(condition: Callable[[], bool]) -> None:
-    """Yield to the loop until `condition` holds."""
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0)
 
 
 def _step(step: str, frame: Any) -> dict[str, Any]:
@@ -434,12 +428,12 @@ async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue)
             executor=_NoExecutor(),
         )
     )
-    await _until(lambda: held.started == ["a", "b"])
+    await until(lambda: held.started == ["a", "b"], tick=0)
     held.release["a"].set()
     # `c` was waiting for a slot before `a` ended, so it takes the slot `a` frees.
-    await _until(lambda: held.started == ["a", "b", "c"])
+    await until(lambda: held.started == ["a", "b", "c"], tick=0)
     held.release["b"].set()
-    await _until(lambda: held.started == ["a", "b", "c", "d"])
+    await until(lambda: held.started == ["a", "b", "c", "d"], tick=0)
     held.release["c"].set()
     held.release["d"].set()
     result = await running
@@ -1129,7 +1123,7 @@ async def test_a_cancelled_plan_starts_no_step_after_it_ends(
 
     if ended_by == "client-disconnect":
         request = asyncio.create_task(running)
-        await _until(lambda: held.started == ["a"])
+        await until(lambda: held.started == ["a"], tick=0)
         request.cancel()
         with pytest.raises(asyncio.CancelledError):
             await request

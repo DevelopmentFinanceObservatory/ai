@@ -1,4 +1,4 @@
-"""The budget that sizes a `get_data` call's deadline (`common.call_limit.CallDeadline`) for
+"""The budget that sizes a `get_data` call's deadline (`common.service.call_limit.CallDeadline`) for
 the entry point it came through."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields
 
-from common.call_limit import (
+from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
     CallDeadline,
@@ -27,7 +27,7 @@ DEADLINE_RETRY_AFTER_S = 5.0
 
 def within_current_call(own: CallDeadline) -> CallDeadline:
     """`own`, or the deadline of the call running now
-    (`common.call_limit.current_call_deadline`) when that one ends first, so a tool
+    (`common.service.call_limit.current_call_deadline`) when that one ends first, so a tool
     with its own budget still ends before the server that called it gives up."""
     outer = current_call_deadline()
     if outer is None or own.remaining() <= outer.remaining():
@@ -36,7 +36,7 @@ def within_current_call(own: CallDeadline) -> CallDeadline:
 
 
 # An outside `get_data` call's own deadline ends `EXTERNAL_CALL_MARGIN_S` before the
-# combined server's `EXTERNAL_CALL_LIMIT_S` (`common.call_limit`), so its refusal at that
+# combined server's `EXTERNAL_CALL_LIMIT_S` (`common.service.call_limit`), so its refusal at that
 # deadline (`operation_still_processing`, `mint_unanswered`) reaches the caller first.
 
 
@@ -149,7 +149,7 @@ def current_call_budget() -> CallBudget:
 @contextmanager
 def use_call_budget(budget: CallBudget) -> Generator[None]:
     """Run `get_data` calls made inside the block under `budget`, and start the call's
-    deadline when `budget` states one (`common.call_limit.current_call_deadline`).
+    deadline when `budget` states one (`common.service.call_limit.current_call_deadline`).
 
     The entry point a call came through sets it: the combined server wraps each
     tool call in `use_call_budget(EXTERNAL_CALL_BUDGET)`. A test that drives a

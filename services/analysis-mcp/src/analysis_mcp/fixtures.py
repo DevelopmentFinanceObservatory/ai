@@ -21,7 +21,7 @@ frame-grammar's `status` column actually populates.
 
 Every fixture shares one `stat_var` vocabulary (development-finance content:
 ODA disbursements, GNI, sized in the tens of rows) and is registered under a
-`common.materialisation.MaterialisationTrace` by `_fixture_trace`, standing
+`common.materialisation.trace.MaterialisationTrace` by `_fixture_trace`, standing
 in for the trace a real `get_data` materialisation would carry.
 
 Policy language downstream should say "skips absent grid cells," not "skips
@@ -37,11 +37,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from common.materialisation import FrameRef, MaterialisationTrace
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.trace import MaterialisationTrace
 from dfo_frame_grammar import Frame
 
 if TYPE_CHECKING:
-    from common.materialisation import MaterialisationStore
+    from common.materialisation.store import MaterialisationStore
 
 _UNIT_USD = "dcid:USDollar"
 _UNIT_PERCENT = "dcid:Percent"

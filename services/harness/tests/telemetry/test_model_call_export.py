@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from common.telemetry import flush_telemetry, init_telemetry
+from common.telemetry.tracing import flush_telemetry, init_telemetry
 from google.genai import types
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from sqlalchemy.ext.asyncio import AsyncEngine

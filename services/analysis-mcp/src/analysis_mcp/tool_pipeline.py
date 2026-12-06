@@ -7,14 +7,14 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 (`runner_tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
 cells, and place and party cells of the frame's role columns, read as their labels
-(`common.breakdown_labels`), read from the graph nodes of the cells the digest names
+(`common.reading.breakdown_labels`), read from the graph nodes of the cells the digest names
 (`digest.digest_cells`). A digest with no cell labelled is rendered once.
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
-request can get past (`common.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
+request can get past (`common.mcp.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
 the read) is sent once more when a send as long as the first, and the work after it, still
 ends before the call's deadline, which the combined server starts for an outside client
-(`common.call_limit.current_call_deadline`). A second such refusal, or one with too little
+(`common.service.call_limit.current_call_deadline`). A second such refusal, or one with too little
 time left, answers the call as the runner wrote it (`_sent_again_once`). A frame the runner
 no longer holds (`ToolRefusal.lost_frames`) is rebuilt and the call sent again: a `spec_`
 frame as the Spec root that fetches it at its newest version in its recorded rendering
@@ -43,17 +43,18 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.breakdown_labels import (
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_verdict import lookups_for_call
+from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.mcp.refusal import REPOST_RECOVERS_CODES
+from common.moves.rules import moves_meta
+from common.reading.breakdown_labels import (
     LABELS_READ_DEADLINE_S,
     NO_LABELS,
     entity_role_columns,
     label_cells,
 )
-from common.call_limit import current_call_deadline
-from common.materialisation import FrameRef, lookups_for_call
-from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import moves_meta
-from common.refusal import REPOST_RECOVERS_CODES
+from common.service.call_limit import current_call_deadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
@@ -127,13 +128,13 @@ def _transient(refusal: ToolRefusal) -> bool:
 
 # What a call does once the runner answers it: store the mint records of the Spec frames
 # it read (`runner_tree.record_spec_reads`) and read the labels of its cells
-# (`common.breakdown_labels.label_cells`), each under its own bound. Both run inside the
+# (`common.reading.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
 _AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
 
 
 def _now() -> float:
-    """The time on the clock of the call's deadline (`common.call_limit`), or on the
+    """The time on the clock of the call's deadline (`common.service.call_limit`), or on the
     monotonic clock for a call with none."""
     deadline = current_call_deadline()
     return deadline.clock() if deadline is not None else time.monotonic()
@@ -141,7 +142,7 @@ def _now() -> float:
 
 def _seconds_left(reserve_s: float = 0.0) -> float | None:
     """The seconds the call's deadline leaves once `reserve_s` is kept back, or `None`
-    for a call with no deadline (`common.call_limit.current_call_deadline`)."""
+    for a call with no deadline (`common.service.call_limit.current_call_deadline`)."""
     deadline = current_call_deadline()
     return None if deadline is None else deadline.remaining() - reserve_s
 
@@ -182,7 +183,7 @@ def _label_deadline_at() -> float:
 
 def _time_for(seconds: float) -> bool:
     """Whether `seconds` of work still ends before the call's deadline, which a call from
-    an outside client has (`common.call_limit.current_call_deadline`). A call with no
+    an outside client has (`common.service.call_limit.current_call_deadline`). A call with no
     deadline has time for any."""
     deadline = current_call_deadline()
     return deadline is None or deadline.remaining() >= seconds
@@ -192,7 +193,7 @@ async def _sent_again_once[T](
     send: Callable[[], Awaitable[T | ToolRefusal]], *, reserve_s: float
 ) -> T | ToolRefusal:
     """What `send` answers, sent once more at once when it refuses with a code the same
-    request can get past (`common.refusal.REPOST_RECOVERS_CODES`) and a send as long as
+    request can get past (`common.mcp.refusal.REPOST_RECOVERS_CODES`) and a send as long as
     the first, followed by `reserve_s` of the work after it, still ends before the
     call's deadline (`_time_for`). The second send runs until `reserve_s` before that
     deadline; one that runs longer, a second refusal, or too little time left answers
@@ -277,7 +278,7 @@ async def run_on_runner(
     heading: str | None = None,
 ) -> ToolResult:
     """`_run_on_runner`, reading each frame's record lookup once for the call
-    (`common.materialisation.lookups_for_call`), so a rebuild or a call sent again
+    (`common.materialisation.records.record_verdict.lookups_for_call`), so a rebuild or a call sent again
     reads the verdict the first send read."""
     with lookups_for_call():
         return await _run_on_runner(
@@ -448,7 +449,7 @@ async def _run_on_runner(
 
 def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the frame `answer` describes
-    (`common.next_moves.moves_meta`), which `run_steps` renders as a returned step's
+    (`common.moves.rules.moves_meta`), which `run_steps` renders as a returned step's
     `Next:` line, with `digest`, the digest Jev reads, or `None`.
 
     The moves are advice on a call that already succeeded, so a fault while reading the

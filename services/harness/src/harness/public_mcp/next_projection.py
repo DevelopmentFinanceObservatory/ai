@@ -1,7 +1,7 @@
 """The `Next:` line on `/mcp`: a frame's moves offered as `run_steps` operations.
 
-A child's result carries the moves its frame admits under `common.next_moves.MOVES_META_KEY`,
-keyed by analysis verb (`common.next_moves.valid_moves`). `offered_moves` offers each, over
+A child's result carries the moves its frame admits under `common.moves.rules.MOVES_META_KEY`,
+keyed by analysis verb (`common.moves.rules.valid_moves`). `offered_moves` offers each, over
 the frame's move facts, as the operation that runs it: `rank`, `growth` and `aggregate` as their macros,
 `top_n`, `change_over` and `total_by`, where the macro sends the call, otherwise under
 their own verb; `write_component` as `chart`; and `compare`, `share_of` and `filter`
@@ -52,8 +52,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
-from common.move_facts import MoveFacts
-from common.next_moves import FrameMoves, Move
+from common.apis.move_facts import MoveFacts
+from common.moves.rules import FrameMoves, Move
 
 from harness.next_line import Offer, Projecting, offered_line
 from harness.public_mcp.catalogue import CHART, Catalogue, TopN

@@ -33,7 +33,7 @@ A summary past the rule's byte ceiling states its header alone, with
 `exclusion_counts` in place of `exclusions`; `VerbSummary.result` is then `None`, and
 the digest states the header and points to the frame.
 
-`move_facts` keeps the move facts the `Next:` line reads (`common.move_facts`): the
+`move_facts` keeps the move facts the `Next:` line reads (`common.apis.move_facts`): the
 calls the engine checked over the result and the facts that name the other verbs.
 dfo-apis states them optionally. They only feed that line, so facts in a shape outside
 the contract read as absent (`LineOnly`).
@@ -50,8 +50,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
-from common.materialisation import FrameRef
-from common.move_facts import LineOnly, MoveFacts
+from common.apis.move_facts import LineOnly, MoveFacts
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.artifact import (
     Exclusion,
     ExclusionReason,

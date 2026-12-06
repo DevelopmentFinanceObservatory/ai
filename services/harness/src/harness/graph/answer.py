@@ -22,9 +22,11 @@ from collections.abc import (
 from functools import partial
 from typing import Any, NamedTuple
 
-from common.held_note import held_lines, period_year
-from common.materialisation import FrameRef
-from common.period_note import period_note
+from common.materialisation.frame_ref import FrameRef
+from common.reading.held_note import held_lines
+from common.reading.lists import joined
+from common.reading.period_note import period_note
+from common.reading.periods import period_year
 from compiler.arguments import step_verbs
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER
@@ -617,7 +619,7 @@ def _period_notes(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The period note (`common.period_note.period_note`) of each retrieval
+    """The period note (`common.reading.period_note.period_note`) of each retrieval
     under an answer frame (`_answer_manifests`), each stated once."""
     sentences: list[str] = []
     for manifest in _answer_manifests(tool_surface, outcome, plan=plan, terminals=terminals):
@@ -636,7 +638,7 @@ def _held_lines(
 ) -> list[str]:
     """One data line per partial or projected run of years the retrievals
     under an answer frame (`_answer_manifests`) hold or left out, each run
-    once across them (`common.held_note.held_lines`), so a run one retrieval
+    once across them (`common.reading.held_note.held_lines`), so a run one retrieval
     drew and another left out is said as drawn. The reply's closing line
     states the run as a sentence (`harness.turn_records.held_back_line`), so
     the model reads a line it cannot lift whole. With no recorded
@@ -1043,7 +1045,7 @@ def _short_series_sentences(
 def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:
     """The partly reported years a recorded `get_data` `manifest` serves, by
     StatVar: the year each `partial` entry of its `incomplete_after` marks
-    from (`common.held_note.period_year`), over its `stat_vars`, or over every StatVar
+    from (`common.reading.periods.period_year`), over its `stat_vars`, or over every StatVar
     where it lists none. `dcid:` prefixes are ignored on both sides."""
     entries = [
         (frozenset(_bare(one) for one in entry.get("stat_vars") or ()), year)
@@ -1219,9 +1221,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     parts = list(named)
     for (many, once), count in Counter(one.counted for one in rest.values()).most_common():
         parts.append(f"1 {counted} {once}" if count == 1 else f"{count} {counted} {many}")
-    if len(parts) < 3:
-        return f"{' and '.join(parts)}."
-    return f"{', '.join(parts[:-1])}, and {parts[-1]}."
+    return f"{joined(parts)}."
 
 
 def _dropped_key_sentences(

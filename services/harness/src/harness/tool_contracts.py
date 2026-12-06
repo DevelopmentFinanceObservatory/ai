@@ -16,8 +16,8 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from common.held_note import held_fact_line, reached_runs
-from common.skills import ordered_skill_ids
+from common.mcp.skills import ordered_skill_ids
+from common.reading.held_note import held_fact_line, reached_runs
 from compiler.sources import (
     DESCRIBED_SHAPE_KIND,
     bound_refs,
@@ -475,7 +475,7 @@ def graph_envelope(
 
     `skills`, on every branch, reads the whole envelope: the skills the
     envelope's `skills` map attaches to any part's specs, as
-    `{"id", "description"}` pairs in `common.skills.ordered_skill_ids`
+    `{"id", "description"}` pairs in `common.mcp.skills.ordered_skill_ids`
     order, every one of them. The orchestrator's `search` result shows the
     first five and counts the rest, and each stored reading keeps the ids.
     A resolve that names none gives an empty list.
@@ -602,13 +602,13 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     `entity_groups_unreadable` is true, and that resubmit refuses. `held_back`
     is each run of partial or projected years the read's window reaches,
     served or left out, a served run ending where the window does
-    (`resolved.coverage.held_back`, `common.held_note.reached_runs`), as JSON,
+    (`resolved.coverage.held_back`, `common.reading.held_note.reached_runs`), as JSON,
     and is left out when there are none. These are keys
     `harness.turn_records.SearchReading.from_part` reads, and the
     orchestrator's search result shows the model none of them. The block's
     per-year counts (`resolved.headline.recent_years`) are left out, since a
     frame's own manifest states what its year holds
-    (`common.period_note.period_note`).
+    (`common.reading.period_note.period_note`).
     """
     spec = dict(spec)
     resolved = spec.get("resolved") or {}
@@ -722,9 +722,9 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
 
 
 def _held_lines(spec: Mapping[str, Any]) -> list[str]:
-    """One data line (`common.held_note.held_fact_line`) per partial or
+    """One data line (`common.reading.held_note.held_fact_line`) per partial or
     projected run the block's coverage states that its window reaches
-    (`common.held_note.reached_runs`), served or left out. These are the lines
+    (`common.reading.held_note.reached_runs`), served or left out. These are the lines
     data-mcp's Search digest shows, without the line naming the `include` that
     serves a run left out, since Studio's `fetch` sets `include` from the
     user's words (`harness.orchestrator_tools._licensed_window`)."""

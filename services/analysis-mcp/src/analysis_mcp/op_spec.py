@@ -19,7 +19,7 @@ parameter vocabulary shared across verbs today -- `filter`'s row-value
 predicates, closed to `OrderedThresholdPredicate`, `CategoryMatchPredicate` and
 `PlaceLevelPredicate`.
 
-`frame_ref` is `common.materialisation.FrameRef`: one pair type,
+`frame_ref` is `common.materialisation.frame_ref.FrameRef`: one pair type,
 `{spec_id, content_version}`, naming either a Datasets snapshot or a prior
 toolkit result -- see that model's own docstring for the two families it
 accepts. A tool declares each frame argument as `FrameRefArgument`, whose
@@ -50,7 +50,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from dfo_analysis_engine.place_type import PlaceLevel
 from dfo_analysis_engine.rolling import (

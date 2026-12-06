@@ -13,11 +13,12 @@ The workflow is read against the shapes `planner.legacy_steps` freezes.
 
 from __future__ import annotations
 
+from common.canonical import canonical_digest
 from pydantic import JsonValue
 
-# The frozen walk and hash of `planner.legacy_steps`, shared so a request run's
+# The frozen walk of `planner.legacy_steps`, shared so a request run's
 # digest reads a stored workflow as a plan's revision reads it.
-from planner.legacy_steps import _sha256, _walked
+from planner.legacy_steps import _walked
 
 
 def legacy_graph_digest(workflow: JsonValue) -> str:
@@ -29,4 +30,6 @@ def legacy_graph_digest(workflow: JsonValue) -> str:
         UnreadablePlanError: If `workflow` holds a value canonical JSON cannot
             encode or nests too deeply.
     """
-    return _sha256(_walked(workflow, "Workflow", "workflow", 0, drop_unset=True, canonical=True))
+    return canonical_digest(
+        _walked(workflow, "Workflow", "workflow", 0, drop_unset=True, canonical=True)
+    )

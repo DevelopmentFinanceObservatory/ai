@@ -38,8 +38,8 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.materialisation import FrameRef
-from common.refusal import REFUSAL_META_KEY
+from common.materialisation.frame_ref import FrameRef
+from common.mcp.refusal import REFUSAL_META_KEY
 from data_mcp import sources_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_digest

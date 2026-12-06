@@ -1,5 +1,5 @@
 """Tool-facing refusal grammar, following `data_mcp.tool_errors`'s shape: a
-`StrEnum` code, the shared `common.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
+`StrEnum` code, the shared `common.mcp.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
 with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
@@ -225,11 +225,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Self
 
-from common.echoed_text import truncate_value
-from common.live_apis import SNAPSHOT_REVOKED
-from common.materialisation import FrameRef
-from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
-from common.refusal_result import refusal_result
+from common.apis.client import SNAPSHOT_REVOKED
+from common.materialisation.frame_ref import FrameRef
+from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.mcp.refusal_result import refusal_result
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
@@ -993,7 +993,7 @@ class ToolRefusal:
         """A runner refusal under a code this module does not define, or a call the
         runner could not answer. `retry_after_s` is `None` when a retry is not
         expected to succeed. `service_failure` is true when the runner itself failed,
-        and `fix.kind` then says so (`common.refusal.SERVICE_FAILURE`)."""
+        and `fix.kind` then says so (`common.mcp.refusal.SERVICE_FAILURE`)."""
         retry = (
             f"Retry after {retry_after_s:.1f}s."
             if retry_after_s is not None
@@ -1019,7 +1019,7 @@ class ToolRefusal:
         """The registration-site catch-all's own refusal (see `server.py`'s
         module docstring), for an exception no verb's own typed handling
         anticipated. The exception's text stays in the log
-        (`common.refusal.log_unexpected_error`): it can hold a bucket path or
+        (`common.mcp.refusal.log_unexpected_error`): it can hold a bucket path or
         a service account, and it gives a retry nothing to act on, which is
         why this code is `do_not_retry`.
         """
@@ -1037,13 +1037,13 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     -- the mechanism for a partial success: what resolved, followed by why
     the rest didn't. `structured_content` is unaffected either way.
 
-    `content` is `common.refusal.refusal_text`: `refusal.message`, then a blank
+    `content` is `common.mcp.refusal.refusal_text`: `refusal.message`, then a blank
     line, then `code`, `retry_mode`, `fix` and `retry_after_s` when set as one
     line of compact JSON, so a client that renders only `content` still sees
     them. `structured_content` carries `retry_after_s` under the same rule.
 
     `structured_content` also carries `upstream_code` when set, and `meta` is
-    `common.refusal.refusal_meta` of `code` and `upstream_code`.
+    `common.mcp.refusal.refusal_meta` of `code` and `upstream_code`.
     """
     return refusal_result(
         code=str(refusal.code),

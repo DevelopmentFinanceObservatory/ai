@@ -10,7 +10,7 @@ when a card is drawn, and nothing is stored.
 Search's options door lists the places of the type the role binds that hold
 data in the years the card reads (`POST /api/search/options`,
 `for: {role, scope: "peers"}`, read through
-`common.live_apis.LiveApisClient.read_entity_options`, which asks for each
+`common.apis.client.LiveApisClient.read_entity_options`, which asks for each
 place's coverage when the identity's `requested_window` is a range; under
 `all` or `latest` every listed place holds data in it). It reads no model and
 answers from the posted identity. On a local Search over the dev catalogue a
@@ -49,8 +49,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from common.apis_auth import apis_auth_provider
-from common.live_apis import RESPONSE_INVALID, LiveApisClient, LiveApisError
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient
+from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,7 @@ class RolePlaces:
 
 class ApisPlaceOptions:
     """The `PlaceOptionsReader` of dfo-apis at `base_url` (`DFO_APIS_URL`),
-    with the Cloud Run ID token `common.apis_auth.apis_auth_provider` mints.
+    with the Cloud Run ID token `common.apis.auth.apis_auth_provider` mints.
     Build it once for the process and close it at shutdown (`aclose`).
 
     Each answer is kept for `PLACE_OPTIONS_TTL_S` by the identity's canonical

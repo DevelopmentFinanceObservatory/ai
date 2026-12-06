@@ -24,10 +24,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.call_limit import CallDeadline
-from common.live_apis import LiveApisClient
-from common.materialisation import FrameRef, reset_record_lookup, set_record_lookup
-from common.materialisation import get_store as get_frame_store
+from common.apis.client import LiveApisClient
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.service.call_limit import CallDeadline
 from compiler.compile import compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest
@@ -107,6 +108,7 @@ from planner.records import (
 )
 from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
+from testkit.env import clean_env
 from translator.mechanical import build_translation
 
 from .canonical_versions import serve_canonical_frames, version_of
@@ -128,10 +130,7 @@ IDENTITY: dict[str, Any] = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATABASE_URL", "PORT"):
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(("DATABASE_URL", "PORT"))
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 """The provider scope the user's words state, read by Search, for `propose_plan`'s admission.
 
-Search's reader (`POST /api/search/stated-scope`, `common.live_apis.LiveApisClient.read_stated_scopes`)
+Search's reader (`POST /api/search/stated-scope`, `common.apis.client.LiveApisClient.read_stated_scopes`)
 reads a text's scope words with no model and no graph: the provider option it states, at
 most one, whether it asks for a total, and every provider option it names.
 `read_stated_scope` reads the turn's words (`harness.conversation.current_user_message`) once
@@ -52,8 +52,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
-from common.apis_auth import apis_auth_provider
-from common.live_apis import LiveApisClient, LiveApisError, StatedScopeReading
+from common.apis.auth import apis_auth_provider
+from common.apis.client import LiveApisClient
+from common.apis.errors import LiveApisError
+from common.apis.models import StatedScopeReading
 from harness.conversation import current_user_message
 from harness.scope_choices import PROVIDER_AXIS
 
@@ -253,7 +255,7 @@ _READ_ATTEMPTS = 2
 
 def apis_stated_scope_reader(*, base_url: str) -> ApisStatedScopeReader:
     """The reader of dfo-apis at `base_url` (`DFO_APIS_URL`), with the Cloud Run ID
-    token `common.apis_auth.apis_auth_provider` mints."""
+    token `common.apis.auth.apis_auth_provider` mints."""
     return ApisStatedScopeReader(
         LiveApisClient(
             base_url=base_url,

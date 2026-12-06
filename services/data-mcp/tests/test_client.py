@@ -9,16 +9,16 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Itera
 
 import httpx2
 import pytest
-from common.apis_auth import TOKEN_HEADER, ApisAuthError, AuthProvider
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.apis.auth import TOKEN_HEADER, ApisAuthError, AuthProvider
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
     MCP_CLIENT_HEADER,
     SURFACE_HEADER,
     USER_AGENT_HEADER,
 )
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from data_mcp.client import (
     _PROBE_TIMEOUT_S,
     DATASETS_PREFIX,
@@ -35,6 +35,7 @@ from fastmcp.server.http import set_http_request
 from mcp.types import TextContent
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.requests import Request
+from testkit.clock import FakeClock
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]
@@ -917,17 +918,9 @@ async def test_surface_unavailable_carries_the_calls_attempts_and_elapsed_time()
     assert exc_info.value.elapsed_s > 0.0
 
 
-class _FakeClock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 async def test_deadline_shorter_than_the_attempt_timeout_cuts_the_read_timeout() -> None:
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
-    deadline = CallDeadline.after(2.0, clock=_FakeClock())
+    deadline = CallDeadline.after(2.0, clock=FakeClock())
 
     async with _client(handler) as client:
         await client.request(
@@ -941,7 +934,7 @@ async def test_deadline_shorter_than_the_attempt_timeout_cuts_the_read_timeout()
 
 async def test_deadline_shortens_a_non_retryable_mint_below_its_own_timeout() -> None:
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
-    deadline = CallDeadline.after(30.0, clock=_FakeClock())
+    deadline = CallDeadline.after(30.0, clock=FakeClock())
 
     async with _client(handler) as client:
         await client.request(
@@ -958,7 +951,7 @@ async def test_deadline_shortens_a_non_retryable_mint_below_its_own_timeout() ->
 
 async def test_deadline_stops_retries_the_retry_budget_would_allow() -> None:
     """Each attempt spends a second on the fake clock, so a 2.5s deadline admits three."""
-    clock = _FakeClock()
+    clock = FakeClock()
     calls = 0
 
     def handler(_request: httpx2.Request) -> httpx2.Response:
@@ -987,7 +980,7 @@ async def test_deadline_stops_retries_the_retry_budget_would_allow() -> None:
 
 async def test_a_passed_deadline_raises_a_transport_error_without_calling_upstream() -> None:
     requests, handler = _counting_handler(httpx2.Response(200, json={"ok": True}))
-    clock = _FakeClock()
+    clock = FakeClock()
     deadline = CallDeadline.after(1.0, clock=clock)
     clock.now += 2.0
 
@@ -1028,7 +1021,7 @@ async def test_an_attempt_that_outlives_the_deadline_raises_a_transport_error() 
 
 
 async def test_probe_is_skipped_once_the_deadline_has_passed() -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     probed: list[str] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -1060,7 +1053,7 @@ async def test_probe_timeout_is_clipped_to_the_deadline() -> None:
             return httpx2.Response(404, content=b"{}")
         return httpx2.Response(404, content=_problem_body(code="not_found", retryable=False))
 
-    deadline = CallDeadline.after(2.0, clock=_FakeClock())
+    deadline = CallDeadline.after(2.0, clock=FakeClock())
 
     async with _client(handler) as client:
         with pytest.raises(UpstreamSurfaceUnavailable):

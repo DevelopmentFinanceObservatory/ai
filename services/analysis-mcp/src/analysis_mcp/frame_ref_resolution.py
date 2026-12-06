@@ -3,7 +3,7 @@ derived-ness marker a stored verb result carries.
 
 `derive_frame_content_version` hashes a frame's canonical bytes into its
 frame-grammar `cv_`, and is registered as the store's deriver
-(`common.materialisation.register_content_version_deriver`).
+(`common.materialisation.content_version.register_content_version_deriver`).
 
 `read_derived_marker` reads `applied_policy.detail["derived"]`, the marker a
 producer verb wrote onto its output's trace when analysis-mcp's verbs computed in
@@ -16,13 +16,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from common.materialisation import register_content_version_deriver
+from common.materialisation.content_version import register_content_version_deriver
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 
 from analysis_mcp.trace import Trace
 
 if TYPE_CHECKING:
-    from common.materialisation import StoredFrameTrace
+    from common.materialisation.trace import StoredFrameTrace
     from dfo_frame_grammar import Frame
 
 
@@ -31,7 +31,7 @@ def derive_frame_content_version(*, frame: Frame) -> str:
     bytes alone, so one frame has one token whatever lineage produced it.
 
     The store calls it to verify a frame it reads
-    (`common.materialisation.register_content_version_deriver`). Stored verb
+    (`common.materialisation.content_version.register_content_version_deriver`). Stored verb
     results carry it as `Trace.frame_content_version`.
 
     A `frame_ref` pair names either an original materialisation (a

@@ -14,14 +14,14 @@ A call carries four things in its context and arguments that an MCP request
 carries in its headers and body:
 
 - The caller and turn. Each call runs on a task whose context names the caller
-  and turn `caller` returns (`common.caller.set_supplied_caller`,
-  `common.caller.set_supplied_turn`), where an MCP client names them in the
+  and turn `caller` returns (`common.service.caller.set_supplied_caller`,
+  `common.service.caller.set_supplied_turn`), where an MCP client names them in the
   `x-dfo-caller` and `x-dfo-turn` headers. Shared work names no caller, so its
-  call runs in `common.caller.shared_work_context` for its surface, beside its
+  call runs in `common.service.caller.shared_work_context` for its surface, beside its
   turn.
-- The request `_meta` and progress token: `common.supplied_call`.
+- The request `_meta` and progress token: `common.service.supplied_call`.
 - The turn's Langfuse session, user and tags: sent as the supplied `_meta`
-  (`common.telemetry.turn_call_meta`). The task also copies the caller's
+  (`common.telemetry.tracing.turn_call_meta`). The task also copies the caller's
   OpenTelemetry context, so the child's spans nest in the turn's trace.
 - The deadline. Each call is bounded by its tool's deadline (`CallDeadlines`),
   and a call past it, or one its caller cancels, is cancelled in the child. A
@@ -46,9 +46,9 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Protocol
 
-from common.caller import set_supplied_caller, set_supplied_turn, shared_work_context
-from common.supplied_call import ProgressSink
-from common.telemetry import turn_call_meta
+from common.service.caller import set_supplied_caller, set_supplied_turn, shared_work_context
+from common.service.supplied_call import ProgressSink
+from common.telemetry.tracing import turn_call_meta
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.versions import dedupe_with_versions
@@ -508,7 +508,7 @@ async def call_child(
 def _call_context(caller: CallerTurn) -> contextvars.Context:
     """A copy of the current context that names `caller` to the child servers: its
     caller and turn, or for shared work, which names no caller, its surface
-    (`common.caller.shared_work_context`) and turn."""
+    (`common.service.caller.shared_work_context`) and turn."""
     if caller.caller is None and caller.surface is not None:
         context = shared_work_context(surface=caller.surface)
     else:

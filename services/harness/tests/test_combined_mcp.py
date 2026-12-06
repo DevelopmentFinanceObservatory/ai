@@ -44,25 +44,23 @@ from analysis_mcp.fixtures import seed_fixture_store
 from analysis_mcp.runner_client import RunnerClient, runner_holder
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
-from common import auth as mcp_auth
-from common import next_moves, telemetry
-from common import refusal as refusal_module
-from common.breakdown_labels import CellLabels
-from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.caller import supplied_caller
-from common.logging import JSON_FIELDS, configure_logging
-from common.materialisation import FrameRef, MintRecord
-from common.materialisation import get_store as get_frame_store
-from common.move_facts import MoveFacts
-from common.next_moves import (
-    MOVES_META_KEY,
-    FrameFacts,
-    FrameMoves,
-    JevSettings,
-    jev_settings,
-)
-from common.refusal import internal_error_message, refusal_meta
-from common.uri_redaction import UriRedactingExporter
+from common.apis.move_facts import MoveFacts
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp import refusal as refusal_module
+from common.mcp.refusal import internal_error_message, refusal_meta
+from common.moves import jev as jev_
+from common.moves import rules as next_moves
+from common.moves.jev import JevSettings, jev_settings
+from common.moves.rules import MOVES_META_KEY, FrameFacts, FrameMoves
+from common.reading.breakdown_labels import CellLabels
+from common.service import auth as mcp_auth
+from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.service.caller import supplied_caller
+from common.service.logging import JSON_FIELDS, configure_logging
+from common.telemetry import tracing as telemetry
+from common.telemetry.uri_redaction import UriRedactingExporter
 from data_mcp import (
     artifact_resource,
     client_holder,
@@ -154,6 +152,8 @@ from pydantic import ValidationError as PydanticValidationError
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
+from testkit.clock import until
+from testkit.env import clean_env
 
 from .chart_limits import admit
 from .resolved_revision import resolved_revision
@@ -198,17 +198,15 @@ def _reach(
     return where if isinstance(where, FastMCP) else mounted_mcp_transport(app, where, token=TOKEN)
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in (
+_clean_env = clean_env(
+    (
         "DATABASE_URL",
         "SESSION_STORE_INSTANCE_CONNECTION_NAME",
         "SESSION_STORE_DATABASE",
         "SESSION_STORE_RUNTIME_DB_USER",
         "PORT",
-    ):
-        monkeypatch.delenv(var, raising=False)
+    )
+)
 
 
 # The least release document presentation-mcp's lifespan admits and assembles
@@ -2284,7 +2282,7 @@ def _stopped_envelope(tool: str, limit_s: float = LIMIT_S) -> dict[str, Any]:
 
 def test_the_combined_server_stops_calls_at_the_external_call_limit_by_default() -> None:
     """`get_data`'s own deadline is sized to end inside this limit
-    (`common.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
+    (`common.service.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     [limit] = [m for m in combined.middleware if isinstance(m, public_parent._CallLimit)]
 
@@ -2443,13 +2441,13 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
                 )
 
             holding = get_data(0)
-            await _until(lambda: paths == ["/api/datasets"])
+            await until(lambda: paths == ["/api/datasets"])
             asking = [get_data(0 if same_request else index) for index in range(1, 16)]
 
             def waiting_calls() -> int:
                 return len(empty_mint_ledger._queue) + empty_mint_ledger._joining
 
-            await _until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
+            await until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
             waiting = waiting_calls()
             refused = [task.result() for task in asking if task.done()]
             searched = await client.call_tool(
@@ -2627,12 +2625,6 @@ async def test_an_address_caller_reaches_dfo_apis_with_its_surface_and_user_agen
         assert request.headers.get("x-dfo-mcp-client") == mcp_client
 
 
-async def _until(condition: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.01)
-
-
 async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_one_ends(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
@@ -2657,13 +2649,13 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
     ):
         first = asyncio.create_task(client.call_tool("hold", {"key": "first"}))
         second = asyncio.create_task(client.call_tool("hold", {"key": "second"}))
-        await _until(lambda: len(started) == 2)
+        await until(lambda: len(started) == 2)
         refused = await client.call_tool("hold", {"key": "third"}, raise_on_error=False)
         started_when_refused = sorted(started)
         releases["first"].set()
         await first
         third = asyncio.create_task(client.call_tool("hold", {"key": "third"}))
-        await _until(lambda: "third" in started)
+        await until(lambda: "third" in started)
         releases["second"].set()
         releases["third"].set()
         answers = [(await task).content[0].text for task in (second, third)]
@@ -2823,11 +2815,11 @@ async def test_a_client_that_disconnects_mid_call_frees_its_in_flight_slot(
     async with running_lifespan(app):
         async with Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client:
             call = asyncio.create_task(client.call_tool("hold", {}))
-            await _until(lambda: _PROBE_STARTED == ["hold"])
+            await until(lambda: _PROBE_STARTED == ["hold"])
             call.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await call
-        await _until(lambda: in_flight.count == 0)
+        await until(lambda: in_flight.count == 0)
         async with Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client:
             admitted = await client.call_tool("quick", {}, raise_on_error=False)
 
@@ -2845,7 +2837,7 @@ async def test_a_resource_read_over_the_in_flight_cap_fails_at_once(
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         held = asyncio.create_task(client.call_tool("hold", {}, raise_on_error=False))
-        await _until(lambda: _PROBE_STARTED == ["hold"])
+        await until(lambda: _PROBE_STARTED == ["hold"])
         started = time.monotonic()
         with pytest.raises(MCPError) as refused:
             await client.read_resource(_ARTIFACT_URI)
@@ -4432,7 +4424,7 @@ async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
             ) as client,
         ):
             held = asyncio.create_task(client.call_tool("hold", {}, raise_on_error=False))
-            await _until(lambda: _PROBE_STARTED == ["hold"])
+            await until(lambda: _PROBE_STARTED == ["hold"])
             with pytest.raises(MCPError) as refused:
                 await _extension_request(client, "skills/list")
             held.cancel()
@@ -4660,7 +4652,7 @@ def _next_facts(
     ordinal: bool = False,
 ) -> FrameFacts:
     """A frame whose move facts state `calls`, each one that runs, as the engine states
-    them (`common.move_facts`)."""
+    them (`common.apis.move_facts`)."""
     return FrameFacts(
         frame_ref=frame_ref,
         rows=rows,
@@ -4916,8 +4908,8 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     async def shared() -> httpx2.AsyncClient:
         return jev_client
 
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(jev_, "_shared_client", shared)
+    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(get_data_tool, "_fetch_cell_labels", labels)
     monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
     result = await _get_data_served(

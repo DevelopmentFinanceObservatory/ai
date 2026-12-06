@@ -77,8 +77,9 @@ from typing import Literal, NamedTuple, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from common.breakdown_labels import Cell
-from common.price_basis import price_basis_reading
+from common.reading.breakdown_labels import Cell
+from common.reading.lists import joined
+from common.reading.price_basis import price_basis_reading
 from data_mcp.dcid import bare_dcid, is_dcid
 from data_mcp.manifest import Manifest
 from data_mcp.series_statistics import continuing_method, series_index
@@ -881,8 +882,7 @@ def _no_population_reason(
 
 def _quoted(across: Sequence[str]) -> str:
     """The `across` words for a sentence: "'donor'" or "'donor' and 'recipient'"."""
-    quoted = [repr(word) for word in across]
-    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + f" and {quoted[-1]}"
+    return joined([repr(word) for word in across], oxford=False)
 
 
 def _axis_party(column: str) -> Party | None:
@@ -2531,7 +2531,7 @@ def unlabelled_series_cells(findings: Iterable[EvidenceIssue], *, limit: int) ->
     A ref is looked up only if the nodes route accepts it once its `dcid:`
     marker is stripped. A breakdown cell (`stat_var_crsPurpose`) holds the
     code's dcid (dfo-apis `datasets_api.decode`), and its role says which
-    axis's code it names (`common.breakdown_labels.code_label`).
+    axis's code it names (`common.reading.breakdown_labels.code_label`).
 
     An answer names the largest series that fall short
     (`harness.graph.answer`), so a lookup bounded this way still labels the

@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from harness.conversation import current_history
 from harness.generative import GeminiEdit
 from harness.graph.orchestrate import _carried_opening, carried_record

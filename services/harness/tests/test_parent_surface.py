@@ -21,17 +21,21 @@ import mcp.types as mt
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.fixtures import seed_fixture_store
-from common.caller import (
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.mcp.refusal import REFUSAL_META_KEY
+from common.service.caller import (
     conversation_caller,
     current_caller,
     current_mcp_client,
     current_shared_surface,
     current_turn,
 )
-from common.materialisation import get_store as get_frame_store
-from common.mcp_telemetry import OBSERVATION_INPUT, OBSERVATION_OUTPUT, LangfuseToolIoMiddleware
-from common.refusal import REFUSAL_META_KEY
-from common.supplied_call import HARNESS_MCP_CLIENT
+from common.service.supplied_call import HARNESS_MCP_CLIENT
+from common.telemetry.mcp_middleware import (
+    OBSERVATION_INPUT,
+    OBSERVATION_OUTPUT,
+    LangfuseToolIoMiddleware,
+)
 from compiler.capabilities import call_timeouts
 from compiler.parent_surface import CallDeadlines, CallerTurn, ParentSurface
 from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError, transient
@@ -49,6 +53,7 @@ from mcp.types import INTERNAL_ERROR
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind
+from testkit.clock import until
 
 _TOKEN = "test-token"
 _TURN = "tr_" + "3" * 16
@@ -186,7 +191,7 @@ async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
         await surface.call_tool(op="get_data", arguments={})
     assert raised.value.retryable
     assert loop.time() - began < 5.0
-    await _until(lambda: bool(ended))
+    await until(lambda: bool(ended), timeout=1.0)
     released.set()
     await asyncio.sleep(0.05)
 
@@ -708,17 +713,10 @@ def test_the_call_deadlines_are_keyed_by_op() -> None:
 
 
 async def test_a_public_executor_makes_no_harness_call() -> None:
-    """`raw_call` marks its call as the harness's own (`common.supplied_call`), so an
+    """`raw_call` marks its call as the harness's own (`common.service.supplied_call`), so an
     executor built for outside callers refuses it before any child runs."""
     with pytest.raises(ValueError):
         await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})
-
-
-async def _until(condition: Callable[[], bool]) -> None:
-    """Wait, a tick at a time for at most a second, until `condition` holds."""
-    async with asyncio.timeout(1.0):
-        while not condition():
-            await asyncio.sleep(0.01)
 
 
 async def test_an_in_process_call_records_its_io_on_its_own_span(

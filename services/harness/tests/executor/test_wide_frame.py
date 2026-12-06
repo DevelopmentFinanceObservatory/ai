@@ -21,13 +21,15 @@ from typing import Any
 
 import pytest
 from analysis_mcp import server as analysis_server
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, MaterialisationTrace
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
 from compiler.compile import CompileResult, compile_plan
 from compiler.parent_surface import ParentSurface
 from compiler.sources import member_digest, pinned_stat_var
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.frame_materialisation import (
-    DEFAULT_MINT_OPTIONS,
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
     observed_shape,

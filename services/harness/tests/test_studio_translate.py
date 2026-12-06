@@ -25,7 +25,7 @@ import asyncpg
 import httpx2
 import pytest
 from aiohttp.client_reqrep import ConnectionKey
-from common.held_note import NO_PROJECTIONS_NOTE
+from common.reading.held_note import NO_PROJECTIONS_NOTE
 from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,

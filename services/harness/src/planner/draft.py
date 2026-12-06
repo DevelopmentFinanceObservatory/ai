@@ -31,7 +31,6 @@ requirements, or `InexpressibleError` naming what the draft vocabulary cannot sa
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import logging
 import math
 import re
@@ -40,10 +39,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, cast
 
-import rfc8785
+from common.canonical import canonical_digest
+from common.reading.lists import joined
 from compiler.evidence import named_members
 from compiler.sources import readable_source
-from harness.card_unit import joined_words
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.scope_choices import PROVIDER_AXIS, part_scope
@@ -1302,10 +1301,10 @@ def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Pr
             step.id,
             "who",
             "party_not_in_reading",
-            f"{step.spec} names {joined_words(own) if own else 'no party'}, not "
-            f"{joined_words(names)}; a read of a reading takes its parties from it: read it "
-            f"without {joined_words(list(stated))}, and add a read naming "
-            f"{joined_words(names)}, or decline the asks that need them",
+            f"{step.spec} names {joined(own, oxford=False) if own else 'no party'}, not "
+            f"{joined(names, oxford=False)}; a read of a reading takes its parties from it: read it "
+            f"without {joined(list(stated), oxford=False)}, and add a read naming "
+            f"{joined(names, oxford=False)}, or decline the asks that need them",
             fix=fix,
         )
     say = f"a read of a reading states no {', '.join(stated)}; the reading fixes them"
@@ -2129,7 +2128,7 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
     elif sectors:
         remedy = (
             f"a sector is no party a filter keeps: leave {step.id} out, and total "
-            f"{joined_words([read.id for read in by_sector])} by sector before the steps "
+            f"{joined([read.id for read in by_sector], oxford=False)} by sector before the steps "
             "that read it, every sector kept"
         )
     else:
@@ -2141,8 +2140,8 @@ def _members_unnamed(state: _Lowering, step: Step, names: Sequence[str]) -> None
             step.id,
             "keep",
             "unnamed_member",
-            f"{step.id} keeps {joined_words(unknown)}, which no read under {step.of} names "
-            f"(they name {joined_words(named) if named else 'no party'}); {remedy}",
+            f"{step.id} keeps {joined(unknown, oxford=False)}, which no read under {step.of} names "
+            f"(they name {joined(named, oxford=False) if named else 'no party'}); {remedy}",
             fix=fix,
         )
     )
@@ -2242,7 +2241,7 @@ def program_key(plan: Plan) -> str:
         "declined": [d.model_dump(mode="json") for d in written.declined],
         "dropped_asks": list(written.dropped_asks),
     }
-    return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
+    return canonical_digest(content)
 
 
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:

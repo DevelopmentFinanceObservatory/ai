@@ -18,9 +18,9 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis_auth import TOKEN_HEADER
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.apis.auth import TOKEN_HEADER
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
     SURFACE_HEADER,
@@ -49,8 +49,8 @@ from data_mcp.series_statistics import (
 from fastmcp.exceptions import ResourceError
 from fastmcp.server.http import set_http_request
 from starlette.requests import Request
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import ID_TOKEN, _client, _settings, id_token_auth
 
 _SPEC_ID = "spec_" + "1" * 32

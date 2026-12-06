@@ -46,7 +46,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
-import rfc8785
 from analysis_mcp.runner_client import DerivedUnread
 from attribution import (
     ANSWER_NOT_HELD,
@@ -68,6 +67,7 @@ from attribution import (
     observed_fault,
     stop_key,
 )
+from common.canonical import canonical_digest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
@@ -343,7 +343,7 @@ def workflow_revision(workflow: Workflow) -> str:
     """The SHA-256 of `workflow`'s canonical JSON (RFC 8785): equal for two plans
     that compile to the same steps over the same sources, whatever their question
     or decisions say."""
-    return hashlib.sha256(rfc8785.dumps(workflow.model_dump(mode="json"))).hexdigest()
+    return canonical_digest(workflow.model_dump(mode="json"))
 
 
 def dataset_label(source: SelectedSource) -> str:

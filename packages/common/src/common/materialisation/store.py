@@ -16,19 +16,19 @@ frame this pair names," with no ownership check gating the read.
 
 `open` returns a `HeldFrame`: the pair found, with its row count when the store
 recorded one, before any of its bytes are read. A caller claims rows from the
-process's frame row budget (`common.row_budget`) before it calls `HeldFrame.read`,
+process's frame row budget (`common.service.row_budget`) before it calls `HeldFrame.read`,
 the recorded count or, without one, its own row ceiling, and passes the claim as
 `read`'s `max_rows`, so the download, the checks and the decode all run under a
 claim no decode exceeds. `get` is `open` followed by `read` up to the store's own
 row ceiling, for a caller that claims nothing. `get_trace` returns a held pair's
 trace and decodes none of its rows, for a caller walking a frame's lineage.
 
-A root frame's mint record (`common.materialisation.mint_record`) is a second kind
+A root frame's mint record (`common.materialisation.records.mint_record`) is a second kind
 of object under the same pair, written by `put_mint_record` and read by
 `get_mint_record`. It is held apart from the frame: a record can be written for a
 frame the store already holds, and it outlives an in-memory frame's eviction.
 
-An anchor record (`common.materialisation.anchor_record`) is a third kind of
+An anchor record (`common.materialisation.records.anchor_record`) is a third kind of
 object, one resolution of a recipe's latest period, keyed by its own
 `anchor_key` and no frame's pair. `put_anchor_record` writes it and
 `get_anchor_record` reads it.
@@ -44,9 +44,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
-from common.materialisation.anchor_record import AnchorRecord
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.mint_record import MintRecord
+from common.materialisation.records.anchor_record import AnchorRecord
+from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.trace import StoredFrameTrace
 
 if TYPE_CHECKING:
@@ -151,7 +151,7 @@ class MaterialisationStore(Protocol):
         trace exactly as first written -- never overwritten, and retention
         runs from that first write, not from this call. `writer` records only
         the identity of the first `put` to land for `ref` (the MCP caller,
-        `common.caller.current_writer`, or any stable string); a later
+        `common.service.caller.current_writer`, or any stable string); a later
         `put` under the same `ref`, from any other writer, does not change
         what's recorded. Nothing in this codebase reads it back today --
         it's kept on the signature for a later retrieval-route entitlement

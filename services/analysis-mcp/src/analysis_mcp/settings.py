@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import SecretStr, field_validator
 
 
@@ -15,7 +15,7 @@ class Settings(FrameServiceSettings):
     for development-finance fixture data. Set `SEED_FIXTURE_FRAMES=true` for
     local development or an eval run against a live analysis-mcp instance.
 
-    `max_frame_rows` (`common.FrameServiceSettings`, shared with data-mcp and
+    `max_frame_rows` (`common.service.settings.FrameServiceSettings`, shared with data-mcp and
     presentation-mcp) is unused in analysis-mcp, since dfo-apis' analysis runner
     computes every verb.
 
@@ -44,7 +44,7 @@ class Settings(FrameServiceSettings):
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
-    (`common.caller.vouched_caller_headers`). dfo-apis counts an `ip:` or `user:` caller. A
+    (`common.service.caller.vouched_caller_headers`). dfo-apis counts an `ip:` or `user:` caller. A
     `conversation:` caller is logged as Studio and counted against this service's
     address. Unset or blank, no caller is sent.
     """
@@ -57,9 +57,6 @@ class Settings(FrameServiceSettings):
     derived_read_timeout_s: float = 15.0
     dfo_caller_principal: SecretStr | None = None
 
-    @field_validator("dfo_caller_principal", mode="before")
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )

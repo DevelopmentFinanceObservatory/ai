@@ -2,7 +2,7 @@
 local stand-in for the Langfuse server, so a test can assert on the spans that
 reach the wire.
 
-`isolated_telemetry` starts a test from an unconfigured `common.telemetry`
+`isolated_telemetry` starts a test from an unconfigured `common.telemetry.tracing`
 with no telemetry env vars, no global tracer provider and no tracer left bound
 by the `mcp` SDK's module-level tracers, and puts back what it found:
 OpenTelemetry allows one global provider per process and other suites in the
@@ -33,8 +33,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
-from common import telemetry
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
+from common.telemetry import tracing as telemetry
 from harness.studio_store import StudioStore
 from langfuse._client.resource_manager import LangfuseResourceManager
 from opentelemetry import trace

@@ -9,20 +9,18 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.caller import (
+from common.apis.client import LiveApisClient
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import set_record_lookup
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
     SURFACE_HEADER,
     conversation_caller,
     supplied_caller,
-)
-from common.live_apis import LiveApisClient
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    set_record_lookup,
-    set_store,
 )
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
@@ -31,8 +29,8 @@ from data_mcp.server import mcp
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from mcp.types import ResourceLink
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import _client, _problem_body, _settings, text_of
 
 Handler = Callable[[httpx2.Request], httpx2.Response]

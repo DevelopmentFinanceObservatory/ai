@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from common.apis_auth import IdTokenProvider
+from common.apis.auth import IdTokenProvider
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
 
@@ -44,7 +44,7 @@ async def test_client_holder_rebuilds_after_close(monkeypatch: pytest.MonkeyPatc
     first = client_holder.get_client()
     await client_holder.aclose_client()
 
-    assert client_holder._holder._client is None
+    assert not client_holder._holder.is_set()
     assert first._client.is_closed is True
 
     second = client_holder.get_client()

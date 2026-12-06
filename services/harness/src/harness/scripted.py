@@ -17,8 +17,8 @@ from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequen
 from dataclasses import dataclass
 from typing import Any
 
-from common.materialisation import FrameRef
-from common.mcp_telemetry import WRITE_TOKEN_KEY
+from common.materialisation.frame_ref import FrameRef
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from compiler.surface import (
     ProgressCallback,
     ProgressReport,
@@ -238,7 +238,7 @@ class ScriptedExecutor:
                 ),
                 "summary": "created",
                 # The grant a later Edit Card patch revises this card with
-                # (`common.mcp_telemetry.WRITE_TOKEN_KEY`).
+                # (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`).
                 WRITE_TOKEN_KEY: "cmw_scripted0002",
             }
         raise ValueError(f"no scripted answer for {tool!r}")

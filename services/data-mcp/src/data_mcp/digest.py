@@ -22,10 +22,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from common.held_back import held_back_of, served_window
-from common.held_note import held_fact_line, include_hint, reached_runs
-from common.refusal import detail_sentence
-from common.skills import ordered_skill_ids
+from common.apis.held_back import held_back_of, served_window
+from common.mcp.refusal import detail_sentence
+from common.mcp.skills import ordered_skill_ids
+from common.reading.held_note import held_fact_line, include_hint, reached_runs
+from common.reading.lists import joined
 
 from data_mcp.scope import REASON_COPY
 
@@ -434,14 +435,7 @@ def _unapplied_phrase_header(unbound_qualifiers: Sequence[Mapping[str, Any]]) ->
     """
     texts = list(dict.fromkeys(str(q["text"]) for q in unbound_qualifiers if q.get("text")))
     quoted = [f'"{text}"' for text in texts]
-    if not quoted:
-        named = "every phrase of this ask"
-    elif len(quoted) == 1:
-        named = quoted[0]
-    elif len(quoted) == 2:
-        named = f"{quoted[0]} and {quoted[1]}"
-    else:
-        named = f"{', '.join(quoted[:-1])}, and {quoted[-1]}"
+    named = joined(quoted) if quoted else "every phrase of this ask"
     return (
         f"Search found matching data but could not apply {named} to it, so this part has "
         "no answer (reason: qualifier_not_bound)."
@@ -616,8 +610,8 @@ def _spec_block(spec: Mapping[str, Any]) -> str:
 
 def _held_back_lines(coverage: Mapping[str, Any]) -> list[str]:
     """One data line per partial or projected run the part's coverage states
-    that its window reaches (`common.held_note.reached_runs`), served or
-    left out (`common.held_note.held_fact_line`), then the line naming the
+    that its window reaches (`common.reading.held_note.reached_runs`), served or
+    left out (`common.reading.held_note.held_fact_line`), then the line naming the
     window member get_data serves the runs left out under (`include_hint`)."""
     runs = reached_runs(coverage)
     hint = include_hint(runs)
@@ -1033,7 +1027,7 @@ def _coverage_line(coverage: Mapping[str, Any]) -> str:
 def _coverage_exact_line(coverage: Mapping[str, Any], data_word: str) -> str:
     """The observation count and window of an exact coverage, the window ending
     at the newest complete year where runs left out hold its last years
-    (`common.held_back.served_window`)."""
+    (`common.apis.held_back.served_window`)."""
     count = coverage.get("observation_count")
     window = coverage.get("window")
     if isinstance(window, Mapping):
@@ -1125,7 +1119,7 @@ def _unbound_qualifier_lines(unbound_qualifiers: Sequence[Mapping[str, Any]]) ->
 def _skills_section(envelope: Mapping[str, Any]) -> str | None:
     """The skills the envelope attaches to its specs: one line each, up to `_SKILL_CAP`.
 
-    Ordered by `common.skills.ordered_skill_ids`, so the most specific skill
+    Ordered by `common.mcp.skills.ordered_skill_ids`, so the most specific skill
     of the first result leads. A `None` or empty map renders nothing.
     """
     skills = envelope.get("skills") or {}

@@ -5,7 +5,7 @@
 asserts its `frame_name.link_name` against. Each vector lists a manifest's artifacts, the
 options `get_data` minted with, the artifact it reads and the frame pair it names. Here
 `get_data`'s naming (`frame_materialisation._ref_or_refusal`, `frame_ref_for`) must give
-every pair, and so must the check `common.materialisation.named_record` makes of the
+every pair, and so must the check `common.materialisation.records.record_lookup.named_record` makes of the
 answer dfo-apis names the frame by, so a drift on either side fails one repository's
 tests.
 """
@@ -21,19 +21,16 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.live_apis import LiveApisClient, RenderingName
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    frame_verdict,
-    requests_kinds,
-    set_record_lookup,
-    set_store,
-    unread_options,
-)
-from common.materialisation.record_lookup import _record_of
+from common.apis.client import LiveApisClient
+from common.apis.models import RenderingName
+from common.materialisation.frame_name import requests_kinds
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_lookup import _record_of, set_record_lookup
+from common.materialisation.records.record_verdict import frame_verdict
+from common.materialisation.rendering import unread_options
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from data_mcp.frame_materialisation import (
     _named_stamp,
     _ref_or_refusal,

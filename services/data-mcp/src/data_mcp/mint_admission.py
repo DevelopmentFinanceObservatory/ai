@@ -19,7 +19,7 @@ The harness sends it for a card's mints before the user approves the card
 
 A background call answers before its mint ends and leaves the POST open in a
 task that outlives the request, so only the harness may ask for one: a call
-the harness makes in process (`common.supplied_call`), which carries its `_meta`
+the harness makes in process (`common.service.supplied_call`), which carries its `_meta`
 beside the call. Every other call that carries the marker,
 an outside client's included, mints in the foreground, holding its connection
 for the mint as any call does.
@@ -34,9 +34,9 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any, Final, Literal
 
-from common.mcp_telemetry import call_meta
-from common.refusal import refusal_code
-from common.supplied_call import in_process_call
+from common.mcp.refusal import refusal_code
+from common.service.supplied_call import in_process_call
+from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 
 from data_mcp.errors import UpstreamError
@@ -70,9 +70,9 @@ type Admission = Literal["background"] | None
 
 
 def requested_admission() -> Admission:
-    """`"background"` when the current call's `_meta` (`common.mcp_telemetry.
+    """`"background"` when the current call's `_meta` (`common.telemetry.mcp_middleware.
     call_meta`) asks for a background mint and the harness sent it, in process
-    (`common.supplied_call.in_process_call`). `None` for any other value, no
+    (`common.service.supplied_call.in_process_call`). `None` for any other value, no
     value, or a call over HTTP."""
     if not in_process_call():
         return None

@@ -7,7 +7,7 @@ each member's own `$defs`, `$schema`, and `$id` are stripped, the six member
 schemas become the branches of one `anyOf`, and only the `$defs` entries a
 branch actually references by `$ref` are kept alongside it.
 
-`server.py` publishes `declared_schema` (`common.declaration`) of each
+`server.py` publishes `declared_schema` (`common.mcp.declaration`) of each
 assembled schema, so any release document gets the same treatment.
 """
 

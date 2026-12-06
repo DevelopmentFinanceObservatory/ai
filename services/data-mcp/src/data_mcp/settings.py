@@ -6,7 +6,7 @@ import os
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator, model_validator
 
 from data_mcp.deadline import DIRECT_CALL_BUDGET
@@ -68,7 +68,7 @@ class Settings(FrameServiceSettings):
     wraps either store in; the class default matches
     `definition_store.caching.DEFAULT_MAX_ENTRIES`.
 
-    `max_frame_rows` comes from `common.FrameServiceSettings`, shared with
+    `max_frame_rows` comes from `common.service.settings.FrameServiceSettings`, shared with
     analysis-mcp and presentation-mcp: this service bounds a fetched artifact's parse
     with it, from Parquet metadata alone, before any row is materialised, and the
     store read of a pair already held. `artifact_fetch_budget_s` caps the whole post-mint fetch step in
@@ -159,7 +159,7 @@ class Settings(FrameServiceSettings):
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
-    (`common.caller.vouched_caller_headers`). dfo-apis spends an `ip:` or `user:` caller's pin
+    (`common.service.caller.vouched_caller_headers`). dfo-apis spends an `ip:` or `user:` caller's pin
     allowance on `export_data`, and logs each caller's reads. A `conversation:`
     caller is logged as Studio and counted against this service's address. Unset
     or blank, no caller is sent.
@@ -200,12 +200,9 @@ class Settings(FrameServiceSettings):
 
     dfo_caller_principal: SecretStr | None = None
 
-    @field_validator("dfo_caller_principal", mode="before")
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )
 
     @field_validator("dfo_site_origin", mode="before")
     @classmethod

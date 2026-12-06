@@ -1,0 +1,639 @@
+"""One async client for the apis routes live Studio shares use.
+
+Four consumers share it: the harness refresh endpoint and replayer,
+presentation-mcp's rebuild of a lost summed or cut frame, the planner's read of
+the provider scope the user's words state (`read_stated_scopes`), and the harness's
+read of a dataset version's definition its own store misses
+(`read_version_definition`). Each call is one apis
+route and returns a small typed result or raises `LiveApisError`.
+
+Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
+
+- `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own)
+  on the recipe routes: `read_recipe`, `find_replay`.
+- `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
+  `render` and `stream_render_data`.
+
+`read_component`, `read_version_definition`, `list_versions`, `read_rendering_name`,
+`analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need neither.
+A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
+request is made. Neither value appears in an exception message, an attribute or a
+`repr`.
+
+Every call also carries the headers of the `auth` hook, once per call: the Cloud
+Run ID token from `common.apis.auth.apis_auth_provider`, which Cloud Run IAM in
+front of dfo-apis checks. A hook that raises `ApisAuthError` fails the call
+with `LiveApisTransportError` before any request is made, as an unreachable
+dfo-apis does.
+
+Every wire path and body is built in this module, in the `_*_PATH` constants and
+the method that uses each. A refusal is an RFC 9457 problem body; `LiveApisError`
+carries its `code` and `constraint_id`.
+
+A call that ends in a transport failure (`httpx2.TransportError`) raises
+`LiveApisTransportError`, which is retried. One whose body does not decode or whose
+redirects loop raises `LiveApisUnreadableAnswerError`, code `response_invalid`, which is not.
+Both carry no status.
+
+Every call returns the same answer on a repeat (a PUT of the same recipe, a
+refresh behind single-flight, a render that appends no revision), so transport
+failures and `retryable` 5xx, 408, 425 and 429 answers are retried up to `max_attempts`,
+each after a jittered backoff.
+`stream_render_data` sends one attempt, since a body already begun cannot be resent.
+
+`analysis_execution_identity` reads apis' capabilities document and keeps its answer
+for the `max-age` the document's `Cache-Control` names (300 seconds as apis serves it),
+so a new apis deployment's identity is read within that long of its first answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import re
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
+from typing import Any, Self
+
+import httpx2
+
+from common.apis.auth import ApisAuthError, AuthProvider
+from common.apis.errors import (
+    LiveApisError,
+    LiveApisNotConfigured,
+    LiveApisTransportError,
+    LiveApisUnreadableAnswerError,
+)
+from common.apis.models import (
+    ComponentRead,
+    Current,
+    DatasetVersion,
+    FramePair,
+    Moved,
+    Pending,
+    RefreshResult,
+    RenderDataStream,
+    RenderingName,
+    StatedScopeReading,
+)
+from common.apis.parsers import (
+    TRANSIENT_STATUSES,
+    error_from,
+    frame_pair,
+    invalid,
+    json_object,
+    rendering_name,
+    required_frame,
+    segment,
+    stated_scope_reading,
+    text,
+    versions_page,
+)
+from common.http import default_sleep
+
+logger = logging.getLogger(__name__)
+
+# apis' principal header (`principal_header`, default `x-dfo-principal`).
+PRINCIPAL_HEADER = "x-dfo-principal"
+
+_RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
+_REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
+_VERSION_DEFINITION_PATH = "/api/datasets/{spec_id}/{content_version}/definition"
+_VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
+_RENDERING_NAME_PATH = "/api/datasets/{spec_id}/renderings/{frame_version}"
+_REFRESH_PATH = "/api/datasets/frames/refresh"
+_COMPONENT_PATH = "/api/presentation/components/{component_id}"
+_RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
+_RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
+_CAPABILITIES_PATH = "/api/datasets/capabilities"
+_STATED_SCOPE_PATH = "/api/search/stated-scope"
+_SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
+_SEARCH_OPTIONS_PATH = "/api/search/options"
+
+# The capabilities field naming the engine apis' analysis runner computes with.
+_EXECUTION_IDENTITY_FIELD = "analysis_execution_identity"
+_MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
+
+# Codes apis registers that a caller branches on.
+RECIPE_NOT_FOUND = "recipe_not_found"
+SPEC_NOT_FOUND = "spec_not_found"
+RENDERING_NOT_RECORDED = "rendering_not_recorded"
+SNAPSHOT_NOT_FOUND = "snapshot_not_found"
+SNAPSHOT_REVOKED = "snapshot_revoked"
+ARTIFACT_EXPIRED = "artifact_expired"
+
+# The most pages `list_versions` reads for one dataset: 100,000 versions at apis'
+# default page of 100. A walk past it is a server fault, refused as outside the contract.
+VERSIONS_MAX_PAGES = 1_000
+
+type RecipeBody = Mapping[str, Any]
+
+
+class LiveApisClient:
+    """Typed calls to the apis routes live Studio shares use.
+
+    Use as an async context manager, or call `aclose`.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        datasets_principal: str | None = None,
+        live_refresh_principal: str | None = None,
+        auth: AuthProvider | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        connect_timeout_s: float = 5.0,
+        read_timeout_s: float = 50.0,
+        max_attempts: int = 3,
+        backoff_base_s: float = 1.0,
+        sleep: Callable[[float], Awaitable[None]] = default_sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Build a client for the apis service at `base_url` (`DFO_APIS_URL`).
+
+        Args:
+            base_url: Origin of apis.
+            datasets_principal: `DATASETS_FIRST_PARTY_PRINCIPAL`, for the recipe routes.
+            live_refresh_principal: `LIVE_REFRESH_PRINCIPAL`, for refresh and render.
+            auth: Async credential hook, called once per call. Adds nothing by default.
+            transport: An `httpx2` transport, `httpx2.MockTransport` in tests.
+            connect_timeout_s: Connection deadline of each attempt.
+            read_timeout_s: Read deadline of each attempt.
+            max_attempts: Attempts of one call, retries included.
+            backoff_base_s: The first retry waits up to this long, each later one twice as long.
+            sleep: Backoff sleep, replaced in tests.
+            clock: Monotonic seconds, which time the capabilities answer's `max-age`.
+        """
+        self._datasets_principal = datasets_principal
+        self._live_refresh_principal = live_refresh_principal
+        self._auth = auth
+        self._max_attempts = max_attempts
+        self._backoff_base_s = backoff_base_s
+        self._sleep = sleep
+        self._clock = clock
+        # The last capabilities answer's execution identity and when it goes stale.
+        self._execution_identity: dict[str, str] | None = None
+        self._execution_identity_expires = float("-inf")
+        self._capabilities_read = asyncio.Lock()
+        self._client = httpx2.AsyncClient(
+            base_url=base_url,
+            timeout=httpx2.Timeout(connect_timeout_s, read=read_timeout_s),
+            transport=transport,
+        )
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Release the connection pool."""
+        await self._client.aclose()
+
+    @property
+    def is_closed(self) -> bool:
+        """Whether `aclose` has released the connection pool, after which a call raises."""
+        return self._client.is_closed
+
+    # Recipe routes, called with the publish principal.
+
+    async def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeBody | None:
+        """The frame's recipe as stored, or `None` on `recipe_not_found`."""
+        try:
+            response = await self._send(
+                "GET",
+                _RECIPE_PATH.format(
+                    spec_id=segment(spec_id), content_version=segment(content_version)
+                ),
+                headers=self._datasets_headers(),
+            )
+        except LiveApisError as exc:
+            if exc.code == RECIPE_NOT_FOUND:
+                return None
+            raise
+        return json_object(response, "recipe")
+
+    async def find_replay(self, *, replay_key: str) -> FramePair | None:
+        """The frame stored under `replay_key`, or `None` on `recipe_not_found`."""
+        try:
+            response = await self._send(
+                "GET",
+                _REPLAY_PATH.format(replay_key=segment(replay_key)),
+                headers=self._datasets_headers(),
+            )
+        except LiveApisError as exc:
+            if exc.code == RECIPE_NOT_FOUND:
+                return None
+            raise
+        return required_frame(response, json_object(response, "replay answer"), "replay answer")
+
+    # Refresh and render routes, called with the live-refresh principal.
+
+    async def refresh_frame(self, *, spec_id: str, content_version: str) -> RefreshResult:
+        """Whether the dataset frame named is current, and if not, what is.
+
+        Raises:
+            LiveApisError: `frame_not_refreshable` for a derived frame,
+                `rendering_not_recorded` for a collapsed frame with no recorded groupby,
+                `refresh_not_permitted` for a rejected principal, and
+                `snapshot_not_found` or `spec_not_found` for an unknown frame.
+        """
+        response = await self._send(
+            "POST",
+            _REFRESH_PATH,
+            headers=self._live_headers(),
+            json={"spec_id": spec_id, "content_version": content_version},
+        )
+        body = json_object(response, "refresh answer")
+        match body.get("status"):
+            case "current":
+                return Current(required_frame(response, body.get("frame"), "refresh answer"))
+            case "moved":
+                return Moved(required_frame(response, body.get("frame"), "refresh answer"))
+            case "pending":
+                operation_id = text(body.get("operation_id"))
+                retry_after = _number(body.get("retry_after_s"))
+                if operation_id is None or retry_after is None:
+                    raise invalid(response, "refresh answer")
+                return Pending(operation_id=operation_id, retry_after_s=retry_after)
+        raise invalid(response, "refresh answer")
+
+    async def render(self, *, component_id: str, revision: int, frame: FramePair) -> dict[str, Any]:
+        """The component revision drawn on `frame`, as apis answers it.
+
+        Raises:
+            LiveApisError: `render_target_mismatch` when `frame` is not an
+                acceptable target for the revision, `refresh_not_permitted` for a
+                rejected principal.
+        """
+        response = await self._send(
+            "POST",
+            _RENDER_PATH.format(component_id=segment(component_id), revision=revision),
+            headers=self._live_headers(),
+            json={"frame": frame.as_json()},
+        )
+        return json_object(response, "render answer")
+
+    @asynccontextmanager
+    async def stream_render_data(
+        self,
+        *,
+        component_id: str,
+        revision: int,
+        frame: FramePair,
+        format: str | None = None,
+        bundle: bool | None = None,
+    ) -> AsyncGenerator[RenderDataStream]:
+        """The revision's data export drawn on `frame`, as an open byte stream.
+
+        `format` and `bundle` go to apis when set, which validates them.
+
+        Raises:
+            LiveApisError: on a refusal, raised on entering the block.
+            LiveApisTransportError: on a transport failure, including one that cuts
+                the body short.
+        """
+        headers = await self._with_auth(self._live_headers())
+        params: dict[str, str] = frame.as_json()
+        if format is not None:
+            params["format"] = format
+        if bundle is not None:
+            params["bundle"] = "true" if bundle else "false"
+        path = _RENDER_DATA_PATH.format(component_id=segment(component_id), revision=revision)
+        try:
+            async with self._client.stream("GET", path, params=params, headers=headers) as response:
+                if not response.is_success:
+                    await response.aread()
+                    raise error_from(response)
+                length = response.headers.get("content-length", "")
+                yield RenderDataStream(
+                    content_type=response.headers.get("content-type"),
+                    content_disposition=response.headers.get("content-disposition"),
+                    content_length=int(length) if length.isdigit() else None,
+                    chunks=response.aiter_bytes(),
+                )
+        except httpx2.TransportError as exc:
+            raise LiveApisTransportError(detail=type(exc).__name__) from exc
+        except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
+            raise LiveApisUnreadableAnswerError(detail=type(exc).__name__) from exc
+
+    # No credential.
+
+    async def read_version_definition(
+        self, *, spec_id: str, content_version: str
+    ) -> dict[str, Any]:
+        """The definition a stored dataset version was minted under, read from the
+        version's own route (`GET /api/datasets/{spec_id}/{content_version}/definition`),
+        which answers `{schema_version, spec_id, content_version, definition}` and returns
+        the `definition`: `{schema_version, spec_id, identity}`, its `spec_id` the id the
+        version was minted under. The route reads the stored version alone, so the call
+        starts no work on apis and lists no artifact.
+
+        Raises:
+            LiveApisError: apis refused the call, `snapshot_not_found` or `spec_not_found`
+                for a version it does not hold and `snapshot_revoked` for one taken down
+                included, or answered a body outside the contract (`response_invalid`).
+        """
+        path = _VERSION_DEFINITION_PATH.format(
+            spec_id=segment(spec_id), content_version=segment(content_version)
+        )
+        response = await self._send("GET", path)
+        definition = json_object(response, "version definition").get("definition")
+        if not isinstance(definition, dict) or not isinstance(definition.get("identity"), dict):
+            raise invalid(response, "version definition")
+        return definition
+
+    async def list_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
+        """Every stored version of the dataset, newest first, each with its own
+        `enrichment_stamp`, read page by page.
+
+        A dataset id apis registers no dataset under (`spec_not_found` on the
+        first page) has no versions, so it returns `()`.
+
+        Raises:
+            LiveApisError: apis refused or failed a page, `spec_not_found` on a
+                later page included, or answered one outside the contract
+                (`response_invalid`): a page that is not complete and names no new
+                cursor, or a walk that would read past `VERSIONS_MAX_PAGES` pages.
+        """
+        path = _VERSIONS_PATH.format(spec_id=segment(spec_id))
+        try:
+            response = await self._send("GET", path)
+        except LiveApisError as exc:
+            if exc.code == SPEC_NOT_FOUND:
+                return ()
+            raise
+        versions, cursor = versions_page(response)
+        # `followed` holds one cursor per page read but the first.
+        followed: set[str] = set()
+        while cursor is not None:
+            if cursor in followed or len(followed) + 1 >= VERSIONS_MAX_PAGES:
+                raise invalid(response, "versions answer")
+            followed.add(cursor)
+            response = await self._send("GET", path, params={"cursor": cursor})
+            page, cursor = versions_page(response)
+            versions.extend(page)
+        return tuple(versions)
+
+    async def read_rendering_name(
+        self, *, spec_id: str, frame_version: str
+    ) -> RenderingName | None:
+        """The row naming the frame `{spec_id, frame_version}`, or `None` when no mint named
+        it and it is no stored version's own pair (`snapshot_not_found`).
+
+        Raises:
+            LiveApisError: apis refused the call, `snapshot_revoked` for a pair whose
+                dataset version is taken down and `artifact_expired` for a name whose file
+                aged out or was replaced included, or answered a body outside the contract
+                (`response_invalid`).
+        """
+        path = _RENDERING_NAME_PATH.format(
+            spec_id=segment(spec_id), frame_version=segment(frame_version)
+        )
+        try:
+            response = await self._send("GET", path)
+        except LiveApisError as exc:
+            if exc.code == SNAPSHOT_NOT_FOUND:
+                return None
+            raise
+        name = rendering_name(json_object(response, "rendering name"))
+        if name is None:
+            raise invalid(response, "rendering name")
+        return name
+
+    async def read_component(
+        self, *, component_id: str, revision: int | None = None
+    ) -> ComponentRead:
+        """A component revision (the head when `revision` is `None`).
+
+        Raises:
+            LiveApisError: `not_found` for an unknown component or revision.
+        """
+        response = await self._send(
+            "GET",
+            _COMPONENT_PATH.format(component_id=segment(component_id)),
+            params={"revision": revision} if revision is not None else None,
+        )
+        body = json_object(response, "component read")
+        intent = body.get("stored_intent")
+        frame_ref = frame_pair(intent.get("frame_ref")) if isinstance(intent, dict) else None
+        return ComponentRead(frame_ref=frame_ref, body=body)
+
+    async def analysis_execution_identity(self) -> dict[str, str] | None:
+        """The execution identity of the engine apis' analysis runner computes with,
+        as the capabilities document's `analysis_execution_identity` states it: an
+        object of string fields, `ExecutionIdentity`'s.
+
+        `None` when the document has no such object, which an apis deployed before
+        it served one answers, or when the document cannot be read. An answer is
+        kept for the `max-age` of its `Cache-Control`, and concurrent callers share
+        one read; a failed read is not kept.
+        """
+        async with self._capabilities_read:
+            if self._clock() < self._execution_identity_expires:
+                return self._execution_identity
+            try:
+                response = await self._send("GET", _CAPABILITIES_PATH)
+                document = json_object(response, "capabilities document")
+            except LiveApisError:
+                return None
+            identity = document.get(_EXECUTION_IDENTITY_FIELD)
+            if not (
+                isinstance(identity, dict)
+                and identity
+                and all(isinstance(value, str) for value in identity.values())
+            ):
+                identity = None
+            self._execution_identity = identity
+            self._execution_identity_expires = self._clock() + _max_age(response)
+            return identity
+
+    async def read_search_doors(self) -> frozenset[str]:
+        """The names of the doors Search's capabilities document lists as live
+        (`GET /api/search/capabilities`, `doors[]` of `{name, live}`).
+
+        Raises:
+            LiveApisError: apis refused the call, or answered a document whose `doors`
+                is no list of named doors (`response_invalid`).
+        """
+        response = await self._send("GET", _SEARCH_CAPABILITIES_PATH)
+        doors = json_object(response, "search capabilities document").get("doors")
+        if not isinstance(doors, list) or not all(
+            isinstance(door, dict) and isinstance(door.get("name"), str) for door in doors
+        ):
+            raise invalid(response, "search capabilities document")
+        return frozenset(door["name"] for door in doors if door.get("live") is True)
+
+    async def read_stated_scopes(self, *, texts: Sequence[str]) -> tuple[StatedScopeReading, ...]:
+        """The scope each of `texts` states, in order, as Search's reader reads it.
+
+        One call for every text. apis takes at most 64 texts, each at most its
+        `max_query_chars` (apis' capabilities document), and refuses more with
+        `request_invalid`, which the caller keeps its texts under.
+
+        Raises:
+            LiveApisError: apis refused the call, or answered a reading count other
+                than one per text or a reading outside the contract
+                (`response_invalid`).
+        """
+        response = await self._send("POST", _STATED_SCOPE_PATH, json={"texts": list(texts)})
+        readings = json_object(response, "stated scope answer").get("readings")
+        if not isinstance(readings, list) or len(readings) != len(texts):
+            raise invalid(response, "stated scope answer")
+        read = [stated_scope_reading(reading) for reading in readings]
+        if any(reading is None for reading in read):
+            raise invalid(response, "stated scope answer")
+        return tuple(reading for reading in read if reading is not None)
+
+    async def read_entity_options(
+        self, *, identity: Mapping[str, Any], role: str
+    ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """The places of the same kind Search lists for role `role` of
+        `identity` (`POST /api/search/options`, `for: {role, scope: peers}`),
+        each as `(ref, label)`, in the order Search lists them, and whether
+        Search capped the list (`truncated`). Search lists every place with
+        data at any date, so when `identity`'s `requested_window` is a range
+        the call asks for each place's coverage (`include_coverage`), which
+        Search counts over that range, and a place whose coverage says it
+        holds no data there is left out. One listed with no coverage, which
+        Search answers when its coverage read fails, is kept. Under any other
+        window every listed place holds data in it, so the call asks for no
+        coverage. Asking for it adds up to about 1 s to a first read. A listed
+        entry whose value names no ref is left out, and so is one outside the
+        contract (an item or `value` that is no object, or a `ref` that is no
+        object naming a ref with a text label), which is logged, so one bad
+        entry leaves the rest of the list readable.
+
+        Raises:
+            LiveApisError: apis refused the call, or answered a body with no
+                `options.items` list (`response_invalid`).
+        """
+        window = identity.get("requested_window")
+        ranged = isinstance(window, Mapping) and window.get("kind") == "range"
+        response = await self._send(
+            "POST",
+            _SEARCH_OPTIONS_PATH,
+            json={
+                "schema_version": 1,
+                "identity": dict(identity),
+                "for": {"role": role, "scope": "peers"},
+                "include_coverage": ranged,
+            },
+        )
+        options = json_object(response, "options answer").get("options")
+        items = options.get("items") if isinstance(options, dict) else None
+        if not isinstance(items, list):
+            raise invalid(response, "options answer")
+        listed = []
+        for index, item in enumerate(items):
+            value = item.get("value") if isinstance(item, dict) else None
+            if isinstance(value, dict) and value.get("ref") is None:
+                continue
+            coverage = item.get("coverage") if isinstance(item, dict) else None
+            if isinstance(coverage, dict) and coverage.get("has_data") is False:
+                continue
+            ref: object = value.get("ref") if isinstance(value, dict) else None
+            named = ref.get("ref") if isinstance(ref, dict) else None
+            label = ref.get("label") if isinstance(ref, dict) else None
+            if not isinstance(named, str) or not named or not isinstance(label, str | None):
+                logger.warning(
+                    "options answer item %d is outside the contract and is left out: %.200r",
+                    index,
+                    item,
+                )
+                continue
+            listed.append((named, label or named))
+        assert isinstance(options, dict)
+        return tuple(listed), options.get("truncated") is True
+
+    # Wire.
+
+    def _datasets_headers(self) -> dict[str, str]:
+        return _principal_headers(self._datasets_principal, "DATASETS_FIRST_PARTY_PRINCIPAL")
+
+    def _live_headers(self) -> dict[str, str]:
+        return _principal_headers(self._live_refresh_principal, "LIVE_REFRESH_PRINCIPAL")
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        json: Any | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> httpx2.Response:
+        """Issue one call, retrying a transport failure, a `retryable` 5xx, or a
+        `retryable` 408, 425 or 429 (`TRANSIENT_STATUSES`), each after a jittered
+        backoff.
+
+        Returns the 2xx response.
+        """
+        headers = await self._with_auth(headers)
+        attempt = 0
+        while True:
+            attempt += 1
+            error = await self._attempt(method, path, headers=headers, json=json, params=params)
+            if isinstance(error, httpx2.Response):
+                return error
+            transient = isinstance(error, LiveApisTransportError) or (
+                error.retryable
+                and error.status is not None
+                and (error.status >= 500 or error.status in TRANSIENT_STATUSES)
+            )
+            if not transient or attempt >= self._max_attempts:
+                raise error
+            await self._sleep(random.uniform(0, self._backoff_base_s * 2 ** (attempt - 1)))
+
+    async def _with_auth(self, headers: Mapping[str, str] | None) -> dict[str, str]:
+        """`headers` plus the auth hook's, minted after the principal check has passed.
+
+        The auth hook's headers win over a header of the same name in `headers`.
+
+        Raises:
+            LiveApisTransportError: the hook could not mint a token.
+        """
+        try:
+            auth = await self._auth() if self._auth else {}
+        except ApisAuthError as exc:
+            raise LiveApisTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
+        return {**(headers or {}), **auth}
+
+    async def _attempt(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Mapping[str, str],
+        json: Any | None,
+        params: Mapping[str, Any] | None,
+    ) -> httpx2.Response | LiveApisError:
+        try:
+            response = await self._client.request(
+                method, path, headers=headers, json=json, params=params
+            )
+        except httpx2.TransportError as exc:
+            return LiveApisTransportError(detail=type(exc).__name__)
+        except (httpx2.DecodingError, httpx2.TooManyRedirects) as exc:
+            return LiveApisUnreadableAnswerError(detail=type(exc).__name__)
+        return response if response.is_success else error_from(response)
+
+
+def _principal_headers(principal: str | None, setting: str) -> dict[str, str]:
+    if principal is None or not principal.strip():
+        raise LiveApisNotConfigured(f"{setting} is not set, so this dfo-apis call cannot be made")
+    return {PRINCIPAL_HEADER: principal}
+
+
+def _max_age(response: httpx2.Response) -> float:
+    """The seconds `response`'s `Cache-Control` lets it be reused, 0 when it names none."""
+    match = _MAX_AGE.search(response.headers.get("cache-control", ""))
+    return float(match.group(1)) if match else 0.0
+
+
+def _number(value: object) -> float | None:
+    return value if isinstance(value, int | float) and not isinstance(value, bool) else None

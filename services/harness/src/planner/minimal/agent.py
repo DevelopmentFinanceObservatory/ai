@@ -73,7 +73,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
-from common.telemetry import current_trace_id
+from common.telemetry.tracing import current_trace_id
 from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types

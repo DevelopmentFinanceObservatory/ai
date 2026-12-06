@@ -50,7 +50,7 @@ from contextlib import suppress
 from enum import StrEnum
 from typing import TYPE_CHECKING, assert_never, cast
 
-from common.telemetry import record_event
+from common.telemetry.tracing import record_event
 from compiler.compile import CompileIssue, CompileIssueCode, CompileResult, compile_plan
 from compiler.rolling import anchor_groups
 from compiler.surface import ToolSchema, ToolSurface, ToolSurfaceUnavailableError

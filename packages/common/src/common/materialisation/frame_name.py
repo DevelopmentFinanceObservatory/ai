@@ -16,7 +16,7 @@ from typing import Any
 import rfc8785
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.mint_record import normal_groupby
+from common.materialisation.records.mint_record import normal_groupby
 
 # The bare tokens apis expands to a `{column}_{token}` column for every party column a flow
 # table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.place_type`).
@@ -121,7 +121,7 @@ def frame_ref_for_options(
 ) -> FrameRef:
     """`frame_ref_for` of a mint sent with `options`: its `columns`, `groupby` and
     `without_party_totals` members, as data-mcp names the frame it registers and the
-    frame store checks a stored rendering's name (`gcs_store`).
+    frame store checks a stored rendering's name (`common.materialisation.stores.gcs`).
 
     Raises:
         ValueError: As `frame_ref_for` does.

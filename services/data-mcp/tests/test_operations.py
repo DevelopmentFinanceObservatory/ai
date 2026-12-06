@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline
 from data_mcp.deadline import DIRECT_CALL_BUDGET
 from data_mcp.operations import (
     PollUpdate,
@@ -19,8 +19,9 @@ from data_mcp.operations import (
     resolve_operation_response,
 )
 from fastmcp.tools import ToolResult
+from testkit.clock import FakeClock
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import _client, _problem_body, _recording_sleep, _settings
 
 # Shaped like apis' own `op_` + sha256-hex ids (`OperationEnvelope.operation_id`'s
@@ -557,16 +558,6 @@ async def test_a_malformed_operation_id_is_refused_as_upstream_response_unusable
     assert result.structured_content["code"] == "upstream_error"
 
 
-class _FakeClock:
-    """A monotonic clock that moves only when a test moves it."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def _read_timeout(request: httpx2.Request) -> float:
     return request.extensions["timeout"]["read"]
 
@@ -631,7 +622,7 @@ async def test_the_wait_stops_at_the_poll_reserve_and_no_poll_outruns_it() -> No
     left before the reserve, whichever is less; the loop refuses once the reserve is
     reached, without a fourth poll.
     """
-    clock = _FakeClock()
+    clock = FakeClock()
     read_timeouts: list[float] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -718,7 +709,7 @@ async def test_polls_failing_until_the_reserve_report_the_status_as_unconfirmed(
     """Every poll after the submit envelope fails retryably, so the refusal says the
     status could not be confirmed and names the last error, without claiming the
     operation is still being prepared."""
-    clock = _FakeClock()
+    clock = FakeClock()
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == _POLL_PATH
@@ -894,7 +885,7 @@ async def test_on_poll_reports_at_acceptance_and_on_status_change_not_every_poll
     """One report when the submit response parses, one on `running`'s own first
     appearance, one on `done`'s -- the middle `running` poll, an unchanged status
     well inside the 10s cadence, reports nothing."""
-    clock = _FakeClock()
+    clock = FakeClock()
     manifest_payload = {"content_version": "cv_1"}
     responses = [
         _poll_response(status="running"),
@@ -937,7 +928,7 @@ async def test_on_poll_reports_at_acceptance_and_on_status_change_not_every_poll
 async def test_on_poll_repeats_every_10s_of_waiting_when_the_status_does_not_change() -> None:
     """A `running` status that never moves still gets a report roughly every 10s of
     elapsed wait, not on every one of the polls that produced it."""
-    clock = _FakeClock()
+    clock = FakeClock()
     manifest_payload = {"content_version": "cv_1"}
     calls = {"n": 0}
 

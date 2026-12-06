@@ -22,8 +22,13 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from common.call_limit import CallDeadline
-from common.caller import (
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, normal_groupby
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.service.call_limit import CallDeadline
+from common.service.caller import (
     CALLER_PRINCIPAL_HEADER,
     SURFACE_HEADER,
     conversation_caller,
@@ -32,14 +37,6 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
     vouched_caller_headers,
-)
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    normal_groupby,
-    set_store,
 )
 from compiler.parent_surface import CallerTurn
 from data_mcp.frame_materialisation import (
@@ -52,6 +49,7 @@ from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
+from testkit.clock import FakeClock
 
 from .replay_support import (
     FIRST,
@@ -207,14 +205,6 @@ class Dataset:
         """Serve `frame` as the dataset's next version, named by its canonical bytes."""
         self.content_version = mint_content_version(frame_sha256=frame_sha256(frame))
         self.frame = frame
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 @pytest.fixture
@@ -524,7 +514,7 @@ async def test_a_replay_past_its_deadline_is_pending_and_the_next_call_finishes(
 ) -> None:
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)
-    clock = Clock()
+    clock = FakeClock()
 
     def run_out(name: str) -> None:
         clock.now = 100.0

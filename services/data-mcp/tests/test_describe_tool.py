@@ -18,8 +18,8 @@ from data_mcp.describe_tool import (
 from data_mcp.server import mcp
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .node_fixtures import load_node_fixture, node_fixture
 from .test_client import _client, text_of
 

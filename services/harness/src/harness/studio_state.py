@@ -31,15 +31,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from common.held_note import (
+from common.reading.held_note import (
     drawn_window,
     held_period,
     held_runs,
     holds_projections,
-    period_year,
     reaches,
 )
-from common.telemetry import end_turn_segment, start_turn_segment
+from common.reading.periods import period_year
+from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from compiler.sources import alternative_definitions, source_from_spec_block
 from compiler.surface import SpecUse
 from data_mcp.definition_store.identity import IdentityMismatch
@@ -704,7 +704,7 @@ class ConversationState:
     # Feeds the models' canvas context and the composition "add" op.
     components: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The write token each component this conversation created was issued,
-    # keyed by component_id (`common.mcp_telemetry.WRITE_TOKEN_KEY`). A
+    # keyed by component_id (`common.telemetry.mcp_middleware.WRITE_TOKEN_KEY`). A
     # bearer secret: kept apart from `components`, which feeds the digests,
     # recall and telemetry, and out of repr so a logged state never shows
     # one. A component with no entry here was not created by this
@@ -2448,15 +2448,15 @@ def _turn_component_entry(
 def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
     """The keys a turn card entry records for the partial and projected runs
     of `component`, a card drawn from the frame of `lineage`: every run its
-    manifests state (`TURN_CARD_RUNS`, `common.held_note.held_runs`), with
+    manifests state (`TURN_CARD_RUNS`, `common.reading.held_note.held_runs`), with
     its `source` and marked `reached` where the card's window, or its
-    manifests' where it states none, reaches it (`common.held_note.reaches`,
+    manifests' where it states none, reaches it (`common.reading.held_note.reaches`,
     `drawn_window`). A run keeps its first year, which names the latest
     reported year before it. A drawn (`served`) run ends at the card's drawn
     end where that falls inside it (`_drawn_end`), as the card's label does
     (`harness.mcp_client._held_periods`), and a run left out keeps its whole
     span. The keys also record whether a manifest states a projected run at
-    all (`TURN_CARD_PROJECTED`, `common.held_note.holds_projections`) and the
+    all (`TURN_CARD_PROJECTED`, `common.reading.held_note.holds_projections`) and the
     spec_ids the card reads (`TURN_CARD_SPECS`). The reply's closing line and
     projection chip read them (`harness.turn_records.held_back_line`,
     `projection_chip`).

@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from common.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
+from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
 from compiler.compile import CompileIssueCode
 from data_mcp.tool_errors import ToolErrorCode
 from executor.classify import ExecutorCode
@@ -1340,7 +1340,7 @@ def _failure_text(code: object, fix: Mapping[str, object] | None) -> FailureText
 
 
 # The text of a code by the `fix.kind` that says whose failure it is
-# (`common.refusal`), where the code's own class would misstate it.
+# (`common.mcp.refusal`), where the code's own class would misstate it.
 KIND_SENTENCES: Mapping[tuple[str, str], FailureText] = {
     (ToolErrorCode.UPSTREAM_ERROR, SPEC_NOT_REGISTERED): FailureText(
         "The platform refused this definition of the data", "so ask for it from another source"

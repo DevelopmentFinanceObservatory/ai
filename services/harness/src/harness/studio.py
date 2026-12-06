@@ -59,8 +59,8 @@ from contextlib import (
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Literal
 
-from common.caller import ADDRESS_CALLER, set_supplied_caller, set_supplied_turn
-from common.telemetry import flush_telemetry
+from common.service.caller import ADDRESS_CALLER, set_supplied_caller, set_supplied_turn
+from common.telemetry.tracing import flush_telemetry
 from compiler.surface import SpecUse, ToolSurface, current_spec_uses
 from executor.ledger import UNFINISHED_STATUSES, submission_content
 from executor.run import UnrunnablePlan, approved_work, run_candidate
@@ -285,7 +285,7 @@ def studio_identity(
 ) -> tuple[str | None, str | None]:
     """The account and visitor a Studio request names: `account` when it is
     an account digest, `caller` when it is an address caller
-    (`common.caller.ADDRESS_CALLER`), `None` for each otherwise. Call it only
+    (`common.service.caller.ADDRESS_CALLER`), `None` for each otherwise. Call it only
     once `principal_for` admitted the request, since the proxy that holds the
     bearer token vouches for both headers. With no
     `settings.studio_api_token` the route is open, nothing vouches, and both

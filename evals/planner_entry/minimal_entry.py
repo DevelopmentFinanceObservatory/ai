@@ -75,7 +75,7 @@ from typing import Any, cast
 
 import tiktoken
 from attribution import FAULT_OUTCOMES, TRANSIENT_ANSWER
-from common.live_apis import LiveApisError
+from common.apis.errors import LiveApisError
 from compiler.surface import ToolCallResult, ToolSchema
 from entry import (
     TRANSLATION_CANCELLED,

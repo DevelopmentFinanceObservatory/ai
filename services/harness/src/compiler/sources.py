@@ -18,15 +18,13 @@ with the producer.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, NamedTuple, cast
 
-import rfc8785
-from common.place_type import IDENTITY_KEY_AXES
-from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, PartyClass
+from common.canonical import canonical_digest
+from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PartyClass
 from planner.parties import Party, flow_side, role_party
 from planner.records import (
     AmbiguousEntityReading,
@@ -884,7 +882,7 @@ def member_digest(dcids: Iterable[str]) -> str:
     `statvar_members.digest.member_digest`). Callers pass bare dcids, without
     the `dcid:` prefix.
     """
-    return hashlib.sha256(rfc8785.dumps(sorted(dcids))).hexdigest()
+    return canonical_digest(sorted(dcids))
 
 
 def default_reading(source: SelectedSource) -> StatVarReading:
@@ -1257,7 +1255,7 @@ class WholeSide(NamedTuple):
 
 def identity_side(key: str) -> str:
     """The axis a role column or a key of an identity's `entities` names
-    (`common.place_type.IDENTITY_KEY_AXES`), so `origin`, `financingProvider` and
+    (`dfo_analysis_engine.place_type.IDENTITY_KEY_AXES`), so `origin`, `financingProvider` and
     `creditor` are one axis. A key outside that table, such as a role dfo-apis
     declares as `reporter`, is an axis of its own, `role:reporter`, compared only
     with parties resolved under that same role. dfo-apis spells a role in letters,

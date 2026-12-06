@@ -23,6 +23,9 @@ exclude-newer = "3 days"
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]
 
+[tool.uv.sources]
+testkit = { workspace = true }
+
 [dependency-groups]
 dev = [
     "ruff>=0.15.0",
@@ -53,7 +56,87 @@ dev = [
     # wheel's bundled Prefab renderer (`-m browser`). CI installs the browser
     # with `playwright install`.
     "playwright>=1.64",
+    "testkit",
+    "import-linter>=2.3",
 ]
+
+[tool.importlinter]
+root_packages = [
+    "common",
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "common imports no service or test kit"
+type = "forbidden"
+source_modules = ["common"]
+forbidden_modules = [
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
+
+[[tool.importlinter.contracts]]
+name = "MCP services are independent"
+type = "independence"
+modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+
+[[tool.importlinter.contracts]]
+name = "MCP services import no harness or test kit"
+type = "forbidden"
+source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+forbidden_modules = [
+    "harness",
+    "testkit",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
+
+[[tool.importlinter.contracts]]
+name = "testkit imports no service"
+type = "forbidden"
+source_modules = ["testkit"]
+forbidden_modules = [
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "planner",
+    "compiler",
+    "translator",
+    "executor",
+    "submission",
+    "orchestrator",
+]
+
+[[tool.importlinter.contracts]]
+name = "harness imports no test kit"
+type = "forbidden"
+source_modules = ["harness", "planner", "compiler", "translator", "executor", "submission", "orchestrator"]
+forbidden_modules = ["testkit"]
 
 [tool.ruff]
 target-version = "py313"
@@ -141,6 +224,7 @@ python-version = "3.13"
 # "services.presentation-mcp.tests.test_server").
 [tool.pytest.ini_options]
 testpaths = [
+    "tests",
     "packages/common/tests",
     "services/harness/tests",
     "services/data-mcp/tests",

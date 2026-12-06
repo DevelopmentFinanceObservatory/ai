@@ -3,9 +3,9 @@
 The turn's `studio.turn` line and outcome observation, which a Studio write
 writes once it commits a close and the turn's cursor write once it commits a
 pause (`harness.studio_store.write_pause_line`), are pinned against Postgres
-near the bottom of the file, with `common.telemetry.record_turn_outcome`
+near the bottom of the file, with `common.telemetry.tracing.record_turn_outcome`
 faked to prove the wiring; its own backend handling is covered by
-`packages/common/tests/test_telemetry.py`.
+`packages/common/tests/telemetry/test_telemetry.py`.
 
 The canvas and conversation digests the models read carry a stated maximum
 size (`CANVAS_LISTING_MAX_BYTES`, `CONVERSATION_DIGEST_MAX_BYTES`); the tests
@@ -41,7 +41,7 @@ from typing import Any
 import asyncpg
 import harness.turn.store as turn_store_module
 import pytest
-from common.logging import JSON_FIELDS
+from common.service.logging import JSON_FIELDS
 from compiler.sources import source_from_spec_block
 from fastapi.responses import JSONResponse
 from harness import studio_state, studio_store

@@ -19,7 +19,8 @@ from analysis_mcp.runner_client import ANALYSIS_PATH
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.trace import AppliedPolicy, ExecutionRecord, Trace
 from analysis_mcp.units import unit_name
-from common.materialisation import FrameRef, InMemoryMaterialisationStore
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import unit_cell_from_json
 from engine_identity import EXECUTION_IDENTITY
@@ -305,7 +306,7 @@ async def test_every_unit_pin_advertises_a_composed_unit_as_a_refusal_s_object()
     """Each pin's input schema states the converted object's members beside
     the ref string. A composed unit is copied from a refusal, so the schema
     admits an object for it and spells out none of its members. The sentence
-    saying so is declared once per tool (`common.declaration`)."""
+    saying so is declared once per tool (`common.mcp.declaration`)."""
     async with Client(server_module.mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
 

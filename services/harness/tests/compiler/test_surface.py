@@ -22,7 +22,7 @@ import compiler.surface as surface_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.supplied_call import supplied_progress
+from common.service.supplied_call import supplied_progress
 from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     DuplicateToolNameError,
@@ -700,7 +700,7 @@ async def test_the_fixture_surface_answers_from_its_canned_responses() -> None:
 def _reporting_server() -> FastMCP:
     """A data-mcp stand-in whose `get_data` reports twice while it waits, then
     answers. It reports to the in-process call's sink, as data-mcp's `get_data`
-    does (`common.supplied_call.supplied_progress`)."""
+    does (`common.service.supplied_call.supplied_progress`)."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="get_data")

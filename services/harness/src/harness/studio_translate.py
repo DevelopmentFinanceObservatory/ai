@@ -53,10 +53,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, TypedDict, cast, get_args
 
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.period_note import period_note
-from common.refusal import refusal_code
-from common.telemetry import record_event, record_span
+from common.mcp.refusal import refusal_code
+from common.reading.period_note import period_note
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
+from common.telemetry.tracing import record_event, record_span
 from compiler.arguments import step_verb
 from compiler.surface import (
     ProgressCallback,
@@ -858,7 +858,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
 
     A successful `get_data` call's summary is its manifest's one line, the
     one a direct fetch shows (`harness.mcp_client._manifest_summary`), beside
-    the `period_note` of its coverage (`common.period_note.period_note`)
+    the `period_note` of its coverage (`common.reading.period_note.period_note`)
     when there is one, as a direct fetch states it. Any other successful
     call has no summary, since its plan step's label already says what it
     did, and states the `rows` its result holds when its structured content

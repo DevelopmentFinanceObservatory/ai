@@ -51,18 +51,20 @@ import harness.turn.store as turn_store_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common import telemetry
-from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, TURN_HEADER, conversation_caller
-from common.logging import JSON_FIELDS
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    set_store,
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.service.caller import (
+    CALLER_HEADER,
+    CALLER_PRINCIPAL_HEADER,
+    TURN_HEADER,
+    conversation_caller,
 )
-from common.telemetry import record_event
+from common.service.logging import JSON_FIELDS
+from common.telemetry import tracing as telemetry
+from common.telemetry.tracing import record_event
 from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
     FixtureSurface,
@@ -1388,7 +1390,7 @@ async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_cl
 
 @pytest.fixture
 def otlp_spans(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
-    """The OTLP backend of `common.telemetry`, exporting to memory: an
+    """The OTLP backend of `common.telemetry.tracing`, exporting to memory: an
     in-memory provider installed as the process's tracer provider for the
     test, and restored after it."""
     exporter = InMemorySpanExporter()

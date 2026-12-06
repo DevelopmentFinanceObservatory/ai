@@ -1,5 +1,5 @@
 """Every reader of a `spec_` frame's mint record answers each outcome of reading it
-(`common.materialisation.record_verdict`) as this table says: analysis-mcp's root and its
+(`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
 rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, the
 window both surfaces judge a card's relative period by (`RollingCards.window`), and the
 kinds read both surfaces cut a typed role by (`harness.frame_rows.member_kinds`). A new
@@ -18,21 +18,19 @@ import httpx2
 import pytest
 from analysis_mcp import runner_tree
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
+from common.apis.move_facts import MoveFacts
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_verdict
+from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, MintRecord
+from common.materialisation.records.record_lookup import (
     FrameGone,
     FrameNotNamed,
-    FrameRef,
     FrameRevoked,
-    MintRecord,
     NameOutsideContract,
     NameUnread,
-    RecordOutcome,
-    RecordUndecodable,
-    StoreUnread,
-    record_verdict,
 )
-from common.move_facts import MoveFacts
+from common.materialisation.records.record_verdict import RecordOutcome
+from common.materialisation.stores.holder import RecordUndecodable, StoreUnread
 from data_mcp import client_holder, export_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import StoredDefinition
@@ -505,10 +503,10 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/harness/src/harness/public_mcp/chart.py",
         "services/harness/src/harness/rolling_cards.py",
         "services/harness/src/harness/frame_rows.py",
-        "packages/common/src/common/materialisation/record_verdict.py",
+        "packages/common/src/common/materialisation/records/record_verdict.py",
     }
     assert outcome_readers == {
-        "packages/common/src/common/materialisation/holder.py",
-        "packages/common/src/common/materialisation/record_lookup.py",
-        "packages/common/src/common/materialisation/record_verdict.py",
+        "packages/common/src/common/materialisation/stores/holder.py",
+        "packages/common/src/common/materialisation/records/record_lookup.py",
+        "packages/common/src/common/materialisation/records/record_verdict.py",
     }

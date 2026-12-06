@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 
-from common.materialisation import FrameRef
+from common.materialisation.frame_ref import FrameRef
 from compiler.capabilities import Extract
 from compiler.frame_columns import FrameColumns, frame_columns
 from data_mcp.manifest import Manifest

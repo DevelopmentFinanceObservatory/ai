@@ -12,7 +12,7 @@ apis' snapshot of the same `{spec_id, content_version}` pair. No model
 ever reads the list.
 
 A composite frame's `trace.components` lists each component's members too
-(`common.composite.ManifestComponent.stat_vars`), so the same bound applies to
+(`common.apis.composite.ManifestComponent.stat_vars`), so the same bound applies to
 the members of every component together: past it, each component's list is
 emptied, their count goes under `COMPONENT_STAT_VARS_OMITTED_KEY`, and
 `with_stat_var_list` reads them back with the rest.
@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from common.composite import COMPONENTS_KEY
+from common.apis.composite import COMPONENTS_KEY
 from fastmcp.exceptions import ResourceError
 
 from data_mcp.client_holder import get_client
@@ -68,7 +68,7 @@ def without_long_stat_var_list(result: Mapping[str, Any]) -> dict[str, Any]:
 
 def _components(trace: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """`trace`'s components as apis wrote them, every field kept, since the bound
-    rewrites them and hands the trace on whole; `common.composite.manifest_components`
+    rewrites them and hands the trace on whole; `common.apis.composite.manifest_components`
     would drop the fields it does not read."""
     listed = trace.get(COMPONENTS_KEY)
     if not isinstance(listed, list):

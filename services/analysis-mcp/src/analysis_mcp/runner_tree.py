@@ -13,10 +13,10 @@ on both sides.
 A frame ref becomes a root node (`root_node`). An `ops_` pair is a frame the
 runner stored, `{spec_id, content_version}`, which it computes again from its
 stored recipe. A `spec_` pair is a frame `get_data` registered in the
-materialisation store, whose mint record (`common.materialisation.MintRecord`)
+materialisation store, whose mint record (`common.materialisation.records.mint_record.MintRecord`)
 names the dataset version apis holds and the options it was read with. A pair the
 store holds no record for takes the record dfo-apis names for it
-(`common.materialisation.frame_verdict`). Its root
+(`common.materialisation.records.record_verdict.frame_verdict`). Its root
 is that version with the rendering the options state: `without_party_totals`,
 `columns`, the record's enrichment columns sorted and each listed once, `[]` when
 the frame has none, and `groupby`, its `by` sorted, when the frame was fetched with a
@@ -32,7 +32,7 @@ frame names no file and its root pins none. A `spec_` pair neither the store nor
 sent as a version read with no columns, and an INFO line names the pair: a canonical
 frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
 hold, which the runner client reads as the frame not held. Every other verdict of the
-record read (`common.materialisation.Verdict`) refuses as `_refused` says: a record that
+record read (`common.materialisation.records.record_verdict.Verdict`) refuses as `_refused` says: a record that
 does not decode `frame_integrity_failed`, a frame whose file dfo-apis no longer serves
 `frame_expired` saying `get_data` returns a new frame_ref (`ToolRefusal.frame_file_gone`),
 which, read for a rebuild, also says the server could not rebuild it, a dataset version
@@ -52,7 +52,7 @@ record states, pinning no file, since the newest version may link another. A fra
 neither the store nor dfo-apis names refuses `frame_not_held`,
 saying the server could not rebuild it, since a Spec root of another rendering holds
 other rows, and any other verdict refuses as for a root. A call reads each pair's lookup once
-(`common.materialisation.lookups_for_call`, opened by `tool_pipeline.run_on_runner`), so
+(`common.materialisation.records.record_verdict.lookups_for_call`, opened by `tool_pipeline.run_on_runner`), so
 this rebuild reads the verdict the root read.
 
 The runner names the frame a Spec root read only in the stored recipe's root
@@ -93,18 +93,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from common.materialisation import (
-    AnchorRecordIntegrityError,
-    FrameRef,
-    MintRecord,
-    RecordVerdict,
-    Verdict,
-    frame_verdict,
-    get_store,
-    read_mint_record,
-    root_rendering,
-    write_mint_record,
-)
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.anchor_record import AnchorRecordIntegrityError
+from common.materialisation.records.mint_record import MintRecord, read_mint_record
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
+from common.materialisation.rendering import root_rendering, write_mint_record
+from common.materialisation.stores.holder import get_store
 from dfo_analysis_engine.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
 from pydantic import ValidationError
 
@@ -179,7 +173,7 @@ class Tree:
 
 def _refused(ref: FrameRef, read: RecordVerdict, *, rebuilding: bool) -> ToolRefusal | None:
     """The refusal every reader of the `spec_` frame `ref` gives for the verdict `read`
-    (`common.materialisation.verdict_of`), `None` for `READ` and `SEND_AS_GIVEN`, which
+    (`common.materialisation.records.record_verdict.verdict_of`), `None` for `READ` and `SEND_AS_GIVEN`, which
     each reader answers on its own. `rebuilding` is a read for the rebuild of a lost
     frame (`spec_root`), whose refusal says the server could not rebuild it. The one place
     this module turns a verdict into a refusal."""

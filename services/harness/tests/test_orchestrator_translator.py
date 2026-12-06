@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.result import VerbResult
-from common.period_note import period_note
+from common.reading.period_note import period_note
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation

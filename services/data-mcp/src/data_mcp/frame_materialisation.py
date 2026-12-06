@@ -19,7 +19,7 @@ with `options.without_party_totals` names apis' version of the frame without gro
 totals, so the pair it registers under holds the rows apis serves for it.
 
 Each mint that reads or parses the frame also writes its mint record
-(`common.materialisation.MintRecord`) to the store: the apis pair, the
+(`common.materialisation.records.mint_record.MintRecord`) to the store: the apis pair, the
 `options` and `scope` the mint was sent with, which a later mint of the same
 rendering needs and the frame's own trace does not hold, and the frame's
 distinct StatVar count.
@@ -45,26 +45,26 @@ import httpx2
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from common.call_limit import CallDeadline
-from common.materialisation import (
-    DEFAULT_MINT_OPTIONS,
+from common.materialisation.frame_codec import frame_from_verified_parquet_bytes
+from common.materialisation.frame_name import (
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
-    FrameExpired,
-    FrameIntegrityError,
-    FrameRef,
-    FrameTooLarge,
-    MaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
-    frame_from_verified_parquet_bytes,
     frame_ref_for,
     frame_ref_for_options,
-    get_store,
-    normal_groupby,
     requests_kinds,
 )
-from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, normal_groupby
+from common.materialisation.store import (
+    FrameExpired,
+    FrameIntegrityError,
+    FrameTooLarge,
+    MaterialisationStore,
+)
+from common.materialisation.stores.holder import get_store
+from common.materialisation.trace import MaterialisationTrace
+from common.service.call_limit import CallDeadline
+from common.service.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
     UNTYPED,
     enrichment_role,
@@ -105,7 +105,6 @@ from data_mcp.tool_errors import ToolRefusal
 
 __all__ = [
     "CANONICAL_FRAME_RENDERING",
-    "DEFAULT_MINT_OPTIONS",
     "KIND_COLUMNS",
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
@@ -291,7 +290,7 @@ async def materialise_and_register(
     The record's `stat_var_count` is `None` when this call read no frame (a `"fetch"` or
     `"store_unchecked"` degrade). A failed or late write is logged and changes no part of
     the outcome: a reference whose record the store lacks resolves through dfo-apis
-    (`common.materialisation.named_record`). A bare read's record (`common.materialisation.record_bare_read`) holds no
+    (`common.materialisation.records.record_lookup.named_record`). A bare read's record (`common.materialisation.rendering.record_bare_read`) holds no
     `groupby`.
 
     Called once per successful `get_data` mint, after the manifest itself has already
@@ -388,7 +387,7 @@ async def _write_mint_record(record: MintRecord) -> None:
     The store keeps the first record written under a pair, so this is safe on every
     mint. A write that runs out of its slice or that the store fails is logged and left,
     since the outcome stands either way: a later read of the reference resolves it
-    through dfo-apis (`common.materialisation.named_record`), and the next mint of the
+    through dfo-apis (`common.materialisation.records.record_lookup.named_record`), and the next mint of the
     pair writes the record again.
     """
     try:
@@ -700,7 +699,7 @@ async def _verify_parse_and_register(
     that function's own return-statement count within this repo's lint bound.
 
     The artifact's rows are claimed from the process's frame row budget
-    (`common.row_budget`) once its footer gives their count, and held through the parse
+    (`common.service.row_budget`) once its footer gives their count, and held through the parse
     and until the store write ends; a claim that does not fit refuses
     `service_unavailable`. Before the claim, a call that asks for the party kinds
     (`kinds_asked`) refuses when the footer's columns hold a flow party role without that
@@ -875,7 +874,7 @@ async def _parse_and_register(
     except FrameTooLarge as exc:
         # `_verify_parse_and_register`'s row_count check bounds against this
         # service's own `settings.max_frame_rows`; the store's own `_max_frame_rows`
-        # is a second, independently-owned constant (see `gcs_store.py`'s own
+        # is a second, independently-owned constant (see `common.materialisation.stores.gcs`'s own
         # module docstring for why the two are never coupled), so a frame
         # that passed that check can still be refused here if that
         # constant is ever set lower. No object landed, so there is nothing

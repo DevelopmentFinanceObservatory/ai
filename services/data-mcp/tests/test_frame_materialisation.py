@@ -15,26 +15,27 @@ import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from common.apis_auth import TOKEN_HEADER
-from common.call_limit import CallDeadline
-from common.materialisation import (
-    FrameIntegrityError,
-    FrameRef,
-    FrameTooLarge,
-    GcsMaterialisationStore,
-    HeldFrame,
-    InMemoryMaterialisationStore,
-    MaterialisationTrace,
-    MintRecord,
+from common.apis.auth import TOKEN_HEADER
+from common.materialisation.frame_codec import (
     frame_from_verified_parquet_bytes,
     frame_to_parquet_bytes,
-    gcs_store,
 )
-from common.materialisation import get_store as get_frame_store
-from common.materialisation import set_store as set_frame_store
-from common.materialisation.memory_store import FRAME_TTL
-from common.materialisation.mint_record import encode_mint_record
-from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudget, row_budget, set_row_budget
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records.mint_record import MintRecord, encode_mint_record
+from common.materialisation.store import FrameIntegrityError, FrameTooLarge, HeldFrame
+from common.materialisation.stores import gcs as gcs_store
+from common.materialisation.stores.gcs import GcsMaterialisationStore
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.memory import FRAME_TTL, InMemoryMaterialisationStore
+from common.materialisation.trace import MaterialisationTrace
+from common.service.call_limit import CallDeadline
+from common.service.row_budget import (
+    ROW_BUDGET_RETRY_AFTER_S,
+    RowBudget,
+    row_budget,
+    set_row_budget,
+)
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.frame_materialisation import (
     _ARTIFACT_GET_ATTEMPTS,
@@ -58,12 +59,12 @@ from dfo_frame_grammar import (
     mint_content_version,
     unit_cell_array,
 )
-from google.api_core.exceptions import NotFound
+from testkit.clock import FakeClock
+from testkit.gcs import FakeBlob, FakeBucket
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import ID_TOKEN, _client, id_token_auth
 from .test_client import _settings as _upstream_settings
-from .test_operations import _FakeClock
 
 _SPEC_ID = "spec_" + "1" * 32
 _ARTIFACT_DIGEST = "sha256:" + "3" * 64
@@ -197,7 +198,7 @@ def _snapshot_payload(
 
 class _RecordingMaterialisationStore:
     """A hand-written fake mirroring `test_get_data_tool.py`'s own `_RecordingStore`
-    pattern, but for `common.materialisation.MaterialisationStore`: pre-seedable, and
+    pattern, but for `common.materialisation.store.MaterialisationStore`: pre-seedable, and
     recording every `open`, `HeldFrame.read`, `put` and `put_mint_record` call so a
     test can assert on the already-held no-op path.
     """
@@ -286,7 +287,7 @@ class _RowCeilingMaterialisationStore:
     """A fake `MaterialisationStore` with its own row ceiling, independent
     of `settings.max_frame_rows` -- standing in for `GcsMaterialisationStore`'s
     own `_max_frame_rows`, which `frame_materialisation.py`'s admission
-    check above never sees or coordinates with (see `gcs_store.py`'s own
+    check above never sees or coordinates with (see `common.materialisation.stores.gcs`'s own
     module docstring for why the two constants are never coupled).
     """
 
@@ -545,48 +546,16 @@ async def test_cache_check_too_large_failure_refuses_without_refetching() -> Non
     assert store.put_calls == []
 
 
-class _FakeGcsBlob:
-    """`GcsMaterialisationStore`'s narrow blob interface over plain dicts. Duplicates
-    `packages/common/tests/test_gcs_store.py`'s own fake, since a service's tests don't
-    import another package's own test module."""
-
-    def __init__(
-        self, objects: dict[str, bytes], metadata: dict[str, dict[str, str]], name: str
-    ) -> None:
-        self._objects = objects
-        self._metadata = metadata
-        self._name = name
-        self.metadata: dict[str, str] | None = None
-        self.size: int | None = None
-
-    def upload_from_string(
-        self, data: bytes, *, content_type: str, if_generation_match: int
-    ) -> None:
-        assert if_generation_match == 0
-        self._objects[self._name] = data
-        self._metadata[self._name] = dict(self.metadata or {})
-
-    def download_as_bytes(self) -> bytes:
-        return self._objects[self._name]
-
-    def reload(self) -> None:
-        if self._name not in self._objects:
-            raise NotFound(f"no such object: {self._name}")
-        self.metadata = dict(self._metadata[self._name])
-        self.size = len(self._objects[self._name])
-
-
 class _FakeGcsClient:
+    """`GcsMaterialisationStore`'s narrow client interface over one in-memory bucket."""
+
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.metadata: dict[str, dict[str, str]] = {}
 
-    def bucket(self, name: str) -> _FakeGcsClient:
+    def bucket(self, name: str) -> FakeBucket:
         del name
-        return self
-
-    def blob(self, name: str) -> _FakeGcsBlob:
-        return _FakeGcsBlob(self.objects, self.metadata, name)
+        return FakeBucket(self.objects, self.metadata)
 
     def close(self) -> None:
         pass
@@ -718,10 +687,10 @@ async def test_a_cache_hit_with_a_recorded_row_count_over_the_ceiling_refuses_be
 ) -> None:
     set_frame_store(await _gcs_store_holding(_LOWERED_MAX_FRAME_ROWS + 1, record_rows=True))
 
-    def _fail_if_called(self: _FakeGcsBlob) -> bytes:
+    def _fail_if_called(self: FakeBlob) -> bytes:
         raise AssertionError("nothing is downloaded past the recorded row count")
 
-    monkeypatch.setattr(_FakeGcsBlob, "download_as_bytes", _fail_if_called)
+    monkeypatch.setattr(FakeBlob, "download_as_bytes", _fail_if_called)
 
     outcome = await _materialise_held()
 
@@ -810,7 +779,7 @@ async def test_a_store_read_that_outruns_the_deadline_keeps_its_rows_claimed_unt
                 settings=_settings(),
                 writer="tester",
                 transport=httpx2.MockTransport(handler),
-                deadline=CallDeadline.after(14.05, clock=_FakeClock()),
+                deadline=CallDeadline.after(14.05, clock=FakeClock()),
             )
 
         assert outcome.degraded_reason == "store_unchecked"
@@ -988,7 +957,7 @@ async def test_a_manifest_without_the_requested_rendering_refuses_without_fetchi
         ),
         settings=_settings(),
         writer="tester",
-        deadline=None if deadline_s is None else CallDeadline.after(deadline_s, clock=_FakeClock()),
+        deadline=None if deadline_s is None else CallDeadline.after(deadline_s, clock=FakeClock()),
     )
 
     assert outcome.status == "refused"
@@ -1572,7 +1541,7 @@ async def _fetch_budget_under(
 async def test_the_fetch_budget_is_cut_to_the_deadline_less_the_store_write_reserve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
 
     cut = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(35.0, clock=clock))
     capped = await _fetch_budget_under(monkeypatch, deadline=CallDeadline.after(165.0, clock=clock))
@@ -1605,7 +1574,7 @@ async def test_a_store_read_that_outruns_the_deadline_counts_as_a_miss() -> None
             settings=_settings(),
             writer="tester",
             transport=httpx2.MockTransport(get_handler),
-            deadline=CallDeadline.after(15.05, clock=_FakeClock()),
+            deadline=CallDeadline.after(15.05, clock=FakeClock()),
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1632,7 +1601,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
             settings=_settings(),
             writer="tester",
             transport=httpx2.MockTransport(handler),
-            deadline=CallDeadline.after(14.05, clock=_FakeClock()),
+            deadline=CallDeadline.after(14.05, clock=FakeClock()),
         )
 
     assert outcome == MaterialisationOutcome(
@@ -1644,7 +1613,7 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
     """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
     data = _parquet_bytes()
     digest = _digest_for(data)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
@@ -1682,7 +1651,7 @@ class _SlowMintRecordStore(InMemoryMaterialisationStore):
     """An in-memory store whose frame read takes 16.95s of `clock` and whose mint
     record write never ends."""
 
-    def __init__(self, clock: _FakeClock) -> None:
+    def __init__(self, clock: FakeClock) -> None:
         super().__init__()
         self._clock = clock
 
@@ -1700,7 +1669,7 @@ async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_regis
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.05)
-    clock = _FakeClock()
+    clock = FakeClock()
     store = _SlowMintRecordStore(clock)
     await store.put(
         _FRAME_REF,
@@ -1873,7 +1842,7 @@ async def test_a_store_write_that_outruns_the_deadline_keeps_its_rows_claimed_un
         values=[1.0, 2.0, 3.0],
     )
     digest = _digest_for(data)
-    clock = _FakeClock()
+    clock = FakeClock()
 
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))

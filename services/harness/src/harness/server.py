@@ -14,10 +14,10 @@ from typing import Any
 import asyncpg
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
-from common.auth import apply_gate
-from common.logging import configure_logging
-from common.telemetry import backend as telemetry_backend
-from common.telemetry import init_telemetry
+from common.service.auth import apply_gate
+from common.service.logging import configure_logging
+from common.telemetry.tracing import backend as telemetry_backend
+from common.telemetry.tracing import init_telemetry
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -400,7 +400,7 @@ def create_app(
     """
     configure_logging()
     # Runs before the agents are built. A backend coming up says whether
-    # their spans carry message content (`common.telemetry`), which the
+    # their spans carry message content (`common.telemetry.tracing`), which the
     # planner reads as it is built (`harness.planner_adapter.PlannerAdapter`).
     init_telemetry(service_name=SERVICE_NAME)
     resolved_settings = settings or Settings()
@@ -417,7 +417,7 @@ def create_app(
     set_studio_surface(surface)
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
-    # the three singletons from import time (see `common.auth`'s own module
+    # the three singletons from import time (see `common.service.auth`'s own module
     # docstring), the combined parent from `build_combined_mcp`. `apply_gate`
     # resolves the process-wide token/disabled policy (first caller wins, and
     # every call here reads the same `resolved_settings`, so they agree) and

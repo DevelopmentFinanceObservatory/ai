@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
-from common.next_moves import GOAL_DESCRIPTION
+from common.moves.rules import GOAL_DESCRIPTION
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from presentation_mcp.assembler_holder import held_release

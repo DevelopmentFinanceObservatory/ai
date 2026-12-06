@@ -13,7 +13,8 @@ from analysis_mcp.fixtures import (
     sparse_coverage_frame,
     time_series_with_gap_year_frame,
 )
-from common.materialisation import FrameRef, InMemoryMaterialisationStore
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from dfo_frame_grammar import Frame
 
 

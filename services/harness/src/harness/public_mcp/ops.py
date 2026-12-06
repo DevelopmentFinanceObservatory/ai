@@ -28,7 +28,7 @@ for an op. Under the public profile (`Profile`) it applies the public call helpe
 `harness.public_parent` as a public call does: `public_arguments` writes each forced
 argument over what the step sent, and `register_bare_specs` registers a `spec_` id
 passed alone. The op runs under the `run_steps` call's own deadline
-(`common.call_limit.current_call_deadline`), which the context it runs in carries.
+(`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
 
 Studio calls the same children in process through a vouched executor's `raw_call`
 (`compiler.parent_surface.call_child`, for `compiler.parent_surface.ParentSurface`
@@ -49,14 +49,14 @@ from enum import StrEnum
 from typing import Any, Literal, Protocol
 
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
-from common.derived_replay import DEFAULT_RETRY_AFTER_S
-from common.materialisation import RecordVerdict, Verdict
-from common.move_facts import MoveFacts
-from common.next_moves import frame_moves
-from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
-from common.refusal_result import refusal_result
-from common.supplied_call import ProgressSink, supplying_call
-from common.uri_redaction import redact_uris
+from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.apis.move_facts import MoveFacts
+from common.materialisation.records.record_verdict import RecordVerdict, Verdict
+from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
+from common.mcp.refusal_result import refusal_result
+from common.moves.rules import frame_moves
+from common.service.supplied_call import ProgressSink, supplying_call
+from common.telemetry.uri_redaction import redact_uris
 from fastmcp import FastMCP
 from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ValidationError
 from fastmcp.server.telemetry import seam_span
@@ -163,7 +163,7 @@ class OpResult:
     @property
     def facts(self) -> MoveFacts | None:
         """The move facts dfo-apis states over `frame_ref`, as the child's result carries
-        them beside its moves (`common.next_moves.FrameMoves.facts`); `None` when it
+        them beside its moves (`common.moves.rules.FrameMoves.facts`); `None` when it
         carries none, or carries them in a shape outside the contract."""
         try:
             carried = frame_moves(self.meta)
@@ -258,7 +258,7 @@ class ChildExecutor:
         """Run the child tool `tool` with `arguments` as the harness's own call, and
         answer as the child answers an MCP client.
 
-        The call is marked as the harness's (`common.supplied_call`), so it runs
+        The call is marked as the harness's (`common.service.supplied_call`), so it runs
         under the vouched profile alone. `meta` is the call's `_meta` and
         `on_progress` hears its progress. It runs inside a SERVER span of its own,
         opened as fastmcp's HTTP seam opens one (`fastmcp.server.telemetry.
@@ -402,7 +402,7 @@ def _stated_warnings(structured: Mapping[str, Any] | None) -> tuple[OpWarning, .
 def _child_envelope(result: ToolResult) -> dict[str, Any]:
     """The refusal envelope of `result`, a child's refusal: its `structuredContent`
     when that is the envelope, else the envelope line its refusal text ends with
-    (`common.refusal.refusal_text`). presentation-mcp answers a client that draws views,
+    (`common.mcp.refusal.refusal_text`). presentation-mcp answers a client that draws views,
     or may, with a notice view in `structuredContent` and the envelope in the text
     alone. The code is the one `_meta` carries under `REFUSAL_META_KEY`, which every
     child's refusal states."""
@@ -482,7 +482,7 @@ _LOGGED_CHARS = 4_000
 
 def _gap_details(child: ChildRefusal) -> str:
     """The argument and diagnostics `child` states, as the tail of a seam gap's log line,
-    each with the credentials in its URIs cut out (`common.uri_redaction.redact_uris`),
+    each with the credentials in its URIs cut out (`common.telemetry.uri_redaction.redact_uris`),
     then quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
     stated = {"argument": child.argument, **child.diagnostics}
     return "".join(

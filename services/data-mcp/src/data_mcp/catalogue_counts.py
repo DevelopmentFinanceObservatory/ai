@@ -15,7 +15,7 @@ sentence, so every figure quoted comes from a live catalogue.
 
 from __future__ import annotations
 
-from common.call_limit import CallDeadline
+from common.service.call_limit import CallDeadline
 from pydantic import BaseModel, ConfigDict
 
 from data_mcp.client_holder import get_client

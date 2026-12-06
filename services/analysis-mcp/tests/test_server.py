@@ -33,28 +33,21 @@ from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCH
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
 from analysis_mcp.verbs import FOLLOWS_TREE
-from common import next_moves
-from common import refusal as refusal_module
-from common.declaration import declared_tool
-from common.materialisation import (
-    InMemoryMaterialisationStore,
-    aclose_record_lookup,
-    get_store,
-    install_record_lookup,
-    record_lookup,
-    set_store,
-)
+from common.materialisation.records import record_lookup
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.holder import get_store, set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp import refusal as refusal_module
+from common.mcp.declaration import declared_tool
+from common.moves import jev
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
+from testkit.env import clean_env
 
 _ENV_VARS = ("PORT", "MODEL_NAME")
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _ENV_VARS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_ENV_VARS)
 
 
 def test_defaults_without_env() -> None:
@@ -255,7 +248,7 @@ async def test_entity_parameter_schema_declares_an_optional_object() -> None:
     """`compare`'s `left_entity`/`right_entity` and `share_of`'s
     `numerator_entity`/`denominator_entity` are `dict[str, str] | None = None`
     at the tool boundary, not `dict[str, str] = {}`, and declared as an
-    optional object with no null branch (`common.declaration`). The test pins
+    optional object with no null branch (`common.mcp.declaration`). The test pins
     the schema shape a real MCP client receives off the registered
     `server.mcp` tools, rather than a reconstruction or a stand-in tool
     defined only in this test.
@@ -353,7 +346,7 @@ async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
-        client = await next_moves._shared_client()
+        client = await jev._shared_client()
 
     assert client.is_closed
 

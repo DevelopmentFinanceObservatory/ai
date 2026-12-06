@@ -9,7 +9,6 @@ from typing import Any
 
 import pyarrow as pa
 import pytest
-from common.place_type import IDENTITY_KEY_AXES
 from compiler.evidence import (
     _UNREADABLE_UNIT_CHARS,
     EvidenceIssueCode,
@@ -41,6 +40,7 @@ from compiler.sources import (
 )
 from data_mcp.manifest import Manifest, SeriesStatisticsModel
 from data_mcp.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA, series_statistics_table
+from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from planner.plan import Coverage, DatasetRequirement, Entity, Unit, open_window, truncate
 from planner.records import (
     EvidenceIssue,

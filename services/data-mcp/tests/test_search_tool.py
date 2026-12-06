@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.call_limit import CallDeadline, use_call_deadline
+from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp import client_holder, search_tool, sources_tool
 from data_mcp.digest import NOT_READABLE, render_answer, render_digest
 from data_mcp.search_result import (
@@ -34,11 +34,12 @@ from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import TypeAdapter, ValidationError
+from testkit.clock import FakeClock
 
 from .conftest import (
     _reset_client,  # noqa: F401 (re-exported for test_search_tool_definition_store.py)
 )
-from .test_client import _client, _FakeClock, _problem_body, text_of
+from .test_client import _client, _problem_body, text_of
 from .test_digest import _envelope, _spec
 from .test_sources_tool import _catalogue, _documentation
 
@@ -720,7 +721,7 @@ async def test_transport_error_becomes_a_refusal() -> None:
 async def test_a_retry_starts_only_while_the_call_budget_has_time_left(
     monkeypatch: pytest.MonkeyPatch, attempt_cost_s: float, attempts: int
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(
         search_tool,
         "_call_deadline",
@@ -750,7 +751,7 @@ async def test_the_resolve_gets_the_whole_search_deadline(
 ) -> None:
     """The resolve keeps the full deadline: nothing is held back for the
     documentation reads, which run only if enough time is left after it."""
-    clock = _FakeClock()
+    clock = FakeClock()
     deadline = CallDeadline.after(30.0, clock=clock)
     monkeypatch.setattr(search_tool, "_call_deadline", lambda _budget_s: deadline)
     seen: list[CallDeadline | None] = []
@@ -771,7 +772,7 @@ async def test_the_resolve_gets_the_whole_search_deadline(
 async def test_a_catalogue_answer_with_too_little_time_left_reads_nothing_and_names_its_sources_unread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(
         search_tool,
         "_call_deadline",
@@ -799,7 +800,7 @@ async def test_a_catalogue_answer_with_too_little_time_left_reads_nothing_and_na
 async def test_a_catalogue_answer_with_too_little_time_left_still_marks_a_kindless_source_not_readable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(
         search_tool,
         "_call_deadline",
@@ -1114,7 +1115,7 @@ async def test_documentation_reads_stop_at_the_search_deadline(
 ) -> None:
     """The resolve spends the whole search budget, so no documentation read starts and
     the digest names the dataset as unread."""
-    clock = _FakeClock()
+    clock = FakeClock()
     monkeypatch.setattr(
         search_tool,
         "_call_deadline",
@@ -1145,7 +1146,7 @@ async def test_documentation_reads_stop_at_the_search_deadline(
 async def test_documentation_reads_stop_at_the_combined_servers_call_deadline() -> None:
     """The combined server's call deadline ends before search's own budget, so it
     bounds the reads: none starts once it has passed."""
-    clock = _FakeClock()
+    clock = FakeClock()
     requested: list[str] = []
     answer = _catalogue_answer(_CENSUS)
 

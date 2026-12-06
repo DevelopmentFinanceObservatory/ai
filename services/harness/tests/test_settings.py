@@ -4,6 +4,7 @@ import math
 
 import pytest
 from harness.settings import Settings
+from testkit.env import clean_env
 
 _FIELDS = (
     "DATABASE_URL",
@@ -23,11 +24,7 @@ _FIELDS = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in _FIELDS:
-        monkeypatch.delenv(var, raising=False)
+_clean_env = clean_env(_FIELDS)
 
 
 def test_defaults_without_env() -> None:

@@ -185,16 +185,17 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
-from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
-from common.echoed_text import truncate_value
-from common.materialisation import (
+from common.materialisation.records.record_verdict import (
     RecordVerdict,
     Verdict,
     frame_verdict,
     lookups_for_call,
 )
-from common.mcp_telemetry import WRITE_TOKEN_KEY
-from common.refusal import RetryMode
+from common.mcp.echoed_text import truncate_value
+from common.mcp.refusal import RetryMode
+from common.reading.lists import joined
+from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
+from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
@@ -1435,7 +1436,7 @@ def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
     span = fix.get("span")
     recipes = [RECIPE_OF[one] for one in fix.get("types") or []]
     named = [_SPAN_RECIPES[one] for one in fix.get("types") or []]
-    shown = f"{', '.join(named[:-1])}, or {named[-1]}" if len(named) > 2 else " or ".join(named)
+    shown = joined(named, conjunction="or")
     drawn = (
         "has no run of periods to draw"
         if MEMBER[recipe] == "line_chart"
@@ -1651,7 +1652,7 @@ class _McpReader:
         `_WRITE_RESERVE_S` (`_in_time`). A `get_data` call already sent when the time
         runs out goes on to its end, since the read is shielded; a read still waiting
         on the frame's mint record then sends none, since the call's record reads end
-        with it (`common.materialisation.lookups_for_call`).
+        with it (`common.materialisation.records.record_verdict.lookups_for_call`).
 
         Raises:
             ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
@@ -1772,7 +1773,7 @@ async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, 
 
 async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None:
     """The chart's refusal of the `spec_` frame `frame` whose mint record read refuses
-    (`common.materialisation.frame_verdict`, read once per frame), as the macros refuse
+    (`common.materialisation.records.record_verdict.frame_verdict`, read once per frame), as the macros refuse
     it (`harness.public_mcp.ops.record_refusal`); `None` for any other frame or verdict.
     The verdict is read once per call, no later than the call's deadline less
     `_WRITE_RESERVE_S` (`_in_time`)."""

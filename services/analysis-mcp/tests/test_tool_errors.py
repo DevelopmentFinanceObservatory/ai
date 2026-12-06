@@ -17,7 +17,7 @@ from analysis_mcp.tool_errors import (
     ToolRefusal,
     to_tool_result,
 )
-from common.refusal import REFUSAL_META_KEY, internal_error_message
+from common.mcp.refusal import REFUSAL_META_KEY, internal_error_message
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
