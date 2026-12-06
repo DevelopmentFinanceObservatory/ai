@@ -156,7 +156,6 @@ from harness.studio_store import (
     Renewal,
     SegmentClose,
     StudioStore,
-    _deserialize_pending,
 )
 from harness.studio_stream import Finish, LockHold, WorkEnd, ending
 from harness.studio_translate import (
@@ -9072,40 +9071,6 @@ async def test_a_free_text_answer_resumes_in_the_users_own_words() -> None:
     assert "The user answered in their own words: the OECD reading please" in agent_read(
         _model(app).requests[-1]
     )
-
-
-async def test_a_pause_opened_before_questions_takes_its_answer_as_a_payload() -> None:
-    """An elicitation stored with flat `option_ids` reads back as one question,
-    and `/interrupt` takes its answer as a single `payload`, a pick of an
-    offered id."""
-    app = _app(*_ask("reading A", "reading B"), _text("You meant reading B."))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
-        option_id = elicitation["questions"][0]["options"][1]["id"]
-        conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
-        stored = conversation.pending[elicitation["interrupt_id"]]
-        conversation.pending = _deserialize_pending(
-            {
-                elicitation["interrupt_id"]: {
-                    "adk_id": stored.adk_id,
-                    "kind": "elicitation",
-                    "option_ids": [
-                        option["id"] for option in elicitation["questions"][0]["options"]
-                    ],
-                }
-            }
-        )
-        await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
-
-        second = await _stream(
-            client,
-            "/api/studio/interrupt",
-            _interrupt_body(elicitation["interrupt_id"], "answer", option_id),
-        )
-
-    assert _events(second)[-1] == "done"
-    assert "The user chose: reading B" in agent_read(_model(app).requests[-1])
 
 
 # Each answer `/interrupt` refuses to an elicitation of two questions, both

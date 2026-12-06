@@ -2652,7 +2652,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         _UNIT_QUESTION,
         _UNIT_AS_PICK,
     )
-    assert (pending.skippable, pending.legacy) == (True, False)
+    assert pending.skippable is True
     assert pending.step_order == ("step_b", "step_a")
     assert pending.step_labels == {"step_b": "Fetch aid to Kenya", "step_a": "Total aid by year"}
     assert pending.card_steps == {
@@ -4846,7 +4846,7 @@ def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> 
 
     assert pending.step_order == ("step_a",)
     assert (pending.step_labels, pending.card_steps) == ({}, {})
-    assert (pending.questions, pending.legacy) == ((), False)
+    assert pending.questions == ()
 
 
 def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
@@ -4859,19 +4859,6 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     studio_store._apply_delta(reloaded, studio_store._serialize_durable(state))
 
     assert reloaded.turn_choice_baseline == state.turn_choice_baseline
-
-
-def test_a_pending_ask_saved_before_questions_were_kept_loads_as_one_legacy_question() -> None:
-    """Its flat `option_ids` become question `q1`'s options with no labels,
-    and the pause is skippable as a whole."""
-    entry = {"adk_id": "clarify", "kind": "elicitation", "option_ids": ["spec_a", "o2"]}
-
-    pending = studio_store._deserialize_pending({"int_1": entry})["int_1"]
-
-    assert pending.questions == (
-        _PendingQuestion(id="q1", question="", options={"spec_a": None, "o2": None}),
-    )
-    assert (pending.skippable, pending.legacy) == (True, True)
 
 
 def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
