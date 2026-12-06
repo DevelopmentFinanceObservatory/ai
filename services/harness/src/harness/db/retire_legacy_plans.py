@@ -119,7 +119,6 @@ from typing import Any, Final, TextIO
 
 import asyncpg
 import pydantic
-from planner.plan import PLAN_STATE_KEY
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -137,6 +136,7 @@ from harness.db.plan_rewrite import (
     Targets,
     analyse,
 )
+from harness.plan.model.plan import PLAN_STATE_KEY
 from harness.settings import Settings
 from harness.studio_store import DATABASE_NOW
 

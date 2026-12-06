@@ -3,10 +3,10 @@
 from typing import override
 
 import mcp.types as mt
-from compiler.parent_surface import ParentSurface
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
+from harness.pipeline.surface.parent import ParentSurface
 from harness.public_mcp.ops import vouched_executor
 
 

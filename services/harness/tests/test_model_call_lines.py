@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 from common.service.logging import JSON_FIELDS
 from google.genai import types
-from harness.conversation import current_model_usage, shared_work_context
 from harness.generative import GeminiEdit
+from harness.pipeline.surface.context import current_model_usage, shared_work_context
 from orchestrator.model import orchestrator_model
 from planner.model import planner_model
 from pydantic_ai.messages import ModelRequest, UserPromptPart

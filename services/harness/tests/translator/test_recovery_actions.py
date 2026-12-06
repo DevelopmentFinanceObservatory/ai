@@ -22,20 +22,27 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import DiscoveryStatus, source_from_spec_block
-from compiler.surface import FixtureSurface, ToolSchema
 from data_mcp.search.answer import render_answer
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from harness.public_mcp.ops import vouched_executor
-from planner.operations import Translation
-from planner.parties import party_role
-from planner.plan import (
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSchema
+from harness.pipeline.translation.discovery.discover_source import (
+    DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
+    DiscoveryRecord,
+    _sums_its_sides_away,
+    load_log,
+    requirement_revision,
+    save_log,
+)
+from harness.pipeline.translation.mechanical import TranslatorCore
+from harness.pipeline.translation.referral import load_referral
+from harness.plan.model.plan import (
     PLAN_STATE_KEY,
     AggregateRequirement,
     DatasetRequirement,
@@ -55,7 +62,10 @@ from planner.plan import (
     plan_revision,
     save_pin_sources,
 )
-from planner.records import (
+from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.terms.operations import Translation
+from harness.plan.terms.parties import party_role
+from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     GroupBy,
@@ -64,23 +74,13 @@ from planner.records import (
     Reduction,
     StatVarReading,
 )
-from planner.tool_results import ProblemCode
-from planner.workflow import OpenAxis, SelectedSource
+from harness.plan.terms.workflow import OpenAxis, SelectedSource
+from harness.public_mcp.ops import vouched_executor
 from submission.service import _choice_not_offered
-from translator.discovery import (
-    DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
-    DiscoveryRecord,
-    _sums_its_sides_away,
-    load_log,
-    requirement_revision,
-    save_log,
-)
-from translator.mechanical import TranslatorCore
-from translator.referral import load_referral
 from translator.tool import build_translator_core
 
+from ..pipeline.translation.conftest import _envelope, _spec
 from ..split_plan import stored_split_plan
-from .conftest import _envelope, _spec
 
 DraftFactory = Callable[..., Plan]
 DecisionFactory = Callable[..., Decision]

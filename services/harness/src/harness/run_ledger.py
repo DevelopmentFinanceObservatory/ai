@@ -47,8 +47,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from executor.classify import ExecutorCode
-from executor.ledger import (
+from pydantic import JsonValue, ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from harness.db.jsonb import to_json_param
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.classify import ExecutorCode
+from harness.pipeline.execution.ledger import (
     TERMINAL_STATUSES,
     UNFINISHED_STATUSES,
     Admission,
@@ -65,14 +71,8 @@ from executor.ledger import (
     store_faults,
     stored_run,
 )
-from pydantic import JsonValue, ValidationError
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection
-
-from harness.conversation import current_conversation_key
-from harness.db.jsonb import to_json_param
+from harness.pipeline.surface.context import current_conversation_key
 from harness.studio_state import SegmentLost, renew_lease_now
-from harness.tool_contracts import HarnessCode
 
 if TYPE_CHECKING:
     from harness.studio_store import StudioStore

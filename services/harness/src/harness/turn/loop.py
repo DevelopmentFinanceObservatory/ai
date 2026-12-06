@@ -56,9 +56,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, override
 
-from compiler.surface import transient
-
-from harness.conversation import ledger_conversation_id
+from harness.pipeline.surface.context import ledger_conversation_id
+from harness.pipeline.surface.tool_surface import transient
 from harness.studio_state import HEARTBEAT_INTERVAL_S, SegmentLost, _wire_id
 from harness.turn import transcript as entries
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed, pause_state

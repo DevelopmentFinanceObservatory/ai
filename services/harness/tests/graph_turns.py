@@ -18,7 +18,6 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from compiler.surface import ToolSurface
 from google.genai import types
 from harness.graph.interfaces import Executor
 from harness.graph.orchestrate import ask_node, orchestrate_node
@@ -26,6 +25,7 @@ from harness.graph.resume import ResumeRuns
 from harness.graph.seed import Fetch, seed_node
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.graph.workflow import EDGES, START
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.events import NodeDone, TurnEvent
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, TurnKey

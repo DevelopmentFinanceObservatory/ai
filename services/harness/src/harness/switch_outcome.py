@@ -58,7 +58,11 @@ from planner.draft import (
     session_steps,
     user_units,
 )
-from planner.plan import (
+from pydantic import ValidationError
+from submission.service import Proposal, statement
+
+from harness.pipeline.prices import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
+from harness.plan.model.plan import (
     AnswerMode,
     DecisionPick,
     Plan,
@@ -71,10 +75,6 @@ from planner.plan import (
     without_stated_coverage,
     without_whole_sums,
 )
-from pydantic import ValidationError
-from submission.prices_choice import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
-from submission.service import Proposal, statement
-
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     decision_option_id,
@@ -206,7 +206,7 @@ def _lowered_after(
         after = lowered(program, readings).proposal
     except DraftError as exc:
         return Refused(f"the edited program lowers to no plan: {exc}")
-    # A plan admission records validates (`planner.plan.Plan`); an edit whose
+    # A plan admission records validates (`harness.plan.model.plan.Plan`); an edit whose
     # requirements fail a check the program's own pass is refused here, as admission
     # refuses it (`invalid_plan`).
     assert context.before is not None
@@ -417,7 +417,7 @@ _PICKED_FIELDS: Mapping[str, Callable[[str], Any]] = {
 }
 
 
-# The fields of a `planner.plan.DecisionDraft` a card pick restates of the decision.
+# The fields of a `harness.plan.model.plan.DecisionDraft` a card pick restates of the decision.
 _DRAFT_FIELDS = ("slot", "description", "options", "rationale")
 
 

@@ -1593,7 +1593,7 @@ def test_a_set_carrying_a_key_search_does_not_serve_refuses_the_seed(group: obje
 def test_a_set_search_would_not_take_is_dropped_and_the_seed_stands(
     group: object, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # A set with no usable name is left out, as `compiler.sources` leaves out a
+    # A set with no usable name is left out, as `harness.plan.search.envelope` leaves out a
     # nameless one; the seed's spec_id and identity still hand over, and the drop
     # is logged with the role.
     block = _region_members_block()

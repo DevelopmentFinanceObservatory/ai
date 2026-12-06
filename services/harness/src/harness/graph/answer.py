@@ -27,11 +27,6 @@ from common.reading.held_note import held_lines
 from common.reading.lists import joined
 from common.reading.period_note import period_note
 from common.reading.periods import period_year
-from compiler.arguments import step_verbs
-from compiler.evidence import series_rank
-from compiler.frame_columns import FRAME_PARAMETER
-from compiler.sources import MembersAnswer, members_reading, total_reading
-from compiler.surface import ToolSurface
 from dfo_analysis_engine.place_type import (
     FLOW_ROLE_COLUMNS,
     IDENTITY_KEY_AXES,
@@ -39,18 +34,23 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
 )
 from dfo_analysis_engine.rolling import flat_populations
-from executor.artifacts import declared_shape, parse_manifest
-from executor.ledger import RunLedger, store_faults
-from executor.outcomes import (
+
+from harness.graph.events import StepSettled
+from harness.pipeline.evidence.check import series_rank
+from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
+from harness.pipeline.execution.ledger import RunLedger, store_faults
+from harness.pipeline.execution.outcomes import (
     Accepted,
     EvidenceRecord,
     RunOutcome,
     StepEnding,
     StepRecord,
 )
-from planner.parties import singular
-from planner.phrasing import pluralize
-from planner.plan import (
+from harness.pipeline.surface.arguments import step_verbs
+from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.model.phrasing import pluralize
+from harness.plan.model.plan import (
     ComparisonRequirement,
     DatasetRequirement,
     Decision,
@@ -66,13 +66,13 @@ from planner.plan import (
     frame_shapes,
     stored_plan,
 )
-from planner.plan import Plan as PlannerPlan
-from planner.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
-from planner.shapes import PLACE_PHRASE, join_key_pairs
-from planner.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
-from planner.workflow import Workflow as PlanWorkflow
-
-from harness.graph.events import StepSettled
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.search.envelope import MembersAnswer, members_reading, total_reading
+from harness.plan.shapes.roles import PLACE_PHRASE, join_key_pairs
+from harness.plan.terms.parties import singular
+from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
+from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
+from harness.plan.terms.workflow import Workflow as PlanWorkflow
 from harness.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
 
 logger = logging.getLogger(__name__)

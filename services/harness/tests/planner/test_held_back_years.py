@@ -16,15 +16,19 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from compiler.surface import ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from harness.conversation import current_user_message
-from harness.studio import _turn_opening
-from harness.studio_state import ConversationState
-from harness.studio_store import keep_turn_records
-from harness.turn_records import RecordedIdentity
-from harness.wire import TurnRequest
-from planner.plan import (
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.stated_scope import (
+    LICENCE_STATE_KEY,
+    STATED_SCOPE_STATE_KEY,
+    StatedScopeRecord,
+    TextReading,
+    read_stated_scope,
+)
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import _PinRecords, _recorded_source
+from harness.plan.model.plan import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,
     AlignedPin,
@@ -44,15 +48,11 @@ from planner.plan import (
     save_pin_sources,
     windowed_pins,
 )
-from planner.stated_scope import (
-    LICENCE_STATE_KEY,
-    STATED_SCOPE_STATE_KEY,
-    StatedScopeRecord,
-    TextReading,
-    read_stated_scope,
-)
-from planner.tool_results import Outcome, ProblemCode
-from translator.discovery import _PinRecords, _recorded_source
+from harness.studio import _turn_opening
+from harness.studio_state import ConversationState
+from harness.studio_store import keep_turn_records
+from harness.turn_records import RecordedIdentity
+from harness.wire import TurnRequest
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

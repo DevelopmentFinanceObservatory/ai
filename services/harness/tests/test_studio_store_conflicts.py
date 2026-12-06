@@ -15,8 +15,14 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from executor.ledger import PlanApproval, SourcePolicy, Start, idempotency_key, new_run
-from harness.conversation import current_conversation_key
+from harness.pipeline.execution.ledger import (
+    PlanApproval,
+    SourcePolicy,
+    Start,
+    idempotency_key,
+    new_run,
+)
+from harness.pipeline.surface.context import current_conversation_key
 from harness.run_ledger import StudioRunLedger
 from harness.studio_state import ConversationState, TurnUsage, _next_manifest
 from harness.studio_store import (

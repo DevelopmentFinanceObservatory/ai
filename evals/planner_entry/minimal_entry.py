@@ -76,7 +76,6 @@ from typing import Any, cast
 import tiktoken
 from attribution import FAULT_OUTCOMES, TRANSIENT_ANSWER
 from common.apis.errors import LiveApisError
-from compiler.surface import ToolCallResult, ToolSchema
 from entry import (
     TRANSLATION_CANCELLED,
     Attempt,
@@ -96,9 +95,18 @@ from entry import (
     no_anchor_read,
     orchestrator_state,
 )
-from harness.conversation import current_user_message
 from harness.graph.planning import plan_start
 from harness.graph.state import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY, pending_action
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.plan.model.plan import (
+    AlignedPin,
+    SessionState,
+    current_earlier_blocks,
+    current_recorded_identity,
+    load_plan,
+)
 from harness.planner_adapter import PlannerAdapter
 from harness.public_mcp.catalogue import compact_json
 from harness.settings import Settings
@@ -111,15 +119,7 @@ from planner.call import PlannerCall
 from planner.minimal.agent import MinimalRun
 from planner.minimal.declaration import declarations
 from planner.minimal.instruction import INSTRUCTION
-from planner.plan import (
-    AlignedPin,
-    SessionState,
-    current_earlier_blocks,
-    current_recorded_identity,
-    load_plan,
-)
 from planner.pydantic_agent import PlannerResponse
-from planner.stated_scope import StatedScopeReader
 from planner.tools import load_pending_ask
 from submission.service import save_aligned_pin
 from translator.tool import build_translate

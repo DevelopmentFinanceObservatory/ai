@@ -1,0 +1,429 @@
+{
+  "AggregateOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "input",
+    "reduction",
+    "group_by"
+  ],
+  "CompareOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "left",
+    "right"
+  ],
+  "FilterOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "input",
+    "predicates"
+  ],
+  "GrowthOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "input",
+    "window_start",
+    "window_end",
+    "change"
+  ],
+  "JoinOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "left",
+    "right"
+  ],
+  "QuotientOfOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "numerator",
+    "denominator",
+    "axis",
+    "denominator_axis"
+  ],
+  "RankOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "input",
+    "direction",
+    "among",
+    "axis",
+    "reduction",
+    "window_start",
+    "window_end",
+    "per_period"
+  ],
+  "RetrieveOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "spec_id"
+  ],
+  "ShareOfOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "numerator",
+    "denominator",
+    "axis",
+    "denominator_scope"
+  ],
+  "Side": [
+    "input",
+    "entity"
+  ],
+  "SumOfOperation": [
+    "kind",
+    "id",
+    "requirement_id",
+    "left",
+    "right"
+  ],
+  "Translation": [
+    "operations",
+    "terminal"
+  ],
+  "AggregateRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "input_id",
+    "reduction",
+    "group_by"
+  ],
+  "AskAnswer": [
+    "ask",
+    "outputs"
+  ],
+  "AskBreakdown": [
+    "ask",
+    "by"
+  ],
+  "ComparisonRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "minuend",
+    "subtrahend"
+  ],
+  "Coverage": [
+    "on_missing"
+  ],
+  "DatasetRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "measure",
+    "entities",
+    "period",
+    "frequency",
+    "unit",
+    "source",
+    "source_spec_id",
+    "coverage",
+    "stat_vars"
+  ],
+  "Decision": [
+    "slot",
+    "description",
+    "options",
+    "chosen",
+    "resolved_by",
+    "rationale",
+    "fixes"
+  ],
+  "DecisionFixes": [
+    "period",
+    "unit",
+    "entities",
+    "measure",
+    "source_spec_id",
+    "stat_vars",
+    "reduction",
+    "group_by",
+    "window_start",
+    "window_end",
+    "direction",
+    "predicates",
+    "among",
+    "axis",
+    "denominator_scope",
+    "change",
+    "per_period"
+  ],
+  "DecisionScope": [
+    "choice_id",
+    "axis",
+    "options"
+  ],
+  "Decline": [
+    "ask",
+    "code"
+  ],
+  "Entity": [
+    "name",
+    "role"
+  ],
+  "FilterRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "input_id",
+    "predicates"
+  ],
+  "FirstYear": [
+    "requirement_id",
+    "year"
+  ],
+  "GrowthRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "input_id",
+    "window_start",
+    "window_end",
+    "change"
+  ],
+  "JoinRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "left_id",
+    "right_id"
+  ],
+  "PeriodLicence": [
+    "step_id",
+    "step_kind",
+    "reduction"
+  ],
+  "Plan": [
+    "question",
+    "answer_mode",
+    "decisions",
+    "evidence_requirements",
+    "translation",
+    "workflow",
+    "version",
+    "previous_version",
+    "status",
+    "approved_revision"
+  ],
+  "QuotientRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "numerator",
+    "denominator",
+    "axis",
+    "denominator_axis"
+  ],
+  "RankRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "input_id",
+    "direction",
+    "among",
+    "axis",
+    "reduction",
+    "window_start",
+    "window_end",
+    "per_period"
+  ],
+  "RequirementSide": [
+    "input_id",
+    "entity"
+  ],
+  "RollingCopy": [
+    "copy_id",
+    "origin_id"
+  ],
+  "WholeSum": [
+    "whole_id",
+    "sum_id"
+  ],
+  "ScopeOptionState": [
+    "option_id",
+    "status",
+    "years",
+    "code"
+  ],
+  "ScopeWords": [
+    "mentions",
+    "summing"
+  ],
+  "ShareOfRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "numerator",
+    "denominator",
+    "axis",
+    "denominator_scope"
+  ],
+  "SumOfRequirement": [
+    "kind",
+    "id",
+    "decision_ids",
+    "left",
+    "right"
+  ],
+  "Unit": [
+    "currency",
+    "prices",
+    "base_year"
+  ],
+  "WholeOf": [
+    "axis",
+    "part"
+  ],
+  "Breakdown": [
+    "dimension",
+    "level"
+  ],
+  "EntityIn": [
+    "kind",
+    "names",
+    "role"
+  ],
+  "EvidenceIssue": [
+    "code",
+    "severity",
+    "requirement_id",
+    "detail",
+    "found",
+    "required"
+  ],
+  "Period": [
+    "start",
+    "end"
+  ],
+  "PeriodIn": [
+    "kind",
+    "years"
+  ],
+  "PeriodThreshold": [
+    "kind",
+    "op",
+    "year"
+  ],
+  "PlaceLevel": [
+    "kind",
+    "level"
+  ],
+  "RelativePeriod": [
+    "anchor",
+    "offset"
+  ],
+  "ResolvedSourceMention": [
+    "text",
+    "ref",
+    "polarity"
+  ],
+  "RollingWindow": [
+    "window_start",
+    "window_end"
+  ],
+  "SeriesEntity": [
+    "role",
+    "ref",
+    "label"
+  ],
+  "ValueThreshold": [
+    "kind",
+    "op",
+    "value"
+  ],
+  "Binding": [
+    "from_step",
+    "output"
+  ],
+  "BoundEntity": [
+    "identity",
+    "text",
+    "role",
+    "refs"
+  ],
+  "ElectedMeasure": [
+    "label",
+    "alternatives"
+  ],
+  "EvidenceBinding": [
+    "requirement_id",
+    "step_id",
+    "spec_id"
+  ],
+  "MeasureAlternative": [
+    "spec_id",
+    "label",
+    "axis"
+  ],
+  "OpenAxis": [
+    "property",
+    "summable"
+  ],
+  "OpenEntityAxis": [
+    "column",
+    "member_count"
+  ],
+  "ResolvedEntity": [
+    "role",
+    "ref",
+    "label"
+  ],
+  "ResolvedGroup": [
+    "label",
+    "ref",
+    "role"
+  ],
+  "SelectedSource": [
+    "spec_id",
+    "sentence",
+    "searched_as",
+    "confidence",
+    "has_data",
+    "stat_var_member_count",
+    "shape_member_count",
+    "shape_member_digest",
+    "entities",
+    "unit_ref",
+    "unit_label",
+    "provenance_ref",
+    "provenance_label",
+    "coverage_kind",
+    "coverage_window",
+    "identity",
+    "definition",
+    "open_axes",
+    "stat_var_reading",
+    "stat_var_reading_set_by"
+  ],
+  "ToolId": [
+    "server",
+    "name"
+  ],
+  "Workflow": [
+    "steps",
+    "sources",
+    "evidence_bindings",
+    "terminal_steps",
+    "warnings"
+  ],
+  "WorkflowStep": [
+    "id",
+    "operation_id",
+    "tool",
+    "args",
+    "bindings",
+    "implementation_version",
+    "input_schema_hash",
+    "output_schema_hash",
+    "expected_role_keys"
+  ]
+}

@@ -265,13 +265,13 @@ class Settings(BaseServiceSettings):
     # real agent on another port). Empty sends no CORS headers: the deployed
     # service is reached same-origin through the website's proxy.
     studio_cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # How many of one plan's wave's tool calls `executor.run._Run` may hold
+    # How many of one plan's wave's tool calls `harness.pipeline.execution.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than
     # this queues at the point of call rather than opening every call at once.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
     # How long the stream that carried a card waits for the card's retrievals,
-    # sent before the user approves it (`harness.early_mint`), before it closes
+    # sent before the user approves it (`harness.pipeline.early_mint`), before it closes
     # (`EARLY_MINT_WAIT_S`).
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
     # The origin of dfo-apis (`DFO_APIS_URL`).

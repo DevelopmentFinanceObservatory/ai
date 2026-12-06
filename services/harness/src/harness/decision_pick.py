@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
-from planner.plan import AlignedInput, DecisionPick, Plan
 from submission.service import statement
 
+from harness.plan.model.plan import AlignedInput, DecisionPick, Plan
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     chosen_count_decision,

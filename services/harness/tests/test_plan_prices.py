@@ -21,11 +21,6 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import CompileIssueCode, compile_plan
-from compiler.evidence import resolve_group
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
@@ -36,24 +31,14 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     price_decision,
 )
-from harness.price_decisions import PRICES_BEFORE_DECISIONS, Part, decided, part_identity
-from harness.price_gate import (
-    PRICE_SERIES_KEY,
-    PartUnit,
-    UnitNotServed,
-    Unread,
-    _PlanRead,
-    _series_source,
-    _Why,
-)
-from harness.public_mcp.ops import vouched_executor
-from harness.studio_state import ConversationState
-from harness.tool_contracts import resolver_digest
-from harness.unit_series import Served, resolve_series, series_identity
-from harness.wire import UnitChoice
-from orchestrator.call import OrchestratorCall
-from planner.operations import RetrieveOperation, Translation
-from planner.plan import (
+from harness.pipeline.compilation.compile import CompileIssueCode, compile_plan
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.evidence.check import resolve_group
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError, PartFault
+from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
+from harness.plan.model.plan import (
     SCOPE_UNREAD_BLOCK_KEY,
     AggregateRequirement,
     ComparisonRequirement,
@@ -75,11 +60,26 @@ from planner.plan import (
     windowed_origins,
     windowed_pins,
 )
-from planner.records import Reduction
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.operations import RetrieveOperation, Translation
+from harness.plan.terms.records import Reduction
+from harness.price_decisions import PRICES_BEFORE_DECISIONS, Part, decided, part_identity
+from harness.price_gate import (
+    PRICE_SERIES_KEY,
+    PartUnit,
+    UnitNotServed,
+    Unread,
+    _PlanRead,
+    _series_source,
+    _Why,
+)
+from harness.public_mcp.ops import vouched_executor
+from harness.studio_state import ConversationState
+from harness.unit_series import Served, resolve_series, series_identity
+from harness.wire import UnitChoice
+from orchestrator.call import OrchestratorCall
 from submission.service import statement
 from translator import tool as translator_tool
-from translator.discovery import NoTimeLeftError, PartFault
-from translator.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from translator.tool import _unit_not_served, build_translate
 
 from .planner.test_agent import _FakeToolContext

@@ -34,7 +34,7 @@ from data_mcp.search.tool import resolve_and_register
 # resubmit whose member walk reads a family's whole subject set 90 s, against
 # 45 s for a search, so the read waits 95 s and the budget leaves room for the
 # connect. The harness's `resolve_definition` call timeout
-# (`compiler.capabilities`) sits above the budget.
+# (`harness.pipeline.surface.capabilities`) sits above the budget.
 RESUBMIT_READ_TIMEOUT_S = 95.0
 RESUBMIT_CALL_BUDGET_S = 100.0
 

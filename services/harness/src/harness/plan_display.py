@@ -64,11 +64,10 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
 from common.reading.lists import joined
-from compiler.evidence import open_axes_for, resolve_group, resolve_name
-from compiler.shapes import breakdown_level
-from compiler.sources import stat_var_count
-from planner.parties import across_party, flow_side, party_role, role_party, singular
-from planner.phrasing import (
+
+from harness.pipeline.compilation.shapes import breakdown_level
+from harness.pipeline.evidence.check import open_axes_for, resolve_group, resolve_name
+from harness.plan.model.phrasing import (
     CONSTANT_PRICES,
     CURRENT_PRICES,
     among_phrase,
@@ -83,7 +82,7 @@ from planner.phrasing import (
     pluralize,
     shared_place_phrase,
 )
-from planner.plan import (
+from harness.plan.model.plan import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
@@ -116,7 +115,11 @@ from planner.plan import (
     side_entities,
     unsplit,
 )
-from planner.records import (
+from harness.plan.search.envelope import stat_var_count
+from harness.plan.search.scope_choices import PROVIDER_AXIS
+from harness.plan.shapes.roles import FrameShape, RoleDimension, TimeLabel, ValueKind
+from harness.plan.terms.parties import across_party, flow_side, party_role, role_party, singular
+from harness.plan.terms.records import (
     Breakdown,
     DenominatorScope,
     EntityIn,
@@ -137,10 +140,7 @@ from planner.records import (
     ThresholdOp,
     ValueThreshold,
 )
-from planner.shapes import FrameShape, RoleDimension, TimeLabel, ValueKind
-from planner.workflow import ReadingSetBy, SelectedSource, Workflow, WorkflowStep
-
-from harness.scope_choices import PROVIDER_AXIS
+from harness.plan.terms.workflow import ReadingSetBy, SelectedSource, Workflow, WorkflowStep
 from harness.sentences import DECLINE_REASONS, PlanWords
 
 _REDUCTION_WORDS: dict[Reduction, str] = {
@@ -1905,7 +1905,7 @@ def _listed_slots(plan: Plan) -> dict[str, str]:
     return listed
 
 
-# A spec_id as `planner.records.SpecId` states it, anywhere in a text.
+# A spec_id as `harness.plan.terms.records.SpecId` states it, anywhere in a text.
 _SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 
@@ -2286,7 +2286,7 @@ def _populations(requirement: EvidenceRequirement, plan: Plan) -> dict[str, _Pop
         return None
     populations: dict[str, _Population] = {}
     for stated in datasets:
-        # A whole covers its part's parties (`planner.plan.covered`).
+        # A whole covers its part's parties (`harness.plan.model.plan.covered`).
         dataset = covered(stated, plan)
         source = _selected_source(dataset.id, plan)
         if source is None:
@@ -3068,7 +3068,7 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
     # The source counts every place on a place axis, so a level kept from it
     # is named without a count.
     level = _place_level_word(requirement, plan)
-    # `Plan` validation refuses a rank stating no `among` (`planner.plan._rank_shape`).
+    # `Plan` validation refuses a rank stating no `among` (`harness.plan.model.plan._rank_shape`).
     assert requirement.among is not None
     among_text = among_phrase(
         requirement.among,
@@ -3112,7 +3112,7 @@ def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
         )
         return f"Share of {measure} per {requirement.axis}, {scope_text}."
     divisor = _measure_of(denominator, plan)
-    # An un-keyed share holds no role dimension (`planner.shapes.shared_ratio`), so its
+    # An un-keyed share holds no role dimension (`harness.plan.shapes.roles.shared_ratio`), so its
     # shape is per year or one figure.
     per_year = "year" in _kept_words(frame_shapes(plan)[requirement.id], plan)
     shape = "for each year" if per_year else "as one figure overall"

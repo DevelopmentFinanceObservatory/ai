@@ -16,10 +16,10 @@ from typing import Any
 
 import httpx
 import pytest
-from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from google.genai import errors as genai_errors
 from harness.gemini_agent import EmptyResponseError
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from planner.draft import Readings, project
 from submission.service import Proposal
 

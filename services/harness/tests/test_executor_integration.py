@@ -30,14 +30,6 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.service.call_limit import CallDeadline
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import member_digest
-from compiler.surface import (
-    ProgressCallback,
-    ToolCallResult,
-    ToolSchema,
-)
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.frames import register
 from data_mcp.frames.series_statistics import series_statistics_table
@@ -45,37 +37,24 @@ from data_mcp.get_data.manifest import SeriesStatisticsModel
 from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
-from executor.completion import ResultPublisher
-from executor.outcomes import Accepted, MethodChoiceNeeded
-from executor.run import execute_approved_plan
 from harness.derived_frames import derived_recipe
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
 from harness.mcp_client import McpExecutor
 from harness.orchestrator_tools import build_orchestrator_tools
-from harness.provenance import ProvenanceStore, data_artifact
-from harness.public_mcp.ops import vouched_executor
-from harness.recipe_replay import Pending, Replayed, replay_recipe
-from harness.recipe_replay import Refused as ReplayRefused
-from harness.server import create_app
-from harness.settings import Settings
-from harness.studio_translate import _RecordingSurface
-from harness.tool_contracts import HarnessCode
-from orchestrator.call import OrchestratorCall
-from planner.operations import (
-    AggregateOperation,
-    FilterOperation,
-    GroupBy,
-    GrowthOperation,
-    RankOperation,
-    Reduction,
-    RetrieveOperation,
-    ShareOfOperation,
-    Side,
-    SumOfOperation,
-    Translation,
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.completion import ResultPublisher
+from harness.pipeline.execution.outcomes import Accepted, MethodChoiceNeeded
+from harness.pipeline.execution.run import execute_approved_plan
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    ProgressCallback,
+    ToolCallResult,
+    ToolSchema,
 )
-from planner.plan import (
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.plan import (
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -93,7 +72,21 @@ from planner.plan import (
     SumOfRequirement,
     Unit,
 )
-from planner.records import (
+from harness.plan.search.envelope import member_digest
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    FilterOperation,
+    GroupBy,
+    GrowthOperation,
+    RankOperation,
+    Reduction,
+    RetrieveOperation,
+    ShareOfOperation,
+    Side,
+    SumOfOperation,
+    Translation,
+)
+from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
     GrowthChange,
@@ -107,10 +100,17 @@ from planner.records import (
     RelativePeriod,
     RollingWindow,
 )
-from planner.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
+from harness.provenance import ProvenanceStore, data_artifact
+from harness.public_mcp.ops import vouched_executor
+from harness.recipe_replay import Pending, Replayed, replay_recipe
+from harness.recipe_replay import Refused as ReplayRefused
+from harness.server import create_app
+from harness.settings import Settings
+from harness.studio_translate import _RecordingSurface
+from orchestrator.call import OrchestratorCall
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
-from translator.mechanical import build_translation
 
 from .canonical_versions import serve_canonical_frames, version_of
 from .replay_support import FakeApis, data_mcp_client
@@ -185,7 +185,7 @@ def _stub_fetch_series_statistics(
         del artifact
         return series_statistics_table(_models(subject_id, content_version))
 
-    monkeypatch.setattr("executor.run.fetch_series_statistics_table", _table_stub)
+    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", _table_stub)
     monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 

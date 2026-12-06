@@ -14,14 +14,14 @@ from typing import Any
 from unittest import mock
 
 import pytest
-from compiler.surface import FixtureSurface
 from google.genai import Client, types
 from harness import planner_adapter
+from harness.pipeline.surface.tool_surface import FixtureSurface
+from harness.plan.model.plan import Plan
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.surface import ModelNameRefusedError
 from planner.minimal.declaration import PLAN_NAME
-from planner.plan import Plan
 from planner.settings import AgentSettings
 
 from .context_probe import prefix_key

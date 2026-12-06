@@ -17,11 +17,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from compiler.surface import ToolSurface
-from executor.completion import ResultPublisher
-from executor.ledger import RunLedger
-from executor.run import default_label_refs
-from harness.early_mint import EarlyMints
 from harness.graph import planning
 from harness.graph.approve import approve_node
 from harness.graph.execute import execute_node
@@ -29,6 +24,11 @@ from harness.graph.interfaces import Executor, PlannerModel
 from harness.graph.plan_done import plan_done_node
 from harness.graph.resume import run_resumer
 from harness.graph.switch import switch_node
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.execution.completion import ResultPublisher
+from harness.pipeline.execution.ledger import RunLedger
+from harness.pipeline.execution.run import default_label_refs
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import ScriptedPlannerModel, scripted_publish_result
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.turn.node import Node

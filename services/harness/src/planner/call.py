@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple, Protocol
 
-from compiler.evidence import PriceBasis
 from harness.graph.orchestrate import counts_chosen
 from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
@@ -29,9 +28,8 @@ from harness.graph.state import (
     unit_reads,
     units_served,
 )
-from harness.plan_display import DECISION_CHOICE_PREFIX, decision_option_id
-from harness.turn_events import PLANNER_ASK
-from submission.prices_choice import (
+from harness.pipeline.evidence.check import PriceBasis
+from harness.pipeline.prices import (
     PRICES_BY_LABEL,
     PRICES_OPTIONS,
     PRICES_PICKS,
@@ -44,18 +42,10 @@ from submission.prices_choice import (
     prices_slot,
     save_absorbed_rows,
 )
-from submission.service import (
-    COMBINATION_OPTIONS,
-    COMBINE_OPTION,
-    Admission,
-    Combination,
-    ReferralAnswers,
-)
-from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
-from translator.discovery import load_log
-from translator.referral import clear_referral
-
-from planner.plan import (
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.translation.discovery.discover_source import load_log
+from harness.pipeline.translation.referral import clear_referral
+from harness.plan.model.plan import (
     DecisionPick,
     SessionState,
     Unit,
@@ -74,7 +64,16 @@ from planner.plan import (
     save_plan_rounds,
     save_windowed_pins,
 )
-from planner.tool_results import ProblemCode
+from harness.plan_display import DECISION_CHOICE_PREFIX, decision_option_id
+from harness.turn_events import PLANNER_ASK
+from submission.service import (
+    COMBINATION_OPTIONS,
+    COMBINE_OPTION,
+    Admission,
+    Combination,
+    ReferralAnswers,
+)
+from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 
 # The session-state slot holding how many records of the turn's transcript
 # the call that recorded the plan on record read (`CallSession.record_admission`).

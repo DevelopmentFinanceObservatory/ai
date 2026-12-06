@@ -94,6 +94,7 @@ from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp import chart, ops
 from harness.public_mcp.catalogue import (
     CHART,
@@ -124,7 +125,6 @@ from harness.public_parent import (
 )
 from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_period
 from harness.settings import Settings
-from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
 from presentation_mcp.server import app_meta

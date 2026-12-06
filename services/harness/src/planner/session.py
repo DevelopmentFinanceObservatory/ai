@@ -30,13 +30,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from google.genai import types
+from harness.pipeline.results import Outcome
+from harness.plan.model.plan import SessionState
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
 from harness.turn_events import PLANNER_ASK
 
 from planner.call import Step
-from planner.plan import SessionState
-from planner.tool_results import Outcome
 
 # The kinds of the planner's own run records.
 RESPONSE = "response"

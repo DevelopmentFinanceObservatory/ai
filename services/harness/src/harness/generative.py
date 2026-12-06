@@ -24,8 +24,8 @@ from typing import Any
 from google.genai import Client, types
 from opentelemetry import trace
 
-from harness.conversation import note_model_usage
 from harness.gemini_wire import record_usage, surface_attributes
+from harness.pipeline.surface.context import note_model_usage
 from harness.settings import DEFAULT_EDIT_THINKING_LEVEL, ThinkingLevelName
 from harness.usage import log_usage
 

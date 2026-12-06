@@ -18,13 +18,13 @@ planner's run by `harness.planner_adapter.PlannerAdapter`. Each `plan` call lowe
 the model's draft program to a plan and admits it as a `propose_plan` call
 (`planner.tools.propose_and_translate`), which runs translation on every plan it
 records. Admission writes the plan
-to session state (`planner.plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
-translation reads it back itself (`translator.discovery.current_draft`,
-`planner.plan.load_plan`). The planner's model never calls it, so it spends
+to session state (`harness.plan.model.plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
+translation reads it back itself (`harness.pipeline.translation.discovery.discover_source.current_draft`,
+`harness.plan.model.plan.load_plan`). The planner's model never calls it, so it spends
 no generation on it.
 
 Translation runs the whole discover-then-compile loop as code
-(`translator.mechanical.run_translate`): `discover_source` for every dataset
+(`harness.pipeline.translation.mechanical.run_translate`): `discover_source` for every dataset
 requirement, then `propose_operations`, following each step's own next
 action. None of that costs a model call. It answers one verdict from a
 closed set, which admission returns under `translation`:
@@ -53,7 +53,7 @@ a model could try reaches an entity, role or unit that never resolved, and
 the planner already re-asks the user with the question in hand.
 
 Every referral carries an `outcome` from the planner's own `Outcome`
-vocabulary (`translator.referral.OUTCOME_OF`): `choice_required`,
+vocabulary (`harness.pipeline.translation.referral.OUTCOME_OF`): `choice_required`,
 `invalid_input` for input the planner can repair, `unsupported`, `transient`
 and `internal`. `translator.tool.issue_resolution` maps every
 `CompileIssueCode` to one resolution: discover the source again, refer the
@@ -65,9 +65,9 @@ same issues it failed with before in the session is referred again marked
 `repeated`, and the adapter stops the planner's run on it.
 
 `describe` is not a tool of its own: translation calls it from code
-(`translator.discovery.fetch_definitions`), immediately before compiling, to
+(`harness.pipeline.translation.discovery.discover_source.fetch_definitions`), immediately before compiling, to
 fetch a genuinely `definite` source's own definition and carry it into the
-approval readback (`planner.workflow.SelectedSource.definition`, rendered by
+approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
 `harness.plan_display._sentence_dataset`). Memoized per
 requirement, keyed the way `selectable` itself is scoped
 (`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
@@ -77,8 +77,8 @@ compile: the readback renders what it renders without a definition.
 
 A requirement stating a breakdown reads its source's named codes up the code
 hierarchy, through the graph's node door
-(`translator.discovery.fetch_code_paths`), immediately before compiling. The
-paths set the level the breakdown reads (`compiler.shapes.breakdown_level`):
+(`harness.pipeline.translation.discovery.discover_source.fetch_code_paths`), immediately before compiling. The
+paths set the level the breakdown reads (`harness.pipeline.compilation.shapes.breakdown_level`):
 health (120) and population (130) share social infrastructure (100) at level
 0, so a breakdown of the two reads level 1, and health alone reads level 2,
 its subsectors. A node door that does not answer ends the proposal as
@@ -92,7 +92,7 @@ is the harness workflow's `approve` node. The one read of observations is a
 rolling workflow's newest years, below, which shows the user nothing and
 records nothing.
 
-Translation reads the tool surface through a `ToolSurface` (`compiler.surface`),
+Translation reads the tool surface through a `ToolSurface` (`harness.pipeline.surface.tool_surface`),
 the same object the compiler checks against, so what it discovers on and what a
 workflow is compiled against are one surface.
 
@@ -164,8 +164,8 @@ reads the requirement, on each side it closes that the requirement names no
 party on. The fresh search sends those parties, a source that drops them is
 withheld, and the repair names each in `entities` under its role, as Kenya
 named recipient does for "Japan's ODA" pinned to every donor's aid to Kenya
-(`translator.discovery._kept_columns`,
-`translator.referral.kept_scope_repair`). A side the requirement names a party
+(`harness.pipeline.translation.discovery.discover_source._kept_columns`,
+`harness.pipeline.translation.referral.kept_scope_repair`). A side the requirement names a party
 on is its own, so Japan named out of the donors the pin binds is offered
 Japan's aid to Kenya. The pin gives way too on a total a
 `share_of` or `quotient_of` divides by, when its source binds the side to the
@@ -178,13 +178,13 @@ names is not kept. A total pinned to a group the numerator
 is one member of keeps its scope, as G7 does in "Germany's share of G7 ODA".
 A total pinned to the numerator's own group is not renamed to that group
 either, so "G7's share of ODA to Kenya" keeps the whole
-(`translator.discovery._divides_its_member_by_itself`). The pin's source is read for
+(`harness.pipeline.translation.discovery.discover_source._divides_its_member_by_itself`). The pin's source is read for
 this check from the discovery log too, when a search the translator ran found
 it. A pin `propose_plan` moved to a copy over the requirement's period, or a
 pin whose identity a search in the conversation recorded over that period,
 is honoured from Search's answer for that identity with no `search` call,
 read through data-mcp's `resolve_definition` on the surface the translator
-calls (`translator.discovery.resolve_definition`, `resolved_spec`): the
+calls (`harness.pipeline.translation.discovery.discover_source.resolve_definition`, `resolved_spec`): the
 sentence, coverage and StatVars are the ones Search states for the
 requirement's period, and data-mcp stores the copy's definition as it
 answers, so its retrieval finds it wherever data-mcp runs. When Search does
@@ -192,13 +192,13 @@ not answer that identity with that one dataset, the translator searches as
 for a pin with nothing on record. One Search could not be asked about is
 refused as `surface_unavailable` and referred back as
 `discovery_unavailable`. `propose_operations` answers with each dataset
-described once (`translator.discovery.described_sources`): a dataset several requirements
+described once (`harness.pipeline.translation.discovery.discover_source.described_sources`): a dataset several requirements
 retrieve, under one spec_id or under a copy over each period, lists its other
 retrievals as `also_retrieved_as`, each a spec_id, the phrase it was
 searched as, the coverage Search states for its period, and its `has_data`
 when that differs from the first retrieval's. Two sources are one dataset
 when their identities are equal apart from the years
-(`planner.plan.dataset_of`). The log keeps each requirement's own view of a
+(`harness.plan.model.plan.dataset_of`). The log keeps each requirement's own view of a
 source, so a spec two requirements both resolve is recorded once for each,
 each with the words it was searched under. `candidates`, `no_data` and
 `unsupported` are referred to the planner: the choice of source is
@@ -216,7 +216,7 @@ states names none of the sources discovery found. Those sources are offered for
 the user to take one in its place. A period or price basis the source cannot meet
 offers none. A referral names the requirement or decision it is
 about, and both have to exist in the plan. Saved to session state under
-`translator.referral.REFERRAL_STATE_KEY` rather than returned inline, so the
+`harness.pipeline.translation.referral.REFERRAL_STATE_KEY` rather than returned inline, so the
 planner reads it on its own turn.
 
 **Translation is compiled or it is nothing.** `propose_operations` runs
@@ -227,28 +227,28 @@ when the issues mean the plan rather than the proposal has to change.
 
 **The years approved are the years the run reads.** A workflow with a rolling
 step has each group's newest year read before it reaches the plan, through the
-run's own path (`executor.run.read_anchors`): the retrievals the group rests on,
+run's own path (`harness.pipeline.execution.run.read_anchors`): the retrievals the group rests on,
 whole-history copies included, and `resolve_anchor` over the same populations.
 The read takes no longer than the planner entry has left
-(`planner.plan.discovery_time_left`).
+(`harness.plan.model.plan.discovery_time_left`).
 A group whose newest year is the one its rolling years state, or later, keeps
-its years, since the run reads them moved later (`executor.run`). So does every
+its years, since the run reads them moved later (`harness.pipeline.execution.run`). So does every
 group when the read runs out of time, which the trace records as
 `translation.anchor_read_skipped`, and a group whose read meets a method choice
 or a source to discover again, since the run meets those as it does for any
 plan and refuses a newest year before the stated one. A group behind has its
 rolling years, in the plan and in the translation, moved to the newest year
-(`planner.plan.restated_to_anchors`, `restated_translation`), and the moved plan
+(`harness.plan.model.plan.restated_to_anchors`, `restated_translation`), and the moved plan
 is compiled again. The `ok` answer then lists each requirement moved under
 `restated`, with the newest year and its years before and after
-(`planner.plan.Restatement`), and the approval card reads the moved plan. A plan
+(`harness.plan.model.plan.Restatement`), and the approval card reads the moved plan. A plan
 rule or a compile that refuses the moved plan comes back as a
 `rolling_anchor_behind` issue on the requirement refused, naming the year and
 quoting the refusal, a repair for the planner. A read the run would stop on
 answers `run_would_stop`, whose `detail` names the step the run would report
-(`executor.outcomes.failed_step`): its id, the run's own `code`, its message and
+(`harness.pipeline.execution.outcomes.failed_step`): its id, the run's own `code`, its message and
 its requirement. The referral carries the code as `stop_code` and goes by whose
-stop it is (`executor.outcomes.stop_cause`): a transient stop as
+stop it is (`harness.pipeline.execution.outcomes.stop_cause`): a transient stop as
 `surface_unavailable`, the harness's own fault as `internal_failure`, and a fact
 of the data as `requirement_unmeetable` on that requirement.
 
@@ -257,7 +257,7 @@ that states no evidence requirements.
 
 **Every core function returns a typed result.** Nothing answers `{"error": "..."}`.
 Success is `{"outcome": "ok", ...}`; a referral saved is `{"outcome": "referred", "referral": {...}}`, which translation answers the planner with as the referral alone; anything else is a `ToolProblem`
-(`planner.tool_results`): a stable `outcome` (`invalid_input`, `state_missing`
+(`harness.pipeline.results`): a stable `outcome` (`invalid_input`, `state_missing`
 or `refused`), a `code` from one shared vocabulary naming what went wrong, a
 `message`, and, where the next step is known, an `action` (which tool to
 call next and with which arguments) in place of a hint a caller had to parse

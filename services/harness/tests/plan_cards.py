@@ -12,9 +12,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from compiler.surface import FixtureSurface, ProgressCallback, ToolCallResult, ToolSchema
-from planner.operations import AggregateOperation, RetrieveOperation, Translation
-from planner.plan import (
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ProgressCallback,
+    ToolCallResult,
+    ToolSchema,
+)
+from harness.plan.model.plan import (
     AggregateRequirement,
     DatasetRequirement,
     Decision,
@@ -23,9 +27,16 @@ from planner.plan import (
     PinSource,
     ResolvedBy,
 )
-from planner.plan import Plan as PlannerPlan
-from planner.records import GroupBy, Reduction
-from planner.workflow import EvidenceBinding, SelectedSource, ToolId, Workflow, WorkflowStep
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
+from harness.plan.terms.records import GroupBy, Reduction
+from harness.plan.terms.workflow import (
+    EvidenceBinding,
+    SelectedSource,
+    ToolId,
+    Workflow,
+    WorkflowStep,
+)
 from submission.service import scope_choice_decisions
 
 SPEC_A = "spec_" + "a" * 32

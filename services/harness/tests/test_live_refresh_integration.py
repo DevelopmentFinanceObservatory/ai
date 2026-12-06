@@ -30,12 +30,12 @@ from common.service.caller import (
     SURFACE_HEADER,
     TURN_HEADER,
 )
-from compiler.surface import ToolCallResult
 from data_mcp.frames import register
 from data_mcp.upstream import holder as client_holder
 from fastapi import FastAPI
 from harness.agents import build_studio_surface
 from harness.live_refresh import LiveRefresh
+from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import Settings

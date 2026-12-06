@@ -14,9 +14,9 @@ from __future__ import annotations
 import os
 
 from google.genai import Client
-from harness.conversation import ModelRole
 from harness.gemini_agent import GEMINI_PROFILE, GeminiModel
 from harness.gemini_wire import AfterResponse, BeforeRequest, GeminiStream, wrapped_client
+from harness.pipeline.surface.context import ModelRole
 from harness.turn_budget import TurnBudget
 from pydantic_ai.providers.google import GoogleProvider
 

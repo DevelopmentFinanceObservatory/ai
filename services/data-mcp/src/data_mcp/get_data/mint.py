@@ -741,7 +741,7 @@ async def _finish_mint_response(
         # The frame's own role columns and distinct StatVar count sit beside the
         # manifest, which is apis' document; these come from the frame this call
         # read. The harness binds a plan's role columns to the first and bounds each
-        # later step's declared StatVar count by the second (`compiler.frame_columns`).
+        # later step's declared StatVar count by the second (`harness.pipeline.surface.frame_columns`).
         structured_content["role_keys"] = list(outcome.role_keys)
         structured_content["stat_var_count"] = outcome.stat_var_count
     structured_content["summed_stat_var_count"] = None if summed is None else summed.count

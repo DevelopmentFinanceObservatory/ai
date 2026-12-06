@@ -26,21 +26,11 @@ import httpx2
 import pytest
 from aiohttp.client_reqrep import ConnectionKey
 from common.reading.held_note import NO_PROJECTIONS_NOTE
-from compiler.arguments import step_verb
-from compiler.surface import (
-    ProgressCallback,
-    ToolCallResult,
-    ToolSchema,
-    ToolSurfaceUnavailableError,
-)
-from executor.ledger import InMemoryRunLedger
-from executor.run import RunAbandonedError, current_step_id
 from google.auth import exceptions as google_auth_errors
 from google.genai import errors as genai_errors
 from google.genai import types
 from harness import studio_store
 from harness import studio_translate as studio_translate_module
-from harness.conversation import current_conversation_id, current_conversation_key
 from harness.decision_pick import decision_pick
 from harness.graph.events import PlannerStarted, SeedWritten, StepProgress, StepSettled
 from harness.graph.planning import planner_ask_pause
@@ -52,15 +42,60 @@ from harness.graph.state import (
 )
 from harness.mcp_client import _held_periods
 from harness.orchestrator_tools import _search_context
+from harness.pipeline.contracts import HarnessCode, ResolverError
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.execution.run import RunAbandonedError, current_step_id
+from harness.pipeline.prices import prices_slot, unit_slot
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.arguments import step_verb
+from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.tool_surface import (
+    ProgressCallback,
+    ToolCallResult,
+    ToolSchema,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError
+from harness.pipeline.translation.referral import (
+    ENTITY_CHOICE_REPAIR,
+    REFERRAL_STATE_KEY,
+    Referral,
+    ReferralKind,
+)
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import (
+    PLAN_STATE_KEY,
+    DatasetRequirement,
+    Decision,
+    DecisionFixes,
+    DecisionScope,
+    Entity,
+    PinSource,
+    Plan,
+    RequirementSide,
+    ResolvedBy,
+    ScopeOptionState,
+    SessionState,
+    ShareOfRequirement,
+    Unit,
+    UnsupportedOperation,
+    WholeOf,
+    plan_revision,
+)
+from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.terms.records import (
+    AmbiguousEntityReading,
+    EntityCandidate,
+    EntityKey,
+)
+from harness.plan.texts import ASK_USER_NAME
 from harness.plan_display import decision_choice_id, decision_option_id
 from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.provenance import CardLineage, ProvenanceInput
-from harness.scope_choices import PartScope, carried_entries
 from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from harness.scripted_plan import scripted_plan
 from harness.seeds import SEED_STEP_TOOL
 from harness.sentences import DECLINE_REASONS, DROPPED_REASON, failure_sentence
-from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import _chip_label, _close_work, _closed_turn
 from harness.studio_state import (
     ConversationState,
@@ -84,7 +119,6 @@ from harness.studio_translate import (
     plan_approved,
 )
 from harness.switch_outcome import offered_slots
-from harness.tool_contracts import HarnessCode, ResolverError
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.store import AgentRecord
 from harness.wire import (
@@ -113,48 +147,14 @@ from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
-    PLAN_STATE_KEY,
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    DecisionScope,
-    Entity,
-    PinSource,
-    Plan,
-    RequirementSide,
-    ResolvedBy,
-    ScopeOptionState,
-    SessionState,
-    ShareOfRequirement,
-    Unit,
-    UnsupportedOperation,
-    WholeOf,
-    plan_revision,
-)
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
-from planner.records import (
-    AmbiguousEntityReading,
-    EntityCandidate,
-    EntityKey,
-)
 from planner.session import PLANNER_ASK_PAUSE, session_steps
-from planner.tool_results import ProblemCode
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
-from submission.prices_choice import prices_slot, unit_slot
 from submission.service import COMBINATION_OPTIONS, scope_choice_decisions
-from translator.discovery import NoTimeLeftError
-from translator.referral import (
-    ENTITY_CHOICE_REPAIR,
-    REFERRAL_STATE_KEY,
-    Referral,
-    ReferralKind,
-)
 
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import opening_graph
@@ -4169,7 +4169,7 @@ def _raised_while_handling(exc: BaseException, handled: BaseException) -> BaseEx
             True,
         ),
         # fastmcp's session-ended `RuntimeError`, unwrapped: a path that calls the
-        # client outside `compiler.surface` and `harness.mcp_client` raises it bare.
+        # client outside `harness.pipeline.surface.tool_surface` and `harness.mcp_client` raises it bare.
         (RuntimeError("Session task completed unexpectedly"), True),
         (ToolSurfaceUnavailableError("could not call 'search'", retryable=True), True),
         (ToolSurfaceUnavailableError("no server named 'x' is covered", retryable=False), False),

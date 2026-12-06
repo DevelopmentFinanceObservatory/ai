@@ -52,12 +52,6 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol, Self, cast
 
-from compiler.surface import (
-    ToolCallResult,
-    ToolSchema,
-    ToolSurface,
-    ToolSurfaceUnavailableError,
-)
 from data_mcp.search.tool import SearchContext
 from data_mcp.skills.client import name_get_skill_in_call_lines
 from data_mcp.upstream import resolution
@@ -66,7 +60,6 @@ from data_mcp.upstream.graph_wire import NodesResponse
 from data_mcp.upstream.nodes import NodeOutcome
 from google.genai import Client, types
 from google.genai.client import AsyncClient
-from harness.conversation import current_user_message
 from harness.gemini_agent import RecordingState
 from harness.gemini_wire import model_retry_options
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
@@ -75,28 +68,39 @@ from harness.orchestrator_tools import (
     Resolver,
     build_orchestrator_tools,
 )
-from harness.scripted import instruction_text
-from harness.settings import Settings
-from harness.studio_state import ConversationState
-from harness.tool_contracts import resolver_digest
-from harness.turn_budget import TurnBudget, current_turn_budget
-from house_policy import Pick, plan_sources, workflow_spec_ids
-from orchestrator.call import HANDED_OFF, OrchestratorCall
-from planner.call import PlannerCall
-from planner.plan import (
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.context import current_user_message
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSchema,
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+)
+from harness.pipeline.translation.discovery.discover_source import (
+    DefinitionNotResolvedError,
+    graph_describe,
+    graph_resolve,
+)
+from harness.plan.model.plan import (
     Plan,
     SessionState,
     current_recorded_identity,
     load_plan,
     unstated_period_reductions,
 )
+from harness.scripted import instruction_text
+from harness.settings import Settings
+from harness.studio_state import ConversationState
+from harness.turn_budget import TurnBudget, current_turn_budget
+from house_policy import Pick, plan_sources, workflow_spec_ids
+from orchestrator.call import HANDED_OFF, OrchestratorCall
+from planner.call import PlannerCall
 from planner.source_reads import read_full_history
-from planner.stated_scope import StatedScopeReader
-from planner.tool_results import ProblemCode
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from score_result import TRANSLATE_STAGE, ResultMatch, Verdict
 from submission.service import first_year_reads
-from translator.discovery import DefinitionNotResolvedError, graph_describe, graph_resolve
 from translator.tool import build_translate
 
 EVAL_DIR = Path(__file__).resolve().parent

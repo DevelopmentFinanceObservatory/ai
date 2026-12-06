@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.surface import ProgressCallback, ToolCallResult
 from data_mcp.definitions.writes import unit_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.scope import ScopeEntry
-from harness.scope_choices import PartScope, ScopeDefinition
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.plan.search.scope_choices import PartScope, ScopeDefinition
 from harness.turn_records import SearchReading
 from harness.unit_switch import UnitRefused, UnitResubmitted, resubmit_unit
 

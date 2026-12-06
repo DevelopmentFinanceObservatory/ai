@@ -1,0 +1,277 @@
+"""A retrieval asked to sum its family of StatVars must return one StatVar.
+
+apis collapses a summed family into one series under the family's own
+ref, so `get_data` declares `stat_var_count == 1` for it. A count above one
+means the sum did not happen; the executor refuses `SHAPE_MISMATCH` at the
+retrieval rather than letting the aggregate reading it fail as
+`stat_var_unresolved`, with a `family_not_summed` payload that stops the turn.
+No count at all is a fetch that degraded, and runs on.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+import pytest
+from harness.graph.answer import link_evidence_to_terminal_frames
+from harness.pipeline.execution.classify import Disposition, ExecutorCode, classify_refusal
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.execution.outcomes import Accepted, RefusalKind, Refused
+from harness.pipeline.execution.run import execute_approved_plan
+from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.plan.model.plan import Plan
+from harness.plan.search.envelope import member_digest
+from harness.plan.terms.workflow import OpenAxis, SelectedSource
+
+from .conftest import RESULT_FRAME, ScriptedSurface, ok
+
+PlanFactory = Callable[..., Plan]
+ManifestFactory = Callable[..., dict[str, Any]]
+
+
+@pytest.fixture
+def summed_family(source: Callable[..., SelectedSource]) -> SelectedSource:
+    """A family of three StatVars open only on a summable axis, which the rule reads `sum`."""
+    return source(
+        served_count=3,
+        shape_member_count=3,
+        shape_member_digest=member_digest(["Debt_0", "Debt_1", "Debt_2"]),
+        open_axes=(OpenAxis(property="crsPurpose", summable=True),),
+    )
+
+
+async def _run_with_declared_count(
+    plan: Plan,
+    manifest: dict[str, Any],
+    schemas: list[ToolSchema],
+    declared: dict[str, Any],
+) -> Accepted | Refused | Any:
+    surface = ScriptedSurface(
+        schemas=schemas,
+        responses={"get_data": [ok(manifest | declared)], "aggregate": [ok(RESULT_FRAME)]},
+    )
+    _finished, outcome = await execute_approved_plan(plan, surface=surface)
+    return outcome
+
+
+async def test_a_summed_retrieval_declaring_one_stat_var_runs(
+    approved_plan: PlanFactory,
+    summed_family: SelectedSource,
+    manifest_for: ManifestFactory,
+    real_schemas: list[ToolSchema],
+) -> None:
+    plan = approved_plan(source=summed_family)
+    assert plan.workflow is not None
+    assert plan.workflow.steps[0].args["stat_vars"] == "sum"
+
+    outcome = await _run_with_declared_count(
+        plan, manifest_for(summed_family), real_schemas, {"stat_var_count": 1}
+    )
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [step.stat_var_count for step in outcome.steps] == [1, 1]
+    # Each record carries the role keys its result declared, which narration
+    # compares to tell a total across recipients (`harness.graph`).
+    assert [step.role_keys for step in outcome.steps] == [None, ()]
+
+
+async def test_a_summed_retrieval_declaring_several_stat_vars_is_refused(
+    approved_plan: PlanFactory,
+    summed_family: SelectedSource,
+    manifest_for: ManifestFactory,
+    real_schemas: list[ToolSchema],
+) -> None:
+    outcome = await _run_with_declared_count(
+        approved_plan(source=summed_family),
+        manifest_for(summed_family),
+        real_schemas,
+        {"stat_var_count": 3},
+    )
+
+    assert isinstance(outcome, Refused), outcome
+    assert outcome.refusal is RefusalKind.SHAPE_MISMATCH
+    assert outcome.step_id == "debt"
+    assert "asked to sum its family" in outcome.detail
+    # The same plan draws the same unsummed frame, so the payload classifies
+    # as a stop and words the refusal for the user.
+    assert outcome.payload is not None
+    assert outcome.payload.code == ExecutorCode.FAMILY_NOT_SUMMED
+    assert classify_refusal(outcome.payload) is Disposition.STOP
+    assert "did not add them up" in outcome.payload.message
+    assert outcome.payload.fix["remedy"] not in outcome.payload.message
+
+
+async def test_a_summed_retrieval_declaring_no_count_runs_on(
+    approved_plan: PlanFactory,
+    summed_family: SelectedSource,
+    manifest_for: ManifestFactory,
+    real_schemas: list[ToolSchema],
+) -> None:
+    # `get_data` declares no `stat_var_count` when its fetch of the frame
+    # degraded; the sum still happened upstream.
+    outcome = await _run_with_declared_count(
+        approved_plan(source=summed_family), manifest_for(summed_family), real_schemas, {}
+    )
+
+    assert isinstance(outcome, Accepted), outcome
+    assert outcome.steps[0].stat_var_count is None
+
+
+async def test_a_retrieval_that_does_not_sum_declares_whatever_its_frame_holds(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+) -> None:
+    # One StatVar, no reading, so no bound: the count is the frame's own.
+    plan = approved_plan()
+    assert plan.workflow is not None
+    assert "stat_vars" not in plan.workflow.steps[0].args
+
+    outcome = await _run_with_declared_count(plan, manifest(), real_schemas, {})
+
+    assert isinstance(outcome, Accepted), outcome
+
+
+# The run outcome and run record schemas of the released harness, generated from its
+# `harness.pipeline.execution.outcomes.RunOutcome` and `harness.pipeline.execution.ledger.RunRecord`. It reads a stored run
+# with `stored_run`, which ignores keys it does not know, and the outcome in it with
+# `outcome_from_json`, which rejects them.
+_RELEASED = json.loads(
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "released_run_schemas.json"
+    ).read_text()
+)
+
+
+async def test_a_run_keeps_the_roots_an_analysis_call_summed_where_the_released_harness_reads_it(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An `aggregate` over an unsummed retrieval declares one StatVar for its
+    frame and names the root it read summed, as dfo-apis does, by the version it
+    rendered for the sum. The record keeps the read and leaves out, with a log
+    line, an entry it cannot read. The ledger stores the read beside the
+    outcome, so the released harness reads the stored run and its outcome, and
+    the run driven again hands the read back."""
+    read = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "5" * 32, "count": 2}
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={
+            "get_data": [ok(manifest())],
+            "aggregate": [ok(RESULT_FRAME | {"stat_vars_summed": [read, {"count": "x"}]})],
+        },
+    )
+    ledger = InMemoryRunLedger()
+    plan = approved_plan()
+
+    with caplog.at_level(logging.WARNING, logger="harness.pipeline.execution.artifacts"):
+        _finished, outcome = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+    assert isinstance(outcome, Accepted), outcome
+    assert outcome.run_id is not None
+    run = await ledger.get(outcome.run_id)
+    assert run is not None
+    stored = run.model_dump(mode="json")
+    _finished, again = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+
+    assert outcome.steps[-1].stat_var_count == 1
+    reads = [[summed.model_dump() for summed in step.stat_vars_summed] for step in outcome.steps]
+    assert reads == [[], [read]]
+    assert [
+        record.getMessage().startswith("stat_vars_summed entry")
+        for record in caplog.records
+        if record.name == "harness.pipeline.execution.artifacts"
+    ] == [True]
+    jsonschema.validate(stored["outcome"], _RELEASED["outcome"])
+    known = _RELEASED["run_record"]["properties"]
+    assert set(stored) - set(known) == {"stat_vars_summed", "warnings"}
+    jsonschema.validate(
+        {key: stored[key] for key in known if key in stored}, _RELEASED["run_record"]
+    )
+    assert isinstance(again, Accepted), again
+    assert again.steps == outcome.steps
+
+
+_REPORTERS_SUMMED = {
+    "code": "reporters_summed",
+    "severity": "warning",
+    "message": "The value adds the rows of reporting organisations whose accounts may overlap.",
+}
+
+
+@pytest.mark.parametrize(
+    ("raised", "codes"),
+    [
+        pytest.param(
+            [
+                _REPORTERS_SUMMED,
+                {"code": "a_code_this_harness_does_not_name", "severity": "info", "message": "m"},
+                _REPORTERS_SUMMED | {"message": "said again"},
+                {"code": "no_message"},
+            ],
+            ["reporters_summed", "a_code_this_harness_does_not_name"],
+            id="raised",
+        ),
+        pytest.param(None, [], id="none-raised"),
+    ],
+)
+async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_released_harness_reads_it(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    raised: list[dict[str, Any]] | None,
+    codes: list[str],
+) -> None:
+    """The `aggregate` answer's warnings reach its step, each code once, a code
+    the harness does not name kept and an entry it cannot read left out. The
+    ledger stores them beside the outcome, by step id, so the released harness
+    still reads the stored run and its outcome, and the run driven again hands
+    them back. An answer that raised none leaves the step and the record
+    without any. The terminal frame's link carries them to its card."""
+    retrieved = manifest(
+        warnings=[{"code": "coverage_gap", "severity": "warn", "message": "provisional"}]
+    )
+    aggregate = RESULT_FRAME | ({"warnings": raised} if raised is not None else {})
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={"get_data": [ok(retrieved)], "aggregate": [ok(aggregate)]},
+    )
+    ledger = InMemoryRunLedger()
+    plan = approved_plan()
+
+    _finished, outcome = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+    assert isinstance(outcome, Accepted), outcome
+    assert outcome.run_id is not None
+    run = await ledger.get(outcome.run_id)
+    assert run is not None
+    stored = run.model_dump(mode="json")
+    _finished, again = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+
+    # The retrieval's own warnings stay on its manifest, which the card reads.
+    assert [[w.code for w in step.warnings] for step in outcome.steps] == [[], codes]
+    assert {
+        step: [warning["code"] for warning in warnings]
+        for step, warnings in stored["warnings"].items()
+    } == ({"totals": codes} if codes else {})
+    jsonschema.validate(stored["outcome"], _RELEASED["outcome"])
+    known = _RELEASED["run_record"]["properties"]
+    jsonschema.validate(
+        {key: stored[key] for key in known if key in stored}, _RELEASED["run_record"]
+    )
+    assert isinstance(again, Accepted), again
+    assert again.steps == outcome.steps
+    linked: list[dict[str, Any]] = []
+
+    class _Linker:
+        def link_evidence(self, **kwargs: Any) -> None:
+            linked.append(kwargs)
+
+    linker: Any = _Linker()
+    link_evidence_to_terminal_frames(linker, again, workflow=plan.workflow)
+    assert [[warning["code"] for warning in link["warnings"]] for link in linked] == [codes]

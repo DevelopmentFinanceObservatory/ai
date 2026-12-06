@@ -17,8 +17,8 @@ from typing import Any
 import harness.provenance as provenance_module
 import harness.turn.store as turn_store_module
 import pytest
-from harness.conversation import ledger_conversation_id
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, frame_store_keys
+from harness.pipeline.surface.context import ledger_conversation_id
 from harness.provenance import ProvenanceStore
 from harness.studio_store import StudioStore
 from harness.turn import transcript as entries

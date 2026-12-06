@@ -23,31 +23,8 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
-from compiler.evidence import check_evidence, evidence_from_source
-from compiler.parent_surface import ParentSurface
-from compiler.surface import (
-    FixtureSurface,
-    ProgressCallback,
-    ProgressReport,
-    ToolCallResult,
-    ToolSchema,
-    ToolSurface,
-)
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
-from executor.classify import ToolFailure
-from executor.completion import FramePublished
-from executor.ledger import InMemoryRunLedger
-from executor.outcomes import (
-    ISSUE_REMEDIES,
-    Accepted,
-    EvidenceRecord,
-    MethodChoiceNeeded,
-    RediscoveryNeeded,
-    RefusalKind,
-    Refused,
-)
-from executor.run import RunAbandonedError, execute_approved_plan
 from harness.chart_binding import (
     FrameColumns,
     SeriesCount,
@@ -58,9 +35,7 @@ from harness.chart_binding import (
     select_binding_ok,
     series_bound,
 )
-from harness.conversation import current_conversation_id, current_user_message
 from harness.decision_pick import DecisionPick
-from harness.early_mint import MAX_CONVERSATIONS, EarlyMints
 from harness.graph import answer as answer_module
 from harness.graph import approve as approve_module
 from harness.graph.events import PlannerStarted, StepProgress, StepSettled
@@ -87,20 +62,39 @@ from harness.graph.state import (
     frame_id_for,
     frame_store_ref,
 )
-from harness.plan_display import decision_option_id
-from harness.public_mcp.ops import vouched_executor
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface
-from harness.scripted_plan import scripted_fetch_series_stats
-from harness.seeds import stale_reason
-from harness.sentences import FAILURE_SENTENCES, FailureClass, failure_cause
-from harness.studio_translate import failure_detail
-from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
-from harness.turn.node import Next
-from harness.turn_records import SearchReading, basis_line
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from planner.licence import Licence
-from planner.operations import AggregateOperation, GrowthOperation, RetrieveOperation, Translation
-from planner.plan import (
+from harness.pipeline.early_mint import MAX_CONVERSATIONS, EarlyMints
+from harness.pipeline.evidence.check import check_evidence, evidence_from_source
+from harness.pipeline.execution.classify import ToolFailure
+from harness.pipeline.execution.completion import FramePublished
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.execution.outcomes import (
+    ISSUE_REMEDIES,
+    Accepted,
+    EvidenceRecord,
+    MethodChoiceNeeded,
+    RediscoveryNeeded,
+    RefusalKind,
+    Refused,
+)
+from harness.pipeline.execution.run import RunAbandonedError, execute_approved_plan
+from harness.pipeline.stated_scope import (
+    LICENCE_STATE_KEY,
+    TextReading,
+    read_stated_scope,
+    turn_licence,
+)
+from harness.pipeline.surface.context import current_conversation_id, current_user_message
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ProgressCallback,
+    ProgressReport,
+    ToolCallResult,
+    ToolSchema,
+    ToolSurface,
+)
+from harness.pipeline.translation.discovery.discover_source import PartFault, PartNotResolvedError
+from harness.plan.model.plan import (
     ASKS_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
     AggregateRequirement,
@@ -121,8 +115,15 @@ from planner.plan import (
     save_decision_pick,
     with_authored_requirements,
 )
-from planner.plan import Plan as PlannerPlan
-from planner.records import (
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.terms.licence import Licence
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    GrowthOperation,
+    RetrieveOperation,
+    Translation,
+)
+from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
@@ -131,22 +132,26 @@ from planner.records import (
     RollingWindow,
     Severity,
 )
-from planner.stated_scope import (
-    LICENCE_STATE_KEY,
-    TextReading,
-    read_stated_scope,
-    turn_licence,
-)
-from planner.workflow import (
+from harness.plan.terms.workflow import (
     SelectedSource,
     ToolId,
     Workflow,
     WorkflowStep,
 )
+from harness.plan_display import decision_option_id
+from harness.public_mcp.ops import vouched_executor
+from harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from harness.scripted_plan import scripted_fetch_series_stats
+from harness.seeds import stale_reason
+from harness.sentences import FAILURE_SENTENCES, FailureClass, failure_cause
+from harness.studio_translate import failure_detail
+from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.node import Next
+from harness.turn_records import SearchReading, basis_line
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.discovery import PartFault, PartNotResolvedError
 
 from .chart_limits import LIMITS
 from .data_mcp_definitions import DataMcpDefinitions
@@ -1661,7 +1666,7 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
 
 
 # The scripted plan as the code at commit 2563638 serialised it, beside the
-# revision that code computed (`tests/planner/test_revision_format.py`). Its
+# revision that code computed (`tests/plan/model/test_revision_format.py`). Its
 # workflow is pinned to the schemas `ScriptedSurface` served at that commit,
 # which it still serves.
 _BASE_FORMAT_PLAN: dict[str, Any] = json.loads(
@@ -3525,12 +3530,12 @@ async def test_an_early_mint_that_fails_is_logged_and_leaves_the_card_and_plan_a
         )
 
     sends = _EarlySends(outcome)
-    with caplog.at_level("INFO", logger="harness.early_mint"):
+    with caplog.at_level("INFO", logger="harness.pipeline.early_mint"):
         offered = await card(EarlyMints(send=sends, max_concurrent=4, settle_s=3.0))
 
     assert offered == await card(None)
     assert offered[2] == APPROVE_PAUSE
-    (line,) = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
+    (line,) = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert f"spec_id={SPEC_A}" in line
     assert f"plan_revision={plan_revision(plan)}" in line
     assert logged in line
@@ -3548,7 +3553,7 @@ async def test_a_call_unsent_at_one_stream_end_logs_one_line_with_its_own_elapse
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=0.01, clock=lambda: now[0])
     early.offer(_planner_plan(schemas=real_schemas))
 
-    with caplog.at_level("INFO", logger="harness.early_mint"):
+    with caplog.at_level("INFO", logger="harness.pipeline.early_mint"):
         now[0] = 102.5
         await early.settle()
         await early.settle()
@@ -3556,7 +3561,7 @@ async def test_a_call_unsent_at_one_stream_end_logs_one_line_with_its_own_elapse
         hold.set()
         await asyncio.gather(*early._tasks)
 
-    (line,) = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
+    (line,) = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert "outcome=unsent_at_stream_end" in line
     assert "elapsed_s=2.50" in line
 
@@ -3600,7 +3605,7 @@ async def test_offering_a_newer_card_withdraws_the_older_cards_calls_still_waiti
     sends = _EarlySends(hold=hold)
     early = EarlyMints(send=sends, max_concurrent=1, settle_s=3.0)
 
-    with caplog.at_level("INFO", logger="harness.early_mint"):
+    with caplog.at_level("INFO", logger="harness.pipeline.early_mint"):
         early.offer(_with_retrievals(_planner_plan(schemas=real_schemas), 3))
         await asyncio.sleep(0)
         assert len(sends.sent) == 1
@@ -3610,7 +3615,7 @@ async def test_offering_a_newer_card_withdraws_the_older_cards_calls_still_waiti
 
     assert len(sends.sent) == 2
     assert sends.cancelled == 0
-    lines = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
+    lines = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert sum("outcome=withdrawn" in line for line in lines) == 2
 
 

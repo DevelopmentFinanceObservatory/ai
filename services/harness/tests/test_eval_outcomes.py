@@ -44,18 +44,9 @@ from typing import Any
 
 import pytest
 from data_mcp.upstream.nodes import described_variable_text
-from planner.operations import (
-    AggregateOperation,
-    CompareOperation,
-    GrowthOperation,
-    Operation,
-    QuotientOfOperation,
-    RetrieveOperation,
-    ShareOfOperation,
-    Side,
-    Translation,
-)
-from planner.plan import (
+from harness.pipeline.translation.mechanical import TranslatorCore
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.plan import (
     PLAN_STATE_KEY,
     AggregateRequirement,
     ComparisonRequirement,
@@ -68,14 +59,23 @@ from planner.plan import (
     ShareOfRequirement,
     inputs_of,
 )
-from planner.workflow import ArtifactKind, Binding, WorkflowStep
-from translator.mechanical import TranslatorCore
-from translator.referral import ReferralKind
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    CompareOperation,
+    GrowthOperation,
+    Operation,
+    QuotientOfOperation,
+    RetrieveOperation,
+    ShareOfOperation,
+    Side,
+    Translation,
+)
+from harness.plan.terms.workflow import ArtifactKind, Binding, WorkflowStep
 from translator.tool import build_translate, build_translator_core
 
 from .decision_drafts import drafts
+from .pipeline.translation.conftest import FakeCall
 from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .translator.conftest import FakeCall
 from .translator.discovery_stub import EvalSurface
 from .translator.outcome_metric import matches_subset
 
