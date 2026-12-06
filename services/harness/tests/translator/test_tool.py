@@ -33,7 +33,7 @@ import translator.tool
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
-from harness.pipeline.compilation.compile import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.check import BoundEntity, resolve_group
 from harness.pipeline.results import Outcome, referred

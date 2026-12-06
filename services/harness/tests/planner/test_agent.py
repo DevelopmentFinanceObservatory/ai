@@ -47,12 +47,9 @@ from harness.graph.state import (
     store_search,
 )
 from harness.orchestrator_tools import _search_context
-from harness.pipeline.compilation.compile import (
-    CompileIssueCode,
-    compile_plan,
-    sources_named_by_parts,
-    wholes_on_their_sources,
-)
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
 from harness.pipeline.evidence.check import (
     RetrievalEvidence,
     check_evidence,

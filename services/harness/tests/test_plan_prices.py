@@ -31,7 +31,8 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     price_decision,
 )
-from harness.pipeline.compilation.compile import CompileIssueCode, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.check import resolve_group
 from harness.pipeline.surface.parent import ParentSurface

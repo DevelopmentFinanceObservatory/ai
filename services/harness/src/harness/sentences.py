@@ -49,7 +49,7 @@ from typing import Any
 from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
 from data_mcp.refusals.codes import ToolErrorCode
 
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.results import ProblemCode

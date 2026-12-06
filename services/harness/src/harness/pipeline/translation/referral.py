@@ -89,7 +89,7 @@ from enum import StrEnum
 
 from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
 
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome
 from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.parties import flow_side, party_role

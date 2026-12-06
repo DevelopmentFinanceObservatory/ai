@@ -53,7 +53,7 @@ from harness.graph.state import (
     stored_mapping,
 )
 from harness.orchestrator_tools import _search_context
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import reading_facts, resolver_digest
 from harness.pipeline.evidence.check import (
     check_evidence,

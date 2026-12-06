@@ -37,7 +37,8 @@ from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY, store_search
-from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
