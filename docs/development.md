@@ -36,7 +36,7 @@ Secrets come from Secret Manager in `dev-fin-observatory`:
 
 Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
 
-Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. `MODEL_NAME` and `PLANNER_MODEL_NAME` both name `gemini-4-hydrogen`, and the harness refuses to start on any other model.
+Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. `MODEL_NAME` and `PLANNER_MODEL_NAME` both name `gemini-4-hydrogen`, and the harness refuses to start on any other model. Because `just env` keeps existing `.env` values, a `.env` that named `gemini-3.8-flash` keeps it: set both `MODEL_NAME` and `PLANNER_MODEL_NAME` to `gemini-4-hydrogen` in it by hand.
 
 `just dev` runs Studio under `STUDIO_HISTORY=split`, the code default, so a new conversation takes the `digest` or the `full` history arm by a hash of its id. `just studio-live` runs `digest` unless the shell or `.env` sets `STUDIO_HISTORY`. Set `STUDIO_HISTORY=digest` or `full` to run one arm; [services/harness/README.md](../services/harness/README.md) describes both arms and the setting.
 

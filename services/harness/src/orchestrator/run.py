@@ -78,6 +78,8 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    ModelResponsePart,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -108,6 +110,10 @@ _LOADED_INSTRUCTIONS = {
     "orchestrator.agent.HYDROGEN_INSTRUCTION": INSTRUCTION.strip(),
     "orchestrator.agent.INSTRUCTION": INSTRUCTION.strip(),
 }
+# The markers of turns stored under a model other than the one that resumes
+# them, `gemini-3.8-flash`'s. Gemini refuses another model's thought
+# signatures, so a load drops them (`_without_signatures`).
+_OTHER_MODEL_MARKERS = frozenset({"orchestrator.agent.INSTRUCTION"})
 
 
 def _with_instructions_as(
@@ -125,6 +131,40 @@ def _with_instructions_as(
     ]
 
 
+def _stored_under_another_model(messages: list[ModelMessage]) -> bool:
+    """Whether a request of `messages` carries the marker of a turn stored under
+    another model (`_OTHER_MODEL_MARKERS`)."""
+    return any(
+        isinstance(message, ModelRequest) and message.instructions in _OTHER_MODEL_MARKERS
+        for message in messages
+    )
+
+
+def _without_signatures(response: ModelResponse) -> ModelResponse:
+    """`response` with no thought signature, less each text part that only
+    carried one.
+
+    Gemini's guidance for history moved from another model is to send it with
+    no signatures. Pydantic AI then gives each response's first function call
+    the documented dummy signature, and `harness.gemini_agent.replayed_history`
+    drops the thought summaries, now unsigned.
+    """
+    parts: list[ModelResponsePart] = []
+    for part in response.parts:
+        if isinstance(part, TextPart) and not part.content:
+            continue
+        details = {
+            key: value
+            for key, value in (part.provider_details or {}).items()
+            if key != "thought_signature"
+        }
+        unsigned = replace(part, provider_details=details or None)
+        if isinstance(unsigned, ThinkingPart):
+            unsigned = replace(unsigned, signature=None)
+        parts.append(unsigned)
+    return replace(response, parts=parts)
+
+
 class StoredHistory(BaseModel):
     """The orchestrator's conversation while its turn waits on a hand-off.
 
@@ -138,7 +178,9 @@ class StoredHistory(BaseModel):
     puts a short marker in its place and a load puts the instruction back, so a
     resumed run reads the conversation it would have read unstored. The
     marker differs from every other request's instructions, so requests merge
-    into contents as they did before the dump.
+    into contents as they did before the dump. A turn whose marker says it was
+    stored under another model (`_OTHER_MODEL_MARKERS`) loads with no thought
+    signatures.
     """
 
     schema_version: Literal[1] = 1
@@ -152,7 +194,13 @@ class StoredHistory(BaseModel):
     @field_validator("conversation", mode="after")
     @classmethod
     def _loaded(cls, conversation: Conversation) -> Conversation:
-        messages = _with_instructions_as(conversation.messages, _LOADED_INSTRUCTIONS)
+        messages = conversation.messages
+        if _stored_under_another_model(messages):
+            messages = [
+                _without_signatures(message) if isinstance(message, ModelResponse) else message
+                for message in messages
+            ]
+        messages = _with_instructions_as(messages, _LOADED_INSTRUCTIONS)
         return replace(conversation, messages=messages)
 
 
