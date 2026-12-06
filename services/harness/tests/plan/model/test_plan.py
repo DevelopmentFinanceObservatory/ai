@@ -102,7 +102,8 @@ from harness.plan.model.plan import (
 )
 from harness.plan.model.proof import mismatches
 from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.shapes.roles import FrameShape, TimeLabel, pooling_remedy
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import FrameShape, TimeLabel
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,

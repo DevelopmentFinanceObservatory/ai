@@ -68,7 +68,7 @@ from harness.plan.model.plan import (
 )
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.search.envelope import MembersAnswer, members_reading, total_reading
-from harness.plan.shapes.roles import PLACE_PHRASE, join_key_pairs
+from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
 from harness.plan.terms.parties import singular
 from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
 from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep

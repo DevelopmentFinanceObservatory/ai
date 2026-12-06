@@ -7,8 +7,22 @@ import dataclasses
 import pytest
 from dfo_analysis_engine.place_type import PLACE_LEVELS
 from harness.plan.shapes.roles import (
-    FIXED,
     SEVERAL,
+    aggregated,
+    compared,
+    filtered,
+    grown,
+    joined,
+    quotiented,
+    ranked,
+    retrieved,
+    shared,
+    summed_sides,
+    windowed,
+    year_filter,
+)
+from harness.plan.shapes.rules import (
+    FIXED,
     EndDrift,
     FrameShape,
     PeriodDrift,
@@ -18,20 +32,8 @@ from harness.plan.shapes.roles import (
     TimeLabel,
     ValueKind,
     YearFilter,
-    aggregated,
-    compared,
-    filtered,
-    grown,
     join_key_pairs,
-    joined,
-    quotiented,
-    ranked,
     rejects,
-    retrieved,
-    shared,
-    summed_sides,
-    windowed,
-    year_filter,
 )
 from harness.plan.terms.records import (
     DenominatorScope,
