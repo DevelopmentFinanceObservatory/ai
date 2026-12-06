@@ -25,6 +25,7 @@ from harness.agents.planner.prompt.refusals import problem
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
 from harness.pipeline.prices import PRICES_OPTIONS
 from harness.pipeline.translation.discovery.search import search_part as discovery_search_part
 from harness.plan.model.decisions import is_code_written
@@ -85,7 +86,7 @@ def card_lines(plan: Plan) -> list[str]:
     """`plan`'s steps as its card words them (`harness.plan_display.card_rows`), one
     line each, label then description; an uncompiled plan's requirements in words."""
     if plan.translation is None or plan.workflow is None:
-        return [str(row["sentence"]) for row in plan_display.requirement_rows(plan)]
+        return [str(row["sentence"]) for row in steps_.requirement_rows(plan)]
     return [f"{row['label']}: {row['description']}" for row in plan_display.card_rows(plan)]
 
 

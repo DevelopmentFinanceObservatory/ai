@@ -72,6 +72,8 @@ from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
+from harness.cards.plan_card import titles
 from harness.cards.plan_card.sentences import DROPPED_REASON
 from harness.cards.records.chips import basis_line, chip_kept, scope_chips
 from harness.cards.records.text import held_back_line, loose_match_notes, projection_chip
@@ -1426,8 +1428,8 @@ class _Translator:
             )
             questions = plan_display.card_questions(plan)
             by_slot = {decision.slot: decision for decision in plan.decisions}
-            named = functools.partial(plan_display.card_decision_text, plan=plan)
-            option_named = functools.partial(plan_display.card_choice_text, plan=plan)
+            named = functools.partial(titles.card_decision_text, plan=plan)
+            option_named = functools.partial(titles.card_choice_text, plan=plan)
             revision = payload.get("revision")
             steps = [
                 PlanStep(
@@ -1453,7 +1455,7 @@ class _Translator:
                 else [step.id for step in steps]
             )
             step_labels = {step.id: step.label for step in steps}
-            card_steps = plan_display.card_steps(plan)
+            card_steps = steps_.card_steps(plan)
             if self._surface_recorder is not None:
                 self._surface_recorder.set_step_labels(
                     current_conversation_id.get(), step_labels, card_steps
@@ -1470,11 +1472,10 @@ class _Translator:
                         ]
                     }
                 )
-                for row in plan_display.requirement_rows(plan)
+                for row in steps_.requirement_rows(plan)
             ]
             operations = [
-                PlanOperation(**cast("dict[str, Any]", row))
-                for row in plan_display.operation_rows(plan)
+                PlanOperation(**cast("dict[str, Any]", row)) for row in steps_.operation_rows(plan)
             ]
             asks = [
                 PlanAsk(
@@ -1487,9 +1488,9 @@ class _Translator:
                     if row["answered_by"]
                     else None,
                 )
-                for row in plan_display.ask_rows(plan)
+                for row in steps_.ask_rows(plan)
             ]
-            decision_steps = plan_display.decision_steps(plan)
+            decision_steps = steps_.decision_steps(plan)
             decisions = [
                 PlanDecision.model_validate(
                     {
@@ -1537,8 +1538,8 @@ class _Translator:
                 interrupt_id=wire_id,
                 plan_version_id=plan_version_id,
                 version=version,
-                title=plan_display.card_title(plan),
-                summary=plan_display.card_summary(plan),
+                title=titles.card_title(plan),
+                summary=titles.card_summary(plan),
                 steps=steps,
                 decisions=decisions,
                 actions=[

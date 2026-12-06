@@ -55,7 +55,7 @@ from harness.agents.planner.prompt.refusals import (
 from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
-from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import StopCode
 from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -634,7 +634,7 @@ async def test_a_removed_ask_patches_the_prior_plan_and_shows_as_removed_by_the_
     plan = Plan.model_validate(run.plan)
     assert plan.dropped_asks == (1,)
     assert [answer.ask for answer in plan.answered] == [0]
-    assert [row["dropped"] for row in plan_display.ask_rows(plan)] == [False, True]
+    assert [row["dropped"] for row in steps_.ask_rows(plan)] == [False, True]
     (proposal,) = run.fields["proposals"]
     assert proposal["args"]["amends_version"] == plan.version - 1
 

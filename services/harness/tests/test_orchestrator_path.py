@@ -26,7 +26,7 @@ from harness.agents.planner.call import CallSession
 from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.session import SessionCall
 from harness.cards.frames.provenance import ProvenanceStore
-from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps
 from harness.cards.plan_card.sentences import DECLINE_REASONS
 from harness.cards.records.plan import PlanRecord
 from harness.graph.nodes import execute as execute_module
@@ -1188,7 +1188,7 @@ async def test_the_plan_record_and_every_reading_reach_the_agent_past_wide_step_
 ):
     """A source an earlier turn's search returned is recorded as searched, so
     its block in that turn's record stays the one a later turn pins from."""
-    monkeypatch.setattr(plan_display, "step_rows", _rows_led_by_a_wide_step(plan_display.step_rows))
+    monkeypatch.setattr(steps, "step_rows", _rows_led_by_a_wide_step(steps.step_rows))
     runner, model = orchestrator_runner(
         pg_engine,
         call(

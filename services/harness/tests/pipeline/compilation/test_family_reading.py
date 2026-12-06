@@ -30,7 +30,8 @@ from typing import Any
 
 import pytest
 from harness.agents.planner.submit.alignment import derivations
-from harness.cards.plan_card.display import _reading_clause, card_choice_text
+from harness.cards.plan_card.steps import _reading_clause
+from harness.cards.plan_card.titles import card_choice_text
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import ToolCapability

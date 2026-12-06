@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from harness.cards.plan_card.display import requirement_rows
+from harness.cards.plan_card.steps import requirement_rows
 from harness.cards.records.chips import ScopeChip, basis_line, chip_kept, scope_chips, stored_count
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.prices import (

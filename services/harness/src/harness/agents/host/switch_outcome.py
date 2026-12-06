@@ -65,8 +65,8 @@ from harness.cards.plan_card.display import (
     DECISION_CHOICE_PREFIX,
     decision_option_id,
     offerable_kind,
-    shown_plan,
 )
+from harness.cards.plan_card.steps import shown_plan
 from harness.pipeline.prices import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
 from harness.pipeline.translation.discovery.deadline import (
     RESOLVED_AT_STATE_PREFIX,

@@ -30,6 +30,8 @@ from typing import Any, Literal, cast
 from pydantic import ConfigDict, Field
 
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
+from harness.cards.plan_card import titles
 from harness.cards.records.text import (
     AlignedBasis,
     CandidateReading,
@@ -268,7 +270,7 @@ class PlanRecord(StrictModel):
         `translator`.
         """
         assert plan.workflow is not None, "PlanRecord needs a compiled plan"
-        shown = plan_display.shown_plan(plan)
+        shown = steps_.shown_plan(plan)
         assert shown.workflow is not None
         steps = tuple(
             PlanStep(
@@ -278,7 +280,7 @@ class PlanRecord(StrictModel):
                 reading=_reading(_args(row).get("stat_vars")),
                 failed=row["id"] in failed_steps,
             )
-            for row in plan_display.step_rows(plan)
+            for row in steps_.step_rows(plan)
         )
         return cls(
             question=plan.question,
@@ -296,9 +298,9 @@ class PlanRecord(StrictModel):
             decisions=tuple(
                 PlanDecision(
                     slot=decision.slot,
-                    chosen=plan_display.with_source_names(decision.chosen, plan),
+                    chosen=titles.with_source_names(decision.chosen, plan),
                     resolved_by=decision.resolved_by,
-                    rationale=plan_display.with_source_names(_first_line(decision.rationale), plan),
+                    rationale=titles.with_source_names(_first_line(decision.rationale), plan),
                 )
                 for decision in plan_display.shown_decisions(plan)
             ),
@@ -618,5 +620,5 @@ def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
             not_computed=cast("str | None", row["not_computed"]),
             dropped=bool(row["dropped"]),
         )
-        for row in plan_display.ask_rows(plan)
+        for row in steps_.ask_rows(plan)
     )

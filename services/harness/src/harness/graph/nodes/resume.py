@@ -56,7 +56,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from harness.agents.host.events import GraphEvent
-from harness.cards.plan_card.display import change_inputs, share_wholes
+from harness.cards.plan_card.display import change_inputs
+from harness.cards.plan_card.populations import share_wholes
 from harness.graph.answer import (
     answer_frames,
     answer_notes,

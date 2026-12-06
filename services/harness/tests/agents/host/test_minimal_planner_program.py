@@ -57,6 +57,8 @@ from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
+from harness.cards.plan_card import titles
 from harness.graph.nodes.approve import decide
 from harness.pipeline.prices import unit_slot
 from harness.pipeline.results import ProblemCode
@@ -1060,10 +1062,10 @@ async def test_a_redraft_dividing_a_picked_share_by_one_total(
                 if decision.slot in getattr(requirement, "decision_ids", ()) and (
                     decision.resolved_by is ResolvedBy.USER
                 ):
-                    chosen = plan_display.card_choice_text(
+                    chosen = titles.card_choice_text(
                         "per_axis", plan, options=decision.options, decision=decision
                     )
-                    labels.append(plan_display.step_label(requirement.id, plan))
+                    labels.append(steps_.step_label(requirement.id, plan))
         # Picks of one option share one clause, naming each share they sit on.
         assert len(set(labels)) == len(run.picks_not_held) == (2 if "two" in kind else 1)
         assert done.output["refusal_note"].startswith(

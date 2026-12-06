@@ -24,7 +24,7 @@ from data_mcp.upstream.errors import UpstreamError
 from harness.agents.planner.translate import core as core_
 from harness.agents.planner.translate import tool
 from harness.agents.planner.translate.core import build_translator_core
-from harness.cards.plan_card.display import step_rows
+from harness.cards.plan_card.steps import step_rows
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind

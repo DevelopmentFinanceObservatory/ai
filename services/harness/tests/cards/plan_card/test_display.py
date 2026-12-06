@@ -24,18 +24,12 @@ from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import titles
 from harness.cards.plan_card.display import (
     _card_label,
     _concepts,
-    _kept_words,
-    _label,
-    card_choice_text,
-    card_decision_text,
     card_questions,
     card_rows,
-    card_steps,
-    card_summary,
-    card_title,
     choice_id,
     chosen_count_decision,
     chosen_scope_decision,
@@ -43,17 +37,28 @@ from harness.cards.plan_card.display import (
     count_options,
     decision_choice_id,
     decision_option_id,
-    decision_steps,
     listed_together,
-    operation_rows,
     pinned_choice_id,
     plan_words,
-    requirement_rows,
-    share_wholes,
     shown_decisions,
+    switchable_decision,
+)
+from harness.cards.plan_card.populations import share_wholes
+from harness.cards.plan_card.steps import (
+    _kept_words,
+    _label,
+    card_steps,
+    decision_steps,
+    operation_rows,
+    requirement_rows,
     shown_plan,
     step_rows,
-    switchable_decision,
+)
+from harness.cards.plan_card.titles import (
+    card_choice_text,
+    card_decision_text,
+    card_summary,
+    card_title,
 )
 from harness.graph.nodes.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
@@ -2600,9 +2605,9 @@ def test_every_value_a_decision_can_fix_has_card_words() -> None:
         for name, field in DecisionFixes.model_fields.items()
         for held, values in _values_in(field.annotation, name).items()
     }
-    words = plan_display.FIXED_VALUE_WORDS
+    words = titles.FIXED_VALUE_WORDS
 
-    assert {name: set(values) for name, values in plan_display.FIXED_ENUMS.items()} == fixed
+    assert {name: set(values) for name, values in titles.FIXED_ENUMS.items()} == fixed
     assert {name: set(values) for name, values in words.items()} == fixed
     for name, values in words.items():
         fallbacks = [held.fallback for held in values.values()]
