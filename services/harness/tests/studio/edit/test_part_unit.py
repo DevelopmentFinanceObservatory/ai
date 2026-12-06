@@ -16,7 +16,8 @@ from typing import Any
 
 from harness.cards.units.price_decisions import decided, part_identity
 from harness.plan.state.plan_slots import PinSource, save_pin_sources
-from harness.studio.edit import change as studio_edit
+from harness.studio.edit import gate
+from harness.studio.edit import reads as reads_
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
@@ -161,15 +162,15 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     )
     search = _Search()
     changer = _Changer(search=search)
-    read = await studio_edit._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, studio_edit._Read)
+    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_._Read)
 
-    gated = await studio_edit._gated_fetch(
+    gated = await gate._gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        studio_edit._changed_card(move, read),
+        gate._changed_card(move, read),
         read,
         {"unit": {"ref": "CurrencyUSD"}},
     )
