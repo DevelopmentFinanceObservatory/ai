@@ -128,8 +128,8 @@ from harness.settings import Settings
 from harness.studio import runner
 from harness.studio.answers import _answer_turn_lines, _switch_answer
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.edit import change as studio_edit
-from harness.studio.edit.change import _canvas_is_behind
+from harness.studio.edit import decide, swap
+from harness.studio.edit.swap import _canvas_is_behind
 from harness.studio.routes import _acquire_or_conflict, _spec_use_sink, create_studio_router
 from harness.studio.store import turn_lines
 from harness.studio.store.standing import ConversationStale, Renewal, SegmentClose
@@ -7729,7 +7729,7 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     code's class sentence, which names no change to make. A cap of one reads "one"."""
     refused = ChartRefusal(refusal={"code": code, "message": "m", "fix": fix}, rule=rule)
 
-    sentence = studio_edit._refusal_sentence(refused, type_=type_)
+    sentence = decide._refusal_sentence(refused, type_=type_)
 
     assert sentence is not None
     assert sentence != classed_sentence(code, "correct_and_retry")
@@ -7756,7 +7756,7 @@ def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_
     fix = {"argument": "window", "span": "a", "types": ["table"], "dimensions": ["d"]}
     refused = ChartRefusal(refusal={"code": "c", "message": "m", "fix": fix}, rule=rule)
 
-    sentence = studio_edit._refusal_sentence(refused, type_="stat_card")
+    sentence = decide._refusal_sentence(refused, type_="stat_card")
 
     assert (sentence is None) == (rule in _RULES_WITHOUT_A_SENTENCE)
 
@@ -7764,7 +7764,7 @@ def test_every_rule_an_edit_is_refused_by_reads_a_sentence_or_is_listed_without_
 @pytest.mark.parametrize("dropped", get_args(ChangeDropped.__value__))
 def test_every_dropped_change_an_edit_can_receive_is_worded(dropped: str) -> None:
     """A value added to `ChangeDropped` fails here until Studio's edit words it."""
-    assert studio_edit._CHANGE_DROPPED[dropped]
+    assert decide._CHANGE_DROPPED[dropped]
 
 
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
@@ -7838,7 +7838,7 @@ async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_
     )
     (first,) = _edit_writes(cut)
     stored = {
-        **studio_edit._merge_patch(_STORED_LINE_OF_THREE, first["intent"]),
+        **decide._merge_patch(_STORED_LINE_OF_THREE, first["intent"]),
         "frame_ref": REF_A,
     }
     unchanged = {"outcome": "ok", "frame_refs": [], "component": COMPONENT}
@@ -7879,14 +7879,14 @@ async def test_an_edit_marks_its_card_cut_only_when_it_cut_it(
     stored ones, marks it uncut, so a card an earlier edit cut offers years and places
     again; one keeping the stored members keeps the card's own mark."""
     marks: list[bool | None] = []
-    revised = studio_edit._revised_card
+    revised = decide._revised_card
 
     def spy(*args: Any, cut: bool | None = None, **kwargs: Any) -> Any:
         marks.append(cut)
         return revised(*args, cut=cut, **kwargs)
 
     # The mark reaches the revised card's encoding (`harness.cards.units.card.encoded`).
-    monkeypatch.setattr(studio_edit, "_revised_card", spy)
+    monkeypatch.setattr(swap, "_revised_card", spy)
 
     await _edited(
         _STORED_LINE_OF_THREE,
@@ -8060,7 +8060,7 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
     sentence, or an empty one) an edit drawing anything is refused, logged with its
     card, and nothing is written, while a new title, which draws nothing, applies."""
     title_only = drafted is _TITLE_PATCH
-    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
         frames, executor = await _edited(
             stored,
             drafted,
@@ -8201,19 +8201,19 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
     async def reads(ref: Any, view: Any) -> bool:
         return True
 
-    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
-    monkeypatch.setattr(studio_edit, "reads_kinds", reads)
+    monkeypatch.setattr(decide, "member_kinds", kinds)
+    monkeypatch.setattr(decide, "reads_kinds", reads)
     if failure.startswith("timed-out"):
         # A kinds read runs under the turn's time left before the writes alone.
-        monkeypatch.setattr(studio_edit, "_time_before_writes", lambda _: 0.05)
+        monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     if failure == "no-time-left":
         # The lineage and rows are read with time to spare; the kinds reads after them
         # have none.
         left = iter([600.0, 600.0])
-        monkeypatch.setattr(studio_edit, "turn_time_left", lambda: next(left, 1.0))
+        monkeypatch.setattr(decide, "turn_time_left", lambda: next(left, 1.0))
     patch = {"select": {"stat_var": "dcid:Aid"}}
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.edit.change"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.edit.reads"):
         frames, executor = await _edited(
             _STORED_UNBOUND,
             {"text": "Done.", "patch": patch, "recreate": None},
@@ -8235,18 +8235,18 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
     if not failure.startswith("timed-out"):
         # A read that ended before the edit stopped waiting is held nowhere.
         await asyncio.sleep(0)
-        assert not studio_edit._ABANDONED_READS
+        assert not decide._ABANDONED_READS
         assert not [r for r in caplog.records if "ended after its edit" in r.getMessage()]
     if failure.startswith("timed-out"):
         # The read the edit stopped waiting for runs on to its end, as a `get_data`
         # mint it sent does, so a repeat of the edit finds the frame minted. Once it
         # ends, with a result or a failure, it leaves the held reads, its failure
         # retrieved there rather than reported as never retrieved.
-        (held,) = studio_edit._ABANDONED_READS
+        (held,) = decide._ABANDONED_READS
         await asyncio.wait({held}, timeout=2)
         await asyncio.sleep(0)
         assert ended == sent
-        assert not studio_edit._ABANDONED_READS
+        assert not decide._ABANDONED_READS
         del held
         gc.collect()
         assert not [r for r in caplog.records if "never retrieved" in r.getMessage()]
@@ -8280,7 +8280,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
         await asyncio.wait({task})
         raise TimeoutError
 
-    reader = studio_edit._EditReader(
+    reader = decide._EditReader(
         component_id="cmp_1",
         frame_ref=REF_A,
         pair=REF_A,
@@ -8291,7 +8291,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
 
     # `asyncio.shield` is the module's own, so the patch holds for this call alone.
     with (
-        caplog.at_level(logging.INFO, logger="harness.studio.edit.change"),
+        caplog.at_level(logging.INFO, logger="harness.studio.edit.decide"),
         monkeypatch.context() as m,
     ):
         m.setattr(asyncio, "shield", ended_then_timed_out)
@@ -8303,7 +8303,7 @@ async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
     await asyncio.sleep(0)
     gc.collect()
 
-    assert not studio_edit._ABANDONED_READS
+    assert not decide._ABANDONED_READS
     assert not [r for r in caplog.records if r.levelno >= logging.INFO]
 
 
@@ -8361,7 +8361,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
     def released(self: _RecordingExecutor, conversation: str) -> None:
         release(self, conversation)
         if edit_started and not executor.release.is_set():
-            held_reads.extend(studio_edit._ABANDONED_READS)
+            held_reads.extend(decide._ABANDONED_READS)
             executor.release.set()
 
     async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
@@ -8376,7 +8376,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
         return SimpleNamespace(record=record, verdict=None)
 
     monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
-    monkeypatch.setattr(studio_edit, "_time_before_writes", lambda _: 0.05)
+    monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
     monkeypatch.setattr(_RecordingExecutor, "release", released)
     executor.held = held == "in-get-data"
     executor.results = [
@@ -8404,7 +8404,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
         drawn = await _stream(client, "/api/studio/turn", _turn_body())
 
     assert executor.kinds_reads == 1
-    assert not studio_edit._ABANDONED_READS
+    assert not decide._ABANDONED_READS
     assert _frame(refused, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
     )
@@ -8427,9 +8427,9 @@ async def test_an_edit_whose_kinds_read_outlasts_a_row_read_is_cut(
     async def reads(ref: Any, view: Any) -> bool:
         return True
 
-    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
-    monkeypatch.setattr(studio_edit, "reads_kinds", reads)
-    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    monkeypatch.setattr(decide, "member_kinds", kinds)
+    monkeypatch.setattr(decide, "reads_kinds", reads)
+    monkeypatch.setattr(decide, "_EDIT_READ_S", 0.05)
 
     _, executor = await _edited(
         _STORED_UNBOUND,
@@ -8454,7 +8454,7 @@ async def test_an_edit_under_the_cap_reads_no_kinds(
     async def kinds(*_: Any, **__: Any) -> Any:
         raise AssertionError("an edit under the cap read its members' kinds")
 
-    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
+    monkeypatch.setattr(decide, "member_kinds", kinds)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:5]}}
 
     _, executor = await _edited(
@@ -8487,12 +8487,12 @@ async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
         sent.append(pair)
         await asyncio.sleep(1)
 
-    monkeypatch.setattr(studio_edit, "placement_facts", stalls)
-    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    monkeypatch.setattr(decide, "placement_facts", stalls)
+    monkeypatch.setattr(decide, "_EDIT_READ_S", 0.05)
     if stall == "no-time-left":
-        monkeypatch.setattr(studio_edit, "turn_time_left", lambda: 1.0)
+        monkeypatch.setattr(decide, "turn_time_left", lambda: 1.0)
 
-    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
         frames, executor = await _edited(
             _STORED_HEADLINE,
             {"text": "Done.", "patch": {"window": _WIDER}, "recreate": None},
@@ -8531,11 +8531,11 @@ async def test_an_edit_asking_every_series_over_unread_rows_is_written_as_drafte
     async def stalls(pair: Any, query: Any) -> Any:
         await asyncio.sleep(1)
 
-    monkeypatch.setattr(studio_edit, "placement_facts", stalls)
-    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    monkeypatch.setattr(decide, "placement_facts", stalls)
+    monkeypatch.setattr(decide, "_EDIT_READ_S", 0.05)
     patch = {"select": select}
 
-    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
         _, executor = await _edited(
             _STORED_LINE_OF_THREE,
             {"text": "Done.", "patch": patch, "recreate": None},
@@ -8686,7 +8686,7 @@ async def test_an_edit_writes_the_same_card_by_every_path(
 
     written = _edit_writes(executor)[-1]
     if path == "revise":
-        intent = {**studio_edit._merge_patch(stored, written["intent"]), "frame_ref": REF_A}
+        intent = {**decide._merge_patch(stored, written["intent"]), "frame_ref": REF_A}
     else:
         intent = written["intent"]
     assert intent == {**stored, **patch}
@@ -8837,10 +8837,10 @@ def test_an_edit_reads_the_frame_and_pair_its_card_was_drawn_from(
     its lineage was drawn from, and names the rolling frame it asked for; an edit naming
     other members reads the rolling frame, which holds every series. A lineage whose
     frame is not the card's stored one names no rolling card."""
-    chosen = studio_edit._edit_frame_ref(stored, lineage, other_members=other_members)
+    chosen = decide._edit_frame_ref(stored, lineage, other_members=other_members)
 
     assert chosen == frame
-    assert studio_edit._row_pair(chosen, lineage) == pair
+    assert decide._row_pair(chosen, lineage) == pair
 
 
 async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
@@ -8878,7 +8878,7 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     async def rows(ref: Any, query: Any) -> None:
         read.append(ref)
 
-    monkeypatch.setattr(studio_edit, "placement_facts", rows)
+    monkeypatch.setattr(decide, "placement_facts", rows)
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
     frames, executor = await _edited(
@@ -8931,7 +8931,7 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
     rolling = {**replay, "view": {**replay["view"], "rolling": True}}
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
 
-    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+    with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
         _, executor = await _edited(
             stored,
             {"text": "Done.", "patch": patch, "recreate": None},

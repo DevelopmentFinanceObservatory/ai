@@ -39,7 +39,7 @@ _NO_TOOL_ID = (
             "harness/studio/clients/executor.py",
             "harness/cards/rolling/recipe_replay.py",
             "harness/scripted.py",
-            "harness/studio/edit/change.py",
+            "harness/studio/edit/reads.py",
             "harness/studio/translate/translator.py",
             "harness/agents/planner/run.py",
             "harness/pipeline/surface/skills.py",

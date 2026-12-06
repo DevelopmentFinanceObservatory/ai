@@ -56,7 +56,7 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, _resume_answer
-from harness.studio.edit.change import _record_revision, _refresh_block
+from harness.studio.edit.decide import _record_revision, _refresh_block
 from harness.studio.store import serialize, turn_lines, writes
 from harness.studio.store import store as studio_store
 from harness.studio.store.standing import (

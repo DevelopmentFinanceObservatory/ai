@@ -62,15 +62,12 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSurfaceUnavailableError,
 )
-from harness.studio.edit import change as studio_edit
-from harness.studio.edit.change import (
-    FETCHED_KEY,
-    _changed_title,
-    _composed_title,
-    _redrawn,
-    _redrawn_edit,
-    _redrawn_intent,
-)
+from harness.studio.edit import decide, gate
+from harness.studio.edit import reads as reads_
+from harness.studio.edit.decide import _redrawn, _redrawn_edit
+from harness.studio.edit.gate import _redrawn_intent
+from harness.studio.edit.reads import FETCHED_KEY
+from harness.studio.edit.titles import _changed_title, _composed_title
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
@@ -965,22 +962,27 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
         for path in sorted(_SRC.rglob("*.py"))
         for name in _replaces_set_in(ast.parse(path.read_text()))
     }
-    edit = ast.parse((_SRC / "harness" / "studio" / "edit" / "change.py").read_text())
+    edit = [
+        ast.parse((_SRC / "harness" / "studio" / "edit" / f"{module}.py").read_text())
+        for module in ("change", "titles", "events", "gate", "reads", "swap", "decide")
+    ]
     named = {
         node.id if isinstance(node, ast.Name) else node.attr
-        for node in ast.walk(edit)
+        for tree in edit
+        for node in ast.walk(tree)
         if isinstance(node, ast.Name | ast.Attribute)
     } | {
         alias.name
-        for node in ast.walk(edit)
+        for tree in edit
+        for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
     }
 
     assert setting == {
         "harness/studio/routes.py:_stored_card",
-        "harness/studio/edit/change.py:_swap_frames",
-        "harness/studio/edit/change.py:_swapped",
+        "harness/studio/edit/events.py:_swap_frames",
+        "harness/studio/edit/reads.py:_swapped",
     }
     assert not named & _PAUSING_FRAMES
 
@@ -1852,7 +1854,7 @@ async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
-        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.reads"):
             frames = await _stream(
                 client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA)
             )
@@ -1865,7 +1867,7 @@ async def test_a_change_whose_retrieval_cannot_be_read_again_names_it_without_a_
     warned = [
         r
         for r in caplog.records
-        if r.levelno == logging.WARNING and r.name == "harness.studio.edit.change"
+        if r.levelno == logging.WARNING and r.name == "harness.studio.edit.reads"
     ]
     assert [served in r.getMessage() for r in warned] == [True]
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
@@ -1945,7 +1947,7 @@ async def test_a_read_again_that_outlasts_its_deadline_ends_the_change_without_a
     """Search holds the read of a changed card's retrieval past
     `DRAWN_READ_DEADLINE_S`: the read is cut off, and the change closes as
     done, naming the served spec with no reading of it."""
-    monkeypatch.setattr(studio_edit, "DRAWN_READ_DEADLINE_S", 0.05)
+    monkeypatch.setattr(reads_, "DRAWN_READ_DEADLINE_S", 0.05)
     app, changer, search = _resubmit_app(pg_engine, "held")
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
@@ -3463,9 +3465,7 @@ def test_a_revise_keeps_a_places_only_card_whether_or_not_places_answers(places:
     conversation, component, lineage = _places_only()
     intent = _described("cmp_1", _REF, "Aid to Kenya")["component_body"]["stored_intent"]
 
-    revised = studio_edit._revised_card(
-        conversation, "cmp_1", component, lineage, intent, places=places
-    )
+    revised = decide._revised_card(conversation, "cmp_1", component, lineage, intent, places=places)
 
     assert revised.card is not None
     assert (revised.changes is not None) is places
@@ -4491,7 +4491,7 @@ async def test_a_years_change_written_over_unread_rows_drops_its_change(
         write_deadline_s=30.0,
     )
 
-    assert isinstance(decided, studio_edit._EditDecided), decided
+    assert isinstance(decided, decide._EditDecided), decided
     assert "change" not in decided.written
     assert "window" not in decided.written
     assert decided.written["select"] == {}
@@ -4755,7 +4755,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
     )
     link = {"part": _SPEC, "unit": _CONSTANT_2023, "sibling": None, "facets": None}
     series = _default_series()
-    read = studio_edit._Read(
+    read = reads_._Read(
         spec_id=series,
         scope=dict(_TREND),
         specs={},
@@ -4764,7 +4764,7 @@ def test_a_gated_change_redraws_the_card_without_a_unit_it_no_longer_serves(
         served=Served(series, None, dict(_TREND), link),
     )
 
-    redrawn = studio_edit._gated_card(card, read, lambda _spec: None)
+    redrawn = gate._gated_card(card, read, lambda _spec: None)
 
     assert (redrawn.spec_id, redrawn.scope) == (series, _TREND)
     assert redrawn.facets == (
@@ -4791,15 +4791,15 @@ async def test_a_change_of_a_card_drawn_in_another_unit_follows_the_users_pick()
     )
     search = _Search()
     changer = _Changer(search=search)
-    read = await studio_edit._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, studio_edit._Read)
+    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_._Read)
 
-    gated = await studio_edit._gated_fetch(
+    gated = await gate._gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        studio_edit._changed_card(move, read),
+        gate._changed_card(move, read),
         read,
         {"unit": {"ref": "CurrencyUSD"}},
     )
@@ -4945,7 +4945,7 @@ async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
         f"get_data {json.dumps(changed_entry[FETCHED_KEY], sort_keys=True)}"
         in conversation.turns[1]["user"]
     )
-    assert entry[studio_edit.UNIT_SERVED_KEY]["unit"] == _CONSTANT_2023
+    assert entry[reads_.UNIT_SERVED_KEY]["unit"] == _CONSTANT_2023
     conversation.begin_turn()
     assert series not in json.dumps(conversation.conversation_digest_state())
 
@@ -4972,7 +4972,7 @@ async def test_a_place_change_of_a_defaulted_card_names_no_series(
         },
     }
     assert f"get_data {json.dumps(entry[FETCHED_KEY], sort_keys=True)}" in record["user"]
-    assert entry[studio_edit.UNIT_SERVED_KEY]["source"] == "default"
+    assert entry[reads_.UNIT_SERVED_KEY]["source"] == "default"
     conversation.begin_turn()
     surfaces = {
         "record": record["user"],
@@ -5044,14 +5044,14 @@ async def test_a_unit_change_of_a_defaulted_card_is_the_users_decision_on_its_pa
     app, search, series, _ = _defaulted_app(pg_engine)
     changer = _Changer(search=search)
     gated: list[tuple[str, Any]] = []
-    serve_part = studio_edit.serve_part
+    serve_part = gate.serve_part
 
     async def spied(state: Any, **kwargs: Any) -> Any:
         identity = part_identity(kwargs["block"], kwargs["part"])
         gated.append((kwargs["part"], price_decision(state, identity, kwargs["part"])))
         return await serve_part(state, **kwargs)
 
-    monkeypatch.setattr(studio_edit, "serve_part", spied)
+    monkeypatch.setattr(gate, "serve_part", spied)
     async with _client(app) as client:
         first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
@@ -5110,15 +5110,15 @@ async def test_a_years_change_of_a_card_drawn_on_the_part_follows_its_default() 
     )
     search = _Search()
     changer = _Changer(search=search)
-    read = await studio_edit._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, studio_edit._Read)
+    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_._Read)
 
-    gated = await studio_edit._gated_fetch(
+    gated = await gate._gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        studio_edit._changed_card(move, read),
+        gate._changed_card(move, read),
         read,
         None,
     )
@@ -5284,7 +5284,7 @@ def _rows_at(
             return frame_rows.FrameUnread(reason="failed")
         return frame_rows._placement(held, query=query)
 
-    monkeypatch.setattr(studio_edit, "placement_facts", rows)
+    monkeypatch.setattr(decide, "placement_facts", rows)
     monkeypatch.setattr(charts, "placement_facts", rows)
     return read
 
@@ -5880,7 +5880,7 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     conversation.turns = [
         {"specs": {_SPEC: part}, "price_decisions": {part_identity(part, _SPEC): decision}}
     ]
-    move, _ = studio_edit._basis_move(
+    move, _ = reads_._basis_move(
         _key_number_move(_TO_2020_CHANGE), _HEADLINE, conversation, drawn=drawn
     )
     window = {"kind": "range", "start_year": start, "end_year": 2020}
@@ -5888,15 +5888,15 @@ async def test_a_widened_fetch_of_a_part_refused_a_default_asks_the_same_unit(
     assert move.scope["window"] == window
     search = _Search()
     changer = _Changer(search=search)
-    read = await studio_edit._read_change(search, move, conversation)
-    assert isinstance(read, studio_edit._Read)
+    read = await gate._read_change(search, move, conversation)
+    assert isinstance(read, reads_._Read)
 
-    gated = await studio_edit._gated_fetch(
+    gated = await gate._gated_fetch(
         search,
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        studio_edit._changed_card(move, read),
+        gate._changed_card(move, read),
         read,
         None,
     )
@@ -5956,13 +5956,13 @@ def test_a_key_numbers_fetch_widens_only_at_a_year_it_can_bound(
     if linked is not None:
         unit = UnitChoice(currency="USD", prices="current")
         monkeypatch.setattr(
-            studio_edit, "_default_of", lambda *_: ({"part": _SPEC, "facets": linked}, {}, unit)
+            reads_, "_default_of", lambda *_: ({"part": _SPEC, "facets": linked}, {}, unit)
         )
     move = _key_number_move(_TO_2020_CHANGE)
     move = replace(move, card=replace(move.card, **card))
     conversation = ConversationState(conversation_id="c1")
 
-    moved, drawn_at = studio_edit._basis_move(move, stored, conversation, drawn=drawn)
+    moved, drawn_at = reads_._basis_move(move, stored, conversation, drawn=drawn)
 
     if start is None:
         assert (moved, drawn_at) == (move, None)
@@ -5993,7 +5993,7 @@ async def test_a_unit_change_keeps_a_headlines_change_over_the_periods_it_keeps(
         app.state.studio.recorder._executor = changer
         # The first turn's key number read its own rows for its change; only the edit's count.
         pairs.clear()
-        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
             frames = await _stream(
                 client,
                 "/api/studio/turn",
@@ -6159,7 +6159,7 @@ async def test_a_change_whose_new_frame_cannot_be_described_leaves_the_card(
     async with _client(app) as client:
         await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         app.state.studio.recorder._executor = changer
-        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.change"):
+        with caplog.at_level(logging.WARNING, logger="harness.studio.edit.decide"):
             frames = await _stream(
                 client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA)
             )

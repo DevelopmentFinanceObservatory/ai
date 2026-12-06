@@ -19,7 +19,7 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.settings import HistorySettings
-from harness.studio.edit.change import (
+from harness.studio.edit.events import (
     CardSwap,
     ChangeRecorded,
     EditClosed,

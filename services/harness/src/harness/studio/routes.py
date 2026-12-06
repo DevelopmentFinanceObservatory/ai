@@ -114,7 +114,8 @@ from harness.studio.answers import (
     _turn_refusal_or_chip,
 )
 from harness.studio.auth import principal_for
-from harness.studio.edit.change import change_events, edit_events
+from harness.studio.edit.change import change_events
+from harness.studio.edit.swap import edit_events
 from harness.studio.runner import StudioRunner, _EditWork, _RejectWork, _SegmentWork
 from harness.studio.store.standing import (
     ConversationExists,

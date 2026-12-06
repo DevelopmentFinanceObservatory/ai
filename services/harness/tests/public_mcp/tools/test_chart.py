@@ -121,7 +121,7 @@ from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, RunStepsTool, run_steps
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.edit import change as studio_edit
+from harness.studio.edit import decide
 from harness.tools import budgets
 from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
@@ -2045,9 +2045,9 @@ async def test_studio_and_mcp_revise_a_card_alike(
         patch["select"] = {**stored["select"], "financingProvider": members}
     if "window" in sent:
         patch["window"] = sent["window"]
-    edit = studio_edit._drafted_edit(stored, patch=patch, recreate=None)
+    edit = decide._drafted_edit(stored, patch=patch, recreate=None)
     described = {"outcome": "ok", "view": json.loads(view.content[0].text)}
-    studio = await studio_edit._decided_edit(
+    studio = await decide._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
         stored=stored,
@@ -2058,7 +2058,7 @@ async def test_studio_and_mcp_revise_a_card_alike(
         write_deadline_s=60.0,
     )
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert studio.patch == mcp_patch
 
 
@@ -2086,18 +2086,18 @@ async def test_studios_edit_of_a_card_stored_beside_its_span_patches_the_window_
     }
     patch = {"select": {**stored["select"], "financingProvider": members}}
 
-    studio = await studio_edit._decided_edit(
+    studio = await decide._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
         stored=stored,
-        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        edit=decide._drafted_edit(stored, patch=patch, recreate=None),
         drafted=patch,
         recreate=False,
         viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
         write_deadline_s=60.0,
     )
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert studio.patch == ({"select": patch["select"], "window": None} if changed else {})
 
 
@@ -2118,11 +2118,11 @@ async def _studio_edit_on_span(
     )
     if stored_window is not None:
         stored = {**stored, "window": stored_window}
-    return await studio_edit._decided_edit(
+    return await decide._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
         stored=stored,
-        edit=studio_edit._drafted_edit(stored, patch=patch, recreate=None),
+        edit=decide._drafted_edit(stored, patch=patch, recreate=None),
         drafted=patch,
         recreate=False,
         viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
@@ -2176,7 +2176,7 @@ async def test_studios_edit_of_members_alone_says_nothing_of_a_stored_window_wri
         stored_window={"start": "2014", "end": "2023"},
     )
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert studio.patch["window"] is None
     assert studio.sentence == ""
 
@@ -2193,7 +2193,7 @@ async def test_studios_edit_of_a_window_a_span_frame_holds_whole_says_it_was_lef
 
     studio = await _studio_edit_on_span(held, {"window": window})
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert studio.sentence == (
         "The card shows the whole span its data covers, so the years asked for were left out."
     )
@@ -2230,7 +2230,7 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
     mcp_intent = _write_of(executor)["intent"]
 
     # Studio's route gives a rebuild its change before deciding it (`_retyped`).
-    recreate = studio_edit._retyped(
+    recreate = decide._retyped(
         {
             "type": "stat_card",
             "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
@@ -2238,18 +2238,18 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
         },
         stored,
     )
-    studio = await studio_edit._decided_edit(
+    studio = await decide._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
         stored=stored,
-        edit=studio_edit._drafted_edit(stored, patch=None, recreate=recreate),
+        edit=decide._drafted_edit(stored, patch=None, recreate=recreate),
         drafted=recreate,
         recreate=True,
         viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
         write_deadline_s=60.0,
     )
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert mcp_intent["change"]["derivation"] == "percent_change"
     if change == "null":
         assert studio.written.get("change") is None
@@ -2269,7 +2269,7 @@ async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_deci
         view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
     )
     raw = json.loads(view.content[0].text)
-    recreate = studio_edit._retyped(
+    recreate = decide._retyped(
         {
             "type": "stat_card",
             "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
@@ -2278,18 +2278,18 @@ async def test_studios_retype_to_a_headline_states_its_change_from_the_rows_deci
         stored,
     )
 
-    studio = await studio_edit._decided_edit(
+    studio = await decide._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
         stored=stored,
-        edit=studio_edit._drafted_edit(stored, patch=None, recreate=recreate),
+        edit=decide._drafted_edit(stored, patch=None, recreate=recreate),
         drafted=recreate,
         recreate=True,
         viewed={"outcome": "ok", "view": raw},
         write_deadline_s=60.0,
     )
 
-    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert isinstance(studio, decide._EditDecided), studio
     assert studio.written["change"] == {
         "derivation": "percent_change",
         "basis": ["2018", "2021"],
@@ -2325,7 +2325,7 @@ def test_a_drafted_studio_write_states_a_shares_change_from_its_frames_view(
     drafted = {**basis, **({"derivation": change} if change else {})}
     draft_select = {"stat_var": ODA, **select}
 
-    stated = studio_edit._stated_draft(
+    stated = decide._stated_draft(
         {"type": "stat_card", "select": draft_select, "change": drafted}, draft_select, view
     )
 
