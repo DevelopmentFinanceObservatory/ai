@@ -8,16 +8,16 @@ from typing import Any
 
 from common.canonical import canonical_digest
 
-from harness.agents.planner.draft.lower import _without_removed
+from harness.agents.planner.draft.lower import without_removed
 from harness.agents.planner.draft.lower_ops import Site
 from harness.agents.planner.draft.model import (
-    _READING_FIELDS,
-    _STEP_DEFAULTS,
+    READING_FIELDS,
+    STEP_DEFAULTS,
     Draft,
     Op,
     Picked,
     Step,
-    _inputs,
+    inputs,
 )
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.prices import PRICES_SLOT_PREFIX
@@ -58,7 +58,7 @@ def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
     the same steps."""
     state[PROGRAM_STATE_KEY] = {
         "plan": program_key(plan),
-        "draft": _without_removed(draft).model_dump(
+        "draft": without_removed(draft).model_dump(
             mode="json", by_alias=True, exclude_defaults=True
         ),
     }
@@ -147,7 +147,7 @@ def repinned_program(
             drop_program(state)
             return
         pinned[step.id] = step.model_copy(
-            update={"spec": str(pin), **{name: _STEP_DEFAULTS[name] for name in _READING_FIELDS}}
+            update={"spec": str(pin), **{name: STEP_DEFAULTS[name] for name in READING_FIELDS}}
         )
     draft = stored.model_copy(
         update={"steps": tuple(pinned.get(step.id, step) for step in stored.steps)}
@@ -190,11 +190,13 @@ def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
     than the one the user picked for the sum. An input holding none takes the sum's."""
     if chosen == COMBINE_OPTION or step.op is not Op.COMPARE or step.how != "sum":
         return None
-    if any(step.id in _inputs(other) for other in program.steps):
+    if any(step.id in inputs(other) for other in program.steps):
         return None
-    inputs = {step.of, step.with_}
+    operands = {step.of, step.with_}
     years = step.picked.years if step.picked is not None else None
-    held = {s.picked.years for s in program.steps if s.id in inputs and s.picked and s.picked.years}
+    held = {
+        s.picked.years for s in program.steps if s.id in operands and s.picked and s.picked.years
+    }
     if years is not None and held - {years}:
         return None
 
@@ -207,7 +209,7 @@ def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
     return program.model_copy(
         update={
             "steps": tuple(
-                taking_over(s) if s.id in inputs else s for s in program.steps if s.id != step.id
+                taking_over(s) if s.id in operands else s for s in program.steps if s.id != step.id
             )
         }
     )
@@ -215,7 +217,7 @@ def _without_sum(program: Draft, step: Step, chosen: str) -> Draft | None:
 
 # Projection.
 
-_OPTIONAL_ORDER = (
+OPTIONAL_ORDER = (
     "measure",
     "who",
     "across",

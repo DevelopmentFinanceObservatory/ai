@@ -33,12 +33,12 @@ from harness.plan.terms.records import StrictModel
 # one: the CRS purpose code, type of finance and cooperation modality. They
 # mirror the slots dfo-apis reads a part's shape from for its basis
 # convention (`search.scope.basis.identity_part_shape` there).
-_NARROWING_SLOTS = frozenset({"crsPurpose", "crsTypeOfFinance", "crsCooperationModality"})
+NARROWING_SLOTS = frozenset({"crsPurpose", "crsTypeOfFinance", "crsCooperationModality"})
 
-_BASIS_AXIS = "measure_basis"
+BASIS_AXIS = "measure_basis"
 # What a sum's double-count refusal calls each money two inputs can both count
 # (`_shared_money`).
-_MONEY_WORDS: Mapping[ProviderMoney, str] = {
+MONEY_WORDS: Mapping[ProviderMoney, str] = {
     "bilateral": "the donor's bilateral flows",
     "multilateral": "the donor's aid through multilaterals",
 }
@@ -46,9 +46,9 @@ _MONEY_WORDS: Mapping[ProviderMoney, str] = {
 # The axes a calculation's inputs are counted on one option of (`_aligned_bases`),
 # and what figures counted on different options of each mix, or of either for an
 # input with no pin to name an option on.
-_ALIGNED_AXES = (_BASIS_AXIS, PROVIDER_AXIS)
-_MIXED: dict[str | None, str] = {
-    _BASIS_AXIS: "counted on different measure bases",
+ALIGNED_AXES = (BASIS_AXIS, PROVIDER_AXIS)
+MIXED: dict[str | None, str] = {
+    BASIS_AXIS: "counted on different measure bases",
     PROVIDER_AXIS: "counting different providers' spending",
     None: "counted on different measure bases or provider scopes",
 }
@@ -56,7 +56,7 @@ _MIXED: dict[str | None, str] = {
 # The calculations whose inputs are counted on one provider scope: those that
 # subtract, divide or add their inputs. A join sets its inputs side by side for
 # display (`_aligns`).
-_PROVIDER_ALIGNED = (
+PROVIDER_ALIGNED = (
     ComparisonRequirement,
     ShareOfRequirement,
     QuotientRequirement,
@@ -65,7 +65,7 @@ _PROVIDER_ALIGNED = (
 
 # The axis a part's sector is chosen on, which names a share's side for the
 # reader (`_side_name`).
-_SECTOR_AXIS = "sector"
+SECTOR_AXIS = "sector"
 
 
 def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[str, ...]) -> None:
@@ -149,7 +149,7 @@ class Unpinned(StrictModel):
     open_roles: tuple[str, ...]
 
 
-def _unpinned(requirement: DatasetRequirement, step_id: str) -> Unpinned:
+def unpinned(requirement: DatasetRequirement, step_id: str) -> Unpinned:
     """The search for `requirement`, an unpinned input of `step_id`."""
     asked_roles, open_roles = requirement_parties(requirement)
     return Unpinned(

@@ -8,19 +8,19 @@ from typing import Any
 from common.reading.lists import joined
 
 from harness.agents.planner.draft.lower_ops import (
-    _add,
-    _derived_breakdown,
-    _free_id,
-    _Lowering,
-    _place_level,
+    Lowering,
+    add,
+    derived_breakdown,
+    free_id,
+    place_level,
     year_of,
 )
 from harness.agents.planner.draft.model import (
-    _COUNTRY_LEVEL,
-    _READING_FIELDS,
-    _SECTOR,
-    _STEP_DEFAULTS,
-    _YEARS,
+    COUNTRY_LEVEL,
+    READING_FIELDS,
+    SECTOR,
+    STEP_DEFAULTS,
+    YEARS,
     Op,
     Party,
     Problem,
@@ -29,7 +29,7 @@ from harness.agents.planner.draft.model import (
 )
 
 
-def _lower_read(state: _Lowering, step: Step) -> None:
+def lower_read(state: Lowering, step: Step) -> None:
     if step.spec is not None:
         _lower_pinned_read(state, step)
         return
@@ -40,7 +40,7 @@ def _lower_read(state: _Lowering, step: Step) -> None:
             )
         )
         return
-    if not step.who and not [side for side in step.across if side != _SECTOR]:
+    if not step.who and not [side for side in step.across if side != SECTOR]:
         # A dataset requirement names an entity or states its parties in `across`, and
         # sector is no party (`unpinned_read`).
         state.problems.append(
@@ -69,11 +69,11 @@ def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
         "kind": "dataset",
         "id": step.id,
         "measure": step.measure,
-        "entities": [_party(party) for party in step.who],
+        "entities": [party(member) for member in step.who],
         "period": {"start": span[0], "end": span[1]},
     }
     # Sector is no party: read member by member, it is the read's breakdown.
-    if sides := [side for side in step.across if side != _SECTOR]:
+    if sides := [side for side in step.across if side != SECTOR]:
         body["across"] = sides
     if step.code is not None:
         body["source_code"] = step.code
@@ -84,9 +84,9 @@ def unpinned_read(step: Step, span: tuple[int, int]) -> dict[str, Any]:
     return body
 
 
-def _lower_pinned_read(state: _Lowering, step: Step) -> None:
+def _lower_pinned_read(state: Lowering, step: Step) -> None:
     """A read of a reading: everything but its years, and those unless stated, from the reading."""
-    stated = [name for name in _READING_FIELDS if getattr(step, name) != _STEP_DEFAULTS[name]]
+    stated = [name for name in READING_FIELDS if getattr(step, name) != STEP_DEFAULTS[name]]
     if stated:
         state.problems.append(_fields_not_taken(state, step, stated))
         return
@@ -120,7 +120,7 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
     body: dict[str, Any] = {
         "kind": "dataset",
         "measure": reading.text or step.spec,
-        "entities": [_party(party) for party in reading.parties],
+        "entities": [party(member) for member in reading.parties],
         "period": {"start": start, "end": end},
     }
     if open_end:
@@ -150,7 +150,7 @@ def _stated_years(step: Step) -> tuple[int, int] | None:
     return (start, end) if start is not None and end is not None else None
 
 
-def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Problem:
+def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Problem:
     """The problem of a read of a reading that states `stated`, which the reading
     fixes; its fix reads the reading as it stands, still pinned. Where `who` names a
     party the reading does not, the problem is `party_not_in_reading`, naming those
@@ -158,7 +158,7 @@ def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Pr
     model adds a read naming them or declines the asks that need them, and the server
     applies no fix of it alone (`planner.minimal.agent._settled_alone`). Any other is
     `field_not_taken`, whose fix the server applies."""
-    fixed = step.model_copy(update={name: _STEP_DEFAULTS[name] for name in stated})
+    fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
     reading = state.readings.readings.get(str(step.spec))
     own = [party.name for party in reading.parties] if reading is not None else []
@@ -178,7 +178,7 @@ def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Pr
     return Problem(step.id, stated[0], "field_not_taken", say, fix=fix)
 
 
-def _stated_option(state: _Lowering, step: Step, reading: Reading) -> str | None:
+def _stated_option(state: Lowering, step: Step, reading: Reading) -> str | None:
     """The provider option a pinned read declares: the one the user's words state,
     where the reading's provider choice offers it, other than unavailable or refused
     by Search for this pin. Words summing the bilateral and multilateral lines take the
@@ -213,7 +213,7 @@ def _stated_option(state: _Lowering, step: Step, reading: Reading) -> str | None
 
 
 def _finish_read(
-    state: _Lowering,
+    state: Lowering,
     step: Step,
     body: dict[str, Any],
     *,
@@ -223,19 +223,19 @@ def _finish_read(
 ) -> None:
     """Add a lowered read: the sector breakdown a by-sector step over it needs, and the
     place-level filter after a read over every country."""
-    if _derived_breakdown(state, step) is not None:
-        body["breakdown"] = {"dimension": _SECTOR, "level": 0}
+    if derived_breakdown(state, step) is not None:
+        body["breakdown"] = {"dimension": SECTOR, "level": 0}
         body["stat_vars"] = "separate"
     state.parties[step.id], state.across[step.id] = parties, across
-    _add(state, step, body)
+    add(state, step, body)
     state.periods[step.id] = span
     state.latest[step.id] = span[1]
     if "country" in across and not _country_filter_follows(state, step):
-        countries = _free_id(state, f"{step.id}_countries")
-        _add(
+        countries = free_id(state, f"{step.id}_countries")
+        add(
             state,
             step,
-            {"kind": "filter", "input_id": step.id, "predicates": [_place_level()]},
+            {"kind": "filter", "input_id": step.id, "predicates": [place_level()]},
             id_=countries,
         )
         state.countries[step.id] = countries
@@ -243,24 +243,24 @@ def _finish_read(
         state.latest[countries] = span[1]
 
 
-def _country_filter_follows(state: _Lowering, read: Step) -> bool:
+def _country_filter_follows(state: Lowering, read: Step) -> bool:
     """Whether the read's only reader is a filter, which takes the place level itself."""
     readers = state.consumers.get(read.id, [])
     return len(readers) == 1 and readers[0].op is Op.FILTER
 
 
-def _is_place_level(predicate: Mapping[str, Any]) -> bool:
+def is_place_level(predicate: Mapping[str, Any]) -> bool:
     """Whether `predicate` is the place-level filter to countries lowering writes
     (`_place_level`), as a stored plan states it, with its defaults filled in."""
     return (
         predicate.get("kind") == "place_level"
-        and predicate.get("level") == _COUNTRY_LEVEL
+        and predicate.get("level") == COUNTRY_LEVEL
         and predicate.get("role") is None
         and not predicate.get("strict")
     )
 
 
-def _party(party: Party) -> dict[str, Any]:
+def party(party: Party) -> dict[str, Any]:
     body: dict[str, Any] = {"name": party.name}
     if party.role is not None:
         body["role"] = party.role
@@ -269,10 +269,10 @@ def _party(party: Party) -> dict[str, Any]:
     return body
 
 
-def _collapses_years(state: _Lowering, step: Step) -> bool:
+def collapses_years(state: Lowering, step: Step) -> bool:
     """Whether an aggregate puts its years to one figure: stated with `over='years'`, or
     the nearest aggregate to asks that are all marked across years."""
-    if step.over == _YEARS:
+    if step.over == YEARS:
         return True
     if not state.marked(state.asks_reached(step)):
         return False
@@ -281,7 +281,7 @@ def _collapses_years(state: _Lowering, step: Step) -> bool:
     )
 
 
-def _aggregates_downstream(state: _Lowering, step: Step) -> bool:
+def _aggregates_downstream(state: Lowering, step: Step) -> bool:
     """Whether `step` or a step reading its result reduces rows itself: an aggregate,
     or a ranking, which sums each entity's years first."""
     if step.op in (Op.AGGREGATE, Op.TOP_N):

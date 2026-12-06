@@ -206,7 +206,7 @@ _HOW_WORDS = {"average": "mean", "total": "sum", "smallest": "lowest"}
 
 
 # The read fields a reading supplies, so a read naming a spec states none of them.
-_READING_FIELDS = ("measure", "who", "across", "unit", "code", "source")
+READING_FIELDS = ("measure", "who", "across", "unit", "code", "source")
 
 
 class Declined(_Model):
@@ -584,8 +584,8 @@ def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading
 # The column of the place a measure is about, and the `across` word that reads it
 # member by member: a read across it reads countries only, through the place-level
 # filter lowering puts after it (`_finish_read`).
-_PLACE_COLUMN = "observationAbout"
-_PLACE_WORD = "country"
+PLACE_COLUMN = "observationAbout"
+PLACE_WORD = "country"
 
 
 def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, ...]:
@@ -595,11 +595,11 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
     open on no side. One Search did not count stays `country`, which the compiler
     refuses by name, since it cannot show the axis holds every country
     (`compiler.evidence.open_axes_for`)."""
-    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
+    sides = {**words, PLACE_COLUMN: PLACE_WORD}
     return tuple(
         sides[axis.column]
         for axis in reading.open_axes
-        if axis.column in sides and (axis.column != _PLACE_COLUMN or axis.members != 1)
+        if axis.column in sides and (axis.column != PLACE_COLUMN or axis.members != 1)
     )
 
 
@@ -721,7 +721,7 @@ class InexpressibleError(ValueError):
 
 # The fields each op takes beside `id`, `op` and `ask`.
 _OP_FIELDS: dict[Op, frozenset[str]] = {
-    Op.READ: frozenset({"spec", "from_", "to", *_READING_FIELDS}),
+    Op.READ: frozenset({"spec", "from_", "to", *READING_FIELDS}),
     Op.AGGREGATE: frozenset({"of", "by", "over", "how"}),
     Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
@@ -747,18 +747,18 @@ _HOW: dict[Op, tuple[str, ...]] = {
     Op.SHARE_OF: ("share", "ratio"),
     Op.COMPARE: ("difference", "sum"),
 }
-_STEP_DEFAULTS = {name: info.default for name, info in Step.model_fields.items()}
+STEP_DEFAULTS = {name: info.default for name, info in Step.model_fields.items()}
 # The codes a decline takes. A decline whose `why` is a reason in words declines as
 # `no_operation_covers`, and admission judges whether it is earned.
-_DECLINE_CODES = frozenset(code.value for code in UnsupportedOperation)
+DECLINE_CODES = frozenset(code.value for code in UnsupportedOperation)
 
 # The rank limit the server applies when a top_n states none, and the options its
 # decision shows.
 DEFAULT_TOP_N = 10
-_TOP_N_OPTIONS = ("5", "10")
-_SECTOR = "sector"
-_YEARS = "years"
-_COUNTRY_LEVEL = "Country"
+TOP_N_OPTIONS = ("5", "10")
+SECTOR = "sector"
+YEARS = "years"
+COUNTRY_LEVEL = "Country"
 _PLACE_LEVELS = frozenset(
     {
         "Country",
@@ -772,17 +772,17 @@ _PLACE_LEVELS = frozenset(
     }
 )
 # Each place level by the word a draft may write for it, in any case.
-_PLACE_LEVEL_WORDS = {level.lower(): level for level in _PLACE_LEVELS}
-_VALUE_OPS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
-_THRESHOLD = re.compile(r"^(year\s*)?(>=|<=|!=|>|<|=)\s*(-?[\d.eE+]+)$")
-_LATEST = re.compile(r"^latest(?:-(\d+))?$")
+PLACE_LEVEL_WORDS = {level.lower(): level for level in _PLACE_LEVELS}
+VALUE_OPS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
+THRESHOLD = re.compile(r"^(year\s*)?(>=|<=|!=|>|<|=)\s*(-?[\d.eE+]+)$")
+LATEST = re.compile(r"^latest(?:-(\d+))?$")
 
 
-def _inputs(step: Step) -> list[str]:
+def inputs(step: Step) -> list[str]:
     return [ref for ref in (step.of, step.with_, step.per) if ref is not None]
 
 
-def _check(draft: Draft) -> dict[str, Step]:
+def check(draft: Draft) -> dict[str, Step]:
     """The steps by id, or `DraftError` naming every structural problem. A step reads
     only steps before it, so a draft holds no cycle."""
     problems: list[Problem] = []
@@ -793,7 +793,7 @@ def _check(draft: Draft) -> dict[str, Step]:
         problems += _field_problems(step)
         problems += [
             Problem(step.id, "of", "unknown_step", f"no earlier step {ref!r}")
-            for ref in _inputs(step)
+            for ref in inputs(step)
             if ref not in steps
         ]
         steps[step.id] = step
@@ -808,7 +808,7 @@ def _field_problems(step: Step) -> list[Problem]:
     problems = [
         Problem(step.id, name.rstrip("_"), "field_not_taken", f"{step.op} takes no {name}")
         for name in Step.model_fields
-        if name not in allowed and getattr(step, name) != _STEP_DEFAULTS[name]
+        if name not in allowed and getattr(step, name) != STEP_DEFAULTS[name]
     ]
     problems += [
         Problem(step.id, name.rstrip("_"), "field_missing", f"{step.op} needs {name}")
@@ -829,12 +829,12 @@ def _field_problems(step: Step) -> list[Problem]:
     problems += [
         Problem(step.id, "keep", "bad_value", f"{item!r} is no number; keep '>1e9' or 'year>=2020'")
         for item in step.keep
-        if (match := _THRESHOLD.match(item)) is not None and _threshold_value(match) is None
+        if (match := THRESHOLD.match(item)) is not None and threshold_value(match) is None
     ]
     return problems
 
 
-def _threshold_value(match: re.Match[str]) -> int | float | None:
+def threshold_value(match: re.Match[str]) -> int | float | None:
     """The number a `keep` threshold states: a year for a `year` one, else a finite
     value; `None` where it states none."""
     years, _, text = match.groups()

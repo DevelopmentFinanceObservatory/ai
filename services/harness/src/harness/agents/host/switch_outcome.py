@@ -43,7 +43,7 @@ from typing import Any, TypedDict, cast
 from pydantic import ValidationError
 
 from harness.agents.host.events import GraphEvent
-from harness.agents.planner.call import Step, _prices_switched
+from harness.agents.planner.call import Step, prices_switched
 from harness.agents.planner.draft.lower import Lowered, lowered
 from harness.agents.planner.draft.lower_ops import Site
 from harness.agents.planner.draft.model import (
@@ -373,10 +373,10 @@ def _outcome_without_program(context: SwitchContext, pick: DecisionPick) -> Outc
     pick is refused. A refusal of a prices revision may go to a redraft only where the
     plan projects."""
     revision = picked_revision(context.stated, pick)
-    priced = _priced(pick)
-    if revision is None and not priced:
+    price = priced(pick)
+    if revision is None and not price:
         return Refused("the row's option restates no field a draft carries")
-    projects = priced and _program(context.plan, context.state) is not None
+    projects = price and program(context.plan, context.state) is not None
     if revision is None:
         return Redraft() if projects else Refused("the plan projects to no program")
     requirements, decision = revision
@@ -389,7 +389,7 @@ def _outcome_without_program(context: SwitchContext, pick: DecisionPick) -> Outc
     # any other field is checked as the plan admission records will be.
     added = (
         frozenset()
-        if priced
+        if price
         else _plan_faults(list(revised.values())) - _plan_faults(list(stated.values()))
     )
     if added:
@@ -397,7 +397,7 @@ def _outcome_without_program(context: SwitchContext, pick: DecisionPick) -> Outc
     return Applied(
         {
             "evidence_requirements": requirements,
-            "decisions": [] if priced else [decision],
+            "decisions": [] if price else [decision],
             "hold_pick": True,
         },
         None,
@@ -492,7 +492,7 @@ def _with_field(requirement: Any, name: str, value: Any) -> dict[str, Any] | Non
     return {**stated, "unit": switched}
 
 
-def _priced(pick: DecisionPick) -> bool:
+def priced(pick: DecisionPick) -> bool:
     """Whether `pick` switches a part's prices, a decision admission writes."""
     return pick.slot.startswith(PRICES_SLOT_PREFIX)
 
@@ -505,13 +505,13 @@ def note_switch(state: dict[str, Any], pick: DecisionPick, *, resuming: bool) ->
     latest switch of the row (`planner.call._prices_switched`) picked otherwise."""
     answer = _switch_answer(pick)
     if resuming:
-        noted = _prices_switched(answer.body)
+        noted = prices_switched(answer.body)
         latest = next(
             (
                 switched
                 for step in reversed(session_steps(state))
                 if step.kind == "answer"
-                and (switched := _prices_switched(step.body)) is not None
+                and (switched := prices_switched(step.body)) is not None
                 and noted is not None
                 and switched[0] == noted[0]
             ),
@@ -522,7 +522,7 @@ def note_switch(state: dict[str, Any], pick: DecisionPick, *, resuming: bool) ->
     note_step(state, answer)
 
 
-def _user_picks(plan: Plan) -> list[str]:
+def user_picks(plan: Plan) -> list[str]:
     """The slots of `plan`'s decisions the user resolved, less those admission writes
     itself (`planner.plan.is_code_written`), such as the prices they chose: a
     ranking's count, the sum or mean of years, a share's denominator, a sum they
@@ -577,7 +577,7 @@ def as_authored(plan: Plan | None) -> dict[str, Any] | None:
     ).model_dump(mode="json")
 
 
-def _program(prior: Plan | None, state: Mapping[str, Any]) -> Draft | None:
+def program(prior: Plan | None, state: Mapping[str, Any]) -> Draft | None:
     """`prior` as a draft program (`program_of`), `None` where there is no prior plan
     or the draft vocabulary cannot state it, so the run rebuilds it from the card's
     steps in words."""
@@ -647,7 +647,7 @@ _RESTORED_KEYS: Mapping[str, Any] = {
 }
 
 
-def _statement_of(plan: Plan, state: SessionState) -> Plan:
+def statement_of(plan: Plan, state: SessionState) -> Plan:
     """`plan` as the planner states it (`submission.service.statement`), read with
     the windowed copies and alignments `state` holds."""
     return statement(
@@ -657,7 +657,7 @@ def _statement_of(plan: Plan, state: SessionState) -> Plan:
     )
 
 
-def _restorable_state(ctx: NodeCtx[GraphEvent]) -> dict[str, Any]:
+def restorable_state(ctx: NodeCtx[GraphEvent]) -> dict[str, Any]:
     """A copy of the state a switch that fails or is stopped puts back:
     the drafting state (`_DRAFTING_PREFIXES`, less the resolved parts and their times) and
     `_RESTORED_KEYS`."""
@@ -667,7 +667,7 @@ def _restorable_state(ctx: NodeCtx[GraphEvent]) -> dict[str, Any]:
     return json.loads(json.dumps(kept))
 
 
-def _restore(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
+def restore(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
     """Put the state back as `before` holds it, clearing any drafting key written since."""
     for key in list(ctx.state):
         if _drafting(key) and key not in before:

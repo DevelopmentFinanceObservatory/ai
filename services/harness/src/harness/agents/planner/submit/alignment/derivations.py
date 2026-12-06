@@ -12,43 +12,43 @@ import rfc8785
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (
+    Derivation,
+    InputBasis,
+    InputGroup,
     Proposer,
+    ProviderRecord,
+    Reads,
+    Series,
     SessionView,
     SourceReadings,
-    _bases_unaligned,
-    _basis_unknown,
-    _basis_unservable,
-    _declared_claims,
-    _declared_wholes,
-    _Derivation,
-    _half_declared,
-    _input_bases,
-    _InputBasis,
-    _InputGroup,
-    _pinned,
-    _provider_records,
-    _ProviderRecord,
-    _read_inputs,
-    _reading,
-    _Reads,
-    _reads_on,
-    _realigned_pins,
-    _scope_unread,
-    _scope_unread_problem,
-    _Series,
-    _stated_drops_refused,
-    _summed_beside_unchosen,
-    _Unservable,
-    _whole_parts,
-    _with_found,
+    Unservable,
+    bases_unaligned,
+    basis_unknown,
+    basis_unservable_for_view,
+    declared_claims,
+    declared_wholes,
+    half_declared,
+    input_bases,
+    pinned,
+    provider_records,
+    read_inputs,
+    reading,
+    reads_on,
+    realigned_pins,
+    scope_unread,
+    scope_unread_problem,
+    stated_drops_refused,
+    summed_beside_unchosen,
+    whole_parts,
+    with_found,
 )
 from harness.agents.planner.submit.alignment.pins import (
-    _ALIGNED_AXES,
-    _MONEY_WORDS,
-    _PROVIDER_ALIGNED,
+    ALIGNED_AXES,
+    MONEY_WORDS,
+    PROVIDER_ALIGNED,
     SearchedPin,
     Unpinned,
-    _unpinned,
+    unpinned,
 )
 from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.stated_scope import stated_uncompiled
@@ -96,7 +96,7 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import SelectedSource
 
 
-def _aligned_bases(
+def aligned_bases(
     requirements: Sequence[EvidenceRequirement],
     evidence_requirements: Sequence[EvidenceRequirement],
     *,
@@ -109,7 +109,7 @@ def _aligned_bases(
     view: SessionView,
     proposer: Proposer,
 ) -> (
-    tuple[list[EvidenceRequirement], dict[str, AlignedPin], dict[str, _ProviderRecord]]
+    tuple[list[EvidenceRequirement], dict[str, AlignedPin], dict[str, ProviderRecord]]
     | dict[str, object]
 ):
     """This call's requirements, and the compile that puts each input of a calculation on one measure basis and one provider scope, or the refusal that stops the plan.
@@ -251,34 +251,32 @@ def _aligned_bases(
     }
     try:
         # Read on the plan's own pins, before each search's pin is taken.
-        _stated_drops_refused(
+        stated_drops_refused(
             searchable, held, requirements=requirements, view=view, proposer=proposer
         )
-        requirements = [_pinned(requirement, found) for requirement in requirements]
+        requirements = [pinned(requirement, found) for requirement in requirements]
         evidence_requirements = [
-            _pinned(requirement, found) for requirement in evidence_requirements
+            pinned(requirement, found) for requirement in evidence_requirements
         ]
-        declared = _whole_parts(requirements, unsearched=unsearched)
-    except _Unservable as exc:
+        declared = whole_parts(requirements, unsearched=unsearched)
+    except Unservable as exc:
         return exc.problem
     compiled = {(pin.origin, pin.option_ids): pin for pin in aligned if pin.whole_axis is None}
     # Alignment leaves a declared whole alone. It is compiled from its part's
     # final pin below.
     whole_ids = {whole.id for whole, _, _ in declared}
     aligning = [requirement for requirement in requirements if requirement.id not in whole_ids]
-    inputs = _read_inputs(aligning, sources=sources)
-    by_axis = {axis: _input_bases(inputs, axis=axis) for axis in _ALIGNED_AXES}
+    inputs = read_inputs(aligning, sources=sources)
+    by_axis = {axis: input_bases(inputs, axis=axis) for axis in ALIGNED_AXES}
     steps = [step for step in requirements if len(inputs_of(step)) >= 2]
-    groups = _input_groups(requirements, source_of=sources.get)
-    unpinned: dict[str, Unpinned] = {}
+    groups = input_groups(requirements, source_of=sources.get)
+    unpinned_inputs: dict[str, Unpinned] = {}
     for step in steps:
         under = set().union(*(group.members for group in groups[step.id]))
-        if not any(
-            bases.keys() & under for axis, bases in by_axis.items() if _reads_on(step, axis)
-        ):
+        if not any(bases.keys() & under for axis, bases in by_axis.items() if reads_on(step, axis)):
             continue
         for requirement_id in sorted(unsettled.keys() & under):
-            return _basis_unservable(
+            return basis_unservable_for_view(
                 view,
                 proposer,
                 step_id=step.id,
@@ -289,22 +287,24 @@ def _aligned_bases(
                 ),
             )
         for requirement_id in sorted(unsearched.keys() & under):
-            unpinned.setdefault(requirement_id, _unpinned(unsearched[requirement_id], step.id))
-    if unpinned:
-        return _basis_unknown(list(unpinned.values()))
+            unpinned_inputs.setdefault(
+                requirement_id, unpinned(unsearched[requirement_id], step.id)
+            )
+    if unpinned_inputs:
+        return basis_unknown(list(unpinned_inputs.values()))
     try:
-        unread = _scope_unread(steps, groups, by_axis, aligning, sources=sources)
+        unread = scope_unread(steps, groups, by_axis, aligning, sources=sources)
         if unread:
-            raise _Unservable(_scope_unread_problem(unread, proposer))
+            raise Unservable(scope_unread_problem(unread, proposer))
         providers = by_axis[PROVIDER_AXIS]
-        claims = _declared_claims(
+        claims = declared_claims(
             aligning,
             providers,
             uncompiled=stated_uncompiled(view.state),
             permit=view.record_optional_decline,
             proposer=proposer,
         )
-        _half_declared(aligning, providers, proposer=proposer)
+        half_declared(aligning, providers, proposer=proposer)
         by_axis = {
             **by_axis,
             PROVIDER_AXIS: {
@@ -325,15 +325,15 @@ def _aligned_bases(
             view=view,
             proposer=proposer,
         )
-        wanted, realigned = _realigned_pins(targets, by_axis, compiled=compiled)
+        wanted, realigned = realigned_pins(targets, by_axis, compiled=compiled)
         if wanted:
-            raise _Unservable(_bases_unaligned(wanted, by_axis))
-        wholes = _declared_wholes(
+            raise Unservable(bases_unaligned(wanted, by_axis))
+        wholes = declared_wholes(
             declared,
             realigned=realigned,
             compiled=[pin for pin in aligned if pin.whole_axis is not None],
         )
-    except _Unservable as exc:
+    except Unservable as exc:
         return exc.problem
     moved = {**wholes, **realigned}
     itself = _share_of_itself(requirements, moved=moved, sources=sources, pick=pick)
@@ -346,9 +346,9 @@ def _aligned_bases(
         if option_axis(option_id) == PROVIDER_AXIS
     }
     return (
-        _with_found(evidence_requirements, requirements, found, restated=moved.keys()),
+        with_found(evidence_requirements, requirements, found, restated=moved.keys()),
         moved,
-        _provider_records(requirements, providers, counted=counted, words=words),
+        provider_records(requirements, providers, counted=counted, words=words),
     )
 
 
@@ -405,7 +405,7 @@ def _share_of_itself(
         """Whether the pick keeps `step` and everything it reads as the card holds them."""
         return pick is not None and reached(step.id, reads) <= pick.kept_requirements.keys()
 
-    def picked_onto(side: _Derivation, other: _Derivation) -> bool:
+    def picked_onto(side: Derivation, other: Derivation) -> bool:
         """Whether the pick rewrote every leaf of `side` and kept every leaf of `other`."""
         if pick is None:
             return False
@@ -421,14 +421,14 @@ def _share_of_itself(
         if not isinstance(requirement, DatasetRequirement):
             return requirement_id
         if pin is None:
-            return requirement_revision(requirement), _Reads.of(requirement, None)
+            return requirement_revision(requirement), Reads.of(requirement, None)
         held = moved.get(requirement_id)
         spec_id, block = (
             (held.spec_id, held.block) if held is not None else (pin, sources.block(pin))
         )
         scope = part_scope(spec_id, block)
-        series = _Series.of(scope, block) if scope is not None else spec_id
-        return series, _Reads.of(requirement, sources.get(pin))
+        series = Series.of(scope, block) if scope is not None else spec_id
+        return series, Reads.of(requirement, sources.get(pin))
 
     for step in requirements:
         if isinstance(step, ShareOfRequirement):
@@ -502,11 +502,11 @@ def _share_of_itself_problem(
 
 def _compiled_series(
     compiled: Mapping[tuple[str, tuple[str, ...]], AlignedPin],
-) -> dict[tuple[str, tuple[str, ...]], _Series]:
+) -> dict[tuple[str, tuple[str, ...]], Series]:
     """The series each pin of `compiled` compiles to, under the pin it was compiled
     from and its options, leaving out a pin whose block states no scope record."""
     return {
-        key: _Series.of(scope, pin.block)
+        key: Series.of(scope, pin.block)
         for key, pin in compiled.items()
         if (scope := part_scope(pin.spec_id, pin.block)) is not None
     }
@@ -521,7 +521,7 @@ def _derivation(
     side: RequirementSide,
     requirements: Mapping[str, EvidenceRequirement],
     source_of: Callable[[str], SelectedSource | None],
-) -> _Derivation:
+) -> Derivation:
     """The derivation of `side` (`_Derivation`): the requirement it reads, narrowed
     to its entity (`_narrowing`), down to every dataset requirement beneath it.
 
@@ -568,7 +568,7 @@ def _derivation(
     shape = rfc8785.dumps(
         {"entity": _narrowing(side, requirements, source_of), "reads": read(side.input_id)}
     )
-    return _Derivation(shape, tuple(leaves))
+    return Derivation(shape, tuple(leaves))
 
 
 def _narrowing(
@@ -690,7 +690,7 @@ def _one_series(dataset: DatasetRequirement, source: SelectedSource | None) -> b
     return (
         not dataset.across
         and dataset.breakdown is None
-        and _reading(dataset, source) is not StatVarReading.SEPARATE
+        and reading(dataset, source) is not StatVarReading.SEPARATE
         and len(set(roles)) == len(roles)
         and not any(entity.members for entity in dataset.entities)
     )
@@ -700,7 +700,7 @@ def _side_derivations(
     step: EvidenceRequirement,
     requirements: Mapping[str, EvidenceRequirement],
     source_of: Callable[[str], SelectedSource | None],
-) -> tuple[_Derivation, _Derivation] | None:
+) -> tuple[Derivation, Derivation] | None:
     """The derivations of the two sides of `step`, a comparison, sum, share or
     quotient (`_derivation`); `None` for any other."""
     if isinstance(step, ComparisonRequirement):
@@ -717,11 +717,11 @@ def _side_derivations(
     )
 
 
-def _input_groups(
+def input_groups(
     requirements: Sequence[EvidenceRequirement],
     *,
     source_of: Callable[[str], SelectedSource | None] | None = None,
-) -> dict[str, list[_InputGroup]]:
+) -> dict[str, list[InputGroup]]:
     """The groups of requirements each calculation of `requirements` reading two or
     more inputs counts on one option, by its id. `source_of` is the source of a
     pin (`_passed_through`); a group reading its calculation's sides as one holds
@@ -759,7 +759,7 @@ def _input_groups(
         return next(iter(found)) if len(found) == 1 and chain else None
 
     by_id = {requirement.id: requirement for requirement in requirements}
-    groups: dict[str, list[_InputGroup]] = {}
+    groups: dict[str, list[InputGroup]] = {}
     for step in requirements:
         inputs = inputs_of(step)
         if len(inputs) < 2:
@@ -770,12 +770,12 @@ def _input_groups(
             reached(side, cut) & ratios.keys() for pair in sides for side in pair
         ):
             groups[step.id] = [
-                _InputGroup(frozenset().union(*(reached(pair[position], cut) for pair in sides)))
+                InputGroup(frozenset().union(*(reached(pair[position], cut) for pair in sides)))
                 for position in (0, 1)
             ]
         else:
             groups[step.id] = [
-                _InputGroup(
+                InputGroup(
                     frozenset(reached(step.id, {**cut, step.id: inputs})),
                     sides=(
                         _side_derivations(step, by_id, source_of) if source_of is not None else None
@@ -787,13 +787,13 @@ def _input_groups(
 
 def _alignment_targets(
     steps: Sequence[EvidenceRequirement],
-    input_groups: Mapping[str, Sequence[_InputGroup]],
-    by_axis: Mapping[str, Mapping[str, _InputBasis]],
+    input_groups: Mapping[str, Sequence[InputGroup]],
+    by_axis: Mapping[str, Mapping[str, InputBasis]],
     *,
     requirements: Sequence[EvidenceRequirement],
     claims: Mapping[str, str],
-    reads: Mapping[str, _Reads],
-    compiles: Mapping[tuple[str, tuple[str, ...]], _Series],
+    reads: Mapping[str, Reads],
+    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
     view: SessionView,
     proposer: Proposer,
 ) -> dict[tuple[str, str], tuple[str, str]]:
@@ -838,18 +838,18 @@ def _alignment_targets(
             would be moved to another provider scope.
     """
     providers = by_axis.get(PROVIDER_AXIS, {})
-    unchosen = _summed_beside_unchosen(requirements, providers.keys())
+    unchosen = summed_beside_unchosen(requirements, providers.keys())
     targets: dict[tuple[str, str], tuple[str, str]] = {}
     for requirement_id, option_id in claims.items():
         basis = providers[requirement_id]
         beside = unchosen.get(requirement_id)
         if option_id != basis.choice.active and beside is not None:
-            raise _Unservable(_stated_summed(basis, option_id, *beside))
+            raise Unservable(_stated_summed(basis, option_id, *beside))
         targets[(requirement_id, PROVIDER_AXIS)] = (option_id, requirement_id)
     for axis, bases in by_axis.items():
         candidates: list[_Aligning] = []
         for step in steps:
-            if not _reads_on(step, axis):
+            if not reads_on(step, axis):
                 continue
             for group in input_groups[step.id]:
                 inputs = [
@@ -927,7 +927,7 @@ def _alignment_targets(
                 beside = unchosen.get(basis.requirement_id)
                 if axis == PROVIDER_AXIS and target != basis.choice.active and beside is not None:
                     stated_on = any(other.wanted == target for other in candidate.inputs)
-                    raise _Unservable(
+                    raise Unservable(
                         _summed_input_moved(
                             candidate.step, basis, target, *beside, stated=stated_on
                         )
@@ -951,14 +951,14 @@ class _Aligning(NamedTuple):
     """
 
     step: EvidenceRequirement
-    group: _InputGroup
-    inputs: list[_InputBasis]
+    group: InputGroup
+    inputs: list[InputBasis]
     aligns: bool
     own: str | None
 
 
 def _chosen_options(
-    aligning: Sequence[tuple[_Aligning, str]], bases: Mapping[str, _InputBasis]
+    aligning: Sequence[tuple[_Aligning, str]], bases: Mapping[str, InputBasis]
 ) -> list[str]:
     """The option each group of `aligning`, with the option its own inputs share,
     counts its inputs on, in order.
@@ -984,14 +984,14 @@ def _chosen_options(
 
 
 def _sides_one_series(
-    group: _InputGroup,
-    bases: Mapping[str, _InputBasis],
-    reads: Mapping[str, _Reads],
+    group: InputGroup,
+    bases: Mapping[str, InputBasis],
+    reads: Mapping[str, Reads],
     axis: str,
     targets: Mapping[tuple[str, str], tuple[str, str]],
     counted: Mapping[str, Collection[str]],
     *,
-    compiles: Mapping[tuple[str, tuple[str, ...]], _Series],
+    compiles: Mapping[tuple[str, tuple[str, ...]], Series],
 ) -> frozenset[tuple[str, str]]:
     """The moves alignment on `axis` makes that put the two sides of `group`, a
     comparison's, sum's, share's or quotient's, on one series: each input moved
@@ -1043,7 +1043,7 @@ def _sides_one_series(
             if held != axis
         }
         counted_on: list[tuple[str | None, object]] = []
-        # An input claimed on an option (`_InputBasis.wanted`) is counted on it alone.
+        # An input claimed on an option (`InputBasis.wanted`) is counted on it alone.
         options_read = (
             {basis.own}
             if basis.wanted is not None
@@ -1099,10 +1099,10 @@ class _LeafReading:
     reads of its pin (`reads`), its pin's `part`, and the series those options
     compile to (`series`), `None` where no pin compiled on them is held."""
 
-    reads: _Reads
+    reads: Reads
     part: str
     options: frozenset[tuple[str, str]]
-    series: _Series | None
+    series: Series | None
 
     def one_series(self, other: _LeafReading) -> bool:
         """Whether `other` reads this series: read alike, and, of one part, on one set
@@ -1122,7 +1122,7 @@ def _readings_meet(one: object, other: object) -> bool:
     return one == other
 
 
-def _counted_on(basis: _InputBasis, option_id: str) -> _InputBasis:
+def _counted_on(basis: InputBasis, option_id: str) -> InputBasis:
     """`basis` as its input is counted once aligned on `option_id` (`_alignment_targets`)."""
     if basis.choice.active == option_id:
         return basis
@@ -1132,7 +1132,7 @@ def _counted_on(basis: _InputBasis, option_id: str) -> _InputBasis:
 def _refuse_double_count(
     step: EvidenceRequirement,
     axis: str,
-    inputs: Sequence[_InputBasis],
+    inputs: Sequence[InputBasis],
     *,
     view: SessionView,
     proposer: Proposer,
@@ -1153,7 +1153,7 @@ def _refuse_double_count(
         return
     first, other = pair
     money = _shared_money(first, other)
-    shared = " and ".join(_MONEY_WORDS[held] for held in sorted(money))
+    shared = " and ".join(MONEY_WORDS[held] for held in sorted(money))
     wider = _wider(first, other)
     counted = (
         f"both count {shared}"
@@ -1173,8 +1173,8 @@ def _refuse_double_count(
         ),
         "",
     )
-    raise _Unservable(
-        _basis_unservable(
+    raise Unservable(
+        basis_unservable_for_view(
             view,
             proposer,
             step_id=step.id,
@@ -1191,7 +1191,7 @@ def _refuse_double_count(
     )
 
 
-def _streams(basis: _InputBasis) -> frozenset[ProviderStream]:
+def _streams(basis: InputBasis) -> frozenset[ProviderStream]:
     """The streams `basis`'s active provider scope counts, every one where it states none."""
     scope = _active_scope(basis)
     return PROVIDER_STREAMS[scope] if scope is not None else frozenset(get_args(ProviderStream))
@@ -1199,7 +1199,7 @@ def _streams(basis: _InputBasis) -> frozenset[ProviderStream]:
 
 def _claim(
     targets: dict[tuple[str, str], tuple[str, str]],
-    basis: _InputBasis,
+    basis: InputBasis,
     axis: str,
     target: str,
     step: EvidenceRequirement,
@@ -1219,7 +1219,7 @@ def _claim(
     option = next((o for o in basis.choice.options if o.option_id == target), None)
     unserved = option is None or option.availability.status == "unavailable"
     if held_target == target and unserved and axis == PROVIDER_AXIS:
-        raise _Unservable(
+        raise Unservable(
             _providers_unaligned(step, basis, target, permit=view.record_optional_decline)
         )
     if held_target != target:
@@ -1236,8 +1236,8 @@ def _claim(
         )
     else:
         return
-    raise _Unservable(
-        _basis_unservable(
+    raise Unservable(
+        basis_unservable_for_view(
             view,
             proposer,
             step_id=step.id,
@@ -1251,7 +1251,7 @@ def _claim(
 
 def _summed_input_moved(
     step: EvidenceRequirement,
-    basis: _InputBasis,
+    basis: InputBasis,
     target: str,
     summed: SumOfRequirement,
     unchosen: str,
@@ -1297,7 +1297,7 @@ def _summed_input_moved(
 
 
 def _stated_summed(
-    basis: _InputBasis, option_id: str, summed: SumOfRequirement, unchosen: str
+    basis: InputBasis, option_id: str, summed: SumOfRequirement, unchosen: str
 ) -> dict[str, object]:
     """The `PROVIDERS_UNALIGNED` problem for an input declaring `option_id`, which
     `summed` adds to `unchosen`, a dataset with
@@ -1331,7 +1331,7 @@ def _stated_summed(
 
 def _providers_unaligned(
     step: EvidenceRequirement,
-    basis: _InputBasis,
+    basis: InputBasis,
     target: str,
     *,
     permit: Callable[[UnsupportedOperation], None],
@@ -1379,7 +1379,7 @@ def _providers_unaligned(
     )
 
 
-def _double_counted(kept: Sequence[_InputBasis]) -> tuple[_InputBasis, _InputBasis] | None:
+def _double_counted(kept: Sequence[InputBasis]) -> tuple[InputBasis, InputBasis] | None:
     """The first two inputs of `kept`, the inputs of a sum each on the option it is
     counted on, whose options count one money (`_shared_money`) by different
     streams and can count one flow (`_Flows.meet`); `None` when none can.
@@ -1415,7 +1415,7 @@ def _double_counted(kept: Sequence[_InputBasis]) -> tuple[_InputBasis, _InputBas
     )
 
 
-def _same_donors(first: _InputBasis, other: _InputBasis) -> bool:
+def _same_donors(first: InputBasis, other: InputBasis) -> bool:
     """Whether `first` and `other` bind one donor population: the same donors
     (`_Flows.donors`), or both leave the donor role open on one dataset
     (`harness.scope_choices.block_dataset`). A dataset Search names on neither
@@ -1429,7 +1429,7 @@ def _same_donors(first: _InputBasis, other: _InputBasis) -> bool:
     return dataset is not None and dataset == block_dataset(other.held.block).ref
 
 
-def _wider(first: _InputBasis, other: _InputBasis) -> _InputBasis | None:
+def _wider(first: InputBasis, other: InputBasis) -> InputBasis | None:
     """Of `first` and `other`, the input whose active provider scope holds every stream
     the other's counts (`harness.scope_choices.holds_streams`) and every money
     (`_money`); `None` where neither does or an input's active option states no
@@ -1444,7 +1444,7 @@ def _wider(first: _InputBasis, other: _InputBasis) -> _InputBasis | None:
     return None
 
 
-def _shared_money(first: _InputBasis, other: _InputBasis) -> frozenset[ProviderMoney]:
+def _shared_money(first: InputBasis, other: InputBasis) -> frozenset[ProviderMoney]:
     """The money `first` and `other`, on the provider options they hold active, both
     count by different streams (`_money`).
 
@@ -1466,21 +1466,21 @@ def _shared_money(first: _InputBasis, other: _InputBasis) -> frozenset[ProviderM
     return (first.held.own_flows | other.held.own_flows) & pooled
 
 
-def _money(basis: _InputBasis) -> frozenset[ProviderMoney]:
+def _money(basis: InputBasis) -> frozenset[ProviderMoney]:
     """The money `basis` counts on the provider option it holds active
     (`harness.scope_choices.scope_money`), its reporters' own flows counting what
     its donors are (`_Origin.own_flows`); any money where the option states no scope."""
     return scope_money(_active_scope(basis), own_flows=basis.held.own_flows)
 
 
-def _active_scope(basis: _InputBasis) -> ProviderScope | None:
+def _active_scope(basis: InputBasis) -> ProviderScope | None:
     """The provider scope `basis`'s active option counts (`Option.provider_scope`),
     `None` where the option states none or the choice lists no such option."""
     option = basis.choice.active_option
     return option.provider_scope if option is not None else None
 
 
-def _shared_basis(inputs: Sequence[_InputBasis]) -> str | None:
+def _shared_basis(inputs: Sequence[InputBasis]) -> str | None:
     """The option `inputs` are counted on together on their axis, or `None` when the user stated different ones.
 
     The one option the user stated on any of them (`_InputBasis.stated`),
@@ -1500,4 +1500,4 @@ def _aligns(step: EvidenceRequirement, axis: str) -> bool:
     their own (`_shared_basis`)."""
     if axis != PROVIDER_AXIS:
         return True
-    return isinstance(step, _PROVIDER_ALIGNED)
+    return isinstance(step, PROVIDER_ALIGNED)

@@ -90,7 +90,7 @@ def card_lines(plan: Plan) -> list[str]:
     return [f"{row['label']}: {row['description']}" for row in plan_display.card_rows(plan)]
 
 
-def _handed_back(
+def handed_back(
     change: str | None, answered: tuple[str, str] | None
 ) -> tuple[str, Literal["amendment", "answer"]] | None:
     """The words a new question hands back: the user's answer on a run that resumed
@@ -102,7 +102,7 @@ def _handed_back(
     return change, "amendment"
 
 
-def _answered_asks(plan: Plan | None) -> frozenset[str]:
+def answered_asks(plan: Plan | None) -> frozenset[str]:
     """The asks `plan` answered, by text."""
     if plan is None:
         return frozenset()
@@ -148,7 +148,7 @@ def search_part(step: DraftStep) -> dict[str, Any]:
     return part
 
 
-def _fixed_options(labels: Sequence[str]) -> list[dict[str, str]]:
+def fixed_options(labels: Sequence[str]) -> list[dict[str, str]]:
     """The fixed options a refusal offers whose labels `labels` are, else the labels."""
     for fixed in (COMBINATION_OPTIONS, PRICES_OPTIONS):
         if sorted(labels) == sorted(option["label"] for option in fixed):
@@ -197,7 +197,7 @@ EntryKind = Literal["amendment", "repair", "pick"]
 _PICK_FIELDS = ("n", "years", "scope")
 
 
-def _entry_kind(state: Mapping[str, Any]) -> EntryKind:
+def entry_kind(state: Mapping[str, Any]) -> EntryKind:
     """Who opened the planner's current entry, read off the marks the entry opened
     with: the user's words (`planner.plan.amendment_entry`), a pick on the card
     (`DECISION_PICK_STATE_KEY`, which only a prices pick leaves to the planner), or
@@ -226,7 +226,7 @@ def lowered_draft(
     `prior_plan`, the plan admission reads the draft against (`on_record`), on every
     reading in the conversation (`planner.draft.Readings.from_state`), whatever the
     brief lists."""
-    warned = frozenset(_warned_steps(state, PICKS_WARNED_STATE_KEY))
+    warned = frozenset(warned_steps(state, PICKS_WARNED_STATE_KEY))
     readings = Readings.from_state(state, plan=prior_plan)
     # The user's words may make a picked share a share of one total, which drops the pick.
     one_total = shares_of_one_total(draft, readings) if kind == "amendment" else frozenset()
@@ -236,7 +236,7 @@ def lowered_draft(
         kind=kind,
         warned=warned,
         one_total=one_total,
-        warned_one_total=frozenset(_warned_steps(state, PICKS_WARNED_ONE_TOTAL_STATE_KEY)),
+        warned_one_total=frozenset(warned_steps(state, PICKS_WARNED_ONE_TOTAL_STATE_KEY)),
     )
     server_set = [
         {"step": step_id, "field": "picked", "code": "pick_restored"} for step_id in restored
@@ -247,7 +247,7 @@ def lowered_draft(
     return found, server_set + settled, draft
 
 
-def _warned_steps(state: Mapping[str, Any], key: str) -> list[str]:
+def warned_steps(state: Mapping[str, Any], key: str) -> list[str]:
     """The ids of the picked steps a dropped-pick problem (`picked_step_dropped`) has
     named to the model on the entry for the reason `key` holds: left out
     (`PICKS_WARNED_STATE_KEY`) or made a share of one total
@@ -421,7 +421,7 @@ def _pick_problem(step_id: str, own: Picked | None, name: str) -> Problem:
 
 
 # The answer to an `ask_user` call after another in its response.
-_SECOND_ASK = problem(
+SECOND_ASK = problem(
     "",
     "",
     "one_ask_a_turn",
@@ -430,16 +430,16 @@ _SECOND_ASK = problem(
 )
 
 # The tools the planner declares.
-_DECLARED = frozenset({PLAN_NAME, GET_SKILL_NAME, ASK_USER_NAME})
+DECLARED = frozenset({PLAN_NAME, GET_SKILL_NAME, ASK_USER_NAME})
 
 
-def _unknown_tool(name: str, tools: Sequence[str]) -> dict[str, Any]:
+def unknown_tool(name: str, tools: Sequence[str]) -> dict[str, Any]:
     """The answer to a call of `name`, a tool the planner does not declare."""
     del tools
-    return _problems([problem("", "", "unknown_tool", f"No tool {name}.")])
+    return problems_answer([problem("", "", "unknown_tool", f"No tool {name}.")])
 
 
-def _problems(problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def problems_answer(problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return {"outcome": PROBLEMS, "problems": list(problems[:MAX_PROBLEMS])}
 
 
@@ -450,14 +450,14 @@ def _from_draft(found: Problem) -> dict[str, Any]:
 # `get_skill`'s arguments as data-mcp takes them, so a call it would refuse, such as one
 # whose `offset` is no whole number or that names an argument it has none of, is a
 # `bad_field` problem, and data-mcp reads the arguments as validated.
-_GetSkillArguments = create_model(
+GetSkillArguments = create_model(
     "GetSkillArguments",
     __config__=ConfigDict(extra="forbid"),
     **cast(Any, get_skill_fields()),
 )
 
 
-def _requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, Any]]:
+def requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, Any]]:
     """Why the read `step_id` lowers to no dataset requirement, a `bad_field` problem
     on the field each error names."""
     problems = []
@@ -467,7 +467,7 @@ def _requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, 
     return problems
 
 
-def _validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[dict[str, Any]]:
+def validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[dict[str, Any]]:
     """A `bad_field` problem for each error, on the step it names: by its id, else by
     its place in the list the call sent it in, `reads[i]` or `steps[i]`. A draft holds
     the reads first (`planner.draft.raw_steps`), so its index past them is a step's."""
@@ -487,5 +487,5 @@ def _validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[
     return problems
 
 
-def _mapping(value: object) -> dict[str, Any] | None:
+def mapping(value: object) -> dict[str, Any] | None:
     return {str(key): item for key, item in value.items()} if isinstance(value, Mapping) else None

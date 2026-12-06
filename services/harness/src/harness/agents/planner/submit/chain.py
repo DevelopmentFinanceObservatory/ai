@@ -58,47 +58,47 @@ from pydantic_core import to_jsonable_python
 
 from harness.agents.planner.submit.alignment.bases import (
     Admission,
+    InputBasis,
     Proposer,
+    ProviderRecord,
     SessionView,
     SourceReadings,
-    _InputBasis,
-    _invalid_plan,
-    _pin_block,
-    _ProviderRecord,
-    _unsupported,
     bound_parties,
+    invalid_plan,
+    pin_block,
+    unsupported,
 )
-from harness.agents.planner.submit.alignment.derivations import _aligned_bases, _input_groups
+from harness.agents.planner.submit.alignment.derivations import aligned_bases, input_groups
 from harness.agents.planner.submit.alignment.pins import (
-    _PROVIDER_ALIGNED,
-    _SECTOR_AXIS,
+    PROVIDER_ALIGNED,
+    SECTOR_AXIS,
     Realignment,
     searched_pins,
 )
 from harness.agents.planner.submit.held import (
-    _DIFFERENCES,
-    _derived_slot,
-    _Difference,
-    _resolve_intent,
-    _rows_left,
-    _slot_code_writes,
-    _unit_fixed_with_more,
-    _units_the_user_holds,
-    _unmade_prices_citations,
-    _whole_slot,
-    _without_held_unit_citations,
-    _without_user_prices,
+    DIFFERENCES,
+    Difference,
+    derived_slot,
     held_prices,
+    resolve_intent,
+    rows_left,
+    slot_code_writes,
+    unit_fixed_with_more,
+    units_the_user_holds,
+    unmade_prices_citations,
+    whole_slot,
+    without_held_unit_citations,
+    without_user_prices,
 )
 from harness.agents.planner.submit.pins import (
-    _ask_list,
-    _entity_refs,
-    _repinned,
-    _unrecordable,
-    _unwindowed_pins,
-    _unwindowed_slots,
+    ask_list,
+    entity_refs,
     pinned_sources,
+    repinned_decisions,
     statement,
+    unrecordable,
+    unwindowed_pins,
+    unwindowed_slots,
 )
 from harness.agents.planner.translate.tool import authored_answer
 from harness.cards.plan_card.display import plan_words
@@ -410,7 +410,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     held_alignments = alignments(view.state) if previous is not None else {}
     patch = _unwindowed_patch(patch, to_origin)
     removed_decisions = patch.removed_decisions
-    drafts = _without_user_prices(patch.decisions)
+    drafts = without_user_prices(patch.decisions)
     evidence_requirements = [
         unaligned_requirement(requirement, held_alignments)
         for requirement in patch.evidence_requirements
@@ -498,7 +498,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         return blocked
     record = stated_scope_record(view.state)
     words = _scope_words(record, previous)
-    realigned = _aligned_bases(
+    realigned = aligned_bases(
         written,
         evidence_requirements,
         shown=on_record,
@@ -579,10 +579,10 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     )
     answers = view.prices_answers()
     chosen = held_prices(view, previous)
-    if left := _rows_left(view, answers, previous):
+    if left := rows_left(view, answers, previous):
         # A requirement reading a member that left its unit row stops citing
         # the row, so the row's unit is the one its other requirements state.
-        evidence_requirements = _without_held_unit_citations(
+        evidence_requirements = without_held_unit_citations(
             requirements_after, evidence_requirements, held=left
         )
         requirements_after = _requirements_after(
@@ -622,7 +622,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         answers.chosen,
         part_readings(chosen, requirements_after, parts=shown_parts),
     )
-    unmade = _unmade_prices_citations(
+    unmade = unmade_prices_citations(
         requirements_after, _decisions_after(previous, settled, removed=removed_decisions)
     )
     if unmade:
@@ -635,13 +635,13 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     # The user's whole unit answer owns the unit of every requirement it
     # holds, so none of those cites a decision of the planner's fixing a unit.
     stated_decisions = _decisions_after(previous, settled, removed=removed_decisions)
-    held_units = _units_the_user_holds(
+    held_units = units_the_user_holds(
         requirements_after, stated_decisions, whole_units=whole_unit_slots(chosen)
     )
-    if (refusal := _unit_fixed_with_more(held_units, stated_decisions, proposer)) is not None:
+    if (refusal := unit_fixed_with_more(held_units, stated_decisions, proposer)) is not None:
         return refusal
     if held_units:
-        evidence_requirements = _without_held_unit_citations(
+        evidence_requirements = without_held_unit_citations(
             requirements_after, evidence_requirements, held=held_units
         )
         requirements_after = _requirements_after(
@@ -782,7 +782,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         )
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
-        check_wholes_span_their_totals(stated, refs=_entity_refs(view, sources))
+        check_wholes_span_their_totals(stated, refs=entity_refs(view, sources))
         split = split_of(stated)
         # The recorded plan carries the copies, and `Plan` validation checks
         # they are the split of `stated` before `_window_pins` gives each pin
@@ -828,7 +828,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 unknown, shown=on_record, read=read, definition_lookup=definition_lookup
             )
         return _invalid_data(exc, proposer)
-    blocked = _refused_spec_retrieved(plan, written, refused) or _unrecordable(
+    blocked = _refused_spec_retrieved(plan, written, refused) or unrecordable(
         plan,
         view,
         referral=referral,
@@ -869,7 +869,7 @@ def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | 
     """The plan `proposal` amends, `None` for a fresh plan, with the round
     count it brings the entry to, or the refusal of its intent
     (`_resolve_intent`)."""
-    return _resolve_intent(
+    return resolve_intent(
         load_plan(view.state),
         amends_version=proposal.amends_version,
         rounds_so_far=load_plan_rounds(view.state),
@@ -922,7 +922,7 @@ def _draft_unreferenced(
     slots = [
         draft.slot
         for draft in patch.decisions
-        if not _slot_code_writes(draft.slot)
+        if not slot_code_writes(draft.slot)
         and not ("measure" in (draft.fixes or ()) and draft.slot in cited)
         and draft.slot not in removed
         and draft.slot not in user_held
@@ -930,7 +930,7 @@ def _draft_unreferenced(
     made = {
         *drafted,
         *(decision.slot for decision in (previous.decisions if previous is not None else ())),
-        *(slot for slot in cited if _slot_code_writes(slot)),
+        *(slot for slot in cited if slot_code_writes(slot)),
     }
     try:
         check_references(
@@ -1052,10 +1052,10 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     if isinstance(exc, RollingPlanError):
         return _rolling_refused(exc)
     if not isinstance(exc, ValidationError):
-        return _rule_refused(exc, proposer) or _invalid_plan(f"Invalid plan data: {exc}")
+        return _rule_refused(exc, proposer) or invalid_plan(f"Invalid plan data: {exc}")
     cause = _unsupported_cause(exc)
     if cause is not None:
-        return _unsupported(cause, proposer)
+        return unsupported(cause, proposer)
     errors = exc.errors(include_url=False, include_input=False)
     for error in errors:
         refused = _rule_refused(error.get("ctx", {}).get("error"), proposer)
@@ -1258,7 +1258,7 @@ def _removed_asks_refused(
                 if previous is not None and previous.dropped_asks
                 else ", and answer or decline each ask."
             )
-            return _invalid_plan(
+            return invalid_plan(
                 "`removed_asks` names the asks the user's own amendment of a recorded plan "
                 f"removes, and {why}. Leave it empty{rest}"
             )
@@ -1268,16 +1268,16 @@ def _removed_asks_refused(
             else ()
         )
         if restored:
-            return _invalid_plan(
-                f"The user's amendment removed ask {_ask_list(restored)} from the plan, and "
+            return invalid_plan(
+                f"The user's amendment removed ask {ask_list(restored)} from the plan, and "
                 "only their own amendment puts it back. Leave it out of `answered` and "
                 "`declined`."
             )
         return None
     both = sorted(accounted & set(patch.removed_asks))
     if both:
-        return _invalid_plan(
-            f"`removed_asks` names ask {_ask_list(both)}, and this patch also answers or "
+        return invalid_plan(
+            f"`removed_asks` names ask {ask_list(both)}, and this patch also answers or "
             "declines it. Leave a removed ask out of `answered` and `declined`."
         )
     return None
@@ -1563,7 +1563,7 @@ def _aligned_requirements(
     block on record (`on_record`) is exactly. Only the requirement moves. The
     decisions it cites stay on the pin it states."""
     return [
-        repinned(requirement, entry.spec_id, exact_codes(_pin_block(entry.spec_id, on_record)))
+        repinned(requirement, entry.spec_id, exact_codes(pin_block(entry.spec_id, on_record)))
         if isinstance(requirement, DatasetRequirement)
         and (entry := entries.get(requirement.id)) is not None
         else requirement
@@ -1584,8 +1584,8 @@ def _unwindowed_patch(patch: _Patch, to_origin: Mapping[str, str]) -> _Patch:
     """
     if not to_origin:
         return patch
-    slots = _unwindowed_slots(to_origin)
-    _, requirements = _unwindowed_pins((), patch.evidence_requirements, to_origin, slots=slots)
+    slots = unwindowed_slots(to_origin)
+    _, requirements = unwindowed_pins((), patch.evidence_requirements, to_origin, slots=slots)
     return patch.model_copy(
         update={
             "decisions": [
@@ -2044,7 +2044,7 @@ def _window_pins(
     }
     if not requirement_pins and not decision_pins:
         return plan, []
-    decisions, requirements = _repinned(
+    decisions, requirements = repinned_decisions(
         plan.decisions,
         plan.evidence_requirements,
         decision_pins=decision_pins,
@@ -2253,7 +2253,7 @@ def _user_settled_rewrites(
     return rewritten
 
 
-# Why the planner moved an input's choice on each axis it aligns (`_aligned_bases`).
+# Why the planner moved an input's choice on each axis it aligns (`aligned_bases`).
 _ALIGNED_REASONS: dict[str, str] = {
     "measure_basis": "so that every input of the calculation is on one basis",
     "provider": "so that every input of the calculation counts the same spending",
@@ -2392,7 +2392,7 @@ def _moved_axis_slot(requirement_id: str, axis: str) -> str:
 
     A slot of a pin's own scope decision (`planner.plan.scope_choice_slot`)
     holds a spec_id, which starts `spec_`, so the two never meet."""
-    return _derived_slot(f"scope_{axis}_of_", requirement_id)
+    return derived_slot(f"scope_{axis}_of_", requirement_id)
 
 
 def _moved_for_one(decision: Decision) -> bool:
@@ -2722,7 +2722,7 @@ class _RowWords(NamedTuple):
     line: bool
 
 
-def _provider_line(record: _ProviderRecord) -> _RowWords | None:
+def _provider_line(record: ProviderRecord) -> _RowWords | None:
     """The words `record`'s provider row reads in place of the sentence its scope
     decision gives it (`_scope_decision`), `None` where that sentence stands.
 
@@ -2777,7 +2777,7 @@ def _provider_line(record: _ProviderRecord) -> _RowWords | None:
     return None
 
 
-def _unpublished_caveat(record: _ProviderRecord) -> Decision | None:
+def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
     """The decision qualifying the answer where the user's words name a provider
     option `record`'s dataset does not publish (`_ProviderRecord.unpublished`), so the
     reply says the figure is counted otherwise; `None` where they name none, or the
@@ -2789,7 +2789,7 @@ def _unpublished_caveat(record: _ProviderRecord) -> Decision | None:
     counted = _option_label(basis, record.counted)
     try:
         return Decision(
-            slot=_derived_slot("scope_unpublished_of_", basis.requirement_id),
+            slot=derived_slot("scope_unpublished_of_", basis.requirement_id),
             description=_SCOPE_QUESTIONS[PROVIDER_AXIS],
             options=(counted, named),
             chosen=counted,
@@ -2817,7 +2817,7 @@ def _worded(decision: Decision, words: _RowWords | None) -> Decision:
     )
 
 
-def _option_label(basis: _InputBasis, option_id: str) -> str:
+def _option_label(basis: InputBasis, option_id: str) -> str:
     """How the plan card names provider option `option_id` of `basis`'s choice: by
     `PROVIDER_OPTION_LABELS`, else by the label the choice gives it."""
     return PROVIDER_OPTION_LABELS.get(option_id) or basis.label(option_id)
@@ -3033,7 +3033,7 @@ def _whole_decisions(
             )
             else "share"
         )
-        part_block = _pin_block(whole.origin, shown)
+        part_block = pin_block(whole.origin, shown)
         part_held = _block_scope(part_block)
         dataset = _dataset_title(part_block)
         total = _whole_total(derived, whole.block, whole_held)
@@ -3057,7 +3057,7 @@ def _whole_decisions(
         )
         try:
             decision = Decision(
-                slot=_whole_slot(requirement_id),
+                slot=whole_slot(requirement_id),
                 description=f"Which total the {divides} divides by.",
                 options=(chosen, "a total from another dataset"),
                 chosen=chosen,
@@ -3277,7 +3277,7 @@ _UNRECORDED_PROVIDER_LEAD = (
     "count different providers' spending."
 )
 # The caveats a calculation's own decisions carry (`_difference_decisions`).
-_CALCULATION_CAVEATS = frozenset(difference.caveat for difference in _DIFFERENCES.values())
+_CALCULATION_CAVEATS = frozenset(difference.caveat for difference in DIFFERENCES.values())
 
 
 def _difference_decisions(
@@ -3336,7 +3336,7 @@ def _difference_decisions(
         for requirement in requirements
         if isinstance(requirement, DatasetRequirement) and requirement.whole_of is not None
     }
-    groups = _input_groups(requirements)
+    groups = input_groups(requirements)
     declared = {
         requirement.id
         for requirement in requirements
@@ -3344,10 +3344,10 @@ def _difference_decisions(
     }
     decisions: dict[str, tuple[Decision, ...]] = {}
     for step in requirements:
-        if not isinstance(step, _PROVIDER_ALIGNED):
+        if not isinstance(step, PROVIDER_ALIGNED):
             continue
         stated: list[Decision] = []
-        for axis, difference in _DIFFERENCES.items():
+        for axis, difference in DIFFERENCES.items():
             # An input whose dataset has a choice on the axis takes part. On the
             # provider axis, so does one with none that measures a flow
             # (`_states_a_flow`), whose providers are then unknown (`None`); GNI or
@@ -3392,7 +3392,7 @@ def _difference_decisions(
             lead = _UNRECORDED_PROVIDER_LEAD if unrecorded and not recorded else difference.lead
             try:
                 decision = Decision(
-                    slot=_derived_slot(difference.prefix, step.id),
+                    slot=derived_slot(difference.prefix, step.id),
                     description=difference.description,
                     options=difference.options,
                     chosen=difference.options[0],
@@ -3469,7 +3469,7 @@ def _fitting_rationale(*forms: str) -> str:
 
 
 def _difference_sentence(
-    difference: _Difference,
+    difference: Difference,
     name: str,
     block: Mapping[str, Any] | None,
     option: Option | None,
@@ -3522,7 +3522,7 @@ def _side_name(
     scope record: what Search says its series count (`compiler.sources.block_concept_label`),
     else the option its scope's sector choice holds, else, with `titled`, the dataset
     it counts from (`_dataset_title`), `None` when none is stated."""
-    held = _active_option(scope, _SECTOR_AXIS)
+    held = _active_option(scope, SECTOR_AXIS)
     named = block_concept_label(block) or (held.label if held is not None else None)
     if named is not None:
         return named

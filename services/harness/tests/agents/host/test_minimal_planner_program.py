@@ -422,7 +422,7 @@ def _legacy(turn: _Turn, plan: Plan, monkeypatch: pytest.MonkeyPatch) -> Plan:
     """`plan` as a stored plan holding the user's pick with no program: none stored,
     and none it projects to."""
     drop_program(turn.state)
-    monkeypatch.setattr(switch_outcome, "_program", lambda prior, state: None)
+    monkeypatch.setattr(switch_outcome, "program", lambda prior, state: None)
     return plan
 
 

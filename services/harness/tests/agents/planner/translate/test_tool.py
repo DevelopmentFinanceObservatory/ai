@@ -46,9 +46,9 @@ from harness.agents.planner.translate.core import (
 from harness.agents.planner.translate.repairs import (
     IssueResolution,
     _compile_failure_action,
-    _referral_payload,
     issue_resolution,
     permitted_repair,
+    referral_payload,
 )
 from harness.agents.planner.translate.tool import authored_answer, build_translate
 from harness.cards.plan_card.sentence_tables import refusal_sentence
@@ -270,7 +270,7 @@ async def test_translate_records_an_unsupported_referral_the_plan_must_decline(
     referral = Referral(kind=kind, reason="r", requirement_id="annual_debt_service")
 
     async def run_translate(state: Any, *, core: TranslatorCore) -> dict[str, object]:
-        return referred(_referral_payload(referral))
+        return referred(referral_payload(referral))
 
     monkeypatch.setattr(harness.agents.planner.translate.tool, "run_translate", run_translate)
     context = context_holding(draft())
@@ -2745,7 +2745,7 @@ def test_an_entity_referral_offers_its_authored_requirement_picks(decision, requ
         ambiguous_entities=(reading,),
         repair=ENTITY_CHOICE_REPAIR,
     )
-    payload = _referral_payload(referral)
+    payload = referral_payload(referral)
 
     answer = authored_answer(payload, split_of(split_draft(decision)))
     readings = cast("list[dict[str, Any]]", answer["ambiguous_entities"])
@@ -2755,7 +2755,7 @@ def test_an_entity_referral_offers_its_authored_requirement_picks(decision, requ
         "debt|recipient|Central Africa|Central Africa (UN)",
         "debt|recipient|Central Africa|region/AU_CentralAfrica",
     ]
-    assert payload == _referral_payload(referral)
+    assert payload == referral_payload(referral)
 
 
 def _offer(spec_id: str) -> dict[str, object]:

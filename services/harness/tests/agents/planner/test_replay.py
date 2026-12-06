@@ -117,7 +117,7 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
         # picks on its steps (`harness.agents.host.switch_outcome.program_of`).
         admitted = load_plan(call.state)
         assert admitted is not None
-        projected.append(switch_outcome._program(admitted, call.state) is not None)
+        projected.append(switch_outcome.program(admitted, call.state) is not None)
         return await replay_drafts.untranslated(call)
 
     rows = await replay_drafts.replay_record(task, record, recording, translate=translating)

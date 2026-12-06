@@ -277,13 +277,13 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """How each run the entry makes ends (`planner_adapter._ended`), in order."""
     ends: list[Any] = []
-    ended = answers._ended
+    ended = answers.ended
 
     def recorded(run: Any) -> Any:
         ends.append(ended(run))
         return ends[-1]
 
-    monkeypatch.setattr(planner_adapter, "_ended", recorded)
+    monkeypatch.setattr(planner_adapter, "ended", recorded)
     return ends
 
 
@@ -941,7 +941,7 @@ def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
     with pytest.raises(ValidationError) as raised:
         Draft.model_validate(args)
 
-    found = carried._validation_problems(raised.value, args)
+    found = carried.validation_problems(raised.value, args)
 
     assert [(p["step"], p["field"], p["code"]) for p in found] == [
         (step, field, "bad_field") for step, field in named

@@ -37,7 +37,7 @@ from data_mcp.definitions.writes import MAX_IDENTITY_BYTES, windowed_identity
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from harness.agents.host.answers import _RevisionSession
+from harness.agents.host.answers import RevisionSession
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner import tools as planner_tool_functions
 from harness.agents.planner.call import CallSession, elected_spec_ids, prices_chosen
@@ -60,7 +60,7 @@ from harness.agents.planner.submit.chain import (
     first_year_reads,
     scope_choice_decisions,
 )
-from harness.agents.planner.submit.held import _resolve_intent
+from harness.agents.planner.submit.held import resolve_intent
 from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
@@ -68,8 +68,8 @@ from harness.agents.planner.submit.pins import (
     _combination_unasked,
     _entity_dcid_unoffered,
     _entity_dcid_unpicked,
-    _repinned,
     _source_ref_unpicked,
+    repinned_decisions,
 )
 from harness.agents.planner.tools import (
     ASK_ACCEPTED,
@@ -1388,7 +1388,7 @@ def test_the_refusal_at_the_cap_counts_proposals_in_this_run_not_versions_of_the
 
 def test_a_first_draft_is_never_refused_by_the_round_count() -> None:
     # Nothing recorded means nothing to count against, whatever the count reads.
-    resolved = _resolve_intent(None, amends_version=None, rounds_so_far=MAX_PLAN_ROUNDS)
+    resolved = resolve_intent(None, amends_version=None, rounds_so_far=MAX_PLAN_ROUNDS)
 
     assert resolved == (None, 1)
 
@@ -3783,7 +3783,7 @@ def test_a_measure_decision_moved_to_a_copy_over_another_period_keeps_its_measur
         fixes=DecisionFixes(source_spec_id=_GROSS),
     )
 
-    (moved,), _ = _repinned(
+    (moved,), _ = repinned_decisions(
         [measure],
         [],
         decision_pins={measure.slot: SPEC},
@@ -4085,7 +4085,7 @@ def test_a_scope_decision_moved_to_a_copy_over_another_period_keeps_its_choice()
         source_spec_id=_GROSS,
     )
 
-    (moved,), (moved_requirement,) = _repinned(
+    (moved,), (moved_requirement,) = repinned_decisions(
         [sector],
         [citing],
         decision_pins={sector.slot: SPEC},
@@ -10957,7 +10957,7 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
             basis_block(_TOTAL_NET_DEFAULT, narrow=False, active="measure_basis:net")
         ).replace(f"{_TOTAL_NET_DEFAULT}_base", f"{TOTAL}_base")
     )
-    reads = bases_._Reads.of(
+    reads = bases_.Reads.of(
         DatasetRequirement(
             id="first",
             decision_ids=["measure"],
@@ -10973,7 +10973,7 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
         scope = submission_service.part_scope(block["spec_id"], block)
         assert scope is not None
         (choice,) = [c for c in scope.choices if c.axis == "measure_basis"]
-        return bases_._InputBasis(
+        return bases_.InputBasis(
             requirement_id=requirement_id,
             pin=block["spec_id"],
             choice=choice,
@@ -10982,11 +10982,11 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
             reads=reads,
         )
 
-    group = bases_._InputGroup(
+    group = bases_.InputGroup(
         members=frozenset({"first", "second", *wholes}),
         sides=(
-            bases_._Derivation(b"s", (("first", TOTAL), (wholes[0], None))),
-            bases_._Derivation(b"s", (("second", _TOTAL_NET_DEFAULT), (wholes[1], None))),
+            bases_.Derivation(b"s", (("first", TOTAL), (wholes[0], None))),
+            bases_.Derivation(b"s", (("second", _TOTAL_NET_DEFAULT), (wholes[1], None))),
         ),
     )
 
@@ -12510,7 +12510,7 @@ def _switch_unit_row(
         for requirement in requirements
     }
     return submission_service.submit(
-        _RevisionSession(call=session_call(ctx), units=dict(units)),
+        RevisionSession(call=session_call(ctx), units=dict(units)),
         submission_service.Proposal(
             evidence_requirements=[
                 r.model_copy(update={"unit": unit_of[r.id]}).model_dump(mode="json")
@@ -13230,7 +13230,7 @@ def test_a_re_proposal_after_a_switch_is_told_the_series_and_unit_the_plan_holds
     # The unit switch restates the requirement in the unit it picked.
     restated = {"unit": Unit(**_GBP)} if "units" in switch else {}
     switched = submission_service.submit(
-        _RevisionSession(call=session_call(ctx), **switch),
+        RevisionSession(call=session_call(ctx), **switch),
         submission_service.Proposal(
             evidence_requirements=[
                 plan.requirement(dataset.id)

@@ -10,17 +10,17 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from harness.agents.planner.draft.lower import lower
-from harness.agents.planner.draft.lower_ops import _requirement_inputs
-from harness.agents.planner.draft.lower_reads import _is_place_level, _party
+from harness.agents.planner.draft.lower_ops import requirement_inputs
+from harness.agents.planner.draft.lower_reads import is_place_level, party
 from harness.agents.planner.draft.model import (
-    _PLACE_COLUMN,
-    _PLACE_WORD,
-    _SECTOR,
-    _STEP_DEFAULTS,
-    _VALUE_OPS,
-    _YEARS,
     DEFAULT_TOP_N,
     PICKED_FIXES,
+    PLACE_COLUMN,
+    PLACE_WORD,
+    SECTOR,
+    STEP_DEFAULTS,
+    VALUE_OPS,
+    YEARS,
     Declined,
     Draft,
     DraftError,
@@ -32,7 +32,7 @@ from harness.agents.planner.draft.model import (
     Step,
     Unit,
 )
-from harness.agents.planner.draft.program import _OPTIONAL_ORDER
+from harness.agents.planner.draft.program import OPTIONAL_ORDER
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.evidence.entities import named_members
 from harness.plan.checks.references import AnswerMode
@@ -285,7 +285,7 @@ def _resolved_parties(
         if not members:
             named.setdefault(f"name:{entity.role}", set()).add(entity.name.casefold())
     across = set(requirement.across)
-    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
+    sides = {**words, PLACE_COLUMN: PLACE_WORD}
     columns = {entity.role for entity in source.entities} | open_columns | set(named)
     held: list[list[Any]] = []
     for column in sorted(columns):
@@ -347,10 +347,10 @@ def _sides_unnarrowed(
             reads = [by_id[read] for read in _dataset_roots(by_id, input_id)]
             role = next(
                 (
-                    party.get("role")
+                    member.get("role")
                     for read in reads
-                    for party in read.get("entities") or ()
-                    if party["name"] == entity
+                    for member in read.get("entities") or ()
+                    if member["name"] == entity
                 ),
                 None,
             )
@@ -379,7 +379,7 @@ def _as_read(requirement: dict[str, Any], readings: Readings) -> dict[str, Any]:
         return requirement
     return {
         **requirement,
-        "entities": [_party(party) for party in reading.parties],
+        "entities": [party(member) for member in reading.parties],
         "across": list(reading.across),
     }
 
@@ -391,7 +391,7 @@ def _dataset_roots(by_id: Mapping[str, Mapping[str, Any]], step_id: str) -> list
     if requirement["kind"] == "dataset":
         return [step_id]
     found: list[str] = []
-    for ref in _requirement_inputs(requirement):
+    for ref in requirement_inputs(requirement):
         found += [root for root in _dataset_roots(by_id, ref) if root not in found]
     return found
 
@@ -440,12 +440,12 @@ def _comparable(proposal: Proposal) -> tuple[Any, ...]:
 def _minimal(draft: Draft, readings: Readings, target: tuple[Any, ...]) -> Draft:
     steps = list(draft.steps)
     for index in range(len(steps)):
-        for name in _OPTIONAL_ORDER:
+        for name in OPTIONAL_ORDER:
             current = steps[index]
-            if getattr(current, name) == _STEP_DEFAULTS[name]:
+            if getattr(current, name) == STEP_DEFAULTS[name]:
                 continue
             trial = steps.copy()
-            trial[index] = current.model_copy(update={name: _STEP_DEFAULTS[name]})
+            trial[index] = current.model_copy(update={name: STEP_DEFAULTS[name]})
             try:
                 lowered = _comparable(
                     lower(draft.model_copy(update={"steps": tuple(trial)}), readings)
@@ -550,7 +550,7 @@ def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
         if (
             requirement["kind"] == "filter"
             and len(predicates) == 1
-            and _is_place_level(predicates[0])
+            and is_place_level(predicates[0])
         ):
             source = by_id.get(requirement["input_id"], {})
             if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
@@ -565,7 +565,7 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
     folded = set(_place_filters(requirements))
     readers: dict[str, list[dict[str, Any]]] = {}
     for requirement in requirements:
-        for ref in _requirement_inputs(requirement):
+        for ref in requirement_inputs(requirement):
             readers.setdefault(ref, []).append(requirement)
 
     def through(ref: str) -> str:
@@ -632,7 +632,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 raise InexpressibleError(f"{step_id}: groups by entity and by sector at once")
             by = None
             if "breakdown" in group_by:
-                by = _SECTOR
+                by = SECTOR
             elif "entity" in group_by:
                 by = _role_word(by_id, ref(requirement["input_id"]))
             return Step(
@@ -640,7 +640,7 @@ def _step(  # noqa: PLR0911 -- one return per requirement kind
                 op=Op.AGGREGATE,
                 of=ref(requirement["input_id"]),
                 by=by,
-                over=None if "period" in group_by else _YEARS,
+                over=None if "period" in group_by else YEARS,
                 how=requirement["reduction"],
             )
         case "rank":
@@ -725,7 +725,7 @@ def _read_step(requirement: Mapping[str, Any]) -> Step:
     across = tuple(requirement.get("across") or ())
     if _sector_breakdown(requirement):
         # Read member by member, sector is the read's breakdown (`unpinned_read`).
-        across += (_SECTOR,)
+        across += (SECTOR,)
     return Step(
         id=step_id,
         op=Op.READ,
@@ -745,7 +745,7 @@ def _sector_breakdown(requirement: Mapping[str, Any]) -> bool:
     return (
         requirement.get("breakdown")
         == {
-            "dimension": _SECTOR,
+            "dimension": SECTOR,
             "level": 0,
         }
         and requirement.get("stat_vars") == "separate"
@@ -758,12 +758,12 @@ def _filter_step(requirement: Mapping[str, Any], by_id: Mapping[str, dict[str, A
     source = by_id.get(requirement["input_id"], {})
     predicates = list(requirement["predicates"])
     if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
-        if not predicates or not _is_place_level(predicates[0]):
+        if not predicates or not is_place_level(predicates[0]):
             raise InexpressibleError(
                 f"{requirement['id']}: a filter over every country without the place level"
             )
         predicates = predicates[1:]
-    symbols = {op: symbol for symbol, op in _VALUE_OPS.items()}
+    symbols = {op: symbol for symbol, op in VALUE_OPS.items()}
     for predicate in predicates:
         match predicate["kind"]:
             case "place_level":
@@ -812,6 +812,6 @@ def _role_word(by_id: Mapping[str, dict[str, Any]], step_id: str) -> str:
             if entity.get("role"):
                 return entity["role"]
         return "country"
-    for ref in _requirement_inputs(requirement):
+    for ref in requirement_inputs(requirement):
         return _role_word(by_id, ref)
     return "country"

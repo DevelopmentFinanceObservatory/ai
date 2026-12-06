@@ -90,28 +90,28 @@ from harness.agents.models.usage import log_usage
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import Step
 from harness.agents.planner.carried import (
-    _DECLARED,
-    _SECOND_ASK,
+    DECLARED,
     PROBLEMS,
+    SECOND_ASK,
     EntryKind,
-    _answered_asks,
-    _entry_kind,
-    _fixed_options,
-    _GetSkillArguments,
-    _handed_back,
-    _mapping,
-    _problems,
-    _requirement_problems,
-    _unknown_tool,
-    _validation_problems,
-    _warned_steps,
+    GetSkillArguments,
+    answered_asks,
     card_lines,
+    entry_kind,
+    fixed_options,
+    handed_back,
     lowered_draft,
+    mapping,
     patched_whole,
+    problems_answer,
     proposal_arguments,
     replacing,
+    requirement_problems,
     scope_picks_not_held,
     search_part,
+    unknown_tool,
+    validation_problems,
+    warned_steps,
 )
 from harness.agents.planner.draft.lower import Lowered
 from harness.agents.planner.draft.lower_ops import year_of
@@ -561,11 +561,11 @@ async def run_minimal_planner(
         record=MinimalRun(brief=brief, replanned=replanned),
         emit=emit,
         content_on_spans=content_on_spans,
-        handed_back=_handed_back(change if amendment_entry(state) else None, answered),
+        handed_back=handed_back(change if amendment_entry(state) else None, answered),
         prior_plan=prior_plan,
-        prior_answered=_answered_asks(prior_plan),
+        prior_answered=answered_asks(prior_plan),
         prior_program=prior_program,
-        kind=_entry_kind(state),
+        kind=entry_kind(state),
         conversation_id=conversation_id,
     )
     if records is not None:
@@ -607,7 +607,7 @@ class _Run:
     nudged: bool = False
     # The plan the user's change amends as a draft, whose steps carry the user's picks.
     prior_program: Draft | None = None
-    # Who opened the entry (`_entry_kind`), read once as the run starts.
+    # Who opened the entry (`entry_kind`), read once as the run starts.
     kind: EntryKind = "repair"
     conversation_id: str | None = None
     # The step ids of the last program `plan` was sent, to name a problem's step by.
@@ -671,7 +671,7 @@ class _Run:
             thinking=agent_thinking_config(self.thinking_level),
             name=MINIMAL_AGENT_NAME,
             include_content=self.content_on_spans,
-            unknown=_unknown_tool,
+            unknown=unknown_tool,
         )
         deps = PlannerDeps()
         prompt = self.record.brief.text
@@ -739,7 +739,7 @@ class _Run:
         if self.ended:
             return
         for key, steps in warning.items():
-            self.state[key] = sorted({*_warned_steps(self.state, key), *steps})
+            self.state[key] = sorted({*warned_steps(self.state, key), *steps})
 
     def _responded(self, response: PlannerResponse) -> None:
         """Record one model call (`Generation`) and hand `emit` its response."""
@@ -770,7 +770,7 @@ class _Run:
         view of it, so the keys are read against the state as the calls found it. A
         call of a tool the planner does not declare is recorded (`unknown_calls`)."""
         self.record.unknown_calls.extend(
-            answer.name or "" for answer in answers.answers if answer.name not in _DECLARED
+            answer.name or "" for answer in answers.answers if answer.name not in DECLARED
         )
         if self.emit is None or not answers.answers:
             return
@@ -830,7 +830,7 @@ class _Run:
             if name == ASK_USER_NAME:
                 self.record.asks.append(dict(args))
                 return self._ask_user(args, serving)
-            return _unknown_tool(name, ())
+            return unknown_tool(name, ())
         except Exception as exc:
             # A fault in the system, which no other draft gets past.
             logger.exception("minimal planner tool %s raised trace_id=%s", name, current_trace_id())
@@ -924,8 +924,8 @@ class _Run:
             return ending
         outcome = answer.get("outcome")
         if "summary" in answer:
-            self.record.translation = _mapping(answer.get("translation"))
-            self.record.summary = _mapping(answer["summary"])
+            self.record.translation = mapping(answer.get("translation"))
+            self.record.summary = mapping(answer["summary"])
             self.end("compiled")
             if self.record.plan is not None and self.program is not None:
                 # The next entry on this plan edits this program.
@@ -933,9 +933,9 @@ class _Run:
             return {"outcome": Outcome.OK.value}
         if outcome != Outcome.OK.value:
             return self._answer(admission_problems(answer, arguments, self.draft_ids))
-        translation = _mapping(answer.get("translation")) or {}
+        translation = mapping(answer.get("translation")) or {}
         self.record.translation = translation
-        if (gate := _mapping(answer.get("submission"))) is not None:
+        if (gate := mapping(answer.get("submission"))) is not None:
             # The plan compiled, and the execution gate held it back.
             return self._answer(admission_problems(gate, arguments, self.draft_ids))
         return self._answer(
@@ -956,7 +956,7 @@ class _Run:
             if answer.get("code") == ProblemCode.NOTHING_TO_PLAN.value
             # A repeated, internal or out-of-budget failure: the next translation
             # stops where this one did.
-            else closing_refusal(referral_of(_mapping(answer.get("translation"))))
+            else closing_refusal(referral_of(mapping(answer.get("translation"))))
         )
         return self._closed(closing) if closing is not None else None
 
@@ -1037,7 +1037,7 @@ class _Run:
     def _declines_answered(self, proposal: Proposal) -> bool:
         """Whether `proposal` declines an ask the prior plan answered."""
         asks = load_asks(self.state)
-        refs = [(_mapping(decline) or {}).get("ask_ref") for decline in proposal.declined]
+        refs = [(mapping(decline) or {}).get("ask_ref") for decline in proposal.declined]
         declined = {asks[ref] for ref in refs if isinstance(ref, int) and ref < len(asks)}
         return bool(declined & self.prior_answered)
 
@@ -1049,7 +1049,7 @@ class _Run:
         try:
             draft = Draft.model_validate(args)
         except ValidationError as exc:
-            return _validation_problems(exc, args)
+            return validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
         draft, problems = await self._found_years(draft)
         return problems or self._lowered(draft)
@@ -1057,7 +1057,7 @@ class _Run:
     def _answer(self, problems: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """The answer listing `problems`, the first `MAX_PROBLEMS` of them; a dropped
         pick it lists is warned of once the model reads it (`warn`)."""
-        answer = _problems(problems)
+        answer = problems_answer(problems)
         self.record.problems.update(problem["code"] for problem in answer["problems"])
         self.record.answers.append(answer["problems"])
         for said in answer["problems"]:
@@ -1112,7 +1112,7 @@ class _Run:
             try:
                 part = search_part(step)
             except ValidationError as exc:
-                problems += _requirement_problems(exc, step.id)
+                problems += requirement_problems(exc, step.id)
                 steps.append(step)
                 continue
             window = await self._searched_window(part)
@@ -1137,7 +1137,7 @@ class _Run:
             answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
             return None
-        envelope = _mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
+        envelope = mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))
         if answer.is_error or envelope is None:
             return None
         digest = resolver_digest(envelope)
@@ -1150,9 +1150,9 @@ class _Run:
     async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:
         arguments = {key: value for key, value in args.items() if value is not None}
         try:
-            stated = _GetSkillArguments.model_validate(arguments)
+            stated = GetSkillArguments.model_validate(arguments)
         except ValidationError as exc:
-            return self._answer(_validation_problems(exc, arguments))
+            return self._answer(validation_problems(exc, arguments))
         page = await read_skill_page(self.tools, stated.model_dump(exclude_none=True))
         self.record.skill_reads.append(
             SkillRead(
@@ -1171,7 +1171,7 @@ class _Run:
 
     def _ask_user(self, args: Mapping[str, Any], call: DraftCall) -> dict[str, Any]:
         if self.asked:
-            return self._answer([dict(_SECOND_ASK)])
+            return self._answer([dict(SECOND_ASK)])
         self.asked = True
         questions = args.get("questions") or []
         if len(questions) != 1:
@@ -1193,7 +1193,7 @@ class _Run:
             lambda: self._asked(question.question),
             message=question.question,
             candidates=candidates,
-            options=_fixed_options(labels),
+            options=fixed_options(labels),
             recommended_spec_id=None,
             rationale=None,
         )
@@ -1211,7 +1211,7 @@ def _stated_drop_refused(answer: Mapping[str, Any]) -> bool:
     a choice its words state: admission's (`submission.service._aligned_bases`) or
     translation's, a referral stopping on that code (`translator.discovery`)."""
     code = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
-    translation = _mapping(answer.get("translation")) or {}
+    translation = mapping(answer.get("translation")) or {}
     return answer.get("code") == code or translation.get("stop_code") == code
 
 

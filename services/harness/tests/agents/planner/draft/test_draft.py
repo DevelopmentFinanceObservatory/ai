@@ -26,7 +26,7 @@ from typing import Any, cast
 import pytest
 import rfc8785
 from evals.planner_entry import entry, recordings, validate
-from harness.agents.host.switch_outcome import _user_picks, program_of
+from harness.agents.host.switch_outcome import program_of, user_picks
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
 from harness.agents.planner.draft import model as draft_module
@@ -2414,7 +2414,7 @@ async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -
         assert legacy["id"] in LEGACY_INEXPRESSIBLE, f"{legacy['id']}: {exc}"
         assert re.search(LEGACY_INEXPRESSIBLE[legacy["id"]], str(exc)), f"{legacy['id']}: {exc}"
         # Only a plan holding no pick of the user's is redrafted from the card's words.
-        assert _user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
+        assert user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
         return
     assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"
 

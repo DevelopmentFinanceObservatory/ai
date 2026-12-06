@@ -83,13 +83,13 @@ async def test_each_amendment_task_hands_back_the_message_it_names(
     tasks = [task for task in recordings_.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
     if reworded:
-        handed_back = carried._handed_back
+        handed_back = carried.handed_back
 
         def other_words(*args: Any) -> Any:
             words = handed_back(*args)
             return None if words is None else ("another question", words[1])
 
-        monkeypatch.setattr(minimal_agent, "_handed_back", other_words)
+        monkeypatch.setattr(minimal_agent, "handed_back", other_words)
 
     faults = {}
     for task in tasks:

@@ -259,7 +259,7 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
         elif _is_amendment(step.body):
             chosen.clear()
             released = released or after
-        elif (switched := _prices_switched(step.body)) is not None:
+        elif (switched := prices_switched(step.body)) is not None:
             part, basis = switched
             if _switch_stands(call.state, part, basis):
                 _release_measure(chosen, part, measures)
@@ -296,7 +296,7 @@ def plan_read(state: SessionState) -> int:
     return read if isinstance(read, int) else 0
 
 
-def _prices_switched(body: Mapping[str, Any]) -> tuple[str, PriceBasis] | None:
+def prices_switched(body: Mapping[str, Any]) -> tuple[str, PriceBasis] | None:
     """The part and prices a switch of a part's prices row on the plan card
     picks (`harness.studio`'s `{"result": {"switch": {"choice_id",
     "option_id"}}}` answer to the approval card), or `None` for any other answer."""
