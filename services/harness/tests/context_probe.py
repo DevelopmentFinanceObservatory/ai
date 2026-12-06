@@ -8,10 +8,10 @@ plan, and `unbounded_paths` finds any string, array or map in a schema with no
 bound, for `planner.plan`'s own limit tests.
 
 That second job exists because the prefix is cached. Gemini's implicit caching
-matches it across requests, and the shared explicit cache (`harness.prefix_cache`)
-holds the system instruction and the tool declarations, so that saving holds only
-while those stay byte-identical from call to call. The part of a request this
-budget bounds most directly is the `contents` that arrive after the cache is made.
+matches it across requests, so that saving holds only while the system
+instruction and the tool declarations stay byte-identical from call to call.
+The part of a request this budget bounds most directly is the `contents` that
+follow them.
 
 `test_context_budget.py` asserts ceilings against this module's composition
 records, and `just context-baseline` writes them to `context_baseline.json`, so
@@ -60,6 +60,7 @@ against.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
@@ -277,11 +278,31 @@ def compose(llm_request: Any, *, agent: str, scenario: str, call_index: int) -> 
 
 # Stability: what the prompt caches match ------------------------------------------
 #
-# `harness.prefix_cache.prefix_key` hashes the model, the system instruction, the
-# tool declarations and the tool config, so a prefix that starts varying per
-# request creates a cache per variant. Gemini's implicit caching matches the longest
-# leading run of the request it has seen before, so a rewritten earlier content
-# loses the cached share from that point. Neither failure says so in the log.
+# `prefix_key` hashes the model, the system instruction, the tool declarations and
+# the tool config, the static prefix of a request. Gemini's implicit caching matches
+# the longest leading run of the request it has seen before, so a prefix that starts
+# varying per request, or a rewritten earlier content, loses the cached share from
+# that point. Neither failure says so in the log.
+
+
+def prefix_key(model: str, config: types.GenerateContentConfig) -> str | None:
+    """The sha256 of `model` and `config`'s system instruction, tools and tool
+    config, or None when the request carries neither a system instruction
+    nor tools."""
+    if config.system_instruction is None and not config.tools:
+        return None
+    payload = {
+        "model": model,
+        "system_instruction": config.system_instruction,
+        "tools": config.tools,
+        "tool_config": config.tool_config,
+    }
+    canonical = json.dumps(payload, sort_keys=True, default=_jsonable)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _jsonable(value: Any) -> Any:
+    return value.model_dump(mode="json", exclude_none=True)
 
 
 def system_instruction_text(llm_request: Any) -> str:

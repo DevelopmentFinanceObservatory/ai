@@ -250,7 +250,7 @@ async def served_state(
         task,
         recording,
         EntrySurface(tools=surface, translation=TranslationCalls({}, schemas=())),
-        settings=EntrySettings(prefix_cache=None, client=ScriptedModel().client, timeout_s=60.0),
+        settings=EntrySettings(client=ScriptedModel().client, timeout_s=60.0),
         aligned=aligned,
     )
     if served.run.error is not None:
@@ -577,9 +577,7 @@ async def check_new_question(task: Task) -> list[str]:
             task,
             recording,
             recorded_surface(recording, schemas=await tool_schemas()),
-            settings=EntrySettings(
-                prefix_cache=None, client=ScriptedModel(script).client, timeout_s=60.0
-            ),
+            settings=EntrySettings(client=ScriptedModel(script).client, timeout_s=60.0),
         )
     except Exception as exc:
         return [*faults, f"entry: {type(exc).__name__}: {exc}"]
@@ -669,7 +667,7 @@ async def first_message(task: Task) -> str:
         task,
         recording,
         recorded_surface(recording, schemas=await tool_schemas()),
-        settings=EntrySettings(prefix_cache=None, client=model.client, timeout_s=60.0),
+        settings=EntrySettings(client=model.client, timeout_s=60.0),
     )
     return "\n\n".join(
         part.text

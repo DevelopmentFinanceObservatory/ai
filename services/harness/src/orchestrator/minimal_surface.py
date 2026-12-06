@@ -1,11 +1,12 @@
-"""The minimal orchestrator tool texts, cut to a fixed rule (`minimal` tool descriptions).
+"""The minimal orchestrator tool texts, cut to a fixed rule.
 
 Each tool description is one sentence of at most 30 tokens, counted as
 characters over four, and each parameter description at most 12 tokens, or
 about 20 where it states a rule the answer depends on (`MINIMAL_RULE_PATHS`).
 `search` adds a second short sentence on `share_of` within the same 30.
 `MINIMAL_FULL_PATHS` keeps the full text of make_charts' chart type, title and
-select, as the prompt variant words them. Names, types, enums, required fields
+select, the select as `harness.orchestrator_tools.HYDROGEN_PARAM_DESCRIPTIONS`
+words it. Names, types, enums, required fields
 and structure stay as `orchestrator.declarations.tool_declaration` builds them.
 
 `MINIMAL_PARAM_DESCRIPTIONS` keys each tool's parameters by dotted path, where
@@ -129,8 +130,8 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     GET_SKILL_NAME: GET_SKILL_PARAM_DESCRIPTIONS,
 }
 
-# The parameter paths whose full text the minimal surface keeps, as the
-# variant words it (`orchestrator.declarations`): chart types, the no-period
+# The parameter paths whose full text the minimal surface keeps
+# (`orchestrator.declarations`): chart types, the no-period
 # title rule and the select's binding rules and series caps.
 MINIMAL_FULL_PATHS: dict[str, frozenset[str]] = {
     "make_charts": frozenset({"charts.type", "charts.title", "charts.select_json"}),

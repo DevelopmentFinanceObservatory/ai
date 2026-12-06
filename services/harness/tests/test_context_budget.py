@@ -41,10 +41,10 @@ number. The mechanism assertions are what survives someone running `just
 context-baseline` carelessly.
 
 One mechanism assertion is about stability, not size. The planner's prefix is cached:
-`harness.prefix_cache` keeps one explicit cache per prefix, keyed by the hash of the
-model, the system instruction, the tool declarations and the tool config, and Gemini's
-implicit caching matches whatever follows it. Either saving depends on the prefix
-being byte-identical from call to call, which is why
+Gemini's implicit caching matches the leading run of a request it has seen before,
+which opens on the system instruction, the tool declarations and the tool config
+(`context_probe.prefix_key` hashes them with the model). The saving depends on the
+prefix being byte-identical from call to call, which is why
 `test_the_cached_prefix_is_stable_across_a_run` exists.
 
 The realistic scenario's state carries the question, asks and search readings a
@@ -73,7 +73,6 @@ from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.skills_client import PAGE_CHARS, continuation_line, page_of, with_closing_line
 from google.genai import types
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
-from harness.prefix_cache import prefix_key
 from harness.public_mcp.catalogue import compact_json
 from harness.shared_tool_texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.wire import MAX_INTERRUPT_TEXT_CHARS
@@ -91,6 +90,7 @@ from .context_probe import (
     bucket_chars,
     compose,
     contents_leading,
+    prefix_key,
     relay_buckets,
     system_instruction_text,
 )
@@ -546,10 +546,10 @@ def test_the_cached_prefix_is_stable_across_a_run(measured: Measured) -> None:
     """Each consecutive pair of requests carries a byte-identical cached prefix.
 
     Between two requests of a run, `config.system_instruction` is byte-identical and so
-    is the `harness.prefix_cache.prefix_key` the shared cache files it under: the hash
-    of the model, the system instruction, the tool declarations as sent and the tool
-    config. A mismatch creates a second cache, which costs about one uncached call, with
-    one INFO line to show for it. The realistic run crosses the nudge, which starts a
+    is `context_probe.prefix_key`: the hash of the model, the system instruction, the
+    tool declarations as sent and the tool config. A mismatch loses the implicitly
+    cached share of every request after it, with nothing in the log to show for it.
+    The realistic run crosses the nudge, which starts a
     second model run on the first one's messages, so the pair across it is checked too.
     """
     _records, requests = measured[REALISTIC]
@@ -565,13 +565,13 @@ def test_the_cached_prefix_is_stable_across_a_run(measured: Measured) -> None:
         instruction_after = system_instruction_text(after)
         assert instruction_before == instruction_after, (
             f"{REALISTIC}: the system instruction differs between {first} and {second} "
-            f"({len(instruction_before)} vs {len(instruction_after)} chars). The shared "
-            "prefix cache is keyed on it, so each variant creates a cache."
+            f"({len(instruction_before)} vs {len(instruction_after)} chars). Implicit "
+            "caching matches the prefix it opens, so each variant misses the cache."
         )
         assert prefix_key(before.model, before.config) == prefix_key(after.model, after.config), (
             f"{REALISTIC}: the tool declarations or tool config differ between {first} and "
-            f"{second}. The shared prefix cache is keyed on them, so each variant creates "
-            "a cache."
+            f"{second}. Implicit caching matches the prefix they open, so each variant "
+            "misses the cache."
         )
 
 

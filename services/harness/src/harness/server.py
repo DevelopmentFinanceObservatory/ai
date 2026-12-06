@@ -68,12 +68,7 @@ from harness.studio_state import (
     make_remove_cards,
 )
 from harness.studio_store import StudioStore
-from harness.surface import (
-    resolve_surface,
-    resolved_model_name,
-    set_studio_surface,
-    surface_prefix_cache,
-)
+from harness.surface import check_studio_models, resolved_model_name
 from harness.turn.loop import Graph
 from harness.turn.store import FrameLineage, TurnStore
 from harness.turn_budget import current_turn_budget
@@ -408,13 +403,12 @@ def create_app(
     # and every turn begins under this one reading (`StudioRunner.history`).
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
-    # The one surface the process runs, which every agent's texts follow
-    # (`harness.surface`). An unmapped model or a mixed pair refuses startup.
-    surface = resolve_surface(
+    # Every agent's texts were written for one model (`harness.surface`), so
+    # another refuses startup.
+    check_studio_models(
         model_name=resolved_settings.model_name,
         planner_model_name=AgentSettings().planner_model_name,
     )
-    set_studio_surface(surface)
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
     # the three singletons from import time (see `common.auth`'s own module
@@ -545,10 +539,6 @@ def create_app(
     # of schemas, read once, rather than each fetching its own copy.
     # Opens no connection at construction.
     tool_surface = build_studio_surface(settings=resolved_settings)
-    # One for the process, shared by the planner and the orchestrator
-    # across every conversation (`harness.prefix_cache`), when the surface's
-    # model accepts one.
-    prefix_cache = surface_prefix_cache(surface, enabled=resolved_settings.studio_prefix_cache)
     # One for the process, since it holds a connection pool `_lifespan` closes.
     stated_scope = build_stated_scope_reader(resolved_settings)
     app.state.stated_scope = stated_scope
@@ -568,7 +558,6 @@ def create_app(
             model_name,
             client=genai_client(),
             budget=current_turn_budget.get(),
-            prefix_cache=prefix_cache,
         )
 
     # Runs are kept in the conversation's `runs` table, and a run completes
@@ -598,7 +587,6 @@ def create_app(
                 build_planner(
                     settings=resolved_settings,
                     surface=tool_surface,
-                    prefix_cache=prefix_cache,
                     stated_scope=stated_scope,
                 )
             ),
@@ -608,7 +596,6 @@ def create_app(
                 tools,
                 thinking_level=resolved_settings.orchestrator_thinking_level,
                 include_content=content_on_spans(),
-                surface=surface,
             ),
             model=model,
             carried=make_carried_history(store),

@@ -34,7 +34,7 @@ The model sees digests only: part readings, frame views, one-line summaries
 and a drawn card's reply figures, with no rows. Each turn's first request
 opens with the date, the canvas digest and the conversation digest, then the
 user's message (`run.Opening`), so the instruction stays the same on every
-call and its prefix is served from the shared cache (`harness.prefix_cache`).
+call and its prefix is one Gemini's implicit cache can match.
 Within a turn it sees its own calls and every hand-back.
 
 ## How a run goes

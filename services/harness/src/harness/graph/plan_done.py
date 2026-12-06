@@ -66,7 +66,6 @@ from harness.graph.state import (
     stored_sequence,
 )
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
-from harness.surface import studio_surface
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import AlignedBasis, PlanAsk, PlanRecord, aligned_basis
 
@@ -963,13 +962,7 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
 
 
 def _refusal_step() -> str:
-    """What the orchestrator does after the planner refused, worded for
-    the process's surface (`harness.surface`)."""
-    if studio_surface().variant == "flash":
-        return (
-            "Answer with search and fetch where you can, and say plainly what could not be "
-            "calculated."
-        )
+    """What the orchestrator does after the planner refused."""
     return (
         "Fetch the series the question rests on, by the spec_ids search returned, and "
         "chart them labelled as what they are; then say which calculation could not be "

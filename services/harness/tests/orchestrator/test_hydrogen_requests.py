@@ -1,10 +1,9 @@
-"""The Gemini requests the orchestrator sends on the Hydrogen surface, against recorded ones.
+"""The Gemini requests the orchestrator sends, against recorded ones.
 
-`fixtures/orchestrator_requests/flash_*.json` pin Flash's bytes
-(`test_request_parity.py`, `test_declarations.py`). `hydrogen_*.json` beside them
-pin Hydrogen's: each scenario of `pai_runs.SCENARIOS` replayed with the same model
-replies, search results and hand-back, the refused plan's next step worded as
-`plan_done` words it on Hydrogen, and each tool's declaration.
+`fixtures/orchestrator_requests/hydrogen_*.json` pin them: each scenario of
+`pai_runs.SCENARIOS` replayed with its model replies, search results and
+hand-back, the refused plan's next step worded as `plan_done` words it, and
+each tool's declaration.
 
 A request is stored without its HTTP options, which configure the client and
 are not sent to the model. Rewrite the files after a change that moves what the
@@ -26,12 +25,9 @@ from typing import Any
 import pytest
 from harness.graph.plan_done import _refusal_step
 from harness.orchestrator_tools import TOOL_NAMES, build_orchestrator_tools
-from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, set_studio_surface, studio_surface
 from orchestrator.declarations import tool_declaration
-from orchestrator.run import HandBack
 
 from .pai_runs import RECORDED, SCENARIOS, hand_back_of, run_scenario
-from .test_request_parity import diff
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
@@ -48,29 +44,6 @@ def _dump(request: Any) -> dict[str, Any]:
     }
 
 
-def _hydrogen_hand_back(scenario: str) -> HandBack | None:
-    """Flash's recorded hand-back, with a refused plan's next step in Hydrogen's
-    words, as `plan_done` hands it back on that surface."""
-    hand_back = hand_back_of(scenario)
-    if hand_back is None or hand_back.answers != "plan":
-        return hand_back
-    surface = studio_surface()
-    try:
-        # A process runs one surface; clear it to read each surface's wording.
-        set_studio_surface(None)
-        set_studio_surface(FLASH_SURFACE)
-        flash = _refusal_step()
-        set_studio_surface(None)
-        set_studio_surface(HYDROGEN_SURFACE)
-        hydrogen = _refusal_step()
-    finally:
-        set_studio_surface(None)
-        set_studio_surface(surface)
-    text = hand_back.result["result"]
-    assert text.count(flash) == 1
-    return HandBack(answers="plan", result={"result": text.replace(flash, hydrogen)})
-
-
 async def _unused(**kwargs: Any) -> Any:
     raise AssertionError("no call expected")
 
@@ -78,13 +51,26 @@ async def _unused(**kwargs: Any) -> Any:
 def _declarations() -> dict[str, dict[str, Any]]:
     tools = build_orchestrator_tools(resolver=_unused, executor=_unused)
     return {
-        tool.__name__: tool_declaration(
-            tool,
-            variant=HYDROGEN_SURFACE.variant,
-            descriptions=HYDROGEN_SURFACE.tool_descriptions,
-        ).model_dump(mode="json", exclude_none=True)
+        tool.__name__: tool_declaration(tool).model_dump(mode="json", exclude_none=True)
         for tool in tools
     }
+
+
+def diff(left: Any, right: Any, path: str = "") -> list[tuple[str, Any, Any]]:
+    """Field-level differences between two JSON values, the recorded on the left."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        found = []
+        for key in sorted(set(left) | set(right), key=str):
+            where = f"{path}.{key}" if path else str(key)
+            found += diff(left.get(key, "<absent>"), right.get(key, "<absent>"), where)
+        return found
+    if isinstance(left, list) and isinstance(right, list) and len(left) == len(right):
+        return [
+            h
+            for i, (a, b) in enumerate(zip(left, right, strict=True))
+            for h in diff(a, b, f"{path}[{i}]")
+        ]
+    return [] if left == right else [(path, left, right)]
 
 
 def _check(path: Path, produced: Any) -> None:
@@ -99,9 +85,7 @@ def _check(path: Path, produced: Any) -> None:
 
 @pytest.mark.parametrize("scenario", list(SCENARIOS))
 async def test_every_request_is_the_recorded_one(scenario: str) -> None:
-    scripted, _, _ = await run_scenario(
-        scenario, SCENARIOS[scenario], hand_back=_hydrogen_hand_back(scenario)
-    )
+    scripted, _, _ = await run_scenario(scenario, SCENARIOS[scenario])
 
     _check(RECORDED / f"hydrogen_{scenario}.json", [_dump(r) for r in scripted.requests])
 
@@ -120,3 +104,12 @@ def test_every_recorded_request_sends_the_recorded_declarations(scenario: str) -
     for request in json.loads((RECORDED / f"hydrogen_{scenario}.json").read_text()):
         (tool,) = request["config"]["tools"]
         assert tool["function_declarations"] == [declarations[n] for n in TOOL_NAMES]
+
+
+def test_the_recorded_plan_hand_back_holds_plan_dones_refusal_step() -> None:
+    """The `plan` scenario's hand-back, which its replay reads back, words the
+    refused plan's next step as `plan_done` words it now."""
+    hand_back = hand_back_of("plan")
+
+    assert hand_back is not None
+    assert hand_back.result["result"].count(_refusal_step()) == 1

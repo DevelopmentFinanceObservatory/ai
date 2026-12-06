@@ -20,7 +20,6 @@ from harness.gemini_wire import (
     in_canonical_form,
     model_retry_options,
 )
-from harness.prefix_cache import PrefixCache
 from harness.sentences import StopCode, refusal_sentence
 from harness.turn_budget import TurnBudget
 from opentelemetry import trace
@@ -55,7 +54,6 @@ from .scripted_genai import (
 MODEL = "gemini-3.8-flash"
 INSTRUCTION = "Plan the user's question."
 SCHEMA: dict[str, Any] = {"type": "object", "properties": {"key": {"type": "string"}}}
-CACHE_NAME = "cachedContents/c1"
 _PARAMETERS = ModelRequestParameters(
     function_tools=[ToolDefinition(name="lookup", parameters_json_schema=SCHEMA, strict=False)]
 )
@@ -86,26 +84,6 @@ async def _hanging(
         delivered += 1
         yield chunk
     await asyncio.Event().wait()
-
-
-class _Caches:
-    """`caches.create` answering with `CACHE_NAME`, then failing with each of
-    `failures` in turn."""
-
-    def __init__(self, failures: Sequence[Exception] = ()) -> None:
-        self.created: list[types.CreateCachedContentConfig] = []
-        self._failures = list(failures)
-
-    async def create(self, *, model: str, config: types.CreateCachedContentConfig) -> Any:
-        if self.created and self._failures:
-            raise self._failures.pop(0)
-        self.created.append(config)
-        return types.CachedContent(name=f"cachedContents/c{len(self.created)}")
-
-
-def _with_caches(scripted: ScriptedGenai, caches: _Caches) -> ScriptedGenai:
-    scripted.client.aio.caches.create = caches.create  # type: ignore[method-assign]
-    return scripted
 
 
 def _budget(**overrides: Any) -> TurnBudget:
@@ -206,64 +184,6 @@ async def test_each_bound_closes_the_call_with_its_code(
     assert _pai_text(response) == refusal_sentence({"code": code})
 
 
-def _cache_fields(config: types.GenerateContentConfig) -> tuple[Any, ...]:
-    return (
-        config.cached_content,
-        config.system_instruction is None,
-        config.tools is None,
-        config.tool_config is None,
-    )
-
-
-async def test_a_cached_request_names_the_cache_and_omits_what_it_holds() -> None:
-    pai_caches = _Caches()
-    pai_scripted = _with_caches(ScriptedGenai([reply(text_part("Accra"))]), pai_caches)
-
-    await _pai(
-        planner_model(
-            MODEL, client=pai_scripted.client, budget=_budget(), prefix_cache=PrefixCache()
-        )
-    )
-
-    pai_config = pai_scripted.requests[0].generate_config
-    assert _cache_fields(pai_config) == (CACHE_NAME, True, True, True)
-    # The cache holds the instruction and the tool the request leaves out.
-    (created,) = pai_caches.created
-    assert created.system_instruction is not None
-    assert [d.name for tool in created.tools or [] for d in tool.function_declarations or []] == [
-        "lookup"
-    ]
-
-
-@pytest.mark.parametrize("status", [403, 404])
-async def test_a_cache_refused_at_open_is_forgotten_and_the_request_resent_whole(
-    status: int,
-) -> None:
-    script = [
-        Reply(chunks=[[text_part("x")]], open_error=client_error(status)),
-        reply(text_part("Accra")),
-    ]
-    # The cache cannot be made again, so the resend goes uncached.
-    failure = errors.ServerError(503, {"error": {"code": 503, "message": "unavailable"}})
-    pai_caches = _Caches([failure])
-    pai_scripted = _with_caches(ScriptedGenai(script), pai_caches)
-
-    response = await _pai(
-        planner_model(
-            MODEL, client=pai_scripted.client, budget=_budget(), prefix_cache=PrefixCache()
-        )
-    )
-
-    first, resent = (request.generate_config for request in pai_scripted.requests)
-    assert first.cached_content == CACHE_NAME
-    assert resent.cached_content is None
-    assert resent.system_instruction is not None
-    assert resent.tools is not None
-    # Forgetting the entry is what sent the lookup back to `create`.
-    assert pai_caches._failures == []
-    assert _pai_text(response) == "Accra"
-
-
 # How each call ended, on the call's span, for both agents' models: Gemini's
 # finish reason, `none` when the stream carried none, and the exception's class
 # when the call raised. A row's replies are the call's attempts.
@@ -351,9 +271,8 @@ _ACCRA = {
 }
 
 
-@pytest.mark.parametrize("cached", [False, True], ids=["uncached", "prefix-cached"])
 async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
-    cached: bool, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The fault goes in under google-genai's retry loop, so the attempts counted
     # are the ones the SDK makes. A client built without retry options makes
@@ -363,8 +282,6 @@ async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
     async def answer(
         self: Any, http_request: _api_client.HttpRequest, stream: bool = False, **_: Any
     ) -> _api_client.HttpResponse:
-        if http_request.url.endswith("/cachedContents"):
-            return _api_client.HttpResponse({}, [json.dumps({"name": CACHE_NAME})])
         sent.append(cast(dict[str, Any], http_request.data))
         if len(sent) < 3:
             raise errors.ServerError(503, _UNAVAILABLE)
@@ -375,17 +292,11 @@ async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
 
     monkeypatch.setattr(_api_client.BaseApiClient, "_async_request_once", answer)
     monkeypatch.setattr(asyncio, "sleep", no_wait)
-    model = planner_model(
-        MODEL,
-        client=Client(api_key="test-key"),
-        budget=None,
-        prefix_cache=PrefixCache() if cached else None,
-    )
+    model = planner_model(MODEL, client=Client(api_key="test-key"), budget=None)
 
     response = await _pai(model)
 
     assert len(sent) == 3
-    assert {request.get("cachedContent") for request in sent} == {CACHE_NAME if cached else None}
     assert _pai_text(response) == "Accra"
 
 

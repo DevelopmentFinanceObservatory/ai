@@ -84,7 +84,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 
-from orchestrator.agent import INSTRUCTIONS, Orchestrator, OrchestratorDeps
+from orchestrator.agent import INSTRUCTION, Orchestrator, OrchestratorDeps
 
 logger = logging.getLogger(__name__)
 
@@ -95,16 +95,19 @@ logger = logging.getLogger(__name__)
 # request's instructions reach the model, so neither text is sent.
 _DIGESTS_INSTRUCTIONS = "The turn's date and digests."
 
-# The marker a stored request carries in place of each instruction set's
-# instruction (`StoredHistory`), keyed on the instruction as each request
-# records it, which Pydantic AI strips of surrounding whitespace. Each set has
-# its own marker, so a turn stored under one surface loads its own instruction
-# back whatever surface the process that resumes it runs.
+# The marker a stored request carries in place of the instruction
+# (`StoredHistory`), keyed on the instruction as each request records it, which
+# Pydantic AI strips of surrounding whitespace.
 _STORED_INSTRUCTIONS: dict[str, str] = {
-    INSTRUCTIONS["flash"].strip(): "orchestrator.agent.INSTRUCTION",
-    INSTRUCTIONS["hydrogen"].strip(): "orchestrator.agent.HYDROGEN_INSTRUCTION",
+    INSTRUCTION.strip(): "orchestrator.agent.HYDROGEN_INSTRUCTION",
 }
-_LOADED_INSTRUCTIONS = {marker: text for text, marker in _STORED_INSTRUCTIONS.items()}
+# Each marker a stored request may carry, with the instruction a load puts in
+# its place. Turns stored on `gemini-3.8-flash` carry
+# `orchestrator.agent.INSTRUCTION`, and load the current instruction.
+_LOADED_INSTRUCTIONS = {
+    "orchestrator.agent.HYDROGEN_INSTRUCTION": INSTRUCTION.strip(),
+    "orchestrator.agent.INSTRUCTION": INSTRUCTION.strip(),
+}
 
 
 def _with_instructions_as(

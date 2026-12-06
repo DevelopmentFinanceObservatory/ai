@@ -10,16 +10,16 @@ cleans it. The declarations are pinned byte for byte by the requests
 recorded in `tests/fixtures/orchestrator_requests`
 (`tests/orchestrator/test_declarations.py`).
 
-With `variant="hydrogen"` (`harness.surface.Surface`), the parameter
-descriptions `harness.orchestrator_tools` states for it
-(`HYDROGEN_PARAM_DESCRIPTIONS`) replace the tool's own. With `descriptions="minimal"`, the
-tool's description and each parameter description come from `orchestrator.minimal_surface`, and
-the name, types, enums, required fields and structure stay as built. A text the
-minimal surface lacks keeps the full one, logged once per process, unless
-`MINIMAL_FULL_PATHS` keeps it on purpose.
+The parameter descriptions `harness.orchestrator_tools` states for
+`gemini-4-hydrogen` (`HYDROGEN_PARAM_DESCRIPTIONS`) replace the tool's own.
+Then the tool's description and each parameter description come from
+`orchestrator.minimal_surface`, and the name, types, enums, required fields
+and structure stay as built. A text the minimal surface lacks keeps the one
+built from the tool, logged once per process, unless `MINIMAL_FULL_PATHS`
+keeps it on purpose.
 
 Last, `tool_declaration` states the chart limits of the admitted release
-where the texts of any variant hold `harness.model_facing_limits`' tokens
+where the texts hold `harness.model_facing_limits`' tokens
 (`model_facing_limits.state`). `unstated_declaration` leaves the tokens in
 place, for a declaration built before presentation-mcp admits a release and
 stated per model request (`orchestrator.agent`).
@@ -43,8 +43,6 @@ from pydantic_core import PydanticUndefined
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
-    from harness.surface import PromptVariant, ToolDescriptions
-
 logger = logging.getLogger(__name__)
 
 # The parameter a tool reads its call record from, which the model never sees.
@@ -58,15 +56,10 @@ _KEPT_FULL: set[str] = set()
 _KEPT_BUILT: set[str] = set()
 
 
-def tool_declaration(
-    tool: FunctionType,
-    *,
-    variant: PromptVariant = "flash",
-    descriptions: ToolDescriptions = "full",
-) -> types.FunctionDeclaration:
+def tool_declaration(tool: FunctionType) -> types.FunctionDeclaration:
     """The declaration of `tool`, from its name, docstring and parameters,
-    with the texts `variant` and `descriptions` name (see the module docstring)
-    and the admitted release's chart limits stated.
+    with the texts the module docstring names and the admitted release's chart
+    limits stated.
 
     A wrapper made with `functools.wraps` declares the function it wraps.
 
@@ -75,22 +68,23 @@ def tool_declaration(
             no model call can fill by name.
         RuntimeError: No release is admitted (`model_facing_limits.limits`).
     """
-    declaration = unstated_declaration(tool, variant=variant, descriptions=descriptions)
+    declaration = unstated_declaration(tool)
     return model_facing_limits.state(declaration, model_facing_limits.limits())
 
 
-def unstated_declaration(
-    tool: FunctionType,
-    *,
-    variant: PromptVariant = "flash",
-    descriptions: ToolDescriptions = "full",
-) -> types.FunctionDeclaration:
+def unstated_declaration(tool: FunctionType) -> types.FunctionDeclaration:
     """`tool_declaration` with `harness.model_facing_limits`' tokens left in
     place, so it needs no admitted release.
 
     Raises:
         TypeError: As `tool_declaration`.
     """
+    return _minimal(_hydrogen(_built(tool)))
+
+
+def _built(tool: FunctionType) -> types.FunctionDeclaration:
+    """The declaration of `tool` as its docstring and parameters state it,
+    before any text is replaced."""
     name = tool.__name__
     declaration = types.FunctionDeclaration(name=name, description=inspect.getdoc(tool) or None)
     fields = _fields(tool)
@@ -98,15 +92,11 @@ def unstated_declaration(
         declaration.parameters_json_schema = create_model(
             f"{name}Params", **fields
         ).model_json_schema()
-    if variant != "flash":
-        declaration = _hydrogen(declaration)
-    if descriptions != "full":
-        declaration = _minimal(declaration)
     return declaration
 
 
 def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
-    """`declaration` with `harness.orchestrator_tools`' `hydrogen` texts in
+    """`declaration` with `harness.orchestrator_tools`' Hydrogen texts in
     place of the parameter descriptions they name; everything else stays as
     built."""
     tools = importlib.import_module("harness.orchestrator_tools")
@@ -150,7 +140,7 @@ def described_declaration(
     """The declaration of a tool named `name` whose parameters are `fields`, as
     `pydantic.create_model` takes them, with `description` and each parameter
     text from `texts`, keyed by dotted path. The texts are placed by the walk
-    `descriptions="minimal"` makes, so a tool another agent offers under the
+    `_minimal` makes, so a tool another agent offers under the
     same parameters and texts declares the same schema the orchestrator serves.
     A path `texts` lacks keeps its built text, logged once per process unless
     `kept` names it; a tool with no `fields` declares no parameters, as
