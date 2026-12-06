@@ -149,7 +149,7 @@ def orchestrate_node(
     *, orchestrator: Orchestrator, model: Callable[[], Model], carried: CarriedSource
 ) -> Node[GraphEvent]:
     """The `orchestrate` node, running `orchestrator` on the model `model`
-    builds for each run (`orchestrator.model.orchestrator_model`, on the
+    builds for each run (`harness.agents.models.gemini_model.gemini_model`, on the
     turn's budget). A `full` turn reads the conversation it extends from
     `carried`."""
 

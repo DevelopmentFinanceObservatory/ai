@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.run import (
     HandBack,
@@ -184,7 +184,13 @@ async def run_scenario(
     state: dict[str, Any] = {"surface": "studio", **DIGESTS}
 
     def model() -> Any:
-        return orchestrator_model("gemini-test", client=scripted.client, budget=budget)
+        return gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=budget,
+            role="orchestrator",
+            passes_text=True,
+        )
 
     events: list[OrchestratorEvent] = [
         event

@@ -16,8 +16,7 @@ from typing import Any
 import pytest
 from common.service.logging import JSON_FIELDS
 from google.genai import types
-from harness.agents.models.gemini_model import planner_model
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.generative import GeminiEdit
 from harness.pipeline.surface.context import current_model_usage, shared_work_context
 from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -328,9 +327,21 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
         budget = _budget(first_chunk_s=0.05)
     after = _After()
     model = (
-        planner_model("gemini-test", client=scripted.client, budget=budget, after_response=after)
+        gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=budget,
+            after_response=after,
+            role="planner",
+        )
         if role == "planner"
-        else orchestrator_model("gemini-test", client=scripted.client, budget=budget)
+        else gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=budget,
+            role="orchestrator",
+            passes_text=True,
+        )
     )
     heard: list[Any] = []
     current_model_usage.set(heard.append)
@@ -359,7 +370,13 @@ async def test_a_stream_its_caller_closes_at_a_chunk_writes_the_usage_it_reporte
         [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), finish_reason=None)],
         hang_after=1,
     )
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=_budget())
+    model = gemini_model(
+        "gemini-test",
+        client=scripted.client,
+        budget=_budget(),
+        role="orchestrator",
+        passes_text=True,
+    )
     heard: list[Any] = []
     current_model_usage.set(heard.append)
     messages = [

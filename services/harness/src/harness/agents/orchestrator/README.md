@@ -40,7 +40,7 @@ Within a turn it sees its own calls and every hand-back.
 ## How a run goes
 
 `run_orchestrator()` (`run.py`) drives one run on the model
-`orchestrator_model()` (`model.py`) builds, and yields events as they happen:
+`harness.agents.models.gemini_model.gemini_model()` builds, and yields events as they happen:
 answer text as it streams, each model response, each response's tool answers
 with the state they wrote, and how the run ended. A `plan` or `ask_user` call
 ends the run deferred (`HandedOff`), with the conversation to store

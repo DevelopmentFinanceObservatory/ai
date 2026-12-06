@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -82,7 +83,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tool_manager import ToolManager
 
 from harness.agents.models.gemini_agent import declared_tool
-from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import StreamResumedError, added_usage, resumed_over_output
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.models.usage import log_usage
@@ -510,10 +511,10 @@ async def run_minimal_planner(
     raises to, or whose time limit cancels it, still holds what it did.
 
     The run is a Pydantic AI run (`planner.pydantic_agent.run_planner`) on the
-    planner's model (`planner.model.planner_model`): `client` is the google-genai
-    client its calls go through, each kept to the turn's budget. `emit`, when
-    given, takes each model response with parts as it arrives and the answers of
-    its calls once they are in (`planner.pydantic_agent.PlannerResponse`,
+    planner's model (`harness.agents.models.gemini_model.gemini_model`): `client` is
+    the google-genai client its calls go through, each kept to the turn's budget.
+    `emit`, when given, takes each model response with parts as it arrives and the
+    answers of its calls once they are in (`planner.pydantic_agent.PlannerResponse`,
     `PlannerAnswers`), for Studio's status lines. The run traces as Pydantic AI's instrumentation does, its spans carrying the
     messages with `content_on_spans`, and naming `conversation_id`.
 
@@ -647,7 +648,7 @@ class _Run:
             # No call goes to the model past a closed bound.
             self.end("refused", str(budget.closed["code"]))
             return
-        model = planner_model(
+        model = gemini_model(
             self.model,
             client=self.client,
             budget=budget,
@@ -1265,6 +1266,65 @@ def on_record(
     return replacing(arguments, base)
 
 
+def refuse_vertex_ai(model_name: str, client: Client | None = None) -> None:
+    """Refuse to build the planner when its model would call Vertex AI.
+
+    The planner's declarations (`planner.minimal.declaration.declarations`) are the
+    Gemini developer API's form, and Vertex AI rejects their optional `anyOf`
+    schemas: `ask_user`'s option `spec_id` and question `unit_of` and `prices`, and
+    `get_skill`'s `path` and `digest`. `plan` holds none.
+    `harness.planner_adapter.PlannerAdapter` calls this with the planner's model name
+    and the client it calls through.
+
+    A `projects/...` name is refused whatever the client, since it is a Vertex
+    AI resource path and the planner runs on the developer API, which serves
+    no model by that name. A given client decides by its `vertexai`. With none,
+    the planner builds a plain `google.genai.Client()`, whose backend the
+    environment decides: `GOOGLE_GENAI_USE_ENTERPRISE` when set, else
+    `GOOGLE_GENAI_USE_VERTEXAI`, each true when `true` or `1`. The rule is read
+    here without building a client, since building one without an API key or
+    credentials raises.
+
+    Args:
+        model_name: The Gemini model's name, as the client is sent it.
+        client: The client the model calls through, or None for the one the
+            planner builds.
+
+    Raises:
+        RuntimeError: The client uses Vertex AI, or the name is a Vertex AI
+            resource path.
+    """
+    if model_name.startswith("projects/"):
+        raise RuntimeError(
+            f"{model_name!r} is a Vertex AI resource path, and the planner runs on the "
+            "Gemini developer API, which serves no model by that name. Name the model "
+            "as the developer API does (models/... or its bare name)."
+        )
+    if client is not None:
+        vertexai = client.vertexai
+    else:
+        enterprise = _env_flag("GOOGLE_GENAI_USE_ENTERPRISE")
+        vertexai = enterprise if enterprise is not None else _env_flag("GOOGLE_GENAI_USE_VERTEXAI")
+    if vertexai:
+        raise RuntimeError(
+            "The planner's google-genai client uses Vertex AI, which rejects the "
+            "planner's tool declarations. Run the planner on a Gemini developer API "
+            "key (GOOGLE_API_KEY): give a client built without vertexai, or name the "
+            "model without a projects/ path and unset GOOGLE_GENAI_USE_ENTERPRISE and "
+            "GOOGLE_GENAI_USE_VERTEXAI."
+        )
+
+
+def _env_flag(name: str) -> bool | None:
+    """The environment variable `name` read as google-genai reads a flag.
+
+    `true` or `1`, in any case, is true. Any other value is false, and an unset
+    variable gives `None`.
+    """
+    value = os.environ.get(name)
+    return None if value is None else value.lower() in ("true", "1")
+
+
 __all__ = [
     "DECLINED_ANSWERED",
     "DECLINED_ANSWERED_TEXT",
@@ -1282,6 +1342,7 @@ __all__ = [
     "on_record",
     "patched_whole",
     "proposal_arguments",
+    "refuse_vertex_ai",
     "run_minimal_planner",
     "search_part",
 ]

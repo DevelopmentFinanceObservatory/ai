@@ -15,7 +15,7 @@ which calls a run retries, when a tool runs within the run, how streamed chunks
 merge, when a run stops, and which span is current and what Pydantic AI writes on
 it. Each test drives that behaviour through
 `planner.pydantic_agent.run_planner` (on an agent from `gemini_planner`) or
-`planner.model.planner_model` over a scripted google-genai client (`ScriptedGenai`), so nothing reaches the network. A
+`harness.agents.models.gemini_model.gemini_model` over a scripted google-genai client (`ScriptedGenai`), so nothing reaches the network. A
 test marked as a control runs Pydantic AI without the planner's setting and shows the
 behaviour the setting exists to change.
 """
@@ -39,7 +39,7 @@ from harness.agents.models.gemini_agent import (
     declared_tool,
     tool_not_found,
 )
-from harness.agents.models.gemini_model import planner_model, refuse_vertex_ai
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETERS
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner.pydantic_run import (
@@ -51,6 +51,7 @@ from harness.agents.planner.pydantic_run import (
     gemini_planner,
     run_planner,
 )
+from harness.agents.planner.run import refuse_vertex_ai
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic_ai import Agent, RunContext, Tool
@@ -150,7 +151,7 @@ async def _run(
     """`run_planner` over `tools` on `replies`, with every item it yielded, each
     added to `yielded` as it is yielded."""
     scripted = scripted or ScriptedGenai(replies)
-    model = model or planner_model(MODEL, client=scripted.client, budget=None)
+    model = model or gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
     items = [] if yielded is None else yielded
     async for item in run_planner(_planner(tools, model), _deps(), brief=brief):
         items.append(item)
@@ -639,7 +640,7 @@ async def test_every_request_reaches_the_clients_streamed_call_with_three_keywor
     # `harness.agents.models.gemini_wire` answers the client's streamed call with a keyword-only
     # signature of exactly these three, and refuses a call that does not stream.
     scripted = ScriptedGenai([reply(call_part("bare", id="c")), reply(text_part("done"))])
-    model = planner_model(MODEL, client=scripted.client, budget=None)
+    model = gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
     streamed = model.client.aio.models.generate_content_stream
     sent: list[set[str]] = []
 
@@ -665,7 +666,7 @@ async def test_the_clients_call_runs_inside_the_chat_span_of_the_conversation(
     # call is made. That span has to be the generation's, which Pydantic AI opens
     # under the planner's run span.
     scripted = ScriptedGenai([reply(text_part("done"))])
-    model = planner_model(MODEL, client=scripted.client, budget=None)
+    model = gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
     streamed = model.client.aio.models.generate_content_stream
     current: list[tuple[bool, str]] = []
 
@@ -689,7 +690,7 @@ async def test_the_clients_call_runs_inside_the_chat_span_of_the_conversation(
 async def _traced_run(tools: Sequence[Tool[PlannerDeps]], replies: Sequence[Reply]) -> None:
     """`run_planner` over `tools` on `replies`, its spans exported."""
     scripted = ScriptedGenai(replies)
-    model = planner_model(MODEL, client=scripted.client, budget=None)
+    model = gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
     planner = _planner(tools, model, name="dfo_planner")
     [item async for item in run_planner(planner, _deps(), brief=BRIEF, conversation_id="conv")]
 

@@ -286,7 +286,7 @@ def scripted_client(answer: ScriptedAnswer) -> Client:
     one (a `full`-arm chain whose calls report none resets). Everything else a model class reads off a client is a
     real `Client`'s, so the planner takes it as `harness.planner_adapter.PlannerAdapter`'s
     `client`, and the orchestrator's model as its genai client
-    (`orchestrator.model.orchestrator_model`), each driven by one script over
+    (`harness.agents.models.gemini_model.gemini_model`), each driven by one script over
     the requests it puts on the wire.
     """
     client = Client(api_key="scripted")
