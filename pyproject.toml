@@ -68,7 +68,6 @@ root_packages = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "orchestrator",
 ]
 exclude_type_checking_imports = true
 
@@ -82,7 +81,6 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
@@ -97,7 +95,6 @@ source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 forbidden_modules = [
     "harness",
     "testkit",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
@@ -109,13 +106,12 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
-    "orchestrator",
 ]
 
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
-source_modules = ["harness", "orchestrator"]
+source_modules = ["harness"]
 forbidden_modules = ["testkit"]
 
 [[tool.importlinter.contracts]]
@@ -135,7 +131,6 @@ name = "pipeline and plan import no other harness module"
 type = "forbidden"
 source_modules = ["harness.pipeline", "harness.plan"]
 forbidden_modules = [
-    "orchestrator",
     "harness.agents",
     "harness.approval",
     "harness.auth",

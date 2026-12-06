@@ -503,7 +503,7 @@ test-common:
 
 test-harness: pg-up
     uv run --package harness pytest services/harness/tests -v \
-        --cov=services/harness/src/harness --cov=services/harness/src/orchestrator \
+        --cov=services/harness/src/harness \
         --cov-report=term --cov-report=xml
 
 test-data-mcp:
