@@ -52,7 +52,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import (
     suppress,
 )
@@ -132,6 +132,7 @@ from harness.studio.store.standing import (
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.studio.store.turn_lines import retry_delays, write_model_call_line
 from harness.studio.store.writes import record_closed_turn
+from harness.studio.stream.relay import StudioStream
 from harness.studio.stream.stream import LockHold, open_stream
 from harness.studio.translate.details import held_labels, plan_approved
 from harness.studio.translate.translator import keep_turn_records
@@ -1269,6 +1270,86 @@ async def _replays_later_pause(
     )
 
 
+async def _release_claim_save(
+    store: StudioStore,
+    principal: str,
+    conversation_id: str,
+    hold: LockHold,
+    segment_id: str | None,
+    *,
+    cause: BaseException,
+    turn: ConversationState | None,
+    saving: str | None,
+) -> None:
+    """Let go of a request whose claim save, of the segment `segment_id`,
+    or the work before it ended on `cause` (`_release_claim`). A claim save
+    that raised once its write committed, cancelled during the commit say,
+    still handed its segment to the live state (`StudioStore.save`), whose
+    lease is dropped as any committed claim's. One the live state does not
+    hold may still have committed, a COMMIT that landed and then timed out
+    say, so its lease, `saving` while the save ran, is dropped too
+    (`unsure`). A failure before the save started drops nothing. Either way
+    the span ends as `cause` reads."""
+    live = store.current(principal, conversation_id)
+    held = (
+        segment_id is not None
+        and live is not None
+        and live.segment is not None
+        and live.segment.id == segment_id
+    )
+    await _release_claim(
+        store,
+        principal,
+        conversation_id,
+        hold,
+        segment_id if held else None,
+        cause=cause,
+        turn=turn,
+        unsure=None if held else saving,
+    )
+
+
+def _run_segment(
+    studio: StudioRunner,
+    *,
+    principal: str,
+    conversation_id: str,
+    conversation: ConversationState,
+    cursor: Cursor,
+    segment_id: str,
+    hold: LockHold,
+    hold_removals: bool,
+    answer: Answer | None = None,
+    approving: PlanProposed | None = None,
+    restored: Sequence[PlanApproved] = (),
+) -> StudioStream:
+    """Start the owner of the claimed segment `segment_id`, which runs the
+    turn loop on `cursor` (`_SegmentWork`), and return its stream
+    (`open_stream`), settling `studio`'s early mints when it has them. The
+    owner takes the lease and `hold` from here on."""
+    return open_stream(
+        _SegmentWork(
+            studio,
+            principal=principal,
+            conversation=conversation,
+            cursor=cursor,
+            segment_id=segment_id,
+            answer=answer,
+            approving=approving,
+            restored=restored,
+            hold_removals=hold_removals,
+        ),
+        owners=studio.owners,
+        store=studio.store,
+        conversation=conversation,
+        principal=principal,
+        conversation_id=conversation_id,
+        segment_id=segment_id,
+        hold=hold,
+        settle=studio.early_mints.settle if studio.early_mints is not None else None,
+    )
+
+
 async def _replay_pause(
     studio: StudioRunner,
     *,
@@ -1829,23 +1910,15 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 )
             (cursor,) = opened
             # The segment's owner takes the lease and the lock hold from here on.
-            return open_stream(
-                _SegmentWork(
-                    studio,
-                    principal=principal,
-                    conversation=conversation,
-                    cursor=cursor,
-                    segment_id=segment_id,
-                    hold_removals=body.hold_removals,
-                ),
-                owners=studio.owners,
-                store=studio.store,
-                conversation=conversation,
+            return _run_segment(
+                studio,
                 principal=principal,
                 conversation_id=body.conversation_id,
+                conversation=conversation,
+                cursor=cursor,
                 segment_id=segment_id,
                 hold=hold,
-                settle=studio.early_mints.settle if studio.early_mints is not None else None,
+                hold_removals=body.hold_removals,
             )
         except BaseException as exc:
             # The stream's owner releases the segment and lets go of the
@@ -2246,30 +2319,15 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 )
             saving = None
         except BaseException as exc:
-            # A claim save that raised once its write committed, cancelled
-            # during the commit say, still handed its segment to the live
-            # state (`StudioStore.save`), whose lease is dropped as any
-            # committed claim's. One the live state does not hold may still
-            # have committed, a COMMIT that landed and then timed out say,
-            # so its lease is dropped too (`unsure`). A failure before the
-            # save started drops nothing. Either way the span ends as `exc`
-            # reads.
-            live = studio.store.current(principal, body.conversation_id)
-            held = (
-                segment_id is not None
-                and live is not None
-                and live.segment is not None
-                and live.segment.id == segment_id
-            )
-            await _release_claim(
+            await _release_claim_save(
                 studio.store,
                 principal,
                 body.conversation_id,
                 hold,
-                segment_id if held else None,
+                segment_id,
                 cause=exc,
                 turn=claiming,
-                unsure=None if held else saving,
+                saving=saving,
             )
             raise
 
@@ -2503,35 +2561,27 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             approving = pending.card if body.decision is InterruptDecision.APPROVE else None
             taken = _taken_approval(conversation, cursor, approving)
             # The segment's owner takes the lease and the lock hold from here on.
-            return open_stream(
-                _SegmentWork(
-                    studio,
-                    principal=principal,
-                    conversation=conversation,
-                    cursor=cursor,
-                    segment_id=segment_id,
-                    answer=(
-                        Answer(
-                            interrupt_id=pending.adk_id,
-                            round=cursor.pause.round,
-                            value=answer,
-                            request=requested_answer,
-                        )
-                        if paused_here and cursor.pause is not None
-                        else None
-                    ),
-                    approving=None if taken is not None else approving,
-                    restored=() if taken is None else (taken,),
-                    hold_removals=body.hold_removals,
-                ),
-                owners=studio.owners,
-                store=studio.store,
-                conversation=conversation,
+            return _run_segment(
+                studio,
                 principal=principal,
                 conversation_id=body.conversation_id,
+                conversation=conversation,
+                cursor=cursor,
                 segment_id=segment_id,
                 hold=hold,
-                settle=studio.early_mints.settle if studio.early_mints is not None else None,
+                hold_removals=body.hold_removals,
+                answer=(
+                    Answer(
+                        interrupt_id=pending.adk_id,
+                        round=cursor.pause.round,
+                        value=answer,
+                        request=requested_answer,
+                    )
+                    if paused_here and cursor.pause is not None
+                    else None
+                ),
+                approving=None if taken is not None else approving,
+                restored=() if taken is None else (taken,),
             )
         except BaseException as exc:
             await _release_claim(
@@ -2693,25 +2743,15 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     )
                 saving = None
         except BaseException as exc:
-            # As in `/interrupt`: a claim save that raised once it committed
-            # handed its segment to the live state, and one the live state
-            # does not hold may still have committed.
-            live = studio.store.current(principal, conversation_id)
-            held = (
-                segment_id is not None
-                and live is not None
-                and live.segment is not None
-                and live.segment.id == segment_id
-            )
-            await _release_claim(
+            await _release_claim_save(
                 studio.store,
                 principal,
                 conversation_id,
                 hold,
-                segment_id if held else None,
+                segment_id,
                 cause=exc,
                 turn=claiming,
-                unsure=None if held else saving,
+                saving=saving,
             )
             raise
 
@@ -2805,25 +2845,17 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             # have read none of them.
             taken = _taken_approval(conversation, claimed, approving)
             # The segment's owner takes the lease and the lock hold from here on.
-            return open_stream(
-                _SegmentWork(
-                    studio,
-                    principal=principal,
-                    conversation=conversation,
-                    cursor=claimed,
-                    segment_id=segment_id,
-                    approving=None if taken is not None else approving,
-                    restored=_turn_approvals(conversation, taken),
-                    hold_removals=body.hold_removals,
-                ),
-                owners=studio.owners,
-                store=studio.store,
-                conversation=conversation,
+            return _run_segment(
+                studio,
                 principal=principal,
                 conversation_id=conversation_id,
+                conversation=conversation,
+                cursor=claimed,
                 segment_id=segment_id,
                 hold=hold,
-                settle=studio.early_mints.settle if studio.early_mints is not None else None,
+                hold_removals=body.hold_removals,
+                approving=None if taken is not None else approving,
+                restored=_turn_approvals(conversation, taken),
             )
         except BaseException as exc:
             await _release_claim(
