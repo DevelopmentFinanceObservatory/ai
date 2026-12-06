@@ -12,7 +12,7 @@ from typing import Any, cast
 from harness.agents.host import switch_outcome
 from harness.agents.host.events import GraphEvent, PlannerStarted
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
-from harness.cards.plan_card.sentences import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import switch as switch_module
 from harness.graph.nodes.switch import SwitchFailedError

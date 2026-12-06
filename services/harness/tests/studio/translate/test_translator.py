@@ -42,7 +42,8 @@ from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
 from harness.cards.plan_card.display import decision_choice_id, decision_option_id
-from harness.cards.plan_card.sentences import DECLINE_REASONS, DROPPED_REASON, failure_sentence
+from harness.cards.plan_card.sentence_tables import DECLINE_REASONS, DROPPED_REASON
+from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.planning import planner_ask_pause
 from harness.graph.seeds import SEED_STEP_TOOL
 from harness.pipeline.contracts import HarnessCode, ResolverError

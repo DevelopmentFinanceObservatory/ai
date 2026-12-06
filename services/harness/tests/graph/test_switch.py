@@ -50,7 +50,7 @@ from harness.agents.planner.submit.alignment.pins import (
 from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import choice_id, count_choice_id, decision_option_id
-from harness.cards.plan_card.sentences import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.text import SearchReading
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes import switch as switch_module

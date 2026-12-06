@@ -86,7 +86,7 @@ from harness.cards.plan_card.display import (
     shown_decisions,
     switchable_decision,
 )
-from harness.cards.plan_card.sentences import PlanWords, refusal_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import PlanWords, refusal_reason, refusal_sentence
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading, _periods
 from harness.pipeline.compilation.compile import compile_plan

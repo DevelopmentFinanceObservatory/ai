@@ -59,7 +59,7 @@ from harness.agents.planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.display import card_questions, decision_option_id, switchable_decision
-from harness.cards.plan_card.sentences import StopCode, refusal_reason, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_reason, refusal_sentence
 from harness.cards.records.text import SearchReading
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import ModelCall, current_model_usage

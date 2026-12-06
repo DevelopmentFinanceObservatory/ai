@@ -74,7 +74,7 @@ from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card import titles
-from harness.cards.plan_card.sentences import DROPPED_REASON
+from harness.cards.plan_card.sentence_tables import DROPPED_REASON
 from harness.cards.records.chips import basis_line, chip_kept, scope_chips
 from harness.cards.records.text import held_back_line, loose_match_notes, projection_chip
 from harness.cards.units.card import (

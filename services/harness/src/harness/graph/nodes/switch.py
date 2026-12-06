@@ -119,7 +119,7 @@ from harness.cards.plan_card.display import (
     switchable_decision,
 )
 from harness.cards.plan_card.display import choice_id as row_choice_id
-from harness.cards.plan_card.sentences import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.cards.records.chips import (
     CHIP_STALE_NOTE,
     is_count_choice,

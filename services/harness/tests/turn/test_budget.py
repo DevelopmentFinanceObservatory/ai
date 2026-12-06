@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from google.genai import types
-from harness.cards.plan_card.sentences import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
 from harness.turn.budget import (
     COMPLETION_START_TIME,
     Chunk,

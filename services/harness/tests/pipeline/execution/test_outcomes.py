@@ -16,7 +16,8 @@ from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
-from harness.cards.plan_card.sentences import FAILURE_CLASS, FailureClass, failure_sentence
+from harness.cards.plan_card.sentence_tables import FAILURE_CLASS, FailureClass
+from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.plan_done import _user_sentence
 from harness.pipeline.execution.classify import (
     _DATA_DETAILS,

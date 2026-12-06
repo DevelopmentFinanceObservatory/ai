@@ -154,7 +154,7 @@ from harness.agents.planner.submit.chain import Proposal, submit
 from harness.agents.planner.tools import PROPOSE_PLAN, declare_ready, load_pending_ask
 from harness.agents.planner.translate.tool import Translate, build_translate
 from harness.cards.plan_card import display as plan_display
-from harness.cards.plan_card.sentences import (
+from harness.cards.plan_card.sentence_tables import (
     PlanWords,
     StopCode,
     refusal_reason,

@@ -54,11 +54,7 @@ from harness.agents.planner.translate.repairs import permitted_repair
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.display import decision_option_id
-from harness.cards.plan_card.sentences import (
-    StopCode,
-    referral_reason,
-    refusal_sentence,
-)
+from harness.cards.plan_card.sentence_tables import StopCode, referral_reason, refusal_sentence
 from harness.cards.records.plan import RecordedIdentity
 from harness.cards.records.text import SearchReading
 from harness.graph.nodes import switch

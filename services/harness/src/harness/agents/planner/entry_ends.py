@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from harness.cards.plan_card.sentences import StopCode
+from harness.cards.plan_card.sentence_tables import StopCode
 from harness.pipeline.execution.classify import internal_fault
 from harness.pipeline.results import Outcome
 from harness.plan.state.plan_slots import discovery_time_left

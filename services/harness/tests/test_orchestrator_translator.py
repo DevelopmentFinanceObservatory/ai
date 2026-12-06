@@ -22,11 +22,8 @@ from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnsw
 from harness.cards.charts.binding import TopMembers
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.cards.frames.reply_figures import DrawnSeries, card_holds
-from harness.cards.plan_card.sentences import (
-    StopCode,
-    failure_sentence,
-    refusal_sentence,
-)
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
+from harness.cards.plan_card.sentences import failure_sentence
 from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id

@@ -33,7 +33,7 @@ from harness.agents.orchestrator.run import (
     ToolsAnswered,
     run_orchestrator,
 )
-from harness.cards.plan_card.sentences import StopCode, refusal_sentence
+from harness.cards.plan_card.sentence_tables import StopCode, refusal_sentence
 from harness.pipeline.surface.tool_surface import transient
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.charts import _DRAWN_CARDS_KEY

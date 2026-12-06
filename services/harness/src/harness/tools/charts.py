@@ -63,7 +63,7 @@ from harness.cards.frames.rows import (
     placement_facts,
     reads_kinds,
 )
-from harness.cards.plan_card.sentences import STOP_REASONS, StopCode
+from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.tools.budgets import (
