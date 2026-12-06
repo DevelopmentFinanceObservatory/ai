@@ -30,7 +30,8 @@ from data_mcp.frames.parse import observed_shape
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.graph.answer import answer_notes
-from harness.pipeline.compilation.compile import CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.execution.outcomes import (
     Accepted,
     AnchorResult,

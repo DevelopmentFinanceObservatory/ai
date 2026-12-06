@@ -14,7 +14,8 @@ from itertools import count
 from typing import Any
 
 import pytest
-from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.compilation.unit_pairs import unit_groups
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema

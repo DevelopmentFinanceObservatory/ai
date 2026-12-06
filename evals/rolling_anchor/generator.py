@@ -55,7 +55,8 @@ from enum import StrEnum
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import latest_anchor
-from harness.pipeline.compilation.compile import CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.compilation.rolling import anchor_groups
 from harness.pipeline.execution.outcomes import AnchorResult
 from harness.pipeline.execution.run import AnchorRead, planned_anchor

@@ -51,12 +51,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, assert_never, cast
 
 from common.telemetry.tracing import record_event
-from harness.pipeline.compilation.compile import (
-    CompileIssue,
-    CompileIssueCode,
-    CompileResult,
-    compile_plan,
-)
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.compilation.rolling import anchor_groups
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.outcomes import (

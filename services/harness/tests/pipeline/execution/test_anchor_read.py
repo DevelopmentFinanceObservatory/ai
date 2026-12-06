@@ -21,7 +21,7 @@ from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
 from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.results import ProblemCode
