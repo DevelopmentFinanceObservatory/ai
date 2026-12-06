@@ -14,7 +14,6 @@ from common.reading.held_note import held_lines
 from mcp import MCPError
 
 from harness.cards.frames.rows import KindsUnread, member_kinds
-from harness.graph.interfaces import Executor
 from harness.pipeline.contracts import HarnessCode, harness_retry_mode
 from harness.pipeline.stated_scope import (
     StatedScopeReader,
@@ -26,6 +25,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavai
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import _ANSWER_NOW, _LEFT_OUT
+from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CALLS_KEY,

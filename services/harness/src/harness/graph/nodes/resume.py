@@ -66,7 +66,6 @@ from harness.graph.answer import (
     stored_run_plan,
 )
 from harness.graph.delivery import Delivery, deliver
-from harness.graph.interfaces import Executor
 from harness.graph.nodes.plan_done import HandBack, StepSummary
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import ResultPublisher, run_hand_back
@@ -85,6 +84,7 @@ from harness.pipeline.execution.outcomes import Accepted, StepEnding, answer_che
 from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.turn.executor import Executor
 from harness.turn.node import NodeCtx
 
 logger = logging.getLogger(__name__)

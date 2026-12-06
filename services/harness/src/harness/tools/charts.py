@@ -64,7 +64,6 @@ from harness.cards.frames.rows import (
 )
 from harness.cards.plan_card.sentences import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
-from harness.graph.interfaces import Executor
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.tools.budgets import (
     _charts_spent,
@@ -79,6 +78,7 @@ from harness.tools.budgets import (
 from harness.tools.call import OrchestratorCall
 from harness.tools.recall import _nothing_removed_note
 from harness.tools.texts import _ANSWER_NOW
+from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,

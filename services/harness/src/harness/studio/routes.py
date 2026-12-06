@@ -101,7 +101,6 @@ from harness.cards.units.place_options import (
     places_offered,
     read_role_places,
 )
-from harness.graph.interfaces import Executor
 from harness.graph.seeds import seeds_slot
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.execution.entry import UnrunnablePlan, approved_work, run_candidate
@@ -194,6 +193,7 @@ from harness.turn.conversation.state import (
     renew_lease_now,
 )
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state
+from harness.turn.executor import Executor
 from harness.turn.ledger import ApprovedRun, StudioRunLedger
 from harness.turn.loop import (
     Answer,

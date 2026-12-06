@@ -47,7 +47,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from harness.graph.interfaces import Executor
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.arguments import (
@@ -63,6 +62,7 @@ from harness.tools.recall import build_recall
 from harness.tools.reference import build_explain_dfo, build_get_skill, build_sources
 from harness.tools.search import Resolver, build_search
 from harness.turn.conversation.state import CardRemoval
+from harness.turn.executor import Executor
 
 TOOL_NAMES = (
     "search",

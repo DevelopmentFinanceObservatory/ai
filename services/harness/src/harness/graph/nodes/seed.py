@@ -13,9 +13,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from harness.agents.host.events import GraphEvent, SeedWritten
-from harness.graph.interfaces import (
-    Executor,
-)
 from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.graph.nodes.resume import ResumeRuns
 from harness.graph.nodes.switch import apply_stored_choice
@@ -39,6 +36,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.tools.arguments import raised_answer
 from harness.tools.call import OrchestratorCall
+from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,

@@ -21,12 +21,12 @@ from typing import Any
 
 from google.genai import types
 from harness.agents.orchestrator.agent import Orchestrator, orchestrator_agent
-from harness.graph.interfaces import Executor
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import SCRIPTED_SPEC
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.search import Resolver
+from harness.turn.executor import Executor
 
 from .scripted_genai import call_part
 
