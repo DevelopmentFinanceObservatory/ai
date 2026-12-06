@@ -40,7 +40,7 @@ from data_mcp import server as data_server
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from harness.agents import build_studio_surface
+from harness.agents.host.surface import build_studio_surface
 from harness.pipeline.surface.capabilities import call_timeouts
 from harness.pipeline.surface.context import current_conversation_id, current_turn_id
 from harness.pipeline.surface.parent import CallDeadlines, CallerTurn, ParentSurface
@@ -50,7 +50,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
-from harness.public_mcp.ops import ChildExecutor, vouched_executor
+from harness.public_mcp.ops.ops import ChildExecutor, vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import MCPError

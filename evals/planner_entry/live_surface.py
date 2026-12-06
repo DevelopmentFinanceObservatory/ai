@@ -65,12 +65,12 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.nodes import NodeOutcome
 from dfo_frame_grammar import Frame
 from fastmcp import Client
-from harness.agents import studio_deadlines
+from harness.agents.host.surface import studio_deadlines
 from harness.derived_frames import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 
 # The data-mcp op that registers a definition in the server's store.

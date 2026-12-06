@@ -248,7 +248,7 @@ out into its own Cloud Run service is additive, not a rewrite:
 1. Give the harness a client for the split-out service's `https` URL. The
    harness calls data-mcp, analysis-mcp and presentation-mcp in process
    (`harness.pipeline.surface.parent.ParentSurface`, `harness.mcp_client`), so this
-   is a code change: a surface for `harness.agents.build_studio_surface` and
+   is a code change: a surface for `harness.agents.host.surface.build_studio_surface` and
    a caller for `harness.mcp_client._InProcessCalls` that reach the service
    over streamable HTTP.
 1. Provision `MCP_API_TOKEN` as a shared secret on both the harness and the

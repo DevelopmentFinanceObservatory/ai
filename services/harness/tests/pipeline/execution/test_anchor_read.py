@@ -21,6 +21,8 @@ from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
+from harness.agents.planner.translate import tool
+from harness.agents.planner.translate.tool import build_translator_core
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
@@ -50,8 +52,6 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan_display import step_rows
-from translator import tool
-from translator.tool import build_translator_core
 
 from ...support.requirement_builders import filter_of, growth_of
 from .conftest import ScriptedSurface, ok, refusal

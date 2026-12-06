@@ -29,14 +29,14 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
+from harness.agents.planner.call import Step
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.public_mcp.ops import vouched_executor
-from planner.call import Step
+from harness.public_mcp.ops.ops import vouched_executor
 
 from ...described_nodes import stat_var_node
 

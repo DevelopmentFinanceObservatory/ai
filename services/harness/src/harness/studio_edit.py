@@ -131,7 +131,6 @@ from harness.graph.state import (
     frame_store_ref,
     store_search,
 )
-from harness.orchestrator_tools import _served_pairs
 from harness.pipeline.contracts import (
     REFUSAL_ORIGIN_HARNESS,
     HarnessCode,
@@ -183,6 +182,7 @@ from harness.studio_translate import (
     closed_on_reply,
     failure_detail,
 )
+from harness.tools.build import _served_pairs
 from harness.turn_records import (
     TURN_CARD_RUNS,
     RecordedIdentity,

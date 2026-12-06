@@ -37,7 +37,7 @@ from typing import Any
 
 DONORS = "financingProvider"
 RECIPIENTS = "financingRecipient"
-# A column that is also a role word (`harness.public_mcp.roles.ROLE_WORDS`).
+# A column that is also a role word (`harness.public_mcp.ops.roles.ROLE_WORDS`).
 CREDITOR = "creditor"
 # A column no stated role names.
 CHANNEL = "channel"

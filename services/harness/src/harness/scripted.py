@@ -21,8 +21,8 @@ from common.materialisation.frame_ref import FrameRef
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from google.genai import Client, types
 
-from harness.decision_pick import DecisionPick
-from harness.graph.events import GraphEvent
+from harness.agents.host.decision_pick import DecisionPick
+from harness.agents.host.events import GraphEvent
 from harness.pipeline.execution.completion import FramePublished
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,

@@ -29,8 +29,8 @@ from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from dfo_analysis_engine.hashed_fields import revision_content
 from fastmcp import Client
+from harness.agents.host.events import SeedWritten
 from harness.graph import seed
-from harness.graph.events import SeedWritten
 from harness.graph.state import (
     APPLY_CHOICE_STATE_KEY,
     ORCHESTRATOR_APPLIED_KEY,
@@ -44,10 +44,10 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import wire_groups
 from harness.scripted import ScriptedSurface
 from harness.seeds import SEED_STEP_TOOL, resolve_seed, take_seeds
+from harness.tools.call import OrchestratorCall
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript
-from orchestrator.call import OrchestratorCall
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub

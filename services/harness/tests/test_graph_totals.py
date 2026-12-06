@@ -113,7 +113,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.provenance import ProvenanceStore
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio_translate import _RecordingSurface
 
 from .split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan

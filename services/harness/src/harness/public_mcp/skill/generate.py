@@ -50,8 +50,13 @@ from harness.public_mcp.catalogue import (
     signature,
     trim,
 )
-from harness.public_mcp.roles import ROLE_WORDS
-from harness.public_mcp.steps import CONCURRENCY, DEFAULT_DEADLINE_S, FRAME_ARGUMENTS, RUN_STEPS
+from harness.public_mcp.ops.roles import ROLE_WORDS
+from harness.public_mcp.tools.steps.run import (
+    CONCURRENCY,
+    DEFAULT_DEADLINE_S,
+    FRAME_ARGUMENTS,
+    RUN_STEPS,
+)
 
 SKILL_ID = "dfo"
 OPERATIONS_FILE = "references/operations.md"

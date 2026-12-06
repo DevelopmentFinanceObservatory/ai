@@ -68,6 +68,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.types import Receive, Scope
 
+from harness.agents.host.decision_pick import is_decision_choice
+from harness.agents.host.events import GraphEvent, StepProgress
 from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.auth import principal_for
 from harness.card_unit import (
@@ -82,8 +84,6 @@ from harness.card_unit import (
     stored_unit_change,
     unit_move,
 )
-from harness.decision_pick import is_decision_choice
-from harness.graph.events import GraphEvent, StepProgress
 from harness.graph.interfaces import Executor
 from harness.graph.state import (
     APPLY_CHOICE_STATE_KEY,
@@ -3784,7 +3784,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             elif body.decision is InterruptDecision.SWITCH:
                 # The graph's `switch` node revises the plan in code and offers
                 # it again; a planner decision's switch (`is_decision_choice`)
-                # replans with the pick held (`harness.decision_pick`). The
+                # replans with the pick held (`harness.agents.host.decision_pick`). The
                 # turn's history record carries the choice (`_answer_turn_lines`).
                 assert body.choice_id is not None and body.option_id is not None
                 answer = {"approved": None, "switch": _switch_answer(body)}

@@ -575,8 +575,8 @@ def history_arm(conversation_id: str, *, full_share: float) -> StudioHistory:
 def _loads_as_history(history: object) -> bool:
     """Whether `history`, a stored carried conversation, is JSON text that
     validates as this revision's `orchestrator.run.StoredHistory`."""
-    # `orchestrator.run` imports `harness.graph.state`, which imports this module.
-    from orchestrator.run import StoredHistory  # noqa: PLC0415
+    # `harness.agents.orchestrator.run` imports `harness.graph.state`, which imports this module.
+    from harness.agents.orchestrator.run import StoredHistory  # noqa: PLC0415
 
     if not isinstance(history, str):
         return False

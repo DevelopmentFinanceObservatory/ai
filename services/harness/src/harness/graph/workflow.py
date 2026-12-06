@@ -10,12 +10,12 @@ from collections.abc import Callable, Mapping, Sequence
 from types import FunctionType, MappingProxyType
 from typing import Any
 
-from orchestrator.agent import Orchestrator
 from pydantic_ai.models import Model
 
+from harness.agents.host.events import GraphEvent
+from harness.agents.orchestrator.agent import Orchestrator
 from harness.graph import planning
 from harness.graph.approve import approve_node
-from harness.graph.events import GraphEvent
 from harness.graph.execute import execute_node
 from harness.graph.interfaces import Executor, PlannerModel
 from harness.graph.orchestrate import CarriedSource, ask_node, orchestrate_node

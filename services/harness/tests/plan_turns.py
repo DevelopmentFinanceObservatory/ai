@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from harness.agents.orchestrator.agent import Orchestrator
 from harness.graph import planning
 from harness.graph.approve import approve_node
 from harness.graph.execute import execute_node
@@ -32,7 +33,6 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import ScriptedPlannerModel, scripted_publish_result
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.turn.node import Node
-from orchestrator.agent import Orchestrator
 
 from .data_mcp_definitions import DataMcpDefinitions
 from .graph_turns import opening_nodes

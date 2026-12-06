@@ -30,15 +30,15 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest import mock
 
-from harness import gemini_wire
+from harness.agents.models import gemini_wire
+from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.studio_store import StudioStore
 from harness.turn import transcript as entries
 from harness.turn.events import Paused, TurnEvent
 from harness.turn.loop import Answer, Graph, Outcome, run_segment
 from harness.turn.store import AgentRecord, Cursor, TurnStore
 from harness.turn_budget import TurnBudget
-from orchestrator.model import orchestrator_model
-from planner.model import planner_model
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 

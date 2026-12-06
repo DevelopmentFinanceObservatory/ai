@@ -27,6 +27,7 @@ from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from harness.agents.planner.submit.chain import _open_window
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
 from harness.pipeline.compilation.compile import compile_plan
@@ -118,9 +119,8 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import JsonValue
-from submission.service import _open_window
 
 SPEC_DEBT = "spec_" + "a" * 32
 SPEC_GDP = "spec_" + "b" * 32

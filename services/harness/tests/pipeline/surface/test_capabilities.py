@@ -34,7 +34,7 @@ from harness.pipeline.surface.tool_surface import ToolSchema, schema_hash
 from harness.plan.terms.operations import OperationKind, Reduction
 from harness.plan.terms.workflow import ToolId
 from harness.public_mcp.catalogue import VERBS
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import ValidationError
 
 

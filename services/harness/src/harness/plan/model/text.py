@@ -58,12 +58,12 @@ MAX_QUESTION_CHARS = 2_000
 # The most characters the model-authored part of one plan may serialise to: its
 # `question`, `decisions` and `evidence_requirements`, as compact JSON with
 # non-ASCII characters left as written. The count is raw characters, which is
-# what `harness.planner_adapter` renders: free text as it is, and entities,
+# what `harness.agents.host.adapter` renders: free text as it is, and entities,
 # predicates and a decision's `fixes` as JSON in the same encoding. The brief
 # renders these fields in full, so this is what bounds the plan section to this
 # many characters plus the render's own line framing. The largest plan in the
 # eval sets serialises to 2,244 characters and the nine-requirement plan
-# `tests/test_context_budget.py` sizes the brief from to 7,992; the limit is 7
+# `tests/agents/host/test_context_budget.py` sizes the brief from to 7,992; the limit is 7
 # times the first and twice the second. `translation`, `workflow`,
 # `approved_revision` and `approved_at` are the compiler's and `approve`'s, and
 # do not count, so a compiled plan re-validates however large its workflow.

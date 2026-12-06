@@ -55,6 +55,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.agents.host.events import GraphEvent
 from harness.graph.answer import (
     answer_frames,
     answer_notes,
@@ -64,7 +65,6 @@ from harness.graph.answer import (
     stored_run_plan,
 )
 from harness.graph.delivery import Delivery, deliver
-from harness.graph.events import GraphEvent
 from harness.graph.interfaces import Executor
 from harness.graph.plan_done import HandBack, StepSummary
 from harness.pipeline.contracts import HarnessCode

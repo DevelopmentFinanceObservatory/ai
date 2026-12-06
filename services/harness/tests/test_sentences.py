@@ -15,7 +15,6 @@ from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
-from harness.orchestrator_tools import TOOL_NAMES
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.execution.classify import (
@@ -55,6 +54,7 @@ from harness.sentences import (
     refusal_reason,
     refusal_sentence,
 )
+from harness.tools.build import TOOL_NAMES
 from harness.wire import ErrorCode, RetryMode
 
 

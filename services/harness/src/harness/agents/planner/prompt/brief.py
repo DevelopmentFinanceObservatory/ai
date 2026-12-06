@@ -1,0 +1,233 @@
+"""The minimal planner's brief: the first message of each run, from the entry's state.
+
+Sections, each opened by a one-line header:
+
+- the question, as the orchestrator's brief states it;
+- the asks, numbered as `plan` names them, each with the sides it lists (`by`) or
+  totals (`over`) and whether it is one figure across years;
+- the readings: one line each, by spec id, with what it holds, its open sides in
+  the words a `by` or `over` takes (`sector` too where the reading can be broken
+  down by sector), its years and its warning codes; a part with no spec of its own
+  lists its candidates, which the user picks among through `ask_user`. This turn's
+  readings and those naming a spec live state references are listed whole, and
+  earlier turns' fill the room left up to `MAX_READINGS`, newest first, the oldest
+  counted as held back (`listed_readings`);
+- the skills the listed readings name: id and description, cut at `SKILL_DESCRIPTION_CHARS`,
+  at most `MAX_SKILLS`, the rest counted;
+- on an amendment, the prior program as the `plan` tool takes it
+  (`planner.draft.wire_form`) and the user's change, or,
+  for a prior plan the draft vocabulary cannot state, the plan card's step lines
+  under "Rebuild this plan with the change"; on a resume, the question asked and the
+  user's answer; on a repair, the problems to fix.
+
+The user's own words, the question, the change and a typed answer, are each cut at
+`planner.plan.MAX_QUESTION_CHARS` (`cut_user_text`), so no message of any length
+reaches the planner whole.
+
+No skill page is rendered: a page sits in the run's history on the call that loaded it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
+from harness.agents.planner.reads.reading_pins import HeldReadings
+from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
+from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
+
+# The longest a skill's description runs in the brief, as the search digest cuts it.
+SKILL_DESCRIPTION_CHARS = 160
+# The most skills the brief lists; the rest are counted.
+MAX_SKILLS = 6
+# The most readings the brief lists, unless this turn's alone hold more; the oldest
+# earlier ones past it are counted.
+MAX_READINGS = 20
+
+
+@dataclass(frozen=True)
+class Brief:
+    """A rendered brief, the skill ids it lists, and how many more the readings name."""
+
+    text: str
+    skills_offered: tuple[str, ...]
+    skills_held_back: int
+
+
+def render_brief(
+    state: dict[str, Any],
+    *,
+    skill_descriptions: Mapping[str, str],
+    prior_program: Draft | None = None,
+    prior_lines: Sequence[str] = (),
+    change: str | None = None,
+    problems: Sequence[Mapping[str, Any]] = (),
+    answered: tuple[str, str] | None = None,
+    referenced: Collection[str] = (),
+    held: HeldReadings | None = None,
+) -> Brief:
+    """The brief over `state`, a planner entry's session state.
+
+    `skill_descriptions` gives each skill's description by id; a skill it lacks is
+    listed by id alone. `prior_program` and `change` render on an amendment, or
+    `prior_lines`, the prior plan's card steps in words, where it has no program;
+    `problems` render on a repair entry. `answered` is a question an earlier run asked the
+    user and the user's answer. A reading whose spec block lets it break down by
+    sector (`planner.draft.Reading.sector`) lists `sector` among its open sides.
+    `referenced` are the spec ids live state references
+    (`planner.minimal.agent._referenced_spec_ids`), whose readings are listed whatever
+    their age (`listed_readings`). `held` are the readings `state` holds as the
+    entry's preparation took them (`harness.reading_pins.HeldReadings`), read from
+    `state` when not given; the list and lowering's readings both read them.
+    """
+    held = held if held is not None else HeldReadings.from_state(state)
+    readings, cut = listed_readings(state, referenced=referenced, held=held)
+    lowered = Readings.from_state(state, held=held)
+    question = cut_user_text(str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""), MAX_QUESTION_CHARS)
+    sections = [f"Question: {question}"]
+    if asks := _asks(state):
+        sections.append(asks)
+    sections.append(_readings(readings, lowered.readings, len(cut)))
+    skills, offered, held_back = _skills(readings, skill_descriptions)
+    if skills:
+        sections.append(skills)
+    if prior_program is not None:
+        program = wire_form(prior_program)
+        sections.append(f"Program to change:\n{json.dumps(program, separators=(',', ':'))}")
+    elif prior_lines:
+        listed = "\n".join(f"- {line}" for line in prior_lines)
+        sections.append(f"Rebuild this plan with the change:\n{listed}")
+    if change:
+        sections.append(f"The user's change: {cut_user_text(change, MAX_QUESTION_CHARS)}")
+    if answered is not None:
+        said = cut_user_text(answered[1], MAX_QUESTION_CHARS)
+        sections.append(f'You asked: "{answered[0]}"\nThe user answered: {said}')
+    if problems:
+        listed = "\n".join(json.dumps(dict(p), separators=(",", ":")) for p in problems)
+        sections.append(f"Problems to fix:\n{listed}")
+    return Brief(text="\n\n".join(sections), skills_offered=offered, skills_held_back=held_back)
+
+
+def listed_readings(
+    state: dict[str, Any],
+    *,
+    referenced: Collection[str] = (),
+    held: HeldReadings | None = None,
+) -> tuple[list[SearchReading], list[SearchReading]]:
+    """The readings the brief lists and the earlier ones it holds back, each oldest
+    first. Of the conversation's readings, newest per spec id (`newest_per_spec_id`),
+    this turn's and those naming a spec id in `referenced`, as their own or as a
+    candidate (`harness.turn_records.named_spec_ids`), are all listed, and earlier turns'
+    fill the room left up to `MAX_READINGS`, newest first. The cut is the brief's
+    alone: pin sources (`planner.minimal.agent._pin_sources`) and lowering read every
+    reading in the conversation, so a pin of a reading held back admits. `held` are
+    the readings `state` holds (`harness.reading_pins.HeldReadings`), read from
+    `state` when not given."""
+    held = held if held is not None else HeldReadings.from_state(state)
+    readings = newest_per_spec_id(held.readings)
+    always = {id(reading) for reading in held.own} | {
+        id(reading)
+        for reading in readings
+        if any(spec_id in referenced for spec_id in named_spec_ids(reading))
+    }
+    older = [reading for reading in readings if id(reading) not in always]
+    room = max(MAX_READINGS - (len(readings) - len(older)), 0)
+    kept = always | {id(reading) for reading in older[max(len(older) - room, 0) :]}
+    return (
+        [reading for reading in readings if id(reading) in kept],
+        [reading for reading in readings if id(reading) not in kept],
+    )
+
+
+def _asks(state: dict[str, Any]) -> str:
+    asks = load_asks(state)
+    if not asks:
+        return ""
+    breakdowns = {breakdown.ask: breakdown for breakdown in load_ask_breakdowns(state)}
+    across = set(load_asks_across_years(state))
+    lines = ["Asks:"]
+    for number, text in enumerate(asks):
+        marks: list[str] = []
+        if (breakdown := breakdowns.get(number)) is not None:
+            if breakdown.by:
+                marks.append(f"by {', '.join(breakdown.by)}")
+            if breakdown.over:
+                marks.append(f"over {', '.join(breakdown.over)}")
+        if number in across:
+            marks.append("across years")
+        lines.append(f"{number}. {text}" + "".join(f" [{mark}]" for mark in marks))
+    return "\n".join(lines)
+
+
+def _readings(readings: Sequence[SearchReading], lowered: Mapping[str, Reading], cut: int) -> str:
+    lines = [_reading_line(reading, lowered.get(reading.spec_id or "")) for reading in readings]
+    total = len(lines) + cut
+    header = f"Readings ({total}):" if total else "Readings: none."
+    if cut:
+        lines.insert(0, f"{cut} older readings, held back")
+    return "\n".join([header, *lines])
+
+
+def _reading_line(reading: SearchReading, lowered: Reading | None) -> str:
+    if reading.spec_id is None:
+        if reading.candidates:
+            offered = "; ".join(f"{c.spec_id} ({c.label})" for c in reading.candidates)
+            return f'"{reading.text}": candidates {offered}, for ask_user options'
+        refused = f": {reading.refusal_code}" if reading.refusal_code else ""
+        return f'"{reading.text}": {reading.status}{refused}'
+    fields = [f"{reading.spec_id}: {reading.sentence or reading.text or ''}"]
+    sides = list(lowered.across) if lowered is not None else []
+    if lowered is not None and lowered.sector:
+        sides.append("sector")
+    if sides:
+        fields.append(f"open {', '.join(sides)}")
+    if reading.window is not None:
+        end = "latest" if lowered is not None and lowered.open_end else str(reading.window.end)
+        fields.append(f"years {reading.window.start}-{end}")
+    if reading.warnings:
+        fields.append(f"warnings {', '.join(warning.code for warning in reading.warnings)}")
+    return " | ".join(fields)
+
+
+def _skills(
+    readings: Sequence[SearchReading],
+    descriptions: Mapping[str, str],
+) -> tuple[str, tuple[str, ...], int]:
+    """The skills section, the ids it lists and how many it holds back. Skills a
+    reading with a spec of its own names come first, in reading order."""
+    settled = [reading for reading in readings if reading.spec_id is not None]
+    others = [reading for reading in readings if reading.spec_id is None]
+    named = list(dict.fromkeys(s for reading in [*settled, *others] for s in reading.skills))
+    if not named:
+        return "", (), 0
+    offered = tuple(named[:MAX_SKILLS])
+    lines = [f"Skills ({len(named)}):"]
+    for skill_id in offered:
+        description = _cut(" ".join(str(descriptions.get(skill_id) or "").split()))
+        line = f"- {skill_id}: {description}" if description else f"- {skill_id}"
+        lines.append(line)
+    held_back = len(named) - len(offered)
+    if held_back:
+        lines.append(f"and {held_back} more the other readings name")
+    return "\n".join(lines), offered, held_back
+
+
+def _cut(description: str) -> str:
+    if len(description) <= SKILL_DESCRIPTION_CHARS:
+        return description
+    return description[: SKILL_DESCRIPTION_CHARS - 1].rstrip() + "…"
+
+
+__all__ = [
+    "MAX_READINGS",
+    "MAX_SKILLS",
+    "SKILL_DESCRIPTION_CHARS",
+    "Brief",
+    "listed_readings",
+    "render_brief",
+]

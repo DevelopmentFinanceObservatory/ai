@@ -82,7 +82,7 @@ USER_PRICES_SLOT_PREFIXES = (PRICES_SLOT_PREFIX, UNIT_SLOT_PREFIX)
 
 # The fixed choices of the planner's ask a prices refusal sends it to, by
 # the prices each picks. A pick sets the part's prices
-# (`planner.call.prices_chosen`).
+# (`harness.agents.planner.call.prices_chosen`).
 PRICES_OPTIONS: tuple[dict[str, str], ...] = tuple(
     {"id": f"prices:{basis}", "label": f"{label[:1].upper()}{label[1:]}"}
     for basis, label in _LABELS.items()

@@ -21,13 +21,14 @@ from typing import Any
 import httpx2
 from fastapi import FastAPI
 from google.genai import types
+from harness.agents.host.adapter import content_on_spans
+from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.graph.state import frame_id_for, frame_store_keys
 from harness.graph.workflow import studio_graph
-from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.context import current_conversation_id
-from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
 from harness.run_ledger import StudioRunLedger
 from harness.scripted import (
@@ -42,12 +43,11 @@ from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import make_carried_history, make_recall_part, make_remove_cards
 from harness.studio_store import StudioStore
+from harness.tools.build import build_orchestrator_tools
 from harness.turn.store import FrameLineage, TurnStore
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.wire import STUDIO_FRAME_ADAPTER
 from harness.wiring import handing_back_planner_failures
-from orchestrator.agent import orchestrator_agent
-from orchestrator.model import orchestrator_model
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 

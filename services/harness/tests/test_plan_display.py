@@ -21,7 +21,8 @@ from typing import Any
 
 import pytest
 from harness import plan_display
-from harness.decision_pick import DecisionPick, decision_pick
+from harness.agents.host.decision_pick import DecisionPick, decision_pick
+from harness.agents.planner.submit.chain import SourceReadings, _card_names
 from harness.graph.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
 from harness.pipeline.translation.mechanical import build_translation
@@ -139,7 +140,6 @@ from harness.plan_display import (
 )
 from harness.scripted_plan import scripted_plan
 from pydantic import BaseModel
-from submission.service import SourceReadings, _card_names
 
 from .share_plan import (
     ALL_DONORS,

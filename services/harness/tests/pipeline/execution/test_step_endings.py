@@ -20,8 +20,8 @@ from typing import Any
 
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal
+from harness.agents.host.events import StepProgress
 from harness.graph.answer import settled_steps
-from harness.graph.events import StepProgress
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import (
     Attempt,

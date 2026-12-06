@@ -66,7 +66,7 @@ from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from harness import mcp_client
-from harness.agents import studio_deadlines
+from harness.agents.host.surface import studio_deadlines
 from harness.mcp_client import (
     McpExecutor,
     McpResolver,
