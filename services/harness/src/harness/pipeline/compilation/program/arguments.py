@@ -30,7 +30,6 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     JoinOperation,
     Operation,
@@ -43,6 +42,7 @@ from harness.plan.terms.operations import (
 )
 from harness.plan.terms.records import (
     EntityIn,
+    GroupBy,
     GrowthChange,
     PeriodIn,
     PeriodThreshold,

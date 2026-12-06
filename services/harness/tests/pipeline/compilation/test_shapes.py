@@ -29,12 +29,10 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     JoinOperation,
     Operation,
     RankOperation,
-    Reduction,
     RetrieveOperation,
     ShareOfOperation,
     Side,
@@ -42,16 +40,19 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
+    GroupBy,
     GrowthChange,
+    Period,
     PeriodThreshold,
     PlaceLevel,
     PlaceType,
     RankAmong,
     RankDirection,
+    Reduction,
     RelativePeriod,
     RollingWindow,
 )
-from harness.plan.terms.workflow import OpenEntityAxis, Period, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32

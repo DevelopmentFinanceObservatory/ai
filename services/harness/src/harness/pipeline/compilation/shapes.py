@@ -62,7 +62,6 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     JoinOperation,
     Operation,
@@ -76,12 +75,14 @@ from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     EntityIn,
+    GroupBy,
     Identifier,
+    Period,
     PeriodThreshold,
     Predicate,
     StatVarReading,
 )
-from harness.plan.terms.workflow import Period, SelectedSource
+from harness.plan.terms.workflow import SelectedSource
 
 # The code system behind each breakdown dimension: the `get_data` breakdown's
 # `code_system`, the open axis a source's family varies along for it, and the

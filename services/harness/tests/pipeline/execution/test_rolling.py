@@ -20,6 +20,7 @@ from analysis_mcp.errors.refusal import ToolRefusal
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.rolling import RollingBound
 from harness.pipeline.execution.classify import (
+    MAX_ATTEMPTS_PER_STEP,
     Disposition,
     ExecutorCode,
     classify_refusal,
@@ -33,11 +34,7 @@ from harness.pipeline.execution.outcomes import (
     Refused,
 )
 from harness.pipeline.execution.records import _waves
-from harness.pipeline.execution.run import (
-    _NAMED_YEARS_REMEDY,
-    MAX_ATTEMPTS_PER_STEP,
-    _first_year_kept,
-)
+from harness.pipeline.execution.run import _NAMED_YEARS_REMEDY, _first_year_kept
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import (
     ToolSchema,
@@ -53,12 +50,10 @@ from harness.plan.model.requirements import (
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
-    GroupBy,
-    Reduction,
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod
+from harness.plan.terms.records import GroupBy, Period, PeriodThreshold, Reduction, RelativePeriod
 from harness.plan.terms.workflow import (
     EvidenceBinding,
     SelectedSource,

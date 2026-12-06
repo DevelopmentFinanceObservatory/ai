@@ -31,7 +31,8 @@ from harness.pipeline.surface.capabilities import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_hash
-from harness.plan.terms.operations import OperationKind, Reduction
+from harness.plan.terms.operations import OperationKind
+from harness.plan.terms.records import Reduction
 from harness.plan.terms.workflow import ToolId
 from harness.public_mcp.catalogue import VERBS
 from harness.public_mcp.ops.ops import vouched_executor
