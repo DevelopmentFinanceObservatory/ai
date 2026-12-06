@@ -159,7 +159,7 @@ def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
 def switch_outcome(context: SwitchContext, pick: DecisionPick) -> Outcome:
     """How the server meets `pick` on `context`'s plan (the module docstring)."""
     if context.program is None:
-        return _legacy_outcome(context, pick)
+        return _outcome_without_program(context, pick)
     site = context.sites.get(pick.slot)
     program = edited(context.program, site, pick.chosen) if site is not None else None
     if site is None or program is None:
@@ -349,7 +349,7 @@ def _switched_view(state: Mapping[str, Any], pick: DecisionPick) -> dict[str, An
     return view
 
 
-def _legacy_outcome(context: SwitchContext, pick: DecisionPick) -> Outcome:
+def _outcome_without_program(context: SwitchContext, pick: DecisionPick) -> Outcome:
     """`switch_outcome` on a plan with no stored program: a pick `picked_revision`
     restates is applied; a part's prices it cannot restate go to a redraft where the
     plan projects to a program (`program_of`), which keeps the user's picks; any other
