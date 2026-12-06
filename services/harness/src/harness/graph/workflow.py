@@ -14,7 +14,7 @@ from pydantic_ai.models import Model
 
 from harness.agents.host.events import GraphEvent
 from harness.agents.orchestrator.agent import Orchestrator
-from harness.graph.interfaces import Executor, PlannerModel
+from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import planning
 from harness.graph.nodes.approve import approve_node
 from harness.graph.nodes.execute import execute_node
@@ -34,6 +34,7 @@ from harness.pipeline.stated_scope import (
     take_finished_stated_scope_read,
 )
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.turn.executor import Executor
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, Pause
 

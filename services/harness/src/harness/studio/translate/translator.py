@@ -113,7 +113,6 @@ from harness.cards.units.offer import (
     whole_unit_options,
     whole_units,
 )
-from harness.graph.interfaces import Executor
 from harness.graph.nodes.orchestrate import HAND_OFF_EDGES
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
 from harness.graph.seeds import SEED_STEP_TOOL, SEEDS_STEP_ID
@@ -158,6 +157,7 @@ from harness.turn.conversation.state import (
     land_component as state_land_component,
 )
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.executor import Executor
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,

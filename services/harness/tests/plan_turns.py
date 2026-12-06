@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from harness.agents.orchestrator.agent import Orchestrator
-from harness.graph.interfaces import Executor, PlannerModel
+from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import planning
 from harness.graph.nodes.approve import approve_node
 from harness.graph.nodes.execute import execute_node
@@ -32,6 +32,7 @@ from harness.pipeline.execution.statistics import default_label_refs
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import ScriptedPlannerModel, scripted_publish_result
 from harness.scripted_plan import scripted_fetch_series_stats
+from harness.turn.executor import Executor
 from harness.turn.node import Node
 
 from .data_mcp_definitions import DataMcpDefinitions

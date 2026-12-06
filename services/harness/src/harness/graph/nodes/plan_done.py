@@ -24,9 +24,6 @@ from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import DECLINE_REASONS, failure_cause, failure_sentence
 from harness.cards.records.plan import AlignedBasis, PlanAsk, PlanRecord, aligned_basis
 from harness.graph.delivery import Delivery, deliver, frame_read
-from harness.graph.interfaces import (
-    Executor,
-)
 from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode
 from harness.pipeline.execution.ledger import RunLedger
@@ -42,6 +39,7 @@ from harness.plan.state.plan_slots import (
     load_asks_across_years,
     windowed_pins,
 )
+from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     ORCHESTRATOR_ALIGNED_SERVED_KEY,
