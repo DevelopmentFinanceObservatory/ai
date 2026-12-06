@@ -75,11 +75,11 @@ flow dataset; the frame `get_data` registers names it by declared property
 `get_data`'s result reports the frame's `role_keys` and each coverage
 dimension's axis, and before each step downstream of a retrieval runs, the
 executor rewrites every column the step's arguments name and the role keys it
-must declare (`compiler.frame_columns`). A filter must declare every role
+must declare (`harness.pipeline.surface.frame_columns`). A filter must declare every role
 column of its input; every other verb the columns its arguments name. A role
 the frame carries no column for is `column_unbound`, before the call.
 
-**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`planner.shapes`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`compiler.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`submission.service._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`submission.service._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`compiler.frame_columns.bound_stat_var_count`):
+**A step's StatVar count is bounded by the frame it reads.** A family retrieval read separately holds one StatVar per member the source has data for, which only the minted frame states. Which inputs a verb reads is decided in two places. The compiler (`harness.plan.shapes.roles`) refuses a several-StatVar input only where dfo-apis' analysis runner can never accept it: a frame a step such as a filter computed, whose stored recipe the runner reads unsummed, or a family apis may not sum over every axis it varies along. A retrieval no step has read, of a family apis may sum, goes to the runner whole, and the runner sums it into one StatVar before the verb runs, or refuses `stat_var_unresolved` with the fix. A rolling step over an open period is refused where a step under it reads such a retrieval of a flow source, its party totals cut, and the source counts more than one StatVar or Search did not settle its membership: the sum of a cut frame is a dataset version of its own that the step's newest year was not resolved over, so the plan reads that family summed at retrieval (`stat_vars='sum'`) or drops the step's `rolling` for fixed years (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`). Read summed, every step gives the same figures except a filter and the retrieval itself, which show the total in place of each StatVar. dfo-apis names no base version for a sum over a cut rendering. A user's pick of `separate` on the plan card holds in the replan (`submission.service._picked_decision`), so the family cannot be read summed. The replan can drop the step's `rolling` only where the step's requirement cites the picked decision (`submission.service._outside_pick`); otherwise the entry ends `plan_not_ready`. After the call, `get_data` and every analysis verb declare their frame's `stat_var_count`, and a non-empty result must declare at least one StatVar and at most its verb's bound (`harness.pipeline.surface.frame_columns.bound_stat_var_count`):
 
 | Verb                                                               | Compiler refuses a several-StatVar input       | Runner over a retrieval it may sum | Most StatVars declared |
 | ------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------- | ---------------------- |
@@ -95,8 +95,8 @@ A count outside the bound is `shape_mismatch`. A `get_data` asked to sum its fam
 **A rolling step's years are written from the data the run retrieved.** A
 `growth`, `rank` or `filter` step that states a period against the newest data
 carries the tool's `rolling` argument beside the years the plan read from
-Search (`compiler.rolling.is_rolling`). The rolling steps that some step reads
-together form a group (`compiler.rolling.anchor_groups`), and a group stands on
+Search (`harness.pipeline.compilation.rolling.is_rolling`). The rolling steps that some step reads
+together form a group (`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on
 one newest period, taken over the retrievals its steps rest on. A retrieval no
 step of the group reads has no part in it. Every step of a group runs after
 every retrieval of the group. Once those are in, the run calls analysis-mcp's
@@ -146,7 +146,7 @@ be present, the period covered, each series one observation per year, rows
 returned, and its statistics present -- missing per-series statistics, `None`
 or a table with no rows alike, always refuse, since a check that cannot run is
 not a passed one. Per-series figures live in the manifest's own statistics
-artifact: `FetchSeriesStats` (`executor.run.default_fetch_series_stats` by
+artifact: `FetchSeriesStats` (`harness.pipeline.execution.run.default_fetch_series_stats` by
 default) resolves the manifest's `series_count` and statistics-artifact
 reference into the Arrow table `evidence_from_manifest` reads column by
 column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table`; at
@@ -157,7 +157,7 @@ upstream call, such as the scripted studio eval
 series short of its period, or missing years, keeps its entities and its
 largest absolute value on the finding; the entities the approved source names none
 for, such as the donors of an open population, are named through
-`LabelRefs` (`executor.run.default_label_refs`, the graph's node batch
+`LabelRefs` (`harness.pipeline.execution.run.default_label_refs`, the graph's node batch
 route), at most `LABELLED_REFS` refs a check, the largest series' first. A
 lookup that fails or outruns `LABEL_ALLOWANCE_S` leaves them unnamed. A
 statistics fetch that times out or fails in transit (`StatisticsUnreachableError`)
@@ -176,7 +176,7 @@ states it where it misses the period the model wrote
 to left-out entities alone, a side narrowed to one or a filter keeping only
 them, stops the run as `requirement_unmet` before the first derived step, naming
 that step (`_check_left_out_narrowings`, reading the narrowings off the
-compiled arguments through `compiler.frame_columns.entity_narrowings`).
+compiled arguments through `harness.pipeline.surface.frame_columns.entity_narrowings`).
 
 **No in-place refresh: what a tool says can be retried is retried, and what
 needs rediscovering goes back to the planner.** A transport failure and a

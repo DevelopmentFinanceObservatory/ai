@@ -12,16 +12,16 @@ from typing import Any
 
 import pytest
 import translator.tool as translator_tool
-from compiler.parent_surface import ParentSurface
-from compiler.surface import FixtureSurface, ToolCallResult, ToolSurface
 from data_mcp.upstream import resolution
 from harness.agents import build_studio_surface, studio_deadlines
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
+from harness.pipeline.translation.discovery import discover_source as discovery
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from harness.wiring import build_planner
 from planner.settings import AgentSettings
 from testkit.env import clean_env
-from translator import discovery
 
 from .planner_host import PlannerHarness
 from .scripted_genai import Request, ScriptedGenai, call_part, reply, text_part

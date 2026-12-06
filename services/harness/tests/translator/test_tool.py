@@ -27,27 +27,41 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+import harness.pipeline.translation.discovery.discover_source
 import pytest
-import translator.discovery
 import translator.tool
-from compiler.compile import CompileIssue, CompileIssueCode, CompileResult
-from compiler.evidence import BoundEntity, resolve_group
-from compiler.sources import DiscoveryStatus, outcome_from_envelope, source_from_spec_block
-from compiler.surface import (
+from data_mcp.definitions.identity import canonicalize, spec_id_for
+from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.upstream import resolution
+from harness.pipeline.compilation.compile import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.evidence.check import BoundEntity, resolve_group
+from harness.pipeline.results import Outcome, referred
+from harness.pipeline.surface.tool_surface import (
     FixtureSurface,
     ProgressCallback,
     ToolCallResult,
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from data_mcp.definitions.identity import canonicalize, spec_id_for
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from data_mcp.upstream import resolution
-from harness.planner_run import not_ready
-from harness.sentences import refusal_sentence
-from harness.tool_contracts import resolver_digest
-from planner.operations import Translation
-from planner.plan import (
+from harness.pipeline.translation.discovery.discover_source import (
+    DiscoveryRecord,
+    NamedGroup,
+    build_discover_source,
+    load_log,
+    name_pinned_groups,
+    requirement_revision,
+    save_log,
+)
+from harness.pipeline.translation.mechanical import TranslatorCore
+from harness.pipeline.translation.referral import (
+    ENTITY_CHOICE_REPAIR,
+    Referral,
+    ReferralKind,
+    load_referral,
+    save_referral,
+)
+from harness.plan.model.plan import (
     PLAN_STATE_KEY,
     AggregateRequirement,
     AlignedInput,
@@ -85,7 +99,14 @@ from planner.plan import (
     save_windowed_pins,
     split_of,
 )
-from planner.records import (
+from harness.plan.search.envelope import (
+    DiscoveryStatus,
+    outcome_from_envelope,
+    source_from_spec_block,
+)
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.terms.operations import Translation
+from harness.plan.terms.records import (
     AmbiguousEntityReading,
     AmbiguousSourceReading,
     EntityCandidate,
@@ -97,28 +118,11 @@ from planner.records import (
     RollingWindow,
     SourceNameCandidate,
 )
-from planner.shapes import pooling_remedy
+from harness.plan.terms.workflow import SelectedSource
+from harness.planner_run import not_ready
+from harness.sentences import refusal_sentence
 from planner.source_reads import compile_on_basis
-from planner.tool_results import Outcome, referred
-from planner.workflow import SelectedSource
 from submission.service import Realignment, save_aligned_pin
-from translator.discovery import (
-    DiscoveryRecord,
-    NamedGroup,
-    build_discover_source,
-    load_log,
-    name_pinned_groups,
-    requirement_revision,
-    save_log,
-)
-from translator.mechanical import TranslatorCore
-from translator.referral import (
-    ENTITY_CHOICE_REPAIR,
-    Referral,
-    ReferralKind,
-    load_referral,
-    save_referral,
-)
 from translator.tool import (
     ANCHOR_READS_STATE_KEY,
     IssueResolution,
@@ -133,9 +137,9 @@ from translator.tool import (
 )
 
 from ..described_nodes import stat_var_node
+from ..pipeline.translation.conftest import FakeCall, _spec
 from ..split_plan import SPEC_DEBT_HISTORY, split_draft
 from ..unreachable_surface import unreachable_surface
-from .conftest import FakeCall, _spec
 
 DraftFactory = Callable[..., Plan]
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -1235,7 +1239,9 @@ async def test_translate_names_the_group_a_pin_holds_across_to_and_keeps_the_pin
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=block, settled=True)})
     surface = _CountingSurface(schemas=real_schemas)
 
-    with caplog.at_level(logging.INFO, logger="translator.discovery"):
+    with caplog.at_level(
+        logging.INFO, logger="harness.pipeline.translation.discovery.discover_source"
+    ):
         answer = await build_translate(surface=surface)(FakeCall(context.state))
 
     stored = _stored(context)
@@ -2329,7 +2335,9 @@ async def test_a_whole_is_settled_only_on_a_pin_compiled_from_its_parts_dataset(
             read.append(requirement.id)
             return {"outcome": Outcome.TRANSIENT.value, "code": "surface_unavailable"}
 
-        monkeypatch.setattr(translator.discovery, "_pin_source", unavailable)
+        monkeypatch.setattr(
+            harness.pipeline.translation.discovery.discover_source, "_pin_source", unavailable
+        )
     origin = _SPEC_ELSEWHERE if elsewhere else SPEC_G7_AFRICA
     save_alignments(
         context.state,
@@ -2549,14 +2557,16 @@ async def test_a_group_a_pin_holds_is_named_on_a_dataset_and_its_whole_history_c
     )
     context = context_holding(recorded)
     save_pin_sources(context.state, {SPEC_AFRICA: PinSource(block=_AFRICA_BLOCK, settled=True)})
-    pin_source = translator.discovery._pin_source
+    pin_source = harness.pipeline.translation.discovery.discover_source._pin_source
     revisions: list[str] = []
 
     async def reading(*args: Any, revision: str, **kwargs: Any) -> Any:
         revisions.append(revision)
         return await pin_source(*args, revision=revision, **kwargs)
 
-    monkeypatch.setattr(translator.discovery, "_pin_source", reading)
+    monkeypatch.setattr(
+        harness.pipeline.translation.discovery.discover_source, "_pin_source", reading
+    )
 
     named = await name_pinned_groups(context.state, surface=FixtureSurface(schemas=real_schemas))
 

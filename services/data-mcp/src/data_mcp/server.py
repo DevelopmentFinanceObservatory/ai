@@ -137,8 +137,8 @@ def _add_declared(fn: Callable[..., object], *, title: str) -> None:
 
 
 # Each tool's declared implementation version, read by
-# `compiler.surface._declared_version` and pinned per row in
-# `compiler.capabilities`, which lists `get_skill` among the tools no
+# `harness.pipeline.surface.tool_surface._declared_version` and pinned per row in
+# `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
 # schema on every call is a risk left untaken here. `resolve_definition` is the

@@ -58,7 +58,7 @@ from harness.chart_intent import (
 )
 from harness.frame_rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
-from harness.tool_contracts import HarnessCode
+from harness.pipeline.contracts import HarnessCode
 
 from .chart_limits import LIMITS
 from .chart_parity import surfaces

@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 from google.genai import types
-from harness.conversation import ModelCall, current_model_usage
 from harness.generative import _EDIT_INSTRUCTION, EDIT_AGENT_NAME, GeminiEdit
+from harness.pipeline.surface.context import ModelCall, current_model_usage
 from harness.settings import Settings
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 

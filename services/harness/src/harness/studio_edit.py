@@ -47,15 +47,8 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import internal_error_message
 from common.reading.lists import joined
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError, transient
 from mcp import MCPError
 from pydantic import BaseModel
-from translator.discovery import (
-    DefinitionNotResolvedError,
-    PartNotResolvedError,
-    resolve_definition,
-    resolved_spec,
-)
 
 from harness import model_facing_limits
 from harness.card_unit import (
@@ -118,7 +111,6 @@ from harness.chart_intent import (
     stored_stated_change,
     window_of,
 )
-from harness.conversation import current_conversation_id, current_conversation_key
 from harness.db.best_effort import bounded_read
 from harness.frame_rows import (
     FrameUnread,
@@ -140,6 +132,25 @@ from harness.graph.state import (
     store_search,
 )
 from harness.orchestrator_tools import _served_pairs
+from harness.pipeline.contracts import (
+    REFUSAL_ORIGIN_HARNESS,
+    HarnessCode,
+    harness_refusal,
+    resolver_digest,
+)
+from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
+from harness.pipeline.surface.tool_surface import (
+    ToolSurface,
+    ToolSurfaceUnavailableError,
+    transient,
+)
+from harness.pipeline.translation.discovery.discover_source import (
+    DefinitionNotResolvedError,
+    PartNotResolvedError,
+    resolve_definition,
+    resolved_spec,
+)
+from harness.plan.search.scope_choices import mark_planner_axes
 from harness.price_decisions import (
     decided,
     decision_keys,
@@ -153,7 +164,6 @@ from harness.provenance import (
     ProvenanceStore,
     retrieval_frame_ref,
 )
-from harness.scope_choices import mark_planner_axes
 from harness.sentences import advises_asking_again, failure_cause
 from harness.studio_state import (
     PLAN_LINK_KEY,
@@ -175,12 +185,6 @@ from harness.studio_translate import (
     _stream_fatal,
     closed_on_reply,
     failure_detail,
-)
-from harness.tool_contracts import (
-    REFUSAL_ORIGIN_HARNESS,
-    HarnessCode,
-    harness_refusal,
-    resolver_digest,
 )
 from harness.turn_records import (
     TURN_CARD_RUNS,

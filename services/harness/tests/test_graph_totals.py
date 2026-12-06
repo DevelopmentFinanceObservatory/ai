@@ -27,13 +27,7 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from common.reading.period_note import period_note
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolSchema, ToolSurface
 from data_mcp.server import mcp as data_mcp
-from executor.outcomes import Accepted, AnchorResult, EvidenceRecord, StepRecord, SummedRead
-from harness.conversation import current_conversation_id
 from harness.graph.answer import (
     _carried_parts,
     _carried_retrievals,
@@ -44,24 +38,18 @@ from harness.graph.answer import (
     answer_notes,
     link_evidence_to_terminal_frames,
 )
-from harness.provenance import ProvenanceStore
-from harness.public_mcp.ops import vouched_executor
-from harness.studio_translate import _RecordingSurface
-from planner.operations import (
-    AggregateOperation,
-    CompareOperation,
-    FilterOperation,
-    JoinOperation,
-    Operation,
-    QuotientOfOperation,
-    RankOperation,
-    RetrieveOperation,
-    ShareOfOperation,
-    Side,
-    SumOfOperation,
-    Translation,
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.outcomes import (
+    Accepted,
+    AnchorResult,
+    EvidenceRecord,
+    StepRecord,
+    SummedRead,
 )
-from planner.plan import (
+from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurface
+from harness.plan.model.plan import (
     AggregateRequirement,
     AnswerMode,
     ComparisonRequirement,
@@ -85,7 +73,22 @@ from planner.plan import (
     SumOfRequirement,
     settle_decisions,
 )
-from planner.records import (
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.operations import (
+    AggregateOperation,
+    CompareOperation,
+    FilterOperation,
+    JoinOperation,
+    Operation,
+    QuotientOfOperation,
+    RankOperation,
+    RetrieveOperation,
+    ShareOfOperation,
+    Side,
+    SumOfOperation,
+    Translation,
+)
+from harness.plan.terms.records import (
     DenominatorScope,
     EvidenceIssue,
     EvidenceIssueCode,
@@ -97,7 +100,7 @@ from planner.records import (
     Severity,
     StatVarReading,
 )
-from planner.workflow import (
+from harness.plan.terms.workflow import (
     EvidenceBinding,
     OpenAxis,
     ResolvedEntity,
@@ -107,6 +110,9 @@ from planner.workflow import (
     Workflow,
     WorkflowStep,
 )
+from harness.provenance import ProvenanceStore
+from harness.public_mcp.ops import vouched_executor
+from harness.studio_translate import _RecordingSurface
 
 from .split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 

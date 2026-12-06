@@ -57,61 +57,57 @@ from typing import Annotated, Any, Literal, NamedTuple, Protocol, cast, get_args
 import rfc8785
 from common.apis.held_back import HeldBack
 from common.reading.lists import joined
-from compiler.evidence import named_members, named_refs, open_axes_for
-from compiler.sources import (
-    PROVIDER_ACCOUNT,
-    WHOLE_COLUMNS,
-    block_concept_label,
-    block_group,
-    countries_apart,
-    is_country,
-    measure_named_by_query,
-    open_entity_axes_of,
-    open_side_column,
-    readable_groups,
-    readable_source,
-    slot_codes,
-    stat_var_reading_of,
-)
 from data_mcp.search.scope import ChoiceOrigin, ScopeAxis
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.graph.state import conversation_readings, units_reread, units_served
-from harness.plan_display import plan_words
-from harness.scope_choices import (
-    ANY_REPORTERS,
-    BILATERAL_REPORTERS,
-    MULTILATERAL_REPORTERS,
-    PROVIDER_AXIS,
-    PROVIDER_OPTION_LABELS,
-    PROVIDER_STREAMS,
-    DerivedWhole,
-    Option,
-    PartScope,
-    ProviderMoney,
-    ProviderScope,
-    ProviderStream,
-    ScopeChoice,
-    block_dataset,
-    holds_streams,
-    option_axis,
-    part_scope,
-    planner_axes,
-    scope_money,
+from harness.pipeline.evidence.check import named_members, named_refs, open_axes_for
+from harness.pipeline.prices import (
+    USER_PRICES_SLOT_PREFIXES,
+    AbsorbedRows,
+    AnsweredPart,
+    Parts,
+    PricesAnswers,
+    PricesChoice,
+    _wanted,
+    absorbed,
+    absorbed_rows,
+    base_year_refusal,
+    part_readings,
+    plan_held_choices,
+    prices_decisions,
+    row_members_left,
+    whole_unit_slots,
 )
-from harness.sentences import PlanWords
-from harness.shared_tool_texts import ASK_USER_NAME
-from harness.turn_events import PLANNER_ASK
-from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
-from planner.licence import Licence, endpoint_licensed, pin_block_held_back, unlicensed_year
-from planner.parties import (
-    PARTY_ROLES,
-    FlowSide,
-    across_party,
-    flow_side,
-    party_among,
-    party_role,
+from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
+from harness.pipeline.stated_scope import (
+    StatedScopeRecord,
+    stated_scope_record,
+    stated_uncompiled,
+    turn_licence,
 )
-from planner.plan import (
+from harness.pipeline.translation.discovery.discover_source import (
+    load_log,
+    narrowed_pin,
+    requirement_open_roles,
+    requirement_parties,
+    requirement_revision,
+    search_part,
+)
+from harness.pipeline.translation.referral import (
+    USER_DECIDES,
+    Referral,
+    ReferralKind,
+    load_referral,
+)
+from harness.pipeline.translation.stated_drop import (
+    STATED_DROP_STATUS,
+    StatedDropAnswer,
+    accepted_drops,
+    note_stated_drop,
+    offers_current_prices,
+    stated_drop_answer,
+)
+from harness.plan.model.plan import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
     ALIGNED_PINS_STATE_KEY,
     MAX_DECISION_OPTIONS,
@@ -243,7 +239,58 @@ from planner.plan import (
     windowed_pins,
     with_whole_sums,
 )
-from planner.records import (
+from harness.plan.search.envelope import (
+    PROVIDER_ACCOUNT,
+    WHOLE_COLUMNS,
+    block_concept_label,
+    block_group,
+    countries_apart,
+    is_country,
+    measure_named_by_query,
+    open_entity_axes_of,
+    open_side_column,
+    readable_groups,
+    readable_source,
+    slot_codes,
+    stat_var_reading_of,
+)
+from harness.plan.search.scope_choices import (
+    ANY_REPORTERS,
+    BILATERAL_REPORTERS,
+    MULTILATERAL_REPORTERS,
+    PROVIDER_AXIS,
+    PROVIDER_OPTION_LABELS,
+    PROVIDER_STREAMS,
+    DerivedWhole,
+    Option,
+    PartScope,
+    ProviderMoney,
+    ProviderScope,
+    ProviderStream,
+    ScopeChoice,
+    block_dataset,
+    holds_streams,
+    option_axis,
+    part_scope,
+    planner_axes,
+    scope_money,
+)
+from harness.plan.shapes.roles import PLACE_PHRASE, pooling_remedy
+from harness.plan.terms.licence import (
+    Licence,
+    endpoint_licensed,
+    pin_block_held_back,
+    unlicensed_year,
+)
+from harness.plan.terms.parties import (
+    PARTY_ROLES,
+    FlowSide,
+    across_party,
+    flow_side,
+    party_among,
+    party_role,
+)
+from harness.plan.terms.records import (
     MAX_IDENTIFIER_CHARS,
     AmbiguousEntityReading,
     Breakdown,
@@ -261,53 +308,15 @@ from planner.records import (
     StrictModel,
     Year,
 )
-from planner.shapes import PLACE_PHRASE, pooling_remedy
-from planner.stated_scope import (
-    StatedScopeRecord,
-    stated_scope_record,
-    stated_uncompiled,
-    turn_licence,
-)
-from planner.tool_results import Action, Outcome, ProblemCode, ok, problem
-from planner.workflow import OpenEntityAxis, SelectedSource
+from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
+from harness.plan.texts import ASK_USER_NAME
+from harness.plan_display import plan_words
+from harness.sentences import PlanWords
+from harness.turn_events import PLANNER_ASK
+from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
-from translator.discovery import (
-    load_log,
-    narrowed_pin,
-    requirement_open_roles,
-    requirement_parties,
-    requirement_revision,
-    search_part,
-)
-from translator.referral import USER_DECIDES, Referral, ReferralKind, load_referral
-from translator.stated_drop import (
-    STATED_DROP_STATUS,
-    StatedDropAnswer,
-    accepted_drops,
-    note_stated_drop,
-    offers_current_prices,
-    stated_drop_answer,
-)
 from translator.tool import authored_answer
-
-from submission.prices_choice import (
-    USER_PRICES_SLOT_PREFIXES,
-    AbsorbedRows,
-    AnsweredPart,
-    Parts,
-    PricesAnswers,
-    PricesChoice,
-    _wanted,
-    absorbed,
-    absorbed_rows,
-    base_year_refusal,
-    part_readings,
-    plan_held_choices,
-    prices_decisions,
-    row_members_left,
-    whole_unit_slots,
-)
 
 # What a combination ask asks about: the `sum_of` requirement's id and the
 # datasets its sides read (`_sum_datasets`).
@@ -6203,7 +6212,7 @@ class _Derivation(NamedTuple):
 
 
 # The fields through which a derived requirement names a requirement it reads
-# (`planner.plan.inputs_of`).
+# (`harness.plan.model.plan.inputs_of`).
 _READ_FIELDS = frozenset({"input_id", "left_id", "right_id"})
 
 

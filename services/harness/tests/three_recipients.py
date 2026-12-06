@@ -16,8 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from compiler.sources import outcome_from_envelope
-from planner.plan import (
+from harness.plan.model.plan import (
     AnswerMode,
     AskAnswer,
     AskBreakdown,
@@ -33,8 +32,9 @@ from planner.plan import (
     RankRequirement,
     Reduction,
 )
-from planner.records import EntityIn, ValueThreshold
-from planner.workflow import SelectedSource
+from harness.plan.search.envelope import outcome_from_envelope
+from harness.plan.terms.records import EntityIn, ValueThreshold
+from harness.plan.terms.workflow import SelectedSource
 
 _PART = Path(__file__).parent / "fixtures" / "search_part_three_recipients.json"
 

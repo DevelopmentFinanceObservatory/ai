@@ -10,10 +10,10 @@ discover on and compile against, and neither imports `harness`.
 from __future__ import annotations
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.parent_surface import CallDeadlines, ParentSurface
 from data_mcp.server import mcp as data_mcp
 
-from harness.conversation import current_caller_turn
+from harness.pipeline.surface.context import current_caller_turn
+from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
 from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 

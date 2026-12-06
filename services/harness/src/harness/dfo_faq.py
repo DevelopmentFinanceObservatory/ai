@@ -18,14 +18,15 @@ import logging
 from dataclasses import dataclass
 
 from common.mcp.refusal import refusal_code
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,
     counts_sentence,
     read_catalogue_counts,
 )
 from data_mcp.upstream.errors import UpstreamError
-from planner.skills import DFO_FAQ_SKILL_ID, GET_SKILL
+
+from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID, GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 
 logger = logging.getLogger(__name__)
 

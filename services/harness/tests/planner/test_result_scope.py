@@ -15,8 +15,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from harness.plan_display import answer_scopes, step_rows
-from planner.plan import (
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.plan.model.plan import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
     AggregateRequirement,
@@ -38,7 +38,8 @@ from planner.plan import (
     load_plan,
     unstated_result_scopes,
 )
-from planner.records import (
+from harness.plan.shapes.roles import one_figure_remedy, pooling_remedy
+from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
     GroupBy,
@@ -47,8 +48,7 @@ from planner.records import (
     RankDirection,
     Reduction,
 )
-from planner.shapes import one_figure_remedy, pooling_remedy
-from planner.tool_results import Outcome, ProblemCode
+from harness.plan_display import answer_scopes, step_rows
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

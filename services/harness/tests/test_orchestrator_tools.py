@@ -38,9 +38,6 @@ from common.materialisation.trace import MaterialisationTrace
 from common.mcp.refusal import RetryMode
 from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
-from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
-from compiler.sources import source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
@@ -67,7 +64,6 @@ from harness import (
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads, latest_window
-from harness.conversation import current_conversation_id, current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.graph import orchestrate
@@ -106,11 +102,46 @@ from harness.orchestrator_tools import (
     Chart,
     build_orchestrator_tools,
 )
+from harness.pipeline.contracts import (
+    CATALOGUE_POINTER,
+    HarnessCode,
+    ResolverError,
+    graph_envelope,
+    harness_refusal,
+    reading_facts,
+    resolver_digest,
+)
+from harness.pipeline.evidence.check import EvidenceIssueCode, check_evidence, evidence_from_source
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import (
+    LICENCE_STATE_KEY,
+    STATED_SCOPE_STATE_KEY,
+    LicenceRecord,
+    StatedScopeRecord,
+    TextReading,
+    read_stated_scope,
+)
+from harness.pipeline.surface.context import current_conversation_id, current_user_message
+from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError
+from harness.plan.model.plan import (
+    MAX_ASK_CHARS,
+    MAX_PLAN_ASKS,
+    SCOPE_UNREAD_BLOCK_KEY,
+    AskBreakdown,
+    DatasetRequirement,
+    current_earlier_blocks,
+    current_recorded_identity,
+)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.scope_choices import served_facts
+from harness.plan.terms.licence import Licence
+from harness.plan.terms.parties import PartyRole
+from harness.plan.terms.records import Period
 from harness.price_decisions import decided, part_identity
 from harness.price_gate import serve_part
 from harness.reply_figures import card_result, drawn_series
 from harness.rolling_cards import CardWithheld, RollingCards
-from harness.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio_edit import _record_revision
 from harness.studio_state import (
@@ -123,15 +154,6 @@ from harness.studio_state import (
 )
 from harness.studio_store import keep_turn_records
 from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
-from harness.tool_contracts import (
-    CATALOGUE_POINTER,
-    HarnessCode,
-    ResolverError,
-    graph_envelope,
-    harness_refusal,
-    reading_facts,
-    resolver_digest,
-)
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import (
     SearchReading,
@@ -155,31 +177,9 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from orchestrator.agent import INSTRUCTION
 from orchestrator.call import OrchestratorCall
 from orchestrator.declarations import tool_declaration
-from planner.licence import Licence
-from planner.parties import PartyRole
-from planner.plan import (
-    MAX_ASK_CHARS,
-    MAX_PLAN_ASKS,
-    SCOPE_UNREAD_BLOCK_KEY,
-    AskBreakdown,
-    DatasetRequirement,
-    current_earlier_blocks,
-    current_recorded_identity,
-)
-from planner.records import Period
-from planner.stated_scope import (
-    LICENCE_STATE_KEY,
-    STATED_SCOPE_STATE_KEY,
-    LicenceRecord,
-    StatedScopeRecord,
-    TextReading,
-    read_stated_scope,
-)
-from planner.tool_results import ProblemCode
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import Refusal
 from submission import service as submission_service
-from translator.discovery import NoTimeLeftError
 
 from . import drawn_cards, row_binding
 from . import test_rolling_cards as rolling_scene
@@ -248,7 +248,7 @@ VIEW = {"dimensions": [{"name": "observationAbout", "values": ["country/NGA"], "
 # The one series every chart of `FakeExecutor` draws.
 NIGERIA = {"country/NGA": {"2000": 47.2, "2010": 50.9, "2024": 54.5}}
 
-# A spec block `compiler.sources.source_from_spec_block` reads as a family
+# A spec block `harness.plan.search.envelope.source_from_spec_block` reads as a family
 # of two StatVars that sums over one open, summable axis.
 FAMILY_BLOCK = {
     "spec_id": SPEC_AID,

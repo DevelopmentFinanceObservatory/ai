@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from executor.ledger import (
+from harness.pipeline.execution.ledger import (
     Delivered,
     LedgerUnavailableError,
     RunLedger,

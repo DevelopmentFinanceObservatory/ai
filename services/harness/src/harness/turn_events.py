@@ -15,5 +15,5 @@ from __future__ import annotations
 # this tool's. The served planner never shows its model an `action`:
 # `planner.minimal.refusals` restates each refusal in its own words. Refusal
 # messages, which reach the model on `invalid_plan`, name the tool the model
-# holds, `ask_user` (`harness.shared_tool_texts.ASK_USER_NAME`).
+# holds, `ask_user` (`harness.plan.texts.ASK_USER_NAME`).
 PLANNER_ASK = "ask_user_question"

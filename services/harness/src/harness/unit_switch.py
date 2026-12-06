@@ -26,14 +26,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from compiler.sources import readable_wire_groups
-from compiler.surface import ToolSurface
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity
-from planner.workflow import ResolvedGroup
-from translator.discovery import DefinitionNotResolvedError, resolve_definition
 
 from harness.card_unit import years_held
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.translation.discovery.discover_source import (
+    DefinitionNotResolvedError,
+    resolve_definition,
+)
+from harness.plan.search.envelope import readable_wire_groups
+from harness.plan.terms.workflow import ResolvedGroup
 from harness.turn_records import SearchReading
 
 logger = logging.getLogger(__name__)

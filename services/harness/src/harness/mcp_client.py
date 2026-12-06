@@ -94,16 +94,6 @@ from common.reading.period_note import period_note
 from common.reading.periods import period_year
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
-from compiler.parent_surface import CallDeadlines, ChildCaller, ChildCallError, call_child
-from compiler.surface import (
-    ProgressCallback,
-    ProgressReport,
-    deliver_progress,
-    note_spec_use,
-    record_tool_failure,
-    record_tool_result,
-    stated_spec_id,
-)
 from data_mcp.get_data.admission import (
     BACKGROUND_ADMISSION,
     MINT_ADMISSION_META_KEY,
@@ -117,8 +107,6 @@ from data_mcp.search.result import (
 )
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
-from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
-from executor.completion import FramePublished, PublishFault
 from fastmcp import FastMCP
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
@@ -130,13 +118,36 @@ from presentation_mcp.assembler.contract import (
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.agents import studio_deadlines
-from harness.conversation import (
+from harness.db.best_effort import bounded_read
+from harness.derived_frames import derived_recipe, derived_warnings
+from harness.pipeline.contracts import (
+    _PRESENTATION_TOOLS,
+    _SEVERITY_TO_WIRE,
+    REFUSAL_ORIGIN_SERVICE,
+    HarnessCode,
+    ResolverError,
+    _float_or_none,
+    harness_refusal,
+    resolver_digest,
+)
+from harness.pipeline.execution.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
+from harness.pipeline.execution.completion import FramePublished, PublishFault
+from harness.pipeline.surface.context import (
     current_caller_turn,
     current_conversation_id,
     current_conversation_key,
 )
-from harness.db.best_effort import bounded_read
-from harness.derived_frames import derived_recipe, derived_warnings
+from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
+from harness.pipeline.surface.tool_surface import (
+    ProgressCallback,
+    ProgressReport,
+    deliver_progress,
+    note_spec_use,
+    record_tool_failure,
+    record_tool_result,
+    stated_spec_id,
+)
+from harness.plan.search.scope_choices import served_facts
 from harness.provenance import (
     CARD_FRAME_KEY,
     CARD_LINEAGE_KEY,
@@ -162,18 +173,7 @@ from harness.rolling_cards import (
     drawn_period_window,
     resolved_basis,
 )
-from harness.scope_choices import served_facts
 from harness.settings import Settings
-from harness.tool_contracts import (
-    _PRESENTATION_TOOLS,
-    _SEVERITY_TO_WIRE,
-    REFUSAL_ORIGIN_SERVICE,
-    HarnessCode,
-    ResolverError,
-    _float_or_none,
-    harness_refusal,
-    resolver_digest,
-)
 from harness.wire import STREAM_PERIOD_KEY, log_unreadable_card, stored_card_fault
 from harness.wire import RetryMode as WireRetryMode
 

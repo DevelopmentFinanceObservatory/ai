@@ -19,7 +19,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from planner.plan import (
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.plan.model.plan import (
     ASKS_STATE_KEY,
     AnswerMode,
     AskAnswer,
@@ -32,8 +33,7 @@ from planner.plan import (
     load_plan,
     save_pin_sources,
 )
-from planner.records import RankAmong, RankDirection
-from planner.tool_results import Outcome, ProblemCode
+from harness.plan.terms.records import RankAmong, RankDirection
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

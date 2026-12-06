@@ -69,18 +69,18 @@ from typing import Any
 
 import pytest
 import tiktoken
-from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp.skills.client import PAGE_CHARS, continuation_line, page_of, with_closing_line
 from google.genai import types
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
+from harness.plan.model.plan import ASKS_STATE_KEY, CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
-from harness.shared_tool_texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.wire import MAX_INTERRUPT_TEXT_CHARS
 from planner.minimal import brief as brief_module
 from planner.minimal.agent import NO_CALL_NUDGE
 from planner.minimal.brief import render_brief
 from planner.minimal.declaration import PLAN_NAME
-from planner.plan import ASKS_STATE_KEY, CUT_MARKER, MAX_QUESTION_CHARS
 
 from .context_probe import (
     BRIEF_BUCKET,

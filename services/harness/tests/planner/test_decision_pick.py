@@ -23,16 +23,13 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.compile import compile_plan
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
 from data_mcp.server import mcp as data_mcp
 from harness.decision_pick import decision_pick
-from harness.plan_display import decision_option_id, switchable_decision
-from harness.public_mcp.ops import vouched_executor
-from harness.studio_state import _turn_identities
-from harness.turn.store import AgentRecord
-from planner.plan import (
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.translation.mechanical import build_translation
+from harness.plan.model.plan import (
     ASKS_STATE_KEY,
     DECISION_PICK_STATE_KEY,
     AggregateRequirement,
@@ -52,9 +49,12 @@ from planner.plan import (
     save_decision_pick,
     windowed_pins,
 )
-from planner.records import GroupBy, RankAmong, RankDirection, Reduction
-from planner.tool_results import Outcome, ProblemCode
-from translator.mechanical import build_translation
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.terms.records import GroupBy, RankAmong, RankDirection, Reduction
+from harness.plan_display import decision_option_id, switchable_decision
+from harness.public_mcp.ops import vouched_executor
+from harness.studio_state import _turn_identities
+from harness.turn.store import AgentRecord
 
 from ..basis_alignment import HEALTH, TOTAL, provider_block
 from ..decision_drafts import drafts

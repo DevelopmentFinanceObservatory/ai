@@ -46,8 +46,9 @@ import pytest
 from google.genai import types
 from harness import studio as studio_module
 from harness import studio_stream
-from harness.conversation import current_conversation_id
 from harness.fatal_codes import wire_error
+from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.pipeline.surface.context import current_conversation_id
 from harness.studio import _SegmentWork, event_key
 from harness.studio_relay import Channel, StudioStream
 from harness.studio_state import (
@@ -71,7 +72,6 @@ from harness.studio_translate import (
     _RecordingExecutor,
     recorded_fatal,
 )
-from harness.tool_contracts import HarnessCode, harness_refusal
 from harness.turn.loop import Outcome, Segment
 from harness.turn.store import Cursor, TurnStatus
 from harness.wire import (

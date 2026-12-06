@@ -29,16 +29,6 @@ from typing import Any, NamedTuple, cast, override
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.evidence import resolve_group
-from compiler.parent_surface import ParentSurface
-from compiler.sources import source_from_spec_block
-from compiler.surface import (
-    FixtureSurface,
-    ProgressCallback,
-    ProgressReport,
-    ToolCallResult,
-    ToolSchema,
-)
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.writes import unit_identity, windowed_identity
@@ -47,9 +37,6 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from executor.ledger import InMemoryRunLedger
-from executor.outcomes import Accepted
-from executor.run import execute_approved_plan
 from fastmcp import Client
 from google.genai import types
 from harness.decision_pick import DecisionPick
@@ -75,26 +62,26 @@ from harness.graph.state import (
 from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, SwitchFailedError
 from harness.mcp_client import McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
-from harness.plan_display import choice_id, count_choice_id, decision_option_id
-from harness.planner_adapter import store_searched_pin_readings
-from harness.public_mcp.ops import vouched_executor
-from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface
-from harness.scripted_plan import scripted_fetch_series_stats
-from harness.sentences import StopCode
-from harness.settings import Settings
-from harness.studio_state import ConversationState
-from harness.turn import transcript
-from harness.turn.events import NodeDone, TurnFailed
-from harness.turn.loop import Outcome, stop_turn
-from harness.turn.node import Next, NodeCtx
-from harness.turn.store import Cursor, TurnStatus
-from harness.turn_records import SearchReading
-from harness.wire import UnitChoice
-from orchestrator.call import OrchestratorCall
-from planner.call import PLAN_READ_STATE_KEY, PlannerCall
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
+from harness.pipeline.evidence.check import resolve_group
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.execution.outcomes import Accepted
+from harness.pipeline.execution.run import execute_approved_plan
+from harness.pipeline.prices import UNIT_ROWS_STATE_KEY
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ProgressCallback,
+    ProgressReport,
+    ToolCallResult,
+    ToolSchema,
+)
+from harness.pipeline.translation.discovery.discover_source import (
+    RESOLVED_STATE_PREFIX,
+    _PinRecords,
+    _resolve_pin_block,
+)
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import (
     DECISION_PICK_STATE_KEY,
     AnswerMode,
     DatasetRequirement,
@@ -119,13 +106,31 @@ from planner.plan import (
     search_pin_slot,
     windowed_pins,
 )
-from planner.plan import Plan as PlannerPlan
-from planner.records import RankAmong, RankDirection, Reduction, StatVarReading
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
+from harness.plan.terms.records import RankAmong, RankDirection, Reduction, StatVarReading
+from harness.plan.terms.workflow import ReadingSetBy
+from harness.plan_display import choice_id, count_choice_id, decision_option_id
+from harness.planner_adapter import store_searched_pin_readings
+from harness.public_mcp.ops import vouched_executor
+from harness.scripted import ScriptedPlannerModel, ScriptedSurface
+from harness.scripted_plan import scripted_fetch_series_stats
+from harness.sentences import StopCode
+from harness.settings import Settings
+from harness.studio_state import ConversationState
+from harness.turn import transcript
+from harness.turn.events import NodeDone, TurnFailed
+from harness.turn.loop import Outcome, stop_turn
+from harness.turn.node import Next, NodeCtx
+from harness.turn.store import Cursor, TurnStatus
+from harness.turn_records import SearchReading
+from harness.wire import UnitChoice
+from orchestrator.call import OrchestratorCall
+from planner.call import PLAN_READ_STATE_KEY, PlannerCall
 from planner.session import session_steps
-from planner.workflow import ReadingSetBy
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from submission.prices_choice import UNIT_ROWS_STATE_KEY
 from submission.service import (
     AlignedPin,
     SearchedPin,
@@ -134,7 +139,6 @@ from submission.service import (
     scope_choice_decisions,
 )
 from testkit.clock import until
-from translator.discovery import RESOLVED_STATE_PREFIX, _PinRecords, _resolve_pin_block
 from translator.tool import build_translate
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
@@ -240,7 +244,7 @@ _ASKED = {"asked": {"call_id": "a1", "args": {"message": "Which years?"}}}
 
 
 # The row of the prices the user chose for `_planner_plan`'s part, which a stored plan
-# with no program states (`submission.prices_choice.prices_slot`): a pick of
+# with no program states (`harness.pipeline.prices.prices_slot`): a pick of
 # the other prices is one the card offers on such a plan, and it reaches the planner
 # node (`harness.switch_outcome`).
 _PRICES_SLOT = f"user_prices_{SPEC_A}"

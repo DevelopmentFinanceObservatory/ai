@@ -38,10 +38,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_args
 
-import compiler.surface as surface_module
 import harness.graph.approve as approve_module
 import harness.graph.execute as execute_module
 import harness.graph.switch as switch_module
+import harness.pipeline.surface.tool_surface as surface_module
 import harness.studio as studio_module
 import harness.studio_state as studio_state_module
 import harness.studio_store as studio_store_module
@@ -65,16 +65,6 @@ from common.service.caller import (
 from common.service.logging import JSON_FIELDS
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event
-from compiler.parent_surface import CallerTurn, ParentSurface
-from compiler.surface import (
-    FixtureSurface,
-    ProgressCallback,
-    ProgressReport,
-    ToolCallResult,
-    ToolSchema,
-    ToolSurface,
-    note_spec_use,
-)
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
@@ -87,15 +77,8 @@ from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import frame_rows, studio_edit
 from harness.chart_intent import ChangeDropped, ChartRefusal, RefusalRule
-from harness.conversation import (
-    NO_CONVERSATION,
-    current_caller_turn,
-    current_conversation_id,
-    current_turn_id,
-)
 from harness.db import retire_legacy_plans
 from harness.db.plan_rewrite import Mode
-from harness.early_mint import EarlyMints
 from harness.frame_rows import KindsUnread
 from harness.graph.state import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -105,6 +88,41 @@ from harness.graph.state import (
     frame_id_for,
 )
 from harness.mcp_client import McpExecutor
+from harness.pipeline.contracts import HarnessCode, ResolverError, harness_refusal
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import TextReading
+from harness.pipeline.surface.context import (
+    NO_CONVERSATION,
+    current_caller_turn,
+    current_conversation_id,
+    current_turn_id,
+)
+from harness.pipeline.surface.parent import CallerTurn, ParentSurface
+from harness.pipeline.surface.tool_surface import (
+    FixtureSurface,
+    ProgressCallback,
+    ProgressReport,
+    ToolCallResult,
+    ToolSchema,
+    ToolSurface,
+    note_spec_use,
+)
+from harness.pipeline.translation.stated_drop import SERVED_READING
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import (
+    DatasetRequirement,
+    Decision,
+    Entity,
+    GrowthRequirement,
+    Period,
+    ResolvedBy,
+    plan_revision,
+)
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
+from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
+from harness.plan.texts import ASK_USER_NAME
 from harness.plan_display import decision_option_id
 from harness.provenance import (
     CARD_FRAME_KEY,
@@ -118,7 +136,6 @@ from harness.reading_pins import _pin_sources
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.sentences import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.settings import Settings
-from harness.shared_tool_texts import ASK_USER_NAME
 from harness.studio import (
     _acquire_or_conflict,
     _answer_turn_lines,
@@ -153,7 +170,6 @@ from harness.studio_translate import (
     failure_detail,
     keep_turn_records,
 )
-from harness.tool_contracts import HarnessCode, ResolverError, harness_refusal
 from harness.turn.store import CursorStale, TurnStatus, TurnStore
 from harness.turn_records import SearchReading
 from harness.wire import (
@@ -179,28 +195,12 @@ from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from planner.operations import GrowthOperation, RetrieveOperation, Translation
-from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from planner.plan import (
-    DatasetRequirement,
-    Decision,
-    Entity,
-    GrowthRequirement,
-    Period,
-    ResolvedBy,
-    plan_revision,
-)
-from planner.plan import Plan as PlannerPlan
-from planner.stated_scope import TextReading
-from planner.tool_results import ProblemCode
-from planner.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 from submission.service import measure_choices
-from translator.stated_drop import SERVED_READING
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
@@ -1191,7 +1191,7 @@ async def test_the_stream_waits_no_longer_than_the_bound_for_early_mints(
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=0.2)
     app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
     try:
-        with caplog.at_level("INFO", logger="harness.early_mint"):
+        with caplog.at_level("INFO", logger="harness.pipeline.early_mint"):
             async with _client(app) as client:
                 started = time.monotonic()
                 frames = await asyncio.wait_for(
@@ -3263,7 +3263,9 @@ async def test_a_step_its_budget_cuts_off_closes_its_activity_line_as_failed(
     ends on a `failed` frame before the turn moves on to its reply, so Studio
     shows no step waiting after the run is over. A data service that did not
     answer closes the turn with no second plan to approve."""
-    monkeypatch.setattr("executor.run.step_budget_s", lambda *_args, **_kwargs: 0.2)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.run.step_budget_s", lambda *_args, **_kwargs: 0.2
+    )
     app = _app(*_plan(), tool_surface=surface)
     async with _client(app) as client:
         first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))

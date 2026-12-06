@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from executor.ledger import NonFiniteJsonError
+from harness.pipeline.execution.ledger import NonFiniteJsonError
 
 
 def to_json_param(value: Any) -> str:

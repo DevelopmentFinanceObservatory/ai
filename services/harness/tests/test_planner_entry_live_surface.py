@@ -16,8 +16,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from compiler.surface import ToolCallResult
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from harness.pipeline.surface.tool_surface import ToolCallResult
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 

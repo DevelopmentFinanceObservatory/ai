@@ -125,25 +125,25 @@ import pydantic
 import rfc8785
 from common.canonical import canonical_digest
 from dfo_analysis_engine.hashed_fields import revision_content
-from executor.ledger import RunRecord, stored_run, submission_digest
-from executor.run import Submission
-from planner.legacy_request_runs import legacy_graph_digest
-from planner.legacy_steps import (
+from pydantic import JsonValue
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from harness.db.engine import build_database
+from harness.db.jsonb import to_json_param
+from harness.db.legacy_request_runs import legacy_graph_digest
+from harness.db.legacy_steps import (
     UnreadablePlanError,
     legacy_digest,
     legacy_key,
     legacy_revision,
     legacy_revision_content,
 )
-from planner.plan import Plan, plan_revision
-from planner.workflow import Workflow
-from pydantic import JsonValue
-from sqlalchemy.ext.asyncio import AsyncEngine
-
-from harness.conversation import ledger_conversation_id
-from harness.db.engine import build_database
-from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
+from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
+from harness.pipeline.execution.run import Submission
+from harness.pipeline.surface.context import ledger_conversation_id
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 from harness.settings import Settings
 from harness.studio_store import DATABASE_NOW
@@ -173,7 +173,7 @@ _ESCAPES: Final = {
     "r": "\r",
     "t": "\t",
 }
-# The keys that mark a stored `planner.plan.Plan`; a `PlanRecord` holds no
+# The keys that mark a stored `harness.plan.model.plan.Plan`; a `PlanRecord` holds no
 # `evidence_requirements`, a submission no `question`.
 _PLAN_KEYS: Final = frozenset({"question", "evidence_requirements", "decisions"})
 # The keys that mark a plan card (`harness.plan_card.plan_card`): a plan's, and

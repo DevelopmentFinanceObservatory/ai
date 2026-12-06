@@ -29,13 +29,13 @@ import httpx2
 import pytest
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import init_telemetry
-from compiler.surface import record_tool_result
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types
 from harness import mcp_client
-from harness.conversation import current_conversation_caller
-from harness.early_mint import EarlyMints
 from harness.mcp_client import McpExecutor
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.surface.context import current_conversation_caller
+from harness.pipeline.surface.tool_surface import record_tool_result
 from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
 from harness.studio import StudioRunner
@@ -1088,14 +1088,14 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
         engine=pg_engine,
     )
     try:
-        with caplog.at_level(logging.INFO, logger="harness.early_mint"):
+        with caplog.at_level(logging.INFO, logger="harness.pipeline.early_mint"):
             async with _client(app) as client:
                 paused = await _stream(client, "/api/studio/turn", _turn_body(QUESTION))
     finally:
         await early.aclose()
 
     assert paused[-1]["event"] == "plan.proposed"
-    lines = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
+    lines = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert len(lines) == 1
     assert "outcome=posted" in lines[0]
 

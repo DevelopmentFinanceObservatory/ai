@@ -16,7 +16,7 @@ which names the run.
 
 from __future__ import annotations
 
-from executor.run import RunAbandonedError
+from harness.pipeline.execution.run import RunAbandonedError
 
 __version__ = "0.1.0"
 

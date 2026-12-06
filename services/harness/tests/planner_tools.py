@@ -20,12 +20,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from typing import Any
 
-from compiler.surface import ToolSurface
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.skills import read_skill_page
+from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn_events import PLANNER_ASK
 from planner import tools as planner_functions
 from planner.session import SessionCall
-from planner.skills import read_skill_page
-from planner.stated_scope import StatedScopeReader
 from planner.tools import EndRun
 from submission.service import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from submission.service import Proposal

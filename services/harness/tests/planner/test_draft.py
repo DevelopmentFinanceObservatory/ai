@@ -28,7 +28,6 @@ from typing import Any, cast
 
 import pytest
 import rfc8785
-from compiler.evidence import open_axes_for
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -39,9 +38,23 @@ from harness.graph.state import (
     store_search,
     stored_mapping,
 )
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.evidence.check import open_axes_for
+from harness.pipeline.stated_scope import StatedOption
+from harness.plan.model.plan import (
+    AnswerMode,
+    DecisionDraft,
+    EvidenceRequirement,
+    PinSource,
+    Plan,
+    current_earlier_blocks,
+    load_plan,
+    settle_decisions,
+    warning_codes,
+)
+from harness.plan.terms.workflow import Workflow
 from harness.studio_state import ConversationState
 from harness.switch_outcome import _user_picks, program_of
-from harness.tool_contracts import resolver_digest
 from harness.turn_records import (
     SETTLED_STATUSES,
     SearchReading,
@@ -75,19 +88,6 @@ from planner.draft import (
 )
 from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import lower_settling
-from planner.plan import (
-    AnswerMode,
-    DecisionDraft,
-    EvidenceRequirement,
-    PinSource,
-    Plan,
-    current_earlier_blocks,
-    load_plan,
-    settle_decisions,
-    warning_codes,
-)
-from planner.stated_scope import StatedOption
-from planner.workflow import Workflow
 from pydantic import TypeAdapter
 from submission.service import COMBINE_OPTION, Proposal, refused_in_force
 

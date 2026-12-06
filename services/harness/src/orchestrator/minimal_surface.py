@@ -19,7 +19,7 @@ which states them for every agent that offers those tools.
 
 from __future__ import annotations
 
-from harness.shared_tool_texts import (
+from harness.plan.texts import (
     ASK_USER_DESCRIPTION,
     ASK_USER_NAME,
     ASK_USER_PARAM_DESCRIPTIONS,

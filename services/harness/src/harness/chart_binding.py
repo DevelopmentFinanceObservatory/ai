@@ -45,7 +45,7 @@ from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 from dfo_spec_kit.identity import canonicalize
 from presentation_mcp.assembler.contract import ChartLimits
 
-from harness.tool_contracts import HarnessCode, harness_refusal
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 # Charts one make_charts call may draw.
 MAX_CHARTS_PER_CALL = 8

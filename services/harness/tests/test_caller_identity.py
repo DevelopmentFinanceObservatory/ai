@@ -19,7 +19,7 @@ from collections.abc import Callable
 from contextlib import AsyncExitStack
 from typing import Any
 
-import compiler.surface as surface_module
+import harness.pipeline.surface.tool_surface as surface_module
 import httpx2
 import pytest
 from analysis_mcp.runner.derived import RunnerClient, runner_holder
@@ -31,8 +31,6 @@ from common.service.caller import (
     conversation_caller,
     current_caller,
 )
-from compiler.parent_surface import ParentSurface
-from compiler.surface import current_spec_uses
 from data_mcp.definitions import registration as definition_registration
 from data_mcp.definitions.holder import get_store, set_store
 from data_mcp.definitions.identity import canonicalize, spec_id_for
@@ -45,13 +43,15 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness import mcp_client
 from harness.agents import build_studio_surface, studio_deadlines
-from harness.conversation import (
+from harness.mcp_client import McpExecutor
+from harness.pipeline.surface.context import (
     current_caller_turn,
     current_conversation_id,
     current_turn_id,
     shared_work_context,
 )
-from harness.mcp_client import McpExecutor
+from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.tool_surface import current_spec_uses
 from harness.public_mcp.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings

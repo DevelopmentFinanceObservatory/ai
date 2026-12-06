@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from planner.plan import Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision
 
 # The keys every card holds beside its plan.
 PLAN_CARD_REQUIRED_KEYS: Final = frozenset({"summary", "revision"})

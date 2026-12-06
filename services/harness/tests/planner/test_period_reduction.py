@@ -22,9 +22,8 @@ from typing import Any
 
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
-from harness.reading_pins import _pin_sources
-from harness.turn_records import RecordedIdentity, SearchReading
-from planner.plan import (
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.plan.model.plan import (
     AMENDMENT_ENTRY_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
@@ -76,7 +75,8 @@ from planner.plan import (
     whole_history_split,
     windowed_pins,
 )
-from planner.records import (
+from harness.plan.shapes.roles import VALUE_KEPT_SPAN_PAIRS
+from harness.plan.terms.records import (
     MAX_ENTITIES,
     BreakdownDimension,
     DenominatorScope,
@@ -94,8 +94,8 @@ from planner.records import (
     RollingWindow,
     ValueThreshold,
 )
-from planner.shapes import VALUE_KEPT_SPAN_PAIRS
-from planner.tool_results import Outcome, ProblemCode
+from harness.reading_pins import _pin_sources
+from harness.turn_records import RecordedIdentity, SearchReading
 from pydantic import ValidationError
 from submission.service import OneYear, _window_pins
 
@@ -3285,7 +3285,7 @@ def test_the_sides_of_a_pairing_are_offered_one_year_together(
 # --- The whole-history split -------------------------------------------------
 #
 # A dataset read from its first year serves only the steps rolling from their
-# start (`planner.plan.whole_history_split`), and every other reader keeps its
+# start (`harness.plan.model.plan.whole_history_split`), and every other reader keeps its
 # stated years. These rows read the plan `propose_plan` validates before it
 # records the split: its requirements as the model wrote them, and the first
 # year on record of each dataset pinned to `_OPEN_SPEC`, which `_SHOWN_OPEN`

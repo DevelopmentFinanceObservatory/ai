@@ -14,19 +14,21 @@ from typing import Any
 import pytest
 from analysis_mcp.summary.result import VerbResult
 from common.reading.period_note import period_note
-from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation
-from executor.run import current_step_id
 from google.genai import types
 from harness.chart_binding import TopMembers
-from harness.conversation import current_conversation_id
 from harness.graph.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
 from harness.graph.state import (
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
 )
 from harness.orchestrator_tools import HANDED_OFF, build_orchestrator_tools
+from harness.pipeline.execution.run import current_step_id
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
+from harness.plan.model.plan import plan_revision
 from harness.provenance import ProvenanceStore
 from harness.reply_figures import DrawnSeries, card_holds
 from harness.scripted_plan import scripted_plan
@@ -57,8 +59,6 @@ from harness.turn.events import NodeDone, Paused
 from harness.wire import ActivityStep, CompositionActor, CompositionManifest, StepStatus
 from orchestrator.call import OrchestratorCall
 from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
-from planner.plan import plan_revision
-from planner.tool_results import ProblemCode
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .failure_text import classed_sentence, is_user_sentence

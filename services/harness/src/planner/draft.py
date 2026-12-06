@@ -41,28 +41,13 @@ from typing import Any, Literal, cast
 
 from common.canonical import canonical_digest
 from common.reading.lists import joined
-from compiler.evidence import named_members
-from compiler.sources import readable_source
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
-from harness.reading_pins import HeldReadings, pin_sources
-from harness.scope_choices import PROVIDER_AXIS, part_scope
-from harness.tool_contracts import reading_facts, resolver_digest
-from harness.turn_records import SearchReading, named_spec_ids
-from pydantic import (
-    AliasChoices,
-    BaseModel,
-    ConfigDict,
-    Field,
-    TypeAdapter,
-    field_validator,
-    model_validator,
-)
-from submission.prices_choice import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
-from submission.service import COMBINE_OPTION, Proposal, held_units, statement
-
-from planner.call import CallSession, PlannerCall, combination_picks, elected_spec_ids
-from planner.call import Step as SessionStep
-from planner.plan import (
+from harness.pipeline.contracts import reading_facts, resolver_digest
+from harness.pipeline.evidence.check import named_members
+from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
+from harness.plan.model.plan import (
     PLAN_STATE_KEY,
     AnswerMode,
     DatasetRequirement,
@@ -77,9 +62,24 @@ from planner.plan import (
     load_asks_across_years,
     windowed_origins,
 )
-from planner.stated_scope import StatedOption, stated_scope_record, stated_uncompiled
-from planner.tool_results import ProblemCode
-from planner.workflow import SelectedSource
+from harness.plan.search.envelope import readable_source
+from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
+from harness.plan.terms.workflow import SelectedSource
+from harness.reading_pins import HeldReadings, pin_sources
+from harness.turn_records import SearchReading, named_spec_ids
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
+from submission.service import COMBINE_OPTION, Proposal, held_units, statement
+
+from planner.call import CallSession, PlannerCall, combination_picks, elected_spec_ids
+from planner.call import Step as SessionStep
 
 __all__ = [
     "PICKED_FIXES",
@@ -352,7 +352,7 @@ class Reading:
     # breakdown, by label: possibly not every sector, since a block may cut the list.
     sector: bool = False
     sectors: tuple[str, ...] = ()
-    # The source the spec block states (`compiler.sources.readable_source`), which
+    # The source the spec block states (`harness.plan.search.envelope.readable_source`), which
     # resolves a read's party names to graph refs, and the party word of each of its
     # role columns.
     source: SelectedSource | None = None
@@ -1272,7 +1272,7 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
         return
     window = reading.window or _stated_years(step)
     if window is None:
-        # Search settled no years for the reading (`harness.tool_contracts.settled_window`),
+        # Search settled no years for the reading (`harness.pipeline.contracts.settled_window`),
         # such as a `latest` whose places hold different newest years: the read states its own.
         say = f"{step.spec} holds no settled years; state from and to as years"
         state.problems.append(Problem(step.id, "from", "window_unknown", say))
@@ -1633,7 +1633,7 @@ def _lower_top_n(state: _Lowering, step: Step) -> None:
         body["axis"] = _rank_axis(state, step.of, step.by)
     if step.by is not None or source.op is Op.AGGREGATE or marked:
         # Per-unit figures add up to no figure in their unit: a ranking of a quotient
-        # takes each member's mean (`planner.shapes._rejects_summed_rate`).
+        # takes each member's mean (`harness.plan.shapes.roles._rejects_summed_rate`).
         body["reduction"] = "mean" if _per_unit(state, body["input_id"]) else "sum"
     slot = f"{step.id}_n"
     if step.n is None:
@@ -2820,7 +2820,7 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
         (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
     )
     # The answer mode changes the plan only through the results that answer, as
-    # `planner.plan.answering_results` reads them: under `computed`, or with no ask
+    # `harness.plan.model.plan.answering_results` reads them: under `computed`, or with no ask
     # answered, every requirement nothing reads answers too.
     mode = (
         AnswerMode(proposal.answer_mode) if proposal.answer_mode else answer_mode_of(requirements)

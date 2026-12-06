@@ -42,7 +42,6 @@ from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
-from harness.conversation import current_conversation_id
 from harness.graph.state import (
     ORCHESTRATOR_FRAMES_KEY,
     frame_id_for,
@@ -52,6 +51,7 @@ from harness.graph.state import (
 from harness.live_refresh import build_live_refresh
 from harness.mcp_client import McpExecutor
 from harness.orchestrator_tools import Chart, FetchScope, build_orchestrator_tools
+from harness.pipeline.surface.context import current_conversation_id
 from harness.provenance import ProvenanceStore
 from harness.settings import Settings
 from orchestrator.call import OrchestratorCall

@@ -20,11 +20,11 @@ from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     price_decision,
 )
+from harness.plan.model.plan import PinSource, save_pin_sources
 from harness.price_decisions import decided, part_identity
 from harness.price_gate import serve_part
 from harness.studio_state import ConversationState
 from harness.wire import UnitChoice, WindowChange
-from planner.plan import PinSource, save_pin_sources
 
 from .test_orchestrator_tools import (
     _CONSTANT_2024,

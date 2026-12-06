@@ -47,15 +47,15 @@ from enum import StrEnum
 from typing import Any
 
 from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
-from compiler.compile import CompileIssueCode
 from data_mcp.refusals.codes import ToolErrorCode
-from executor.classify import ExecutorCode
-from planner.plan import MAX_PLAN_ROUNDS, UnsupportedOperation
-from planner.tool_results import ProblemCode
-from translator.referral import ReferralKind
 
-from harness.scope_choices import option_axis
-from harness.tool_contracts import HarnessCode
+from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.classify import ExecutorCode
+from harness.pipeline.results import ProblemCode
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.plan import MAX_PLAN_ROUNDS, UnsupportedOperation
+from harness.plan.search.scope_choices import option_axis
 from harness.wire import RetryMode
 
 logger = logging.getLogger(__name__)
@@ -236,7 +236,7 @@ DECLINE_REASONS: Mapping[UnsupportedOperation, str] = {
 }
 
 # The reason the plan card gives for an ask the user's amendment removed
-# (`planner.plan.Plan.dropped_asks`), in `DECLINE_REASONS`' form.
+# (`harness.plan.model.plan.Plan.dropped_asks`), in `DECLINE_REASONS`' form.
 DROPPED_REASON = "you removed it from the plan"
 
 # A problem the planner's model repairs within its entry, which ends a

@@ -74,19 +74,50 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 from common.telemetry.tracing import current_trace_id
-from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from harness import plan_display
 from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.pipeline.contracts import resolver_digest
+from harness.pipeline.prices import PRICES_OPTIONS
+from harness.pipeline.results import Outcome, ProblemCode
+from harness.pipeline.stated_scope import StatedScopeReader
+from harness.pipeline.surface.skills import read_skill_page
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.discover_source import SEARCH
+from harness.pipeline.translation.discovery.discover_source import (
+    search_part as discovery_search_part,
+)
+from harness.pipeline.translation.stated_drop import (
+    asked_before,
+    clear_stated_drop,
+    load_stated_drop,
+    note_asked,
+)
+from harness.plan.model.plan import (
+    DECISION_PICK_STATE_KEY,
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
+    PICKS_WARNED_STATE_KEY,
+    DatasetRequirement,
+    Plan,
+    amendment_entry,
+    authored,
+    clear_plan,
+    is_code_written,
+    load_asks,
+    load_plan,
+    save_pin_sources,
+    save_plan,
+    save_plan_rounds,
+    windowed_origins,
+)
 from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
 from harness.reading_pins import HeldReadings, pin_sources
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
 from harness.shared_tools import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion, get_skill_fields
-from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import named_spec_ids, newest_per_spec_id
 from harness.usage import log_usage
@@ -94,16 +125,7 @@ from pydantic import ConfigDict, ValidationError, create_model
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tool_manager import ToolManager
-from submission.prices_choice import PRICES_OPTIONS
 from submission.service import COMBINATION_OPTIONS, Proposal, refused_in_force
-from translator.discovery import SEARCH
-from translator.discovery import search_part as discovery_search_part
-from translator.stated_drop import (
-    asked_before,
-    clear_stated_drop,
-    load_stated_drop,
-    note_asked,
-)
 from translator.tool import Translate
 
 from planner import tools as planner_tools
@@ -138,23 +160,6 @@ from planner.minimal.refusals import (
     translation_problems,
 )
 from planner.model import planner_model
-from planner.plan import (
-    DECISION_PICK_STATE_KEY,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
-    DatasetRequirement,
-    Plan,
-    amendment_entry,
-    authored,
-    clear_plan,
-    is_code_written,
-    load_asks,
-    load_plan,
-    save_pin_sources,
-    save_plan,
-    save_plan_rounds,
-    windowed_origins,
-)
 from planner.pydantic_agent import (
     PlannerAnswers,
     PlannerDeps,
@@ -164,9 +169,6 @@ from planner.pydantic_agent import (
     run_planner,
 )
 from planner.settings import agent_thinking_config
-from planner.skills import read_skill_page
-from planner.stated_scope import StatedScopeReader
-from planner.tool_results import Outcome, ProblemCode
 from planner.tools import PROPOSE_PLAN
 
 logger = logging.getLogger(__name__)

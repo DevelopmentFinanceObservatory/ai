@@ -72,7 +72,7 @@ from google.genai import Client, types
 from opentelemetry import trace
 from pydantic_ai.exceptions import ModelAPIError
 
-from harness.conversation import ModelRole, current_history, note_model_usage
+from harness.pipeline.surface.context import ModelRole, current_history, note_model_usage
 from harness.sentences import StopCode
 from harness.surface import surface_fingerprint
 from harness.turn_budget import Chunk, Closing, TurnBudget, bounded_by
@@ -95,7 +95,7 @@ CLIENT_CALL_ID_PREFIX = "adk-"
 # Gemini ends the first on a function call it could not parse.
 _ATTEMPTS = 2
 
-# How a Studio turn's history arm was chosen (`harness.conversation.TurnHistory`),
+# How a Studio turn's history arm was chosen (`harness.pipeline.surface.context.TurnHistory`),
 # on each of its model spans beside `studio.surface.history`.
 HISTORY_MODE_ATTRIBUTE = "studio.history.mode"
 

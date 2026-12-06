@@ -11,7 +11,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from executor.ledger import (
+from harness import studio_state, studio_store
+from harness.pipeline.execution.ledger import (
     Attempt,
     Complete,
     Delivered,
@@ -29,8 +30,7 @@ from executor.ledger import (
     idempotency_key,
     new_run,
 )
-from harness import studio_state, studio_store
-from harness.conversation import current_conversation_key
+from harness.pipeline.surface.context import current_conversation_key
 from harness.run_ledger import StudioRunLedger
 from harness.studio_state import SegmentLost
 from harness.studio_store import DATABASE_NOW, StudioStore

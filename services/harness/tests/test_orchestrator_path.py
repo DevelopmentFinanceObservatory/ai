@@ -18,14 +18,10 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.digest import shared
 from common.materialisation.frame_ref import FrameRef
-from compiler.surface import ToolCallResult
 from data_mcp.get_data import digest as get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from executor.completion import PublishFault
-from executor.ledger import InMemoryRunLedger
 from google.genai import types
 from harness import plan_display
-from harness.conversation import current_conversation_id
 from harness.graph import execute as execute_module
 from harness.graph.events import AgentStatus
 from harness.graph.plan_done import _DROPPED
@@ -43,17 +39,12 @@ from harness.graph.state import (
     frame_plan_ref,
 )
 from harness.orchestrator_tools import HANDED_OFF
-from harness.planner_adapter import PlannerAdapterError
-from harness.provenance import ProvenanceStore
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
-from harness.sentences import DECLINE_REASONS
-from harness.studio_translate import _RecordingSurface
-from harness.tool_contracts import HarnessCode
-from harness.turn.events import Paused, TurnEvent, TurnFailed
-from harness.turn_records import PlanRecord
-from harness.wiring import handing_back_planner_failures
-from planner.call import CallSession
-from planner.plan import (
+from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.completion import PublishFault
+from harness.pipeline.execution.ledger import InMemoryRunLedger
+from harness.pipeline.surface.context import current_conversation_id
+from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.plan.model.plan import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
@@ -64,6 +55,15 @@ from planner.plan import (
     UnsupportedOperation,
     load_asks,
 )
+from harness.planner_adapter import PlannerAdapterError
+from harness.provenance import ProvenanceStore
+from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
+from harness.sentences import DECLINE_REASONS
+from harness.studio_translate import _RecordingSurface
+from harness.turn.events import Paused, TurnEvent, TurnFailed
+from harness.turn_records import PlanRecord
+from harness.wiring import handing_back_planner_failures
+from planner.call import CallSession
 from planner.session import SessionCall
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -886,7 +886,7 @@ class _CountingSurface(ScriptedSurface):
 # Three plans awaiting approval as the release that listed members stored
 # them, each beside the revision its card named. Their workflow's sources
 # hold `stat_vars`, `stat_var_truncated` and `pinned`, which
-# `planner.workflow.SelectedSource` no longer has.
+# `harness.plan.terms.workflow.SelectedSource` no longer has.
 _PLANS_WITH_MEMBER_LISTS: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "plans_with_member_lists.json").read_text()
 )
@@ -898,7 +898,7 @@ def _plan_warnings(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]
     return [
         cast("tuple[object, ...]", record.args)
         for record in caplog.records
-        if record.name == "planner.plan" and record.levelno == logging.WARNING
+        if record.name == "harness.plan.model.plan" and record.levelno == logging.WARNING
     ]
 
 
@@ -940,7 +940,7 @@ async def test_an_answer_to_a_plan_stored_with_member_lists_gets_a_new_plan(
         else {"approved": None, "amendment": "only 2020"}
     )
 
-    with caplog.at_level(logging.WARNING, logger="planner.plan"):
+    with caplog.at_level(logging.WARNING, logger="harness.plan.model.plan"):
         second = single_pause(await answer_turn(runner, result))
 
     assert second.kind == "approve"

@@ -75,12 +75,12 @@ from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
     VALUE_COLUMN,
 )
-from executor.outcomes import Accepted, StopCause, stop_cause
-from executor.run import RunAbandonedError, execute_approved_plan
 from harness.graph.answer import answer_frames
+from harness.pipeline.execution.outcomes import Accepted, StopCause, stop_cause
+from harness.pipeline.execution.run import RunAbandonedError, execute_approved_plan
+from harness.plan.model.plan import Plan, PlanStatus
+from harness.plan.terms.workflow import SelectedSource, Workflow
 from live_surface import FaultWatch
-from planner.plan import Plan, PlanStatus
-from planner.workflow import SelectedSource, Workflow
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 if TYPE_CHECKING:

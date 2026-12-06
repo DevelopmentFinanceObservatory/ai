@@ -927,7 +927,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
         code=str(refusal.code),
         retry_mode=refusal.retry_mode,
         # `structured_content` carries `refusal.message` too: a caller that
-        # reads it alone (`executor.classify.parse_tool_failure`, reading
+        # reads it alone (`harness.pipeline.execution.classify.parse_tool_failure`, reading
         # the raw MCP payload) needs the prose a reader of `content` gets,
         # preamble aside.
         message=refusal.message,
