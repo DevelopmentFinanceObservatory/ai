@@ -91,15 +91,15 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import SelectedSource
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ...support.requirement_builders import (
+from ...support.pipeline.tool_result_keys import ENVELOPE_KEYS, flat_keys
+from ...support.pipeline.unreachable_surface import unreachable_surface
+from ...support.plan.requirement_builders import (
     aggregate_of,
     filter_of,
     growth_of,
     quotient_of,
     share_of,
 )
-from ...support.tool_result_keys import ENVELOPE_KEYS, flat_keys
-from ...support.unreachable_surface import unreachable_surface
 from .conftest import FakeCall, _spec
 
 RequirementFactory = Callable[..., DatasetRequirement]

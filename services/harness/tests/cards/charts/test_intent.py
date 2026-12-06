@@ -66,14 +66,14 @@ from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from presentation_mcp.assembler.contract import ChartLimits
 
-from ...support.chart_intent_parity import (
+from ...support.cards.chart_intent_parity import (
     ROWS,
     held_frame,
     requests,
 )
+from ...support.cards.chart_parity import surfaces
+from ...support.cards.chart_parity_platform import Platform, platform
 from ...support.chart_limits import LIMITS
-from ...support.chart_parity import surfaces
-from ...support.chart_parity_platform import Platform, platform
 
 __all__ = ["platform"]
 

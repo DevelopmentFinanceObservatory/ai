@@ -50,15 +50,6 @@ from harness.studio.refresh import (
     create_live_refresh_router,
 )
 
-from ..support.live_refresh_support import (
-    CARD,
-    DATASET_CARD,
-    LIVE_PRINCIPAL,
-    RECORDED_RENDER,
-    RecordedApis,
-    problem,
-    refuse_mcp_http,
-)
 from ..support.replay_support import (
     FIRST,
     OPTIONS,
@@ -67,6 +58,15 @@ from ..support.replay_support import (
     SECOND,
     SPEC,
     Pair,
+)
+from ..support.studio.live_refresh_support import (
+    CARD,
+    DATASET_CARD,
+    LIVE_PRINCIPAL,
+    RECORDED_RENDER,
+    RecordedApis,
+    problem,
+    refuse_mcp_http,
 )
 
 STUDIO_TOKEN = "studio-token-55d0"

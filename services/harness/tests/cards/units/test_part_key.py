@@ -24,7 +24,7 @@ from harness.pipeline.prices import source_unit
 from harness.plan.search.envelope import source_from_spec_block
 from harness.wire.units import UnitChoice
 
-from ...support.orchestrator_tools import _sibling_part
+from ...support.tools.orchestrator_tools import _sibling_part
 
 _ROOT = Path(__file__).parents[5]
 # Where the recorded spec blocks are: the planner-entry recordings and the

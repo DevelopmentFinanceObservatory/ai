@@ -8,9 +8,9 @@ the card is offered again, while any other Stop cancels the node and closes
 the turn.
 
 The turns run the real nodes over a scripted orchestrator, a fake planner
-and data-mcp over a Search stub (`tests.support.plan_turns.plan_nodes`), on
-Postgres (`tests.support.turn_driver.TurnDriver`). A turn opens with the readings
-and blocks an earlier search would have written (`tests.support.graph_turns.given`).
+and data-mcp over a Search stub (`tests.support.graph.plan_turns.plan_nodes`), on
+Postgres (`tests.support.turn.turn_driver.TurnDriver`). A turn opens with the readings
+and blocks an earlier search would have written (`tests.support.graph.graph_turns.given`).
 """
 
 from __future__ import annotations
@@ -135,9 +135,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until
 
+from ...support.agents.planner_entry import base_program
+from ...support.agents.planner_host import node_ctx, served_planner
+from ...support.agents.planner_host import plan_call as minimal_plan
+from ...support.agents.session_events import one_answer, turn_pause, user_answer
 from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
-from ...support.graph_turns import given, opening_graph
-from ...support.orchestrate_ask import (
+from ...support.graph.graph_turns import given, opening_graph
+from ...support.graph.orchestrate_ask import (
     AID,
     BOTH_BASES,
     FK_GROSS,
@@ -147,7 +151,7 @@ from ...support.orchestrate_ask import (
     open_reading,
     other_window,
 )
-from ...support.plan_cards import (
+from ...support.graph.plan_cards import (
     _PLAN_WINDOW,
     SPEC_A,
     ScriptedExecutor,
@@ -158,25 +162,21 @@ from ...support.plan_cards import (
     _row_id,
     _scoped_plan,
 )
-from ...support.plan_turns import approve_answer, plan_nodes
-from ...support.planner_entry import base_program
-from ...support.planner_entry_eval import (
-    entry,
-    validate,
-)
-from ...support.planner_host import node_ctx, served_planner
-from ...support.planner_host import plan_call as minimal_plan
-from ...support.scope_scenarios import (
+from ...support.graph.plan_turns import approve_answer, plan_nodes
+from ...support.graph.scope_scenarios import (
     _AFRICA_TOTAL,
     _AFRICA_UNKNOWN_CLASS,
     _AFRICA_UNPOSTABLE,
     _hashed_scope,
     _switched_answer,
 )
+from ...support.planner_entry_eval import (
+    entry,
+    validate,
+)
 from ...support.scripted_genai import ScriptedGenai, call_part, reply, text_part
 from ...support.scripted_tools import plan_call, scripted_orchestrator
-from ...support.session_events import one_answer, turn_pause, user_answer
-from ...support.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
+from ...support.turn.turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 _BRIEF = "kenya debt"
 

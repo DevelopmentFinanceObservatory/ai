@@ -46,7 +46,7 @@ from harness.pipeline.surface.context import (
 from harness.pipeline.surface.parent import CallerTurn
 from testkit.clock import FakeClock
 
-from ...support.recipe_replay import (
+from ...support.cards.recipe_replay import (
     BESIDE,
     Scene,
     Wire,

@@ -2,7 +2,7 @@
 data-mcp and presentation-mcp in process (`compiler.parent_surface.call_child`).
 
 Most tests answer each child call from a stand-in client
-(`tests.support.stand_in_child`), so one script drives the executor's real call path: the
+(`tests.support.studio.stand_in_child`), so one script drives the executor's real call path: the
 vouched executor, the call's deadline, caller and `_meta`. Tests that need a
 child's own reading serve a probe server, or the real one, in its place
 (`_serve`).
@@ -126,15 +126,15 @@ from presentation_mcp.assembler.contract import (
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until
 
-from ...support.resolved_revision import resolved_revision
-from ...support.rolling_cards import (
+from ...support.cards.rolling_cards import (
     WindowDefinitions,
 )
-from ...support.stand_in_child import serve_children
-from ...support.turn_records import (
+from ...support.cards.turn_records import (
     served_identity,
     served_manifest,
 )
+from ...support.resolved_revision import resolved_revision
+from ...support.studio.stand_in_child import serve_children
 
 # --- a call's request timeout is raised tagged so `_stream_fatal` can recognise it --
 

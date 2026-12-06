@@ -40,7 +40,7 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 
-from ...support.requirement_builders import filter_of, growth_of
+from ...support.plan.requirement_builders import filter_of, growth_of
 
 DecisionFactory = Callable[..., Decision]
 RequirementFactory = Callable[..., DatasetRequirement]

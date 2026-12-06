@@ -2,7 +2,7 @@
 `orchestrate` and `ask`, on the turn loop over Postgres.
 
 The node tests run the real nodes in a test-only graph that ends where
-they end (`tests.support.graph_turns.opening_graph`), the orchestrator on its real
+they end (`tests.support.graph.graph_turns.opening_graph`), the orchestrator on its real
 tools over a scripted Gemini client.
 """
 
@@ -35,10 +35,17 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.graph_turns import GIVEN, agent_read, given, opening_graph, opening_nodes, visited
+from ..support.graph.graph_turns import (
+    GIVEN,
+    agent_read,
+    given,
+    opening_graph,
+    opening_nodes,
+    visited,
+)
 from ..support.scripted_genai import Reply, blocked_reply, empty_reply, reply, text_part
 from ..support.scripted_tools import ask_user_call, plan_call, scripted_orchestrator
-from ..support.turn_driver import TurnDriver, numbered_call_ids, scripted_models
+from ..support.turn.turn_driver import TurnDriver, numbered_call_ids, scripted_models
 
 
 async def _stored_state(engine: AsyncEngine, turn: int) -> dict[str, Any]:

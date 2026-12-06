@@ -35,7 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ..support.turn_store import (
+from ..support.turn.turn_store import (
     ADMITTED_RUN,
     CONVERSATION,
     PRINCIPAL,

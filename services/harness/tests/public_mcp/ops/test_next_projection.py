@@ -42,8 +42,8 @@ from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from ...support.move_facts_cases import AXES, move_facts_cases
-from ...support.public_mcp_macros import (
+from ...support.public_mcp.move_facts_cases import AXES, move_facts_cases
+from ...support.public_mcp.public_mcp_macros import (
     DIGEST,
     ETH,
     RENDERING,
@@ -55,7 +55,7 @@ from ...support.public_mcp_macros import (
     snapshot_body,
     snapshot_entry,
 )
-from ...support.public_mcp_server import serve_recorded_release  # noqa: F401  # the autouse fixture
+from ...support.public_mcp.public_mcp_server import serve_recorded_release  # noqa: F401  # the autouse fixture
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}

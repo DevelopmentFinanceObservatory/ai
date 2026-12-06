@@ -110,11 +110,11 @@ from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 
-from ...support.canonical_versions import serve_canonical_frames, version_of
 from ...support.replay_support import FakeApis, data_mcp_client
 from ...support.resolved_revision import resolved_revision
 from ...support.runner_frames import result_table
-from ...support.stand_in_child import serve_children
+from ...support.studio.canonical_versions import serve_canonical_frames, version_of
+from ...support.studio.stand_in_child import serve_children
 
 SPEC_ID = "spec_" + "5" * 32
 YEARS = [str(year) for year in range(2015, 2025)]

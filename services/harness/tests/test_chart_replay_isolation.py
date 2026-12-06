@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from data_mcp.upstream import holder as client_holder
 
-from .support.chart_parity_platform import _APIS_ORIGIN, Platform, platform
+from .support.cards.chart_parity_platform import _APIS_ORIGIN, Platform, platform
 
 __all__ = ["platform"]
 

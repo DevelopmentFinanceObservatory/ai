@@ -38,13 +38,13 @@ from harness.server import create_app
 from harness.settings import Settings
 from mcp import types as mt
 
-from ...support.public_mcp_server import (  # noqa: F401  # fixtures
+from ...support.public_mcp.public_mcp_server import (  # noqa: F401  # fixtures
     COMBINED,
     TOKEN,
     envelope_of,
     serve_recorded_release,
 )
-from ...support.public_mcp_skills import (
+from ...support.public_mcp.public_mcp_skills import (
     SKILL_CATALOGUE,
     SKILL_MD,
     SKILL_REFERENCE,

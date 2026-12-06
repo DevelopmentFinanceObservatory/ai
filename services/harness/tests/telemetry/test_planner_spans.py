@@ -6,7 +6,7 @@ read the way Langfuse's OTLP ingestion reads them (`_seen`): the observation
 type, name, model, session, input, output, usage, level and status message, the
 completion start time, and the attributes the turn budget writes. What a
 reader sees is checked against each entry's stored expectation
-(`tests.support.planner_expectations`).
+(`tests.support.agents.planner_expectations`).
 
 The last test runs the real Langfuse exporter against a stand-in server
 (`fake_langfuse`) to show the session and the trace name a turn sets reach the
@@ -35,15 +35,15 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from ..support.gemini_model import (
+from ..support.agents.gemini_model import (
     MODEL as _PLANNER_MODEL,
 )
-from ..support.gemini_model import (
+from ..support.agents.gemini_model import (
     pai,
 )
-from ..support.planner_expectations import expect, expectation_name, shared
-from ..support.planner_host import KEY, ask_call
-from ..support.planner_node import (
+from ..support.agents.planner_expectations import expect, expectation_name, shared
+from ..support.agents.planner_host import KEY, ask_call
+from ..support.agents.planner_node import (
     STREAMED,
     UNREAD,
     USAGE,

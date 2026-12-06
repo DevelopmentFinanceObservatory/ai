@@ -54,9 +54,9 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.turn.conversation.digest import _turn_identities
 from harness.turn.store import AgentRecord
 
-from ...support.basis_alignment import HEALTH, TOTAL, provider_block
-from ...support.decision_drafts import drafts
-from ...support.planner_agent import (
+from ...support.agents.basis_alignment import HEALTH, TOTAL, provider_block
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import (
     _CONSTANT_GROSS,
     _EUR,
     _EUR_READ,
@@ -76,8 +76,8 @@ from ...support.planner_agent import (
     _show_blocks,
     _unit_answered,
 )
-from ...support.planner_tools import call_planner_tool, planner_tools
-from ...support.session_events import response_event, user_answer
+from ...support.agents.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.session_events import response_event, user_answer
 
 DAC_TOTAL = "spec_" + "d" * 32
 EVERY_DONOR = "spec_" + "e" * 32

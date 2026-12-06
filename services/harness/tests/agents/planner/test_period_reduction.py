@@ -103,8 +103,8 @@ from harness.plan.terms.records import (
 )
 from pydantic import ValidationError
 
-from ...support.decision_drafts import drafts
-from ...support.planner_tools import call_planner_tool, planner_tools
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_tools import call_planner_tool, planner_tools
 
 ASK = "the donors that give the most aid to Kenya"
 OTHER_ASK = "how aid to Kenya has moved"

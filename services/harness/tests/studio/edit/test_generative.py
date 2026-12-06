@@ -23,7 +23,7 @@ from harness.settings import Settings
 from harness.studio.edit.generative import _EDIT_INSTRUCTION, EDIT_AGENT_NAME, GeminiEdit
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from ...support.generative_edit import (
+from ...support.studio.generative_edit import (
     FakeClient,
 )
 

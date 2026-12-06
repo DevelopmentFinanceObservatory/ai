@@ -295,7 +295,7 @@ from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
-from ...support.basis_alignment import (
+from ...support.agents.basis_alignment import (
     HEALTH,
     TOTAL,
     TOTAL_BILATERAL,
@@ -312,10 +312,9 @@ from ...support.basis_alignment import (
     total_without_bilateral,
     us_2023_block,
 )
-from ...support.context_probe import plan_record
-from ...support.data_mcp_definitions import DataMcpDefinitions
-from ...support.decision_drafts import drafts
-from ...support.planner_agent import (
+from ...support.agents.context_probe import plan_record
+from ...support.agents.decision_drafts import drafts
+from ...support.agents.planner_agent import (
     _AID_AND_DEBT,
     _ASK_PAUSE_ID,
     _COMPARE,
@@ -376,7 +375,7 @@ from ...support.planner_agent import (
     _us_2023,
     _us_block,
 )
-from ...support.planner_tools import (
+from ...support.agents.planner_tools import (
     PlannerTool,
     call_planner_tool,
     end_run_on,
@@ -384,7 +383,7 @@ from ...support.planner_tools import (
     serve_planner_tool,
     session_call,
 )
-from ...support.session_events import (
+from ...support.agents.session_events import (
     merged,
     model_response,
     one_answer,
@@ -394,12 +393,13 @@ from ...support.session_events import (
     turn_pause,
     user_answer,
 )
-from ...support.split_plan import split_draft
-from ...support.turn_driver import unconnected_store
-from ...support.turn_records import (
+from ...support.cards.turn_records import (
     switchable_scope,
 )
-from ...support.unreachable_surface import unreachable_surface
+from ...support.data_mcp_definitions import DataMcpDefinitions
+from ...support.pipeline.unreachable_surface import unreachable_surface
+from ...support.plan.split_plan import split_draft
+from ...support.turn.turn_driver import unconnected_store
 
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 RequirementPair = tuple[EvidenceRequirement, ...]

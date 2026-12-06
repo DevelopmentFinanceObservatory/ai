@@ -75,7 +75,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, store_search
 from pydantic import TypeAdapter
 
-from ....support.planner_entry import (
+from ....support.agents.planner_entry import (
     _LEGACY_VIEWS,
     LEGACY_PLANS,
     TASKS,

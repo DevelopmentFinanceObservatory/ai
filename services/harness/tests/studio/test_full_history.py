@@ -61,7 +61,16 @@ from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.apply_unit import (
+from ..support.scripted_genai import (
+    Reply,
+    Request,
+    call_part,
+    text_part,
+    thought_part,
+    usage_metadata,
+)
+from ..support.scripted_tools import CannedSearch, definite_envelope
+from ..support.studio.apply_unit import (
     CONSTANT_2023,
     ENVELOPE,
     SPEC,
@@ -74,23 +83,14 @@ from ..support.apply_unit import (
     first_turn,
     first_turn_results,
 )
-from ..support.apply_unit import (
+from ..support.studio.apply_unit import (
     UGANDA as _UGANDA_CHANGE,
 )
-from ..support.generative_edit import (
+from ..support.studio.generative_edit import (
     FakeClient,
 )
-from ..support.scripted_genai import (
-    Reply,
-    Request,
-    call_part,
-    text_part,
-    thought_part,
-    usage_metadata,
-)
-from ..support.scripted_tools import CannedSearch, definite_envelope
-from ..support.store_clock import StoreClock
-from ..support.studio_app import (
+from ..support.studio.store_clock import StoreClock
+from ..support.studio.studio_app import (
     COMPONENT,
     WRITE_TOKEN,
     ScriptedExecutor,
@@ -100,18 +100,18 @@ from ..support.studio_app import (
     described_view,
     edit_body,
 )
-from ..support.studio_resume import (
+from ..support.studio.studio_resume import (
     leave_once,
     resume_body,
 )
-from ..support.studio_routes import (
+from ..support.studio.studio_routes import (
     CLIENT_FEATURES,
     orchestrator_app,
     stream,
     studio_client,
     turn_body,
 )
-from ..support.turn_driver import CONVERSATION, MODEL
+from ..support.turn.turn_driver import CONVERSATION, MODEL
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 

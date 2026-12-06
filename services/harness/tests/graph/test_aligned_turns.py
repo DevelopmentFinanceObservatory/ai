@@ -61,17 +61,8 @@ from harness.turn.slots.keys import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.basis_alignment import WholeCompiles, us_2023_block
-from ..support.graph_runs import (
-    ManifestSurface,
-    output_of,
-    plan_runner,
-    resume,
-    start_graph,
-)
-from ..support.plan_cards import _Planner
-from ..support.plan_turns import approve_answer
-from ..support.planner_agent import (
+from ..support.agents.basis_alignment import WholeCompiles, us_2023_block
+from ..support.agents.planner_agent import (
     _US_MULTILATERAL,
     _US_TOTAL,
     DecisionFactory,
@@ -84,9 +75,18 @@ from ..support.planner_agent import (
     _show_blocks,
     _us_2023,
 )
-from ..support.planner_aligned import _multilateral_compiles
-from ..support.planner_host import PlannerHarness, plan_call, served_planner
-from ..support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ..support.agents.planner_aligned import _multilateral_compiles
+from ..support.agents.planner_host import PlannerHarness, plan_call, served_planner
+from ..support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from ..support.graph.graph_runs import (
+    ManifestSurface,
+    output_of,
+    plan_runner,
+    resume,
+    start_graph,
+)
+from ..support.graph.plan_cards import _Planner
+from ..support.graph.plan_turns import approve_answer
 from ..support.scripted_genai import ScriptedGenai, reply, text_part
 
 _FRANCE = _french_dac1(_US_MULTILATERAL)

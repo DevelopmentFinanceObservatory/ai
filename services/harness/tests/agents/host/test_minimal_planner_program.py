@@ -77,7 +77,7 @@ from harness.turn.slots.units import ServedUnit
 from harness.turn.store import AgentRecord, TurnStore
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...support.minimal_planner import (
+from ...support.agents.minimal_planner import (
     _ASK,
     FRANCE,
     FRANCE_SECTOR_SHARES,
@@ -90,7 +90,7 @@ from ...support.minimal_planner import (
     _text_answer,
     _Turn,
 )
-from ...support.planner_entry import (
+from ...support.agents.planner_entry import (
     _LEGACY_VIEWS,
     LEGACY_PLANS,
     MALAWI,
@@ -99,8 +99,8 @@ from ...support.planner_entry import (
     entry,
     validate,
 )
-from ...support.planner_host import node_ctx
-from ...support.turn_store import (
+from ...support.agents.planner_host import node_ctx
+from ...support.turn.turn_store import (
     CONVERSATION,
     PRINCIPAL,
     SEGMENT,

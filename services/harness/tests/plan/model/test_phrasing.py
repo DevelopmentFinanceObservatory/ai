@@ -34,7 +34,7 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 
-from ...support.requirement_builders import aggregate_of, filter_of, quotient_of, share_of
+from ...support.plan.requirement_builders import aggregate_of, filter_of, quotient_of, share_of
 
 DecisionFactory = Callable[..., Decision]
 

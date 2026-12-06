@@ -5,7 +5,7 @@ spec_id, identity and operations, resolves the identity again through
 data-mcp's `resolve_definition`, and stores Search's answer as a definite
 search part the orchestrator's agent fetches or plans from. These tests run
 data-mcp in process over a `SearchStub` that answers from recorded Spec
-blocks, and the turn on the loop (`tests.support.graph_turns`) over Postgres.
+blocks, and the turn on the loop (`tests.support.graph.graph_turns`) over Postgres.
 """
 
 from __future__ import annotations
@@ -51,17 +51,17 @@ from harness.turn.transcript import Transcript
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..support.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub
-from ..support.graph_turns import agent_read, opening_graph, opening_nodes, visited
-from ..support.plan_turns import approve_answer, plan_nodes
-from ..support.scripted_genai import ScriptedGenai, Step, reply, text_part
-from ..support.scripted_tools import ask_user_call, fetch_call, plan_call, scripted_orchestrator
-from ..support.seed_resolution import (
+from ..support.graph.graph_turns import agent_read, opening_graph, opening_nodes, visited
+from ..support.graph.plan_turns import approve_answer, plan_nodes
+from ..support.graph.seed_resolution import (
     KENYA,
     QUESTION,
     RANK,
     seeds,
 )
-from ..support.turn_driver import SegmentRun, TurnDriver, scripted_models
+from ..support.scripted_genai import ScriptedGenai, Step, reply, text_part
+from ..support.scripted_tools import ask_user_call, fetch_call, plan_call, scripted_orchestrator
+from ..support.turn.turn_driver import SegmentRun, TurnDriver, scripted_models
 
 # Each recorded parsed-door answer's own resolve time, in milliseconds
 # (`diagnostics.timing_ms.total`).

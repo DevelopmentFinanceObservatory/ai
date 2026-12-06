@@ -46,8 +46,8 @@ from harness.turn.store import CLOSED, Cursor, CursorStale, TurnStatus, TurnStor
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ...support.store_clock import StoreClock
-from ...support.turn_store import (
+from ...support.studio.store_clock import StoreClock
+from ...support.turn.turn_store import (
     ADMITTED_RUN,
 )
 

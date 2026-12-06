@@ -44,18 +44,18 @@ from typing import Any
 
 import pytest
 
-from ...support.chart_intent_parity import (
+from ...support.cards.chart_intent_parity import (
     ROWS,
     Divergence,
     Row,
     held_frame,
     requests,
 )
-from ...support.chart_parity import (
+from ...support.cards.chart_parity import (
     Outcome,
     surfaces,
 )
-from ...support.chart_parity_platform import Platform, platform
+from ...support.cards.chart_parity_platform import Platform, platform
 
 __all__ = ["platform"]
 

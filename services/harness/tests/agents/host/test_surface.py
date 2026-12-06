@@ -24,7 +24,7 @@ from harness.settings import Settings
 from harness.wiring import build_planner
 from testkit.env import clean_env
 
-from ...support.planner_host import PlannerHarness
+from ...support.agents.planner_host import PlannerHarness
 from ...support.scripted_genai import Request, ScriptedGenai, call_part, reply, text_part
 
 _clean_env = clean_env(("PLANNER_MODEL_NAME", "MCP_CALL_TIMEOUT_S", "MCP_LIST_TIMEOUT_S"))

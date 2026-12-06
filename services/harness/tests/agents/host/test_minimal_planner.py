@@ -111,7 +111,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 
-from ...support.minimal_planner import (
+from ...support.agents.minimal_planner import (
     _ASK,
     FRANCE,
     FRANCE_SECTOR_SHARES,
@@ -125,7 +125,7 @@ from ...support.minimal_planner import (
     _text_answer,
     _Turn,
 )
-from ...support.planner_entry import (
+from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
@@ -133,10 +133,10 @@ from ...support.planner_entry import (
     entry,
     validate,
 )
-from ...support.planner_host import PlannerHarness, plan_call, served_planner
+from ...support.agents.planner_host import PlannerHarness, plan_call, served_planner
 from ...support.scripted_genai import ScriptedGenai, reply, text_part
-from ...support.translating import translated
-from ...support.turn_driver import unconnected_store
+from ...support.studio.translating import translated
+from ...support.turn.turn_driver import unconnected_store
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 

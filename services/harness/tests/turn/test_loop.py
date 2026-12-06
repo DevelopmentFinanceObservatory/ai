@@ -56,7 +56,7 @@ from harness.turn.store import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ..support.store_clock import StoreClock
+from ..support.studio.store_clock import StoreClock
 
 PRINCIPAL = "user-1"
 CONVERSATION = "conv-1"

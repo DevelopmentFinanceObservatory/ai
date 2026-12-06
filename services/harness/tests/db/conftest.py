@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..support.store_clock import StoreClock
+from ..support.studio.store_clock import StoreClock
 
 
 @pytest.fixture

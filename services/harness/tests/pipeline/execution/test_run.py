@@ -109,8 +109,8 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 
-from ...support.requirement_builders import share_of
-from ...support.unreachable_surface import unreachable_surface
+from ...support.pipeline.unreachable_surface import unreachable_surface
+from ...support.plan.requirement_builders import share_of
 from .conftest import (
     RESULT_FRAME,
     SPEC_KENYA,

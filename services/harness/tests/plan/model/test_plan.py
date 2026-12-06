@@ -164,8 +164,13 @@ from harness.plan.terms.workflow import (
 )
 from pydantic import TypeAdapter, ValidationError
 
-from ...support.context_probe import field_limits_record, plan_record, record_chars, unbounded_paths
-from ...support.requirement_builders import (
+from ...support.agents.context_probe import (
+    field_limits_record,
+    plan_record,
+    record_chars,
+    unbounded_paths,
+)
+from ...support.plan.requirement_builders import (
     aggregate_of,
     comparison_of,
     filter_of,

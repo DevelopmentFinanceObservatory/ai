@@ -112,17 +112,17 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ...support import drawn_cards
-from ...support.conversation_state import (
-    connection_reset,
-    driver_error,
-)
-from ...support.resolved_revision import resolved_revision
-from ...support.store_clock import StoreClock
-from ...support.turn_records import (
+from ...support.cards.turn_records import (
     scoped_part,
     top_donors_plan,
 )
-from ...support.turn_store import (
+from ...support.resolved_revision import resolved_revision
+from ...support.studio.store_clock import StoreClock
+from ...support.turn.conversation_state import (
+    connection_reset,
+    driver_error,
+)
+from ...support.turn.turn_store import (
     ADMITTED_RUN,
 )
 

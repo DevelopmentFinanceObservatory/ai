@@ -75,10 +75,10 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.workflow import ArtifactKind, Binding, WorkflowStep
 
 from .pipeline.translation.conftest import FakeCall
-from .support.decision_drafts import drafts
+from .support.agents.decision_drafts import drafts
+from .support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from .support.discovery_stub import EvalSurface
 from .support.outcome_metric import matches_subset
-from .support.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 
 _TRANSLATOR_CASES_FILE = Path(__file__).parent / "fixtures" / "harness-translator-v1.evalset.json"
 

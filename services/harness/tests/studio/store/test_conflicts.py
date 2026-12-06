@@ -38,8 +38,8 @@ from harness.wire.cards import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...support.store_clock import StoreClock
-from ...support.turn_ledger import (
+from ...support.studio.store_clock import StoreClock
+from ...support.turn.turn_ledger import (
     another_engine,
 )
 

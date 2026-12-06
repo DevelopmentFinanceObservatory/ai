@@ -17,7 +17,7 @@ from harness.cards.charts.binding import (
     window_periods,
 )
 
-from ...support.chart_binding import (
+from ...support.cards.chart_binding import (
     COVERAGES,
 )
 from ...support.chart_limits import LIMITS

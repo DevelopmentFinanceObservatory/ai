@@ -49,7 +49,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from ...support.pai_runs import TODAY, CannedSearch, definite_envelope
+from ...support.agents.pai_runs import TODAY, CannedSearch, definite_envelope
 from ...support.scripted_genai import (
     Reply,
     ScriptedGenai,

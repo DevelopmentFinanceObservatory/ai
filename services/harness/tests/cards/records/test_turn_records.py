@@ -53,8 +53,7 @@ from harness.plan.search.scope_choices import (
 from harness.plan.state.plan_slots import RefusedSpec
 from harness.wire.units import UnitChoice, UnitPrices
 
-from ...support.split_plan import SPEC_DEBT, stored_split_plan
-from ...support.turn_records import (
+from ...support.cards.turn_records import (
     EXAMPLE_LINE,
     FIXTURE,
     example_part,
@@ -66,6 +65,7 @@ from ...support.turn_records import (
     switchable_scope,
     top_donors_plan,
 )
+from ...support.plan.split_plan import SPEC_DEBT, stored_split_plan
 
 _BILATERAL_SPEC = "spec_4b23d29a5d384574e1a40d2ffb22e952"
 _IMPUTED_SPEC = "spec_d483f9b9d15fc52a1e1652ca32546c96"

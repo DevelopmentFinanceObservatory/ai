@@ -27,7 +27,7 @@ from harness.agents.orchestrator.declarations import tool_declaration
 from harness.graph.nodes.plan_done import _refusal_step
 from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
 
-from ...support.pai_runs import RECORDED, SCENARIOS, hand_back_of, run_scenario
+from ...support.agents.pai_runs import RECORDED, SCENARIOS, hand_back_of, run_scenario
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
