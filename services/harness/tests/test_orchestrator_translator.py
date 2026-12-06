@@ -55,8 +55,8 @@ from harness.studio_translate import (
     _tool_call_label,
     _Translator,
 )
-from harness.tools.build import HANDED_OFF, build_orchestrator_tools
-from harness.tools.call import OrchestratorCall
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.turn.events import NodeDone, Paused
 from harness.wire import ActivityStep, CompositionActor, CompositionManifest, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine

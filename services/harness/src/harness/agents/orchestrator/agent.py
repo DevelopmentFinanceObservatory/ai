@@ -56,7 +56,7 @@ from harness.agents.models.gemini_agent import (
 from harness.agents.orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.settings import DEFAULT_ORCHESTRATOR_THINKING_LEVEL
-from harness.tools.build import raised_answer
+from harness.tools.arguments import raised_answer
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 
 if TYPE_CHECKING:

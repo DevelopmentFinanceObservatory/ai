@@ -36,7 +36,7 @@ from harness.model_facing_limits import limits, stated
 from harness.pipeline.surface.context import TurnHistory, current_history
 from harness.server import create_app
 from harness.settings import Settings
-from harness.tools import build as orchestrator_tools
+from harness.tools import texts as texts_
 from harness.tools.build import TOOL_NAMES, build_orchestrator_tools
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -419,7 +419,7 @@ def test_hydrogen_changes_only_the_texts_it_names(name: str) -> None:
     tool = _tools()[name]
     built = _full(tool)
     hydrogen = _full(tool, hydrogen=True)
-    params = orchestrator_tools.HYDROGEN_PARAM_DESCRIPTIONS.get(name, {})
+    params = texts_.HYDROGEN_PARAM_DESCRIPTIONS.get(name, {})
 
     assert _without_descriptions(hydrogen.parameters_json_schema) == _without_descriptions(
         built.parameters_json_schema

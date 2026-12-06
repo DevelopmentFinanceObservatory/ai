@@ -150,13 +150,13 @@ from harness.studio_state import (
 )
 from harness.studio_store import keep_turn_records
 from harness.studio_translate import _RecordingExecutor, _Translator, current_segment
+from harness.tools import budgets
 from harness.tools import build as orchestrator_tools
-from harness.tools.build import (
-    HANDED_OFF,
-    Chart,
-    build_orchestrator_tools,
-)
-from harness.tools.call import OrchestratorCall
+from harness.tools import charts as charts_
+from harness.tools import texts as texts_
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.tools.charts import Chart
 from harness.tools.reference import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.turn_budget import TurnBudget, current_turn_budget
 from harness.turn_records import (
@@ -854,7 +854,7 @@ async def test_a_parsed_search_offers_a_text_search_on_each_part_it_did_not_answ
 
     assert ("retry_with_text" in found["parts"][0]) is offered
     if offered:
-        assert found["parts"][0]["retry_with_text"] == orchestrator_tools.RETRY_WITH_TEXT
+        assert found["parts"][0]["retry_with_text"] == texts_.RETRY_WITH_TEXT
     # The offer is the model's to read; the stored reading does not hold it.
     assert "retry_with_text" not in ctx.state["orchestrator:searches"][0]
 
@@ -865,13 +865,13 @@ _YEARS_OUT = {"code": "year_unavailable", "text": "You asked for 1960 to 1970."}
 @pytest.mark.parametrize(
     ("status", "reason", "departures", "step"),
     [
-        ("no_data", "entity_not_resolved", [], orchestrator_tools.NEXT_STEP_UNRESOLVED_ENTITY),
-        ("no_data", "qualifier_not_bound", [], orchestrator_tools.NEXT_STEP_UNBOUND_QUALIFIER),
+        ("no_data", "entity_not_resolved", [], texts_.NEXT_STEP_UNRESOLVED_ENTITY),
+        ("no_data", "qualifier_not_bound", [], texts_.NEXT_STEP_UNBOUND_QUALIFIER),
         (
             "unsupported",
             "no_observations",
             [_YEARS_OUT],
-            orchestrator_tools.NEXT_STEP_YEAR_UNAVAILABLE,
+            texts_.NEXT_STEP_YEAR_UNAVAILABLE,
         ),
         ("no_data", None, [], None),
         ("definite", "qualifier_not_bound", [_YEARS_OUT], None),
@@ -1891,7 +1891,7 @@ async def test_fetch_answers_a_surface_failure_by_whether_a_retry_can_help(surfa
     ids=["server-down", "server-not-covered"],
 )
 async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(surface: Any):
-    served = await orchestrator_tools._served_pairs(
+    served = await budgets._served_pairs(
         SurfaceExecutor(surface), {"spec_id": SPEC_LIFE, "place_types": True}
     )
 
@@ -4258,9 +4258,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
 
     drawn = executor.written["component_id"]
-    assert orchestrator_tools.cut_cards(ctx.state) == (
-        frozenset({drawn}) if cap == 2 else frozenset()
-    )
+    assert charts_.cut_cards(ctx.state) == (frozenset({drawn}) if cap == 2 else frozenset())
 
 
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
@@ -5286,7 +5284,8 @@ async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can
 
         monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     if fault == "out-of-time":
-        monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: 0.0)
+        monkeypatch.setattr(budgets, "turn_time_left", lambda: 0.0)
+        monkeypatch.setattr(charts_, "turn_time_left", lambda: 0.0)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     executor = _KindsRefusedForNow(view=copy.deepcopy(WIDE_VIEW))
     tools, ctx = _tools(executor=executor)
@@ -5328,18 +5327,19 @@ async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
     as the turn's spent time is stated."""
     held = HeldFrames(providers=providers)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
-    monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: left_s)
+    monkeypatch.setattr(budgets, "turn_time_left", lambda: left_s)
+    monkeypatch.setattr(charts_, "turn_time_left", lambda: left_s)
     executor = WideFrameExecutor(providers=providers, view=copy.deepcopy(WIDE_VIEW))
     frame = {"ref": WIDE_REF, "view": executor.view, "store_ref": WIDE_STORE_REF}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(WIDE_REF): frame}}
-    chart = orchestrator_tools.Chart.model_validate(_wide_chart())
+    chart = charts_.Chart.model_validate(_wide_chart())
     select: dict[str, Any] = {"financingRecipient": "country/KEN"}
     if listed:
         select["financingProvider"] = [f"donor/{number:02d}" for number in range(providers)]
 
     with frame_rows.frame_reads_once():
-        decided = await orchestrator_tools._decided(
-            chart, orchestrator_tools._chart_request(chart, select), frame, state, executor
+        decided = await charts_._decided(
+            chart, charts_._chart_request(chart, select), frame, state, executor
         )
 
     if outcome == "drawn":
@@ -6150,7 +6150,7 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
         reads.append(ref)
         return served
 
-    member_cells = orchestrator_tools._member_cells
+    member_cells = charts_._member_cells
 
     async def reading_kinds(*args: Any) -> Any:
         kind_reads.append(args[1])
@@ -6158,9 +6158,9 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
 
     monkeypatch.setattr(frame_rows, "derived_file", derived)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=20))
-    monkeypatch.setattr(orchestrator_tools, "_member_cells", reading_kinds)
+    monkeypatch.setattr(charts_, "_member_cells", reading_kinds)
     executor = WideFrameExecutor(providers=20, view=copy.deepcopy(WIDE_VIEW))
-    chart = orchestrator_tools.Chart.model_validate(
+    chart = charts_.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
     frame_id = frame_id_for(_DERIVED_REF)
@@ -6168,10 +6168,10 @@ async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
         ORCHESTRATOR_FRAMES_KEY: {frame_id: {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}}
     }
     frame = state[ORCHESTRATOR_FRAMES_KEY][frame_id]
-    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
+    request = charts_._chart_request(chart, {"financingRecipient": "country/KEN"})
 
     with frame_rows.frame_reads_once():
-        plan = await orchestrator_tools._decided(chart, request, frame, state, executor)
+        plan = await charts_._decided(chart, request, frame, state, executor)
 
     assert len(reads) == 1
     get_data = [args for tool, args in executor.calls if tool == "get_data"]
@@ -6257,20 +6257,20 @@ async def test_every_cut_a_studio_refusal_offers_is_drawn(
     executor = _RecordOf(record)
     frame = {"ref": ref, "view": view, **stored}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(ref): frame}}
-    chart = orchestrator_tools.Chart.model_validate(_wide_chart() | {"frame": frame_id_for(ref)})
+    chart = charts_.Chart.model_validate(_wide_chart() | {"frame": frame_id_for(ref)})
     every = [f"donor/{number:02d}" for number in range(30)]
     kenya = {"financingRecipient": "country/KEN"}
 
     with frame_rows.frame_reads_once():
-        listed = await orchestrator_tools._decided(
+        listed = await charts_._decided(
             chart,
-            orchestrator_tools._chart_request(chart, {**kenya, "financingProvider": every}),
+            charts_._chart_request(chart, {**kenya, "financingProvider": every}),
             frame,
             state,
             executor,
         )
-        unlisted = await orchestrator_tools._decided(
-            chart, orchestrator_tools._chart_request(chart, kenya), frame, state, executor
+        unlisted = await charts_._decided(
+            chart, charts_._chart_request(chart, kenya), frame, state, executor
         )
 
     assert isinstance(listed, ChartRefusal), listed
@@ -6318,11 +6318,11 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     view["dimensions"][1]["total_count"] = 30
     frame = {"ref": WIDE_REF, "view": view, "store_ref": WIDE_STORE_REF}
     state = {ORCHESTRATOR_FRAMES_KEY: {frame_id: frame}}
-    chart = orchestrator_tools.Chart.model_validate(_wide_chart())
-    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
+    chart = charts_.Chart.model_validate(_wide_chart())
+    request = charts_._chart_request(chart, {"financingRecipient": "country/KEN"})
 
     with frame_rows.frame_reads_once():
-        plan = await orchestrator_tools._decided(chart, request, frame, state, executor)
+        plan = await charts_._decided(chart, request, frame, state, executor)
 
     assert asked == [(WIDE_STORE_REF["spec_id"], WIDE_STORE_REF["content_version"])]
     assert sent == [_WIDE_KIND_READ]
@@ -6348,15 +6348,15 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
         return frame_rows.PlacementFacts(select=None)
 
     monkeypatch.setattr(chart_intent, "decide", asks_again)
-    monkeypatch.setattr(orchestrator_tools, "placement_facts", answer)
-    chart = orchestrator_tools.Chart.model_validate(
+    monkeypatch.setattr(charts_, "placement_facts", answer)
+    chart = charts_.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
     frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
-    request = orchestrator_tools._chart_request(chart, {})
+    request = charts_._chart_request(chart, {})
 
-    with caplog.at_level(logging.ERROR, logger=orchestrator_tools.__name__):
-        decided = await orchestrator_tools._decided(chart, request, frame, {}, FakeExecutor())
+    with caplog.at_level(logging.ERROR, logger=charts_.__name__):
+        decided = await charts_._decided(chart, request, frame, {}, FakeExecutor())
 
     assert isinstance(decided, ChartRefusal)
     assert decided.refusal["code"] == "chart_not_drawn"
@@ -6727,6 +6727,7 @@ async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked
     loggers = {record.name for record in caplog.records} & {
         frame_rows.__name__,
         orchestrator_tools.__name__,
+        charts_.__name__,
     }
     assert loggers == ({frame_rows.__name__} if warned else set())
     if warned:
@@ -8912,7 +8913,7 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
             derived_reads.append(ref)
             return _runner_file(rows)
 
-        for module in (orchestrator_tools, frame_rows):
+        for module in (budgets, frame_rows):
             monkeypatch.setattr(module, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
         monkeypatch.setattr(frame_rows, "derived_file", derived)
 
@@ -8985,7 +8986,7 @@ async def test_a_fault_placing_one_chart_leaves_the_others_drawn(
     async def fails(*_: Any) -> Any:
         raise RuntimeError("frame read failed")
 
-    monkeypatch.setattr(orchestrator_tools, "placement_facts", fails)
+    monkeypatch.setattr(charts_, "placement_facts", fails)
 
     faulted, table = await _draw_beside_a_table(monkeypatch, providers=30, view=WIDE_VIEW)
 

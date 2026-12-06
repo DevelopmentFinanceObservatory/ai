@@ -120,7 +120,7 @@ from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, RunStepsTool, run_steps
 from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_period
 from harness.settings import Settings
-from harness.tools import build as orchestrator_tools
+from harness.tools import budgets
 from mcp.types import TextContent
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY, Refusal
 from presentation_mcp.server import app_meta
@@ -6240,7 +6240,7 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
     )
 
     studio_frame = {"ref": frame, "view": {}, "store_ref": frame}
-    studio_kinds = await orchestrator_tools._read_kinds(studio_frame, studio)
+    studio_kinds = await budgets._read_kinds(studio_frame, studio)
     mcp_kinds = await mcp_reader.kinds()
 
     assert studio.sent == mcp.sent
@@ -6264,14 +6264,14 @@ async def test_studio_reads_kinds_within_the_turns_time(
     time left for (`_TurnTimeSpent`)."""
     frame = _kind_surfaces(monkeypatch, "dataset")
     studio = _StudioKindReads()
-    monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: left_s)
+    monkeypatch.setattr(budgets, "turn_time_left", lambda: left_s)
     studio_frame = {"ref": frame, "view": {}, "store_ref": frame}
 
     if sent:
-        assert await orchestrator_tools._read_kinds(studio_frame, studio) is not None
+        assert await budgets._read_kinds(studio_frame, studio) is not None
     else:
-        with pytest.raises(orchestrator_tools._TurnTimeSpent):
-            await orchestrator_tools._read_kinds(studio_frame, studio)
+        with pytest.raises(budgets._TurnTimeSpent):
+            await budgets._read_kinds(studio_frame, studio)
 
     assert len(studio.sent) == sent
 

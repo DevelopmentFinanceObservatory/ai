@@ -45,7 +45,7 @@ from harness.public_mcp.ops.ops import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
 from harness.rolling_cards import RollingCards, WindowUnread
-from harness.tools import build as orchestrator_tools
+from harness.tools import charts
 from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
 from presentation_mcp.assembler.contract import Refusal
@@ -413,7 +413,7 @@ async def _chart_kinds() -> Answer:
     except _ProceededError:
         answer = None
     except KindsUnread:
-        refusal = orchestrator_tools._kinds_unread().refusal
+        refusal = charts._kinds_unread().refusal
         answer = refusal["code"], refusal["retry_mode"]
     else:
         assert kinds is None

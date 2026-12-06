@@ -59,7 +59,7 @@ from harness.provenance import ProvenanceStore
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
 from harness.sentences import DECLINE_REASONS
 from harness.studio_translate import _RecordingSurface
-from harness.tools.build import HANDED_OFF
+from harness.tools.call import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
 from harness.turn_records import PlanRecord
 from harness.wiring import handing_back_planner_failures

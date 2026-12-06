@@ -64,7 +64,7 @@ from harness.studio_edit import (
 from harness.studio_state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.studio_store import StudioStore
 from harness.studio_translate import failure_detail
-from harness.tools import build as orchestrator_tools
+from harness.tools import charts
 from harness.unit_series import Served, series_identity
 from harness.wire import (
     CardChanges,
@@ -5271,7 +5271,7 @@ def _rows_at(
         return frame_rows._placement(held, query=query)
 
     monkeypatch.setattr(studio_edit, "placement_facts", rows)
-    monkeypatch.setattr(orchestrator_tools, "placement_facts", rows)
+    monkeypatch.setattr(charts, "placement_facts", rows)
     return read
 
 
