@@ -42,7 +42,7 @@ from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .agents.host.test_adapter import _sector_switched, _translated_plan
+from .agents.host.test_adapter import _sector_switched
 from .agents.models.test_gemini_model import _HangingGenai
 from .planner_host import (
     PlannerHarness,
@@ -66,6 +66,7 @@ from .scripted_genai import (
     thought_part,
     usage_metadata,
 )
+from .support.translated_plan import _translated_plan
 from .test_turn_records import _switchable_scope
 from .turn_driver import numbered_call_ids as _numbered_call_ids
 
