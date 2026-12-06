@@ -69,9 +69,7 @@ root_packages = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -88,9 +86,7 @@ forbidden_modules = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -108,9 +104,7 @@ forbidden_modules = [
     "harness",
     "testkit",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -125,9 +119,7 @@ forbidden_modules = [
     "presentation_mcp",
     "harness",
     "planner",
-    "compiler",
     "translator",
-    "executor",
     "submission",
     "orchestrator",
 ]
@@ -135,7 +127,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "harness imports no test kit"
 type = "forbidden"
-source_modules = ["harness", "planner", "compiler", "translator", "executor", "submission", "orchestrator"]
+source_modules = ["harness", "planner", "translator", "submission", "orchestrator"]
 forbidden_modules = ["testkit"]
 
 [tool.ruff]
