@@ -53,8 +53,10 @@ from harness.pipeline.surface.context import current_conversation_id
 from harness.provenance import ProvenanceStore
 from harness.public_mcp.server.combined import build_combined_mcp
 from harness.settings import Settings
-from harness.tools.build import Chart, FetchScope, build_orchestrator_tools
+from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
+from harness.tools.charts import Chart
+from harness.tools.fetch import FetchScope
 
 from .chart_parity_platform import Exchange, Platform
 

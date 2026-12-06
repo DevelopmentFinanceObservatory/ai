@@ -156,7 +156,7 @@ from harness.sentences import (
     refusal_sentence,
 )
 from harness.studio_state import ConversationState
-from harness.tools.build import _search_context
+from harness.tools.search import _search_context
 from harness.turn.node import NodeCtx
 from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget

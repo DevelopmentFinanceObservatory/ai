@@ -182,7 +182,7 @@ from harness.studio_translate import (
     closed_on_reply,
     failure_detail,
 )
-from harness.tools.build import _served_pairs
+from harness.tools.budgets import _served_pairs
 from harness.turn_records import (
     TURN_CARD_RUNS,
     RecordedIdentity,

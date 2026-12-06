@@ -25,7 +25,8 @@ from harness.graph.interfaces import Executor
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import SCRIPTED_SPEC
-from harness.tools.build import Resolver, build_orchestrator_tools
+from harness.tools.build import build_orchestrator_tools
+from harness.tools.search import Resolver
 
 from .scripted_genai import call_part
 

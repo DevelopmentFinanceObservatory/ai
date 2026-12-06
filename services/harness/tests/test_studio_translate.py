@@ -123,7 +123,7 @@ from harness.studio_translate import (
     _Translator,
     plan_approved,
 )
-from harness.tools.build import _search_context
+from harness.tools.search import _search_context
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.store import AgentRecord
 from harness.wire import (
