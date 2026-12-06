@@ -11,26 +11,30 @@ import pytest
 from harness.pipeline.evidence.check import named_members
 from harness.plan.model.plan import Entity
 from harness.plan.search.envelope import (
-    Containment,
     DiscoveryStatus,
+    bound_refs,
+    outcome_from_envelope,
+    readable_source,
+    source_from_spec_block,
+    with_origin_showing_keys,
+)
+from harness.plan.search.families import (
+    is_family,
+    measure_named_by_query,
+    pinned_stat_var,
+    stat_var_count,
+)
+from harness.plan.search.groups import (
+    Containment,
     MembersAnswer,
     WholeSide,
     block_wire_groups,
-    bound_refs,
-    is_family,
-    measure_named_by_query,
     members_reading,
-    outcome_from_envelope,
     parties_outside,
-    pinned_stat_var,
-    readable_source,
     readable_wire_groups,
-    source_from_spec_block,
     source_whole_side,
-    stat_var_count,
     total_reading,
     wire_groups,
-    with_origin_showing_keys,
 )
 from harness.plan.terms.records import EntityCandidate, EntityKey, Period
 from harness.plan.terms.workflow import BoundEntity, OpenEntityAxis, ResolvedGroup, SelectedSource

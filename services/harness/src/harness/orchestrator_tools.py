@@ -186,11 +186,8 @@ from harness.plan.model.plan import (
     scope_unread,
     with_blocks,
 )
-from harness.plan.search.envelope import (
-    default_reading,
-    is_family,
-    source_from_spec_block,
-)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import default_reading, is_family
 from harness.plan.search.scope_choices import PartScope, carried_entries
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.plan.terms.parties import (

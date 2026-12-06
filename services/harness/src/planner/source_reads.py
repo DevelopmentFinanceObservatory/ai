@@ -64,12 +64,8 @@ from harness.plan.model.plan import (
     save_read_sources,
     warning_codes,
 )
-from harness.plan.search.envelope import (
-    WHOLE_COLUMNS,
-    open_entity_axes_of,
-    open_side_column,
-    readable_wire_groups,
-)
+from harness.plan.search.families import open_entity_axes_of
+from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,

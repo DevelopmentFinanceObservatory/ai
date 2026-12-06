@@ -80,7 +80,7 @@ from harness.plan.model.plan import (
     inputs_of,
     with_authored_requirements,
 )
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import (
     GroupBy,

@@ -117,22 +117,24 @@ from harness.plan.model.plan import (
     whole_side,
 )
 from harness.plan.model.proof import mismatches
-from harness.plan.search.envelope import (
-    WHOLE_COLUMNS,
+from harness.plan.search.families import (
     FamilyOverlap,
-    WholeSide,
     bound_codes,
     countries_apart,
     cuts_party_totals,
     entity_scopes_disjoint,
     family_overlap,
+    pinned_stat_var,
+    stat_var_reading,
+)
+from harness.plan.search.groups import (
+    WHOLE_COLUMNS,
+    WholeSide,
     named_by_part,
     open_side_column,
     parties_outside,
     party_class,
-    pinned_stat_var,
     source_whole_side,
-    stat_var_reading,
 )
 from harness.plan.shapes.roles import (
     level_roles,

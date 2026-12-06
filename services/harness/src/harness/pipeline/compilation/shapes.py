@@ -42,7 +42,7 @@ from harness.plan.model.plan import (
     retrieved_period,
     states_period_threshold,
 )
-from harness.plan.search.envelope import bound_codes, cuts_party_totals, stat_var_count
+from harness.plan.search.families import bound_codes, cuts_party_totals, stat_var_count
 from harness.plan.shapes.roles import (
     SEVERAL,
     anchor_misses,

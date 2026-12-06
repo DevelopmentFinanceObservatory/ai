@@ -90,11 +90,9 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError, field_valida
 from harness.pipeline.surface.frame_columns import columns_on_axes
 from harness.plan.model.phrasing import pluralize
 from harness.plan.model.plan import DatasetRequirement, Entity, Unit, truncate
-from harness.plan.search.envelope import (
-    identity_side,
-    pinned_stat_var,
-    source_constraint_matches,
-)
+from harness.plan.search.envelope import source_constraint_matches
+from harness.plan.search.families import pinned_stat_var
+from harness.plan.search.groups import identity_side
 from harness.plan.terms.parties import Party, across_party, flow_side, place_qualified_party
 
 # `Severity`, `EvidenceIssueCode` and `EvidenceIssue` live in `harness.plan.terms.records`

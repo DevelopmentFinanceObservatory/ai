@@ -45,13 +45,8 @@ from harness.plan.model.plan import (
     open_window,
     truncate,
 )
-from harness.plan.search.envelope import (
-    bound_refs,
-    member_digest,
-    outcome_from_envelope,
-    source_from_spec_block,
-    stat_var_reading,
-)
+from harness.plan.search.envelope import bound_refs, outcome_from_envelope, source_from_spec_block
+from harness.plan.search.families import member_digest, stat_var_reading
 from harness.plan.terms.records import (
     EvidenceIssue,
     Period,

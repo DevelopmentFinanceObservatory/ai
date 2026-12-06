@@ -51,7 +51,8 @@ from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.plan import PlanStatus, cut_user_text
-from harness.plan.search.envelope import alternative_definitions, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import alternative_definitions
 from harness.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     decided,

@@ -48,13 +48,8 @@ from harness.plan.model.plan import (
     RequirementSide,
     ResolvedBy,
 )
-from harness.plan.search.envelope import (
-    default_reading,
-    is_family,
-    outcome_from_envelope,
-    source_from_spec_block,
-    stat_var_reading,
-)
+from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block
+from harness.plan.search.families import default_reading, is_family, stat_var_reading
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

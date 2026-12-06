@@ -77,7 +77,8 @@ from harness.plan.model.plan import (
     retrieves_period,
     split_of,
 )
-from harness.plan.search.envelope import member_digest, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import FIXED, EndDrift, PeriodDrift, StartDrift
 from harness.plan.terms.operations import (
     AggregateOperation,

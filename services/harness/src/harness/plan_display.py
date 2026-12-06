@@ -115,7 +115,7 @@ from harness.plan.model.plan import (
     side_entities,
     unsplit,
 )
-from harness.plan.search.envelope import stat_var_count
+from harness.plan.search.families import stat_var_count
 from harness.plan.search.scope_choices import PROVIDER_AXIS
 from harness.plan.shapes.rules import FrameShape, RoleDimension, TimeLabel, ValueKind
 from harness.plan.terms.parties import across_party, flow_side, party_role, role_party, singular

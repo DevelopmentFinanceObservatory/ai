@@ -70,11 +70,8 @@ from harness.plan.model.plan import (
     settle_decisions,
     with_whole_sums,
 )
-from harness.plan.search.envelope import (
-    member_digest,
-    outcome_from_envelope,
-    source_from_spec_block,
-)
+from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block
+from harness.plan.search.families import member_digest
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import PLACE_PHRASE
 from harness.plan.terms.operations import (

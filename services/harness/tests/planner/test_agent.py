@@ -194,10 +194,10 @@ from harness.plan.model.plan import (
 from harness.plan.search.envelope import (
     PROVIDER_ACCOUNT,
     DiscoveryStatus,
-    named_by_part,
     outcome_from_envelope,
     source_from_spec_block,
 )
+from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
 from harness.plan.terms.operations import (
     AggregateOperation,

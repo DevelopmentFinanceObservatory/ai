@@ -167,7 +167,8 @@ from harness.plan.model.plan import (
     windowed_pins,
 )
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.search.envelope import readable_wire_groups, source_from_spec_block
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,

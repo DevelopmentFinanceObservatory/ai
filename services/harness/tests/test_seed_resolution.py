@@ -40,7 +40,8 @@ from harness.graph.state import (
 from harness.mcp_client import _refusal_outcome
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.translation.discovery.discover_source import resolved_spec
-from harness.plan.search.envelope import source_from_spec_block, wire_groups
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.groups import wire_groups
 from harness.scripted import ScriptedSurface
 from harness.seeds import SEED_STEP_TOOL, resolve_seed, take_seeds
 from harness.turn.loop import Outcome

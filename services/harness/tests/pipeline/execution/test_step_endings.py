@@ -48,7 +48,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.plan.model.plan import Plan
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
 from harness.sentences import failure_sentence
 from harness.studio_state import ConversationState
