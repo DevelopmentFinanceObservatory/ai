@@ -40,7 +40,6 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from google.genai import types
 from harness.agents.host.answers import store_searched_pin_readings
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, PlannerCall
 from harness.agents.planner.session import session_steps
 from harness.agents.planner.submit.alignment.pins import (
@@ -89,8 +88,8 @@ from harness.pipeline.translation.discovery.discover_source import _PinRecords, 
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import (
+    DecisionPick,
     authored,
     decision_pick,
     load_plan,
@@ -98,6 +97,7 @@ from harness.plan.model.plan import (
     save_decision_pick,
     save_plan,
 )
+from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Entity, RankRequirement, Unit
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope

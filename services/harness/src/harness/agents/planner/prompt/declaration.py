@@ -24,16 +24,15 @@ from google.genai import types
 
 from harness.agents.orchestrator.declarations import described_declaration
 from harness.agents.planner.draft.model import Op
-from harness.tools.shared import (
+from harness.plan.texts import (
     ASK_USER_DESCRIPTION,
     ASK_USER_NAME,
     ASK_USER_PARAM_DESCRIPTIONS,
     GET_SKILL_DESCRIPTION,
     GET_SKILL_NAME,
     GET_SKILL_PARAM_DESCRIPTIONS,
-    ask_user_fields,
-    get_skill_fields,
 )
+from harness.tools.shared import ask_user_fields, get_skill_fields
 
 PLAN_NAME = "plan"
 # The outcome of a call answered after an earlier call of its response ended the run,

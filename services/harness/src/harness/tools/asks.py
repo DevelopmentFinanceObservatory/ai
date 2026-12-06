@@ -13,6 +13,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
+    AskQuestion,
     PendingAsk,
     PendingPlan,
     UnitAsk,
@@ -40,7 +41,6 @@ from harness.tools.arguments import _invalid_arguments
 from harness.tools.budgets import _failed, _spend
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.tools.recall import _REMOVAL_KEYS, _quoted_list
-from harness.tools.shared import AskQuestion
 from harness.turn_records import SETTLED_STATUSES, SearchReading
 
 if TYPE_CHECKING:

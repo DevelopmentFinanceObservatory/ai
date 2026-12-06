@@ -25,7 +25,6 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
-from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import PlannerStarted, StepProgress, StepSettled
 from harness.chart_binding import (
     FrameColumns,
@@ -96,14 +95,15 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.pipeline.translation.discovery.pins import PartFault, PartNotResolvedError
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
-from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import (
+    DecisionPick,
     authored,
     plan_revision,
     repinned,
     save_decision_pick,
     with_authored_requirements,
 )
+from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import (
     AggregateRequirement,
     Coverage,
