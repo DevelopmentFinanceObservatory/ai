@@ -45,10 +45,6 @@ from harness.plan.model.plan import (
 from harness.plan.search.envelope import bound_codes, cuts_party_totals, stat_var_count
 from harness.plan.shapes.roles import (
     SEVERAL,
-    FrameShape,
-    MeasureCount,
-    RoleDimension,
-    ShapeVerb,
     anchor_misses,
     growth_endpoint_leaves,
     level_filter,
@@ -63,10 +59,11 @@ from harness.plan.shapes.roles import grown as _grown
 from harness.plan.shapes.roles import joined as _joined
 from harness.plan.shapes.roles import quotiented as _quotiented
 from harness.plan.shapes.roles import ranked as _ranked
-from harness.plan.shapes.roles import rejects as _rejects
 from harness.plan.shapes.roles import retrieved as _retrieved
 from harness.plan.shapes.roles import shared as _shared
 from harness.plan.shapes.roles import summed_sides as _summed_sides
+from harness.plan.shapes.rules import FrameShape, MeasureCount, RoleDimension, ShapeVerb
+from harness.plan.shapes.rules import rejects as _rejects
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

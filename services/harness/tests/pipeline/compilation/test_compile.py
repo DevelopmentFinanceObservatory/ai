@@ -76,7 +76,8 @@ from harness.plan.search.envelope import (
     outcome_from_envelope,
     source_from_spec_block,
 )
-from harness.plan.shapes.roles import PLACE_PHRASE, pooling_remedy
+from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.shapes.rules import PLACE_PHRASE
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

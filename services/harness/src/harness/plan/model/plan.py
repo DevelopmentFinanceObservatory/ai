@@ -66,12 +66,6 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, WholeAxis
 from harness.plan.shapes.roles import (
-    EndDrift,
-    FrameShape,
-    PeriodDrift,
-    RoleDimension,
-    ShapeVerb,
-    TimeLabel,
     aggregated,
     anchor_misses,
     anchor_year_stays,
@@ -87,8 +81,6 @@ from harness.plan.shapes.roles import (
     quotiented,
     ranked,
     retrieved,
-    role_named,
-    roles_named,
     shared,
     summed_sides,
     window_outside,
@@ -96,7 +88,17 @@ from harness.plan.shapes.roles import (
     year_filter,
     years_run_out,
 )
-from harness.plan.shapes.roles import rejects as shape_rejects
+from harness.plan.shapes.rules import (
+    EndDrift,
+    FrameShape,
+    PeriodDrift,
+    RoleDimension,
+    ShapeVerb,
+    TimeLabel,
+    role_named,
+    roles_named,
+)
+from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.terms.licence import Licence, include_for, pin_block_held_back
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.parties import (

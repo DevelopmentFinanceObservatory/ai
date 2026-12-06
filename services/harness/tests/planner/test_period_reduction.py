@@ -75,7 +75,7 @@ from harness.plan.model.plan import (
     whole_history_split,
     windowed_pins,
 )
-from harness.plan.shapes.roles import VALUE_KEPT_SPAN_PAIRS
+from harness.plan.shapes.rules import VALUE_KEPT_SPAN_PAIRS
 from harness.plan.terms.records import (
     MAX_ENTITIES,
     BreakdownDimension,
