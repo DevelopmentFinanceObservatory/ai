@@ -113,7 +113,7 @@ from harness.public_mcp.server.combined import (
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.next_line import NextLine
 from harness.public_mcp.server.parent import children_start_once, public_http_app
-from harness.public_mcp.tools.steps.run import schema_problems
+from harness.public_mcp.tools.steps.validate import schema_problems
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import MCPError

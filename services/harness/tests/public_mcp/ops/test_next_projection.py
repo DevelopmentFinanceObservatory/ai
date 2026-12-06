@@ -35,7 +35,8 @@ from harness.public_mcp.ops.next_projection import fetched_offer, offered_moves,
 from harness.public_mcp.ops.ops import OpExecutor, OpResult
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool
-from harness.public_mcp.tools.steps.run import run_steps, validate_plan
+from harness.public_mcp.tools.steps.run import run_steps
+from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.settings import Settings
 from mcp.types import TextContent
 
