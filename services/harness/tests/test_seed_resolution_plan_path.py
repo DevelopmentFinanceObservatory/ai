@@ -10,15 +10,14 @@ import pytest
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .graph.test_seed_resolution import (  # noqa: F401 -- `definition_store` is a fixture
-    _KENYA,
-    _QUESTION,
-    _seeds,
-    definition_store,
-)
 from .planner_host import RefusingPlanner
 from .scripted_tools import CannedSearch, fetch_call, plan_call
 from .studio_routes import orchestrator_app, stream, studio_client, turn_body
+from .support.seed_resolution import (
+    KENYA,
+    QUESTION,
+    seeds,
+)
 
 
 @pytest.mark.usefixtures("definition_store")
@@ -31,16 +30,16 @@ async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_read
     search = CannedSearch()
     planner = RefusingPlanner()
     app, model = orchestrator_app(
-        fetch_call(_KENYA["spec_id"]),
+        fetch_call(KENYA["spec_id"]),
         types.Part.from_text(text="Here are the donors."),
         plan_call("rank donors of education aid to Kenya"),
         types.Part.from_text(text="I could not plan that."),
         resolver=search,
         planner=planner,
         engine=pg_engine,
-        served=[_KENYA],
+        served=[KENYA],
     )
-    body = {**turn_body(_QUESTION), "seed_spec": _seeds([_KENYA])}
+    body = {**turn_body(QUESTION), "seed_spec": seeds([KENYA])}
 
     async with studio_client(app) as client:
         first = await stream(client, "/api/studio/turn", body)
@@ -56,7 +55,7 @@ async def test_a_seed_is_fetched_without_a_search_and_a_later_turns_planner_read
     assert fetched.response["frames"]
     assert search.calls == []
     (readings,) = planner.readings
-    seeded = [r for r in readings if r["spec_id"] == _KENYA["spec_id"]]
+    seeded = [r for r in readings if r["spec_id"] == KENYA["spec_id"]]
     assert [(r["origin"], r["status"], r["fetch"] is not None) for r in seeded] == [
         ("seed", "definite", True)
     ]

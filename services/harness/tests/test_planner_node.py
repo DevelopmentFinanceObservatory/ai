@@ -14,8 +14,7 @@ import base64
 import contextlib
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, cast
 
 import aiohttp
@@ -27,11 +26,10 @@ from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models import usage
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.run import MINIMAL_AGENT_NAME
-from harness.agents.planner.session import ANSWERS, RESPONSE, session_steps
+from harness.agents.planner.session import ANSWERS, RESPONSE
 from harness.agents.planner.submit.chain import scope_choice_decisions
-from harness.agents.planner.translate.tool import Translate
 from harness.cards.plan_card.sentence_tables import StopCode
-from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
+from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, load_plan, save_plan
 from harness.plan.model.requirements import DatasetRequirement
@@ -42,12 +40,8 @@ from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
 from harness.turn.store import AgentRecord
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .agents.host.test_adapter import _sector_switched
-from .agents.models.test_gemini_model import _HangingGenai
-from .cards.records.test_turn_records import _switchable_scope
 from .planner_host import (
     PlannerHarness,
-    ask_call,
     node_ctx,
     planner_answers,
     planner_calls,
@@ -65,22 +59,34 @@ from .scripted_genai import (
     reply,
     text_part,
     thought_part,
-    usage_metadata,
+)
+from .support.gemini_model import (
+    HangingGenai,
+)
+from .support.host_adapter import (
+    sector_switched,
+)
+from .support.planner_node import (
+    MODEL,
+    QUESTION,
+    STREAMED,
+    UNREAD,
+    USAGE,
+    Entry,
+    ask_part,
+    refused_plan,
+    run_planner_entry,
+    steps,
+    texts,
 )
 from .support.translated_plan import _translated_plan
+from .support.turn_records import (
+    switchable_scope,
+)
 from .turn_driver import numbered_call_ids as _numbered_call_ids
 
-# The planner model the tests name.
-_MODEL = "gemini-3.8-flash"
-# Gemini signs the first function call of a response it thought before.
-_SIGNED = b"scripted-signature"
-_USAGE = usage_metadata(prompt=120, cached=40, candidates=9, thoughts=4)
-_QUESTION = "kenya debt"
 _SPEC = "spec_" + "c" * 32
 _SPEC_NEW = "spec_" + "d" * 32
-# A program the server refuses: it reads a spec no reading holds.
-_UNREAD = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32}]}
-_TEXT = "No plan."
 
 
 @pytest.fixture
@@ -91,74 +97,7 @@ def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
 # --- The planner's runs ---------------------------------------------------------------------
 
 
-def _refused_plan(id: str, *, signature: bytes | None = _SIGNED) -> types.Part:
-    """A `plan` call the server refuses."""
-    return call_part(PLAN_NAME, _UNREAD, id=id, signature=signature)
-
-
-def _ask(id: str) -> types.Part:
-    """The planner's `ask_user` call putting one question to the user."""
-    return ask_call("Which source did you mean?", id=id)
-
-
-def _texts(count: int = 2) -> list[Reply]:
-    """The replies of a model that answers in text alone, which the planner sends
-    again once before it ends the run."""
-    return [reply(text_part(_TEXT), usage=_USAGE) for _ in range(count)]
-
-
-@dataclass
-class _Entry:
-    """What an entry's runs answered, sent and left: the turn's transcript and state."""
-
-    outputs: list[dict[str, Any] | None]
-    requests: list[Request]
-    records: list[AgentRecord]
-    state: dict[str, Any]
-    # The events the entry's runs emitted.
-    emitted: list[Any]
-
-
-async def _entry(
-    replies: Sequence[Reply],
-    runs: Sequence[Mapping[str, Any]] = ({},),
-    *,
-    budget: Callable[[], TurnBudget] | None = None,
-    translate: Translate | None = None,
-    surface: ToolSurface | None = None,
-    then: Callable[[PlannerAdapter, PlannerHarness], Any] | None = None,
-) -> _Entry:
-    """Run `runs` in one turn on one adapter of the served planner, the call ids the
-    planner's model draws numbered (`_numbered_call_ids`)."""
-    scripted = ScriptedGenai(replies)
-    adapter = served_planner(scripted, translate=translate, surface=surface)
-    harness = PlannerHarness()
-    outputs: list[dict[str, Any] | None] = []
-    with _numbered_call_ids():
-        for arguments in runs:
-            kwargs = {"question": _QUESTION, "readings": [], **arguments}
-            token = current_turn_budget.set(budget() if budget is not None else None)
-            try:
-                outputs.append(await harness.run(adapter, **kwargs))
-            finally:
-                current_turn_budget.reset(token)
-        if then is not None:
-            outputs.append(await then(adapter, harness))
-    return _Entry(
-        outputs=outputs,
-        requests=scripted.requests,
-        records=await harness.records(),
-        state=dict(await harness.state()),
-        emitted=harness.emitted,
-    )
-
-
-def _steps(records: Sequence[AgentRecord]) -> list[dict[str, Any]]:
-    """The steps `session_steps` reads from `records`, each by its fields."""
-    return [step._asdict() for step in session_steps(records)]
-
-
-def _planner_records(entry: _Entry) -> list[AgentRecord]:
+def _planner_records(entry: Entry) -> list[AgentRecord]:
     return [record for record in entry.records if record.agent == "planner"]
 
 
@@ -179,46 +118,13 @@ def _refused_with(output: dict[str, Any] | None, code: StopCode) -> bool:
 # --- Responses --------------------------------------------------------------------------------
 
 
-# Replies streamed over several chunks, as Gemini streams every call.
-_STREAMED = {
-    "thought-then-signed-call": Reply(
-        chunks=[
-            [thought_part("Weighing the debt sources.", signature=None)],
-            [call_part(PLAN_NAME, _UNREAD, id="p1", signature=_SIGNED)],
-            [],
-        ],
-        usage=_USAGE,
-    ),
-    "text-over-three-chunks": Reply(
-        chunks=[
-            [text_part("I will ")],
-            [text_part("plan ")],
-            [text_part("the debt.")],
-            [call_part(PLAN_NAME, _UNREAD, id="p1", signature=_SIGNED)],
-        ],
-        usage=_USAGE,
-    ),
-    "thoughts-text-and-call": Reply(
-        chunks=[
-            [thought_part("Weighing the sources", signature=_SIGNED)],
-            [thought_part(" and the years.", signature=None)],
-            [text_part("Planning ")],
-            [text_part("now.")],
-            [call_part(PLAN_NAME, _UNREAD, id="p1")],
-            [],
-        ],
-        usage=_USAGE,
-    ),
-}
-
-
-@pytest.mark.parametrize("streamed", list(_STREAMED))
+@pytest.mark.parametrize("streamed", list(STREAMED))
 async def test_a_reply_streamed_in_chunks_is_stored_and_replayed_as_one_response(
     streamed: str,
 ) -> None:
     """A reply split over several chunks is stored as one response record holding
     its call once, and the request after it replays that reply as one model turn."""
-    entry = await _entry([_STREAMED[streamed], *_texts()])
+    entry = await run_planner_entry([STREAMED[streamed], *texts()])
 
     (response,) = [record for record in _planner_records(entry) if planner_calls([record])]
     assert response.kind == RESPONSE
@@ -233,7 +139,7 @@ async def test_a_live_shaped_call_reply_is_replayed_without_an_empty_text_part()
     """Replies streamed as live Gemini streams a function call (`live_call_reply`):
     the refused plan's model turn is replayed and stored with no empty text part
     after the call."""
-    entry = await _entry([live_call_reply(_refused_plan("p1"), usage=_USAGE), *_texts()])
+    entry = await run_planner_entry([live_call_reply(refused_plan("p1"), usage=USAGE), *texts()])
 
     (replayed,) = _model_contents(entry.requests[1])
     assert replayed.parts is not None
@@ -245,8 +151,8 @@ async def test_a_live_shaped_call_reply_is_replayed_without_an_empty_text_part()
 async def test_an_ask_pauses_the_run_and_its_answer_resumes_the_entry() -> None:
     """The ask pauses the first run, and the next run carries the question and the
     user's answer in its brief. The turn's steps hold the ask and its answer."""
-    entry = await _entry(
-        [reply(_ask("a1"), usage=_USAGE), *_texts()],
+    entry = await run_planner_entry(
+        [reply(ask_part("a1"), usage=USAGE), *texts()],
         [{}, {"answer": {"answers": {"q1": {"kind": "text", "text": "2020"}}}}],
     )
 
@@ -258,19 +164,19 @@ async def test_an_ask_pauses_the_run_and_its_answer_resumes_the_entry() -> None:
         for part in content.parts or []
     )
     assert 'You asked: "Which source did you mean?"\nThe user answered: 2020' in brief
-    kinds = [step["kind"] for step in _steps(entry.records) if step["kind"] in ("call", "answer")]
+    kinds = [step["kind"] for step in steps(entry.records) if step["kind"] in ("call", "answer")]
     assert kinds == ["call", "answer"]
 
 
 @pytest.mark.parametrize(
     "sibling",
-    [call_part(PLAN_NAME, _UNREAD, id="p1"), call_part("ask_user", {"questions": []}, id="a2")],
+    [call_part(PLAN_NAME, UNREAD, id="p1"), call_part("ask_user", {"questions": []}, id="a2")],
     ids=["plan", "ask"],
 )
 async def test_an_ask_beside_a_call_stores_one_answers_event(sibling: types.Part) -> None:
     """The ask ends the run, so a call beside it is not run. The answers of the
     response's calls are stored as one record, in call order."""
-    entry = await _entry([reply(_ask("a1"), sibling, usage=_USAGE)])
+    entry = await run_planner_entry([reply(ask_part("a1"), sibling, usage=USAGE)])
 
     assert sibling.function_call is not None
     (answers,) = [record for record in _planner_records(entry) if record.kind == ANSWERS]
@@ -289,14 +195,14 @@ async def test_a_call_a_bound_closes_logs_the_usage_its_chunks_reported(
     """The stream stops after a chunk that reported usage, and the model-time
     bound closes the call. Operators cost a turn from its `token usage` lines,
     so the closed call logs the usage it reported."""
-    unfinished = Reply(chunks=[[text_part("Partly")]], usage=_USAGE, finish_reason=None)
-    scripted = _HangingGenai([unfinished], hang_after=1)
+    unfinished = Reply(chunks=[[text_part("Partly")]], usage=USAGE, finish_reason=None)
+    scripted = HangingGenai([unfinished], hang_after=1)
     adapter = served_planner(scripted)
     budget = TurnBudget(model_time_s=0.05, model_calls_max=30, wall_s=60.0, first_chunk_s=30.0)
     token = current_turn_budget.set(budget)
     try:
         with caplog.at_level(logging.INFO, logger=usage.logger.name):
-            output = await PlannerHarness().run(adapter, question=_QUESTION, readings=[])
+            output = await PlannerHarness().run(adapter, question=QUESTION, readings=[])
     finally:
         current_turn_budget.reset(token)
 
@@ -312,7 +218,7 @@ async def test_a_call_a_bound_closes_logs_the_usage_its_chunks_reported(
 @pytest.mark.parametrize(
     "response",
     [
-        reply(text_part("Cut off"), usage=_USAGE, finish_reason=types.FinishReason.MAX_TOKENS),
+        reply(text_part("Cut off"), usage=USAGE, finish_reason=types.FinishReason.MAX_TOKENS),
         blocked_reply(),
         empty_reply(),
     ],
@@ -323,7 +229,7 @@ async def test_a_response_that_errs_or_holds_nothing_ends_the_run_with_no_plan(
 ) -> None:
     """A response cut at its token limit, a blocked prompt and an empty response each
     end the run, after the one request that follows, with no plan."""
-    entry = await _entry([response, response])
+    entry = await run_planner_entry([response, response])
 
     assert _refused_with(entry.outputs[0], StopCode.PLAN_NOT_READY)
     assert len(entry.requests) == 2
@@ -339,8 +245,8 @@ async def test_a_function_call_gemini_could_not_parse_is_sent_once_more(
     of the turn's budget."""
     budget = TurnBudget(model_time_s=60.0, model_calls_max=30, wall_s=60.0, first_chunk_s=30.0)
     with caplog.at_level(logging.INFO, logger=usage.logger.name):
-        entry = await _entry(
-            [malformed_call_reply(usage=_USAGE), reply(_ask("a1"), usage=_USAGE)],
+        entry = await run_planner_entry(
+            [malformed_call_reply(usage=USAGE), reply(ask_part("a1"), usage=USAGE)],
             budget=lambda: budget,
         )
 
@@ -361,7 +267,7 @@ async def test_a_function_call_gemini_could_not_parse_twice_ends_the_run_with_no
     """A reply Gemini could not parse is sent again once; the second such reply is
     a response with no call, which the planner sends again once more. The run ends
     on `StopCode.PLAN_NOT_READY` after those four requests and no more."""
-    entry = await _entry([malformed_call_reply(usage=_USAGE)] * 4)
+    entry = await run_planner_entry([malformed_call_reply(usage=USAGE)] * 4)
 
     assert _refused_with(entry.outputs[0], StopCode.PLAN_NOT_READY)
     assert len(entry.requests) == 4
@@ -370,7 +276,7 @@ async def test_a_function_call_gemini_could_not_parse_twice_ends_the_run_with_no
 async def test_a_resent_call_counts_against_the_turns_call_cap() -> None:
     """The turn's cap is one model call, so the resend of a call Gemini could not
     parse is closed by the cap and ends the run on its code."""
-    entry = await _entry([malformed_call_reply(usage=_USAGE)], budget=_one_call_budget)
+    entry = await run_planner_entry([malformed_call_reply(usage=USAGE)], budget=_one_call_budget)
 
     assert _refused_with(entry.outputs[0], StopCode.TURN_MODEL_CALLS_SPENT)
     assert len(entry.requests) == 1
@@ -383,7 +289,7 @@ async def test_two_entries_at_once_on_one_adapter_keep_to_their_own_runs() -> No
     """One adapter serves two entries running at once, each in its own turn. Each
     request carries its own entry's question, and each turn's transcript holds the
     same planner records as the other's."""
-    scripted = ScriptedGenai([reply(_ask("a1")), reply(_ask("a1"))])
+    scripted = ScriptedGenai([reply(ask_part("a1")), reply(ask_part("a1"))])
     adapter = served_planner(scripted)
     questions = ("kenya debt", "ghana aid")
     harnesses = [PlannerHarness({ORCHESTRATOR_BRIEF_KEY: question}) for question in questions]
@@ -437,12 +343,12 @@ async def test_a_stop_while_a_planner_tool_hangs_stores_neither_call_nor_any_rec
     as the last boundary stored it, so no record of the run is stored."""
     surface = _Hanging()
     scripted = ScriptedGenai(
-        [reply(_refused_plan("p1")), reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"))]
+        [reply(refused_plan("p1")), reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"))]
     )
     adapter = served_planner(scripted, surface=cast(Any, surface))
     harness = PlannerHarness()
     with caplog.at_level(logging.ERROR):
-        running = asyncio.create_task(harness.run(adapter, question=_QUESTION, readings=[]))
+        running = asyncio.create_task(harness.run(adapter, question=QUESTION, readings=[]))
         await asyncio.wait_for(surface.started.wait(), timeout=5)
         running.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -461,8 +367,8 @@ def _pinned_plan(plan: Plan) -> tuple[Plan, DatasetRequirement, dict[str, PinSou
     """`plan` with its dataset pinned to `_SPEC`, whose scope offers a sector
     switch, the requirement re-pinned to `_SPEC_NEW` with the sector switched,
     and the pin sources of both."""
-    scope = _switchable_scope()
-    switched = _sector_switched(scope)
+    scope = switchable_scope()
+    switched = sector_switched(scope)
     blocks = {
         _SPEC: {"spec_id": _SPEC, "resolved": {"scope_choices": scope}},
         _SPEC_NEW: {"spec_id": _SPEC_NEW, "resolved": {"scope_choices": switched}},
@@ -530,8 +436,8 @@ async def test_a_revision_after_an_entry_reads_the_steps_of_its_stored_ask_and_a
         id="a1",
     )
     prior = {"prior_plan": pinned.model_dump(mode="json")}
-    entry = await _entry(
-        [reply(ask, usage=_USAGE), *_texts()],
+    entry = await run_planner_entry(
+        [reply(ask, usage=USAGE), *texts()],
         [
             prior,
             {**prior, "answer": {"answers": {"q1": {"kind": "option", "spec_id": _SPEC}}}},
@@ -562,13 +468,15 @@ async def _studio_frames(planner: PlannerAdapter, engine: AsyncEngine) -> list[A
     # Studio's wiring is imported by the Studio tests alone, so the entry
     # tests above load apart from it.
     from .scripted_tools import plan_call as orchestrator_plan  # noqa: PLC0415
-    from .studio.test_routes import _app, _text  # noqa: PLC0415
     from .studio_routes import stream, studio_client, turn_body  # noqa: PLC0415
+    from .support.studio_app import build_app, plain_text_part  # noqa: PLC0415
 
-    app = _app(orchestrator_plan(_QUESTION), _text("Planned."), planner=planner, engine=engine)
+    app = build_app(
+        orchestrator_plan(QUESTION), plain_text_part("Planned."), planner=planner, engine=engine
+    )
     async with studio_client(app) as client:
         with _numbered_call_ids():
-            return await stream(client, "/api/studio/turn", turn_body(_QUESTION))
+            return await stream(client, "/api/studio/turn", turn_body(QUESTION))
 
 
 @pytest.mark.parametrize(
@@ -580,7 +488,7 @@ async def _studio_frames(planner: PlannerAdapter, engine: AsyncEngine) -> list[A
         ),
         pytest.param(
             Reply(
-                chunks=[[thought_part("Weighing.")], [call_part(PLAN_NAME, _UNREAD, id="p1")]],
+                chunks=[[thought_part("Weighing.")], [call_part(PLAN_NAME, UNREAD, id="p1")]],
                 cut_after=1,
                 cut_with=aiohttp.ClientPayloadError("Response payload is not completed"),
             ),
@@ -611,7 +519,7 @@ def _sse_chunk(
     body = {
         "candidates": [candidate],
         "responseId": response_id,
-        "modelVersion": _MODEL,
+        "modelVersion": MODEL,
     }
     return f"data: {json.dumps(body)}\r\n\r\n".encode()
 
@@ -640,7 +548,7 @@ async def test_a_stream_google_genai_resumed_over_a_repeated_call_ends_the_turn_
     call. The planner refuses the repeat, so the tool runs no time at all, and
     the turn ends as the dropped connection it is: retry later."""
     token = b"checkpoint-1"
-    call = {"functionCall": {"name": PLAN_NAME, "args": _UNREAD}, "thoughtSignature": "c2ln"}
+    call = {"functionCall": {"name": PLAN_NAME, "args": UNREAD}, "thoughtSignature": "c2ln"}
     hops = [
         _Dropping(
             [

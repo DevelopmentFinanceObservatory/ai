@@ -170,7 +170,6 @@ from ...basis_alignment import (
     basis_block,
     derived_answer,
 )
-from ...cards.records.test_turn_records import _switchable_scope
 from ...planner_host import (
     KEY,
     PlannerHarness,
@@ -202,6 +201,9 @@ from ...scripted_genai import (
 from ...search_results import search_result_parts
 from ...session_events import model_response, one_answer, tool_answers, tool_call, user_answer
 from ...support.evidence_manifest import _manifest, _series_stats, _stat
+from ...support.host_adapter import (
+    sector_switched,
+)
 from ...support.minimal_planner import (
     UNKNOWN_READ,
     _priced,
@@ -209,6 +211,9 @@ from ...support.minimal_planner import (
 from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
 from ...support.planner_entry import entry as planner_entry
 from ...support.translated_plan import _translated_plan
+from ...support.turn_records import (
+    switchable_scope,
+)
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32
@@ -3316,24 +3321,6 @@ async def test_a_first_year_that_cannot_be_read_refuses_saying_the_read_failed(
     }
 
 
-def _sector_switched(scope: dict[str, Any]) -> dict[str, Any]:
-    """`scope` with its sector switched on the plan card to CRS 120 and 130."""
-    switched = copy.deepcopy(scope)
-    sector = switched["choices"][0]
-    sector["active"] = "sector:120+130"
-    switched["entries"] = [
-        switched["entries"][1],
-        {
-            "axis": "sector",
-            "option_id": "sector:120+130",
-            "provenance": "explicit",
-            "concept": "health",
-            "origin": {"kind": "choice", "choice_id": sector["id"]},
-        },
-    ]
-    return switched
-
-
 async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no_model_call(
     decision: Any, requirement: Any, derived_requirement: Any
 ) -> None:
@@ -3342,10 +3329,10 @@ async def test_a_revision_repins_the_plan_and_its_scope_decisions_follow_with_no
     scope decisions go, the new pin's are written and cited, the switched
     one the user's, and the planner's model is never asked."""
     old, new = "spec_" + "c" * 32, "spec_" + "d" * 32
-    scope = _switchable_scope()
+    scope = switchable_scope()
     blocks = {
         old: {"spec_id": old, "resolved": {"scope_choices": scope}},
-        new: {"spec_id": new, "resolved": {"scope_choices": _sector_switched(scope)}},
+        new: {"spec_id": new, "resolved": {"scope_choices": sector_switched(scope)}},
     }
     shown = {spec_id: PinSource(block=block, settled=True) for spec_id, block in blocks.items()}
     scoped = scope_choice_decisions({old: shown[old]})[old]
@@ -3445,7 +3432,7 @@ async def test_a_region_switch_and_its_users_decision_carry_through_an_amendment
     amended plan keeps the switched pin and the region decision the user
     made on it."""
     old, new, added = ("spec_" + c * 32 for c in "cde")
-    scope = _switchable_scope()
+    scope = switchable_scope()
     blocks = {
         old: {"spec_id": old, "resolved": {"scope_choices": scope}},
         new: {"spec_id": new, "resolved": {"scope_choices": _region_switched(scope)}},
@@ -3652,12 +3639,12 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
     refusal is logged with its code and the referral's own reason and
     constraint, before the user's sentence replaces them."""
     old, new = "spec_" + "c" * 32, "spec_" + "d" * 32
-    scope = _switchable_scope()
+    scope = switchable_scope()
     shown = {
         spec_id: PinSource(
             block={"spec_id": spec_id, "resolved": {"scope_choices": s}}, settled=True
         )
-        for spec_id, s in ((old, scope), (new, _sector_switched(scope)))
+        for spec_id, s in ((old, scope), (new, sector_switched(scope)))
     }
     translated = _translated_plan(decision, requirement, derived_requirement)
     dataset = next(r for r in translated.evidence_requirements if isinstance(r, DatasetRequirement))
@@ -3735,7 +3722,7 @@ def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
             "variable": "US health aid",
             "status": "definite",
             "spec_id": HEALTH,
-            "scope": _switchable_scope(),
+            "scope": switchable_scope(),
         }
     ).model_dump(mode="json")
     block = {"spec_id": TOTAL, "resolved": {"scope_choices": None}}

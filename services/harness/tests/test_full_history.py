@@ -64,32 +64,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from .scripted_genai import Reply, Request, call_part, text_part, thought_part, usage_metadata
 from .scripted_tools import CannedSearch, definite_envelope
 from .store_clock import StoreClock
-from .studio.edit.test_apply_unit import (
-    _CONSTANT_2023,
-    _ENVELOPE,
-    _SPEC,
-    _YEARS,
-    _apply_body,
-    _change_body,
-    _Changer,
-    _first_results,
-    _first_turn,
-    _Places,
-    _Search,
-)
-from .studio.edit.test_apply_unit import _UGANDA as _UGANDA_CHANGE
-from .studio.edit.test_generative import _FakeClient
-from .studio.test_resume import _leave_once, _resume_body
-from .studio.test_routes import (
-    COMPONENT,
-    WRITE_TOKEN,
-    ScriptedExecutor,
-    _card,
-    _card_results,
-    _described,
-    _edit_body,
-    _search,
-)
 from .studio_routes import (
     CLIENT_FEATURES,
     CONVERSATION,
@@ -98,6 +72,39 @@ from .studio_routes import (
     stream,
     studio_client,
     turn_body,
+)
+from .support.apply_unit import (
+    CONSTANT_2023,
+    ENVELOPE,
+    SPEC,
+    YEARS,
+    Changer,
+    Places,
+    Search,
+    apply_body,
+    change_body,
+    first_turn,
+    first_turn_results,
+)
+from .support.apply_unit import (
+    UGANDA as _UGANDA_CHANGE,
+)
+from .support.generative_edit import (
+    FakeClient,
+)
+from .support.studio_app import (
+    COMPONENT,
+    WRITE_TOKEN,
+    ScriptedExecutor,
+    canned_search,
+    card_parts,
+    card_results,
+    described_view,
+    edit_body,
+)
+from .support.studio_resume import (
+    leave_once,
+    resume_body,
 )
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
@@ -785,19 +792,19 @@ def _card_change_app(engine: AsyncEngine, body: dict[str, Any]) -> tuple[Any, An
     """A first turn that draws card `cmp_01unit0001`, a card change `body` on
     it answered by a `_Changer`, and a third turn that answers in text. The
     card offers its places."""
-    *calls, answer = _first_turn()
+    *calls, answer = first_turn()
     app, model = orchestrator_app(
         *calls,
         Reply(chunks=[[answer]], usage=usage_metadata(prompt=9_000, candidates=40)),
         _UGANDA,
-        resolver=CannedSearch(_ENVELOPE),
-        executor=ScriptedExecutor(_first_results()),
-        tool_surface=_Search(),
+        resolver=CannedSearch(ENVELOPE),
+        executor=ScriptedExecutor(first_turn_results()),
+        tool_surface=Search(),
         engine=engine,
         history=_split(),
     )
-    app.state.studio.place_options = _Places()
-    return app, model, {**body, "conversation_id": _FULL_ID}, _Changer()
+    app.state.studio.place_options = Places()
+    return app, model, {**body, "conversation_id": _FULL_ID}, Changer()
 
 
 def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
@@ -813,35 +820,35 @@ def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
         "patch_json": json.dumps({"title": "Kenya"}),
         "recreate_json": None,
     }
-    *calls, answer = _card()
+    *calls, answer = card_parts()
     app, model = orchestrator_app(
         *calls,
         Reply(chunks=[[answer]], usage=usage_metadata(prompt=9_000, candidates=40)),
         _UGANDA,
-        resolver=_search(),
+        resolver=canned_search(),
         executor=ScriptedExecutor(
             [
-                *_card_results(write_token=WRITE_TOKEN),
-                _described(),
+                *card_results(write_token=WRITE_TOKEN),
+                described_view(),
                 {"outcome": "ok", "frame_refs": [], "component": revised},
             ]
         ),
         edit_model=GeminiEdit(
             model_name="gemini-edit-test",
             timeout_s=30,
-            client=_FakeClient(json.dumps(decision), usage_metadata(prompt=600, candidates=6)),
+            client=FakeClient(json.dumps(decision), usage_metadata(prompt=600, candidates=6)),
         ),
         engine=engine,
         history=_split(),
     )
-    return app, model, {**_edit_body("rename it"), "conversation_id": _FULL_ID}, None
+    return app, model, {**edit_body("rename it"), "conversation_id": _FULL_ID}, None
 
 
 @pytest.mark.parametrize(
     ("build", "roles", "reason", "place"),
     [
         pytest.param(
-            lambda engine: _card_change_app(engine, _change_body("cmp_01unit0001", _SPEC, _YEARS)),
+            lambda engine: _card_change_app(engine, change_body("cmp_01unit0001", SPEC, YEARS)),
             [],
             "previous_turn_card_change",
             None,
@@ -849,7 +856,7 @@ def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
         ),
         pytest.param(
             lambda engine: _card_change_app(
-                engine, _change_body("cmp_01unit0001", _SPEC, _UGANDA_CHANGE)
+                engine, change_body("cmp_01unit0001", SPEC, _UGANDA_CHANGE)
             ),
             [],
             "previous_turn_card_change",
@@ -858,7 +865,7 @@ def _edit_card_app(engine: AsyncEngine) -> tuple[Any, Any, Any, Any]:
         ),
         pytest.param(
             lambda engine: _card_change_app(
-                engine, _apply_body("cmp_01unit0001", _SPEC, _CONSTANT_2023)
+                engine, apply_body("cmp_01unit0001", SPEC, CONSTANT_2023)
             ),
             [],
             "previous_turn_card_change",
@@ -918,7 +925,7 @@ async def test_a_question_after_a_card_change_or_an_edit_card_on_the_full_arm_op
         ledger = conversation.prior_ledger_state()
         assert ledger is not None
         newest = ledger["readings"][-1]["spec_id"]
-        assert newest != _SPEC
+        assert newest != SPEC
         recorded = conversation.recorded_identity(newest)
         assert recorded is not None
         assert recorded.identity["entities"]["financingRecipient"] == [place]
@@ -1406,11 +1413,11 @@ async def test_a_follow_up_resumed_on_an_instance_with_another_model_opens_from_
         model_name="gemini-other",
     )
     await _turns(first, "Life expectancy in Kenya?")
-    await _leave_once(first, "/api/studio/turn", turn_body("And Uganda?"), entered)
+    await leave_once(first, "/api/studio/turn", turn_body("And Uganda?"), entered)
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         async with studio_client(second) as client:
-            frames = await stream(client, "/api/studio/resume", _resume_body(2))
+            frames = await stream(client, "/api/studio/resume", resume_body(2))
 
     assert frames[-1]["event"] == ("done" if first_call == "answers" else "error")
     (request,) = second_model.requests

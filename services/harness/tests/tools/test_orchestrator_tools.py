@@ -169,15 +169,8 @@ from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import Refusal
 
 from .. import drawn_cards, row_binding
-from ..cards.records.test_turn_records import (
-    _example_part,
-    _manifest,
-    _scoped_part,
-    _served_identity,
-    _top_donors,
-)
-from ..cards.rolling import test_cards as rolling_scene
 from ..chart_limits import LIMITS, admit
+from ..replay_support import REPORTERS
 from ..resolved_revision import resolved_revision
 from ..runner_frames import hold_root
 from ..search_results import search_result_parts
@@ -201,6 +194,18 @@ from ..support.orchestrator_tools import (
     _unit_requests,
     _UnitSearch,
     mint_record,
+)
+from ..support.rolling_cards import (
+    Platform,
+    Replays,
+    one_reporter_ahead,
+)
+from ..support.turn_records import (
+    example_part,
+    scoped_part,
+    served_identity,
+    served_manifest,
+    top_donors_plan,
 )
 from ..turn_driver import unconnected_store
 from ..unreachable_surface import unreachable_surface
@@ -954,7 +959,7 @@ async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conve
     """Every explicit or carried choice of an earlier search is carried, the
     newest per axis and concept; a declared default is not. A raw-text search
     is sent no context."""
-    earlier = SearchReading.from_part(_scoped_part()).model_dump(mode="json")
+    earlier = SearchReading.from_part(scoped_part()).model_dump(mode="json")
     newer = copy.deepcopy(earlier)
     sector = newer["scope"]["choices"][0]
     sector["active"] = "sector:120+130"
@@ -1026,7 +1031,7 @@ async def test_a_basis_the_planner_compiled_is_never_carried_and_one_the_user_sw
     to a later "US total ODA" search, while its user-stated sector and region
     still carry; the same entry from the user's own switch carries, and so does
     one on a reading the planner compiled on another axis."""
-    reading = SearchReading.from_part(_scoped_part()).model_dump(mode="json")
+    reading = SearchReading.from_part(scoped_part()).model_dump(mode="json")
     basis = reading["scope"]["choices"][2]
     basis["provenance"] = "explicit"
     reading["scope"]["entries"].append(
@@ -1922,7 +1927,7 @@ class _ServedExecutor(FakeExecutor):
 
     def __init__(self) -> None:
         super().__init__()
-        self.served = served_facts(_manifest(_served_identity(residuals=False)))
+        self.served = served_facts(served_manifest(served_identity(residuals=False)))
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         outcome = await super().__call__(tool=tool, args=args, on_progress=on_progress)
@@ -1942,7 +1947,7 @@ async def test_fetch_keeps_how_its_data_was_served_on_the_readings_and_from_the_
         SPEC_LIFE: _role_open_block(SPEC_LIFE, requested_window={"kind": "latest"}),
     }
     ctx.state["orchestrator:searches"] = [
-        SearchReading.from_part({**_example_part(), "spec_id": spec_id}).model_dump(mode="json")
+        SearchReading.from_part({**example_part(), "spec_id": spec_id}).model_dump(mode="json")
         for spec_id in (SPEC_AID, SPEC_LIFE)
     ]
 
@@ -6542,7 +6547,7 @@ class RollingPlatform(FakeExecutor):
             if await self.cards.frame(args["frame_ref"]):
                 view["rolling"] = True
             return {"outcome": "ok", "view": view}
-        platform = rolling_scene.Platform()
+        platform = Platform()
         try:
             admitted = await self.cards.admit(
                 args,
@@ -6563,9 +6568,9 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is
     series the view lists in full, and no write reaches those rules. They would refuse the title a cut writes, for
     naming the frame's latest period, and would admit a window of that period
     under a title that leaves it out."""
-    async with rolling_scene.one_reporter_ahead(runner) as scene:
+    async with one_reporter_ahead(runner) as scene:
         ref, recipe = await scene.rolling()
-        cards = RollingCards(replay=rolling_scene.Replays(scene))
+        cards = RollingCards(replay=Replays(scene))
         platform = RollingPlatform(cards, ref.model_dump())
         tools, ctx = _tools(executor=platform)
         await tools["fetch"](SPEC_LIFE, ctx)
@@ -6574,7 +6579,7 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is
         (refused,) = (await tools["make_charts"]([chart | {"select_json": "{}"}], ctx))["charts"]
 
         period = recipe["anchor"]["period"]
-        every = {"reporter": list(rolling_scene.REPORTERS)}
+        every = {"reporter": list(REPORTERS)}
         cut = {"type": "bar_chart", "frame_ref": ref.model_dump(), "select": every}
         titled = await platform(
             tool="write_component",
@@ -8023,7 +8028,7 @@ async def test_remove_cards_is_unavailable_without_a_conversation():
 
 async def test_recall_returns_an_earlier_turns_plan_record_and_refuses_a_turn_without_one():
     state = ConversationState(conversation_id="c1")
-    plan = _top_donors()[1]
+    plan = top_donors_plan()[1]
     state.turns = [
         {"user": "q1", "assistant": "a1", "plans": [plan.model_dump(mode="json")]},
         {"user": "q2", "assistant": "a2"},

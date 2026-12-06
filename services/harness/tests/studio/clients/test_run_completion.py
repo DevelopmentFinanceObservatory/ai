@@ -41,10 +41,13 @@ from ...graph_turns import agent_read, opening_graph
 from ...plan_turns import approve_turn, plan_nodes
 from ...scripted_genai import Step, reply, text_part
 from ...scripted_tools import plan_call, scripted_orchestrator
+from ...support.run_completion import (
+    REPLAY_KEY,
+    FlakyPublisher,
+)
 from ...turn_driver import ScriptedModels, TurnDriver, scripted_models
 
 DERIVED = FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "3" * 32)
-REPLAY_KEY = "rpk_" + "e" * 64
 PUBLISH_PATH = "/api/datasets/frames/publish"
 
 
@@ -101,22 +104,6 @@ async def test_a_derived_frame_is_the_runners_and_its_replay_key_is_read_back(
     else:
         assert isinstance(published, PublishFault)
         assert (published.code, published.retryable) == expected
-
-
-class _FlakyPublisher:
-    """Refuses with a wait until `fixed`, then publishes."""
-
-    def __init__(self) -> None:
-        self.fixed = False
-        self.frames: list[FrameRef] = []
-
-    async def __call__(self, frame: FrameRef) -> FramePublished | PublishFault:
-        self.frames.append(frame)
-        if self.fixed:
-            return FramePublished(replay_key=REPLAY_KEY)
-        return PublishFault(
-            code="service_unavailable", reason="busy", retryable=True, retry_after_s=0.01
-        )
 
 
 async def _describes(*, tool: str, args: dict[str, Any], on_progress: Any = None) -> Any:
@@ -182,7 +169,7 @@ def _hand_back_body(models: ScriptedModels) -> dict[str, Any]:
 async def test_a_pending_publication_is_handed_back_with_its_run_and_carried_on_next_turn(
     pg_engine: AsyncEngine,
 ) -> None:
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     surface = _LinkingSurface()
     models = _planned("It is pending.", "It is done.")
     driver = _driver(
@@ -261,7 +248,7 @@ async def test_a_resumed_runs_result_is_listed_again_until_its_hand_back_is_reco
     be described then: the run stands completed with its result undelivered,
     a refused frame listed not chartable in `plan_done`'s words, and the turn
     after lists it and records it delivered."""
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     executor = _DescribeFails(describe)
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
     models = _planned("It is pending.", "It is computed.", "It is done.")
@@ -339,7 +326,7 @@ async def test_a_resumed_run_whose_frames_stay_unread_is_listed_no_more_past_the
     never described: each turn lists it undelivered until the delivery
     bound, whose turn says it is not listed again, and no later turn lists
     it. Each later turn has a cursor of its own, as in Studio."""
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
     models = _planned("It is pending.", *("Not yet." for _ in range(MAX_DELIVERY_ATTEMPTS + 1)))
     driver = _driver(
@@ -377,7 +364,7 @@ async def test_a_run_carried_on_after_a_restart_keeps_its_frames_provenance(
     it: the run's frames rest on the retrievals it sealed, as a run that
     finished in its own turn does."""
     ledger = InMemoryRunLedger(scope=current_conversation_id.get)
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     driver = _driver(
         pg_engine,
         _planned("It is pending."),

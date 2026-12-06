@@ -129,18 +129,22 @@ from presentation_mcp.server import app_meta
 from presentation_mcp.tools import _refusal_result, _write_result
 
 from ... import drawn_cards
-from ...cards.charts.test_binding import COVERAGES
-from ...cards.rolling.test_cards import (
+from ...chart_limits import LIMITS, admit
+from ...replay_support import REPORTERS, STAT_VAR
+from ...runner_frames import hold_root
+from ...support.chart_binding import (
+    COVERAGES,
+)
+from ...support.recipe_replay import (
+    Scene,
+)
+from ...support.rolling_cards import (
     Platform,
     Replays,
     WindowDefinitions,
     apis_definitions,
     one_reporter_ahead,
 )
-from ...cards.rolling.test_recipe_replay import Scene
-from ...chart_limits import LIMITS, admit
-from ...replay_support import REPORTERS, STAT_VAR
-from ...runner_frames import hold_root
 
 # The most series or bars each recipe draws under the suite's admitted limits.
 CAPS = recipe_caps(LIMITS)

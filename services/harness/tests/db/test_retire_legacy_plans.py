@@ -35,15 +35,16 @@ from ..legacy_plans import (
     whole_over_the_sector,
 )
 from ..store_clock import StoreClock
-from .test_plan_rewrite import (
-    _APPROVED_AT,
-    _MOVED,
-    _entry_naming,
-    _seed,
-    _snapshot,
-    clock,  # noqa: F401  # the fixture `_seed`'s callers take
+from ..support.plan_rewrite import (
+    APPROVED_AT,
+    MOVED,
+    entry_naming,
+    plan_snapshot,
+    seed,
 )
-from .test_plan_rewrite import _run as _rewrite
+from ..support.plan_rewrite import (
+    run_rewrite as _rewrite,
+)
 
 type _Json = dict[str, Any]
 
@@ -90,12 +91,12 @@ async def _rows(engine: AsyncEngine) -> dict[str, dict[str, _Json]]:
 @pytest.mark.parametrize(("legacy", "submission", "cause"), _FORMS)
 async def test_a_legacy_conversation_is_retired_and_every_other_byte_stays(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     legacy: Callable[[_Json], _Json],
     submission: bool,
     cause: str,
 ) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
+    seeded = await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, legacy, submission=submission)
     assert (await _rewrite(pg_engine, Mode.COUNT))[0] == 1
     before = await _rows(pg_engine)
@@ -154,16 +155,16 @@ async def _all(engine: AsyncEngine, sql: str) -> list[tuple[Any, ...]]:
 @pytest.mark.parametrize(("legacy", "submission", "cause"), _FORMS)
 async def test_a_mixed_conversation_passes_the_rewrite_once_its_legacy_plans_are_retired(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     legacy: Callable[[_Json], _Json],
     submission: bool,
     cause: str,
 ) -> None:
     # The conversation holds a plan a later turn stored in this release's form
     # beside its legacy ones.
-    seeded = await _seed(pg_engine, clock, "conversation-1")
+    seeded = await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, legacy, submission=submission)
-    readable = Plan.model_validate(_entry_naming("rank")["plan"])
+    readable = Plan.model_validate(entry_naming("rank")["plan"])
     async with pg_engine.begin() as conn:
         await conn.execute(
             text(
@@ -176,7 +177,7 @@ async def test_a_mixed_conversation_passes_the_rewrite_once_its_legacy_plans_are
                 "plan": to_json_param(readable.model_dump_json()),
             },
         )
-    for targets in (plan_rewrite.CURRENT_TARGETS, _MOVED):
+    for targets in (plan_rewrite.CURRENT_TARGETS, MOVED):
         assert (await _rewrite(pg_engine, Mode.COUNT, targets=targets))[0] == 1
 
     status, summary, _ = await _retire(pg_engine, Mode.APPLY, expect={cause: 1})
@@ -184,7 +185,7 @@ async def test_a_mixed_conversation_passes_the_rewrite_once_its_legacy_plans_are
 
     status, summary, lines = await _rewrite(pg_engine, Mode.APPLY)
     assert (status, summary["rewritten"], lines) == (0, 0, [])
-    status, summary, lines = await _rewrite(pg_engine, Mode.APPLY, targets=_MOVED)
+    status, summary, lines = await _rewrite(pg_engine, Mode.APPLY, targets=MOVED)
     assert (status, summary["rewritten"], summary["revisions_moving"]) == (0, 1, 1)
     assert [line["outcome"] for line in lines] == ["rewritten"]
 
@@ -202,7 +203,7 @@ async def _spoil_a_spec_digest(engine: AsyncEngine, pk: int) -> None:
 
 async def _pause_on_its_card(engine: AsyncEngine, pk: int) -> None:
     """Store the turn paused on the approved plan's card, offered again."""
-    plan = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
+    plan = Plan.model_validate(entry_naming("sum_of")["plan"]).approve(at=APPROVED_AT)
     card = to_json_param(plan_card(plan, summary="Total aid"))
     async with engine.begin() as conn:
         await conn.execute(
@@ -233,8 +234,8 @@ async def _name_the_readable_plan(engine: AsyncEngine, pk: int) -> None:
     """Store two plans in this release's form, the second's question naming the
     first's revision prefix. No current target moves either, and any target that
     moves the first changes the second's hashed text without its map."""
-    named = Plan.model_validate(_entry_naming("rank")["plan"])
-    naming = copy.deepcopy(_entry_naming("compare")["plan"])
+    named = Plan.model_validate(entry_naming("rank")["plan"])
+    naming = copy.deepcopy(entry_naming("compare")["plan"])
     naming["question"] += f" (revises plan {plan_revision(named)[:12]})"
     async with engine.begin() as conn:
         for plan in (named, Plan.model_validate(naming)):
@@ -254,7 +255,7 @@ def _bound_refs_as_text(value: _Json) -> _Json:
 async def _close_beside_a_readable_plan(engine: AsyncEngine, pk: int) -> None:
     """Close each turn while its node input held its legacy plan beside a plan in
     this release's form."""
-    readable = Plan.model_validate(_entry_naming("rank")["plan"]).model_dump(mode="json")
+    readable = Plan.model_validate(entry_naming("rank")["plan"]).model_dump(mode="json")
     async with engine.begin() as conn:
         cursors = await conn.execute(
             text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
@@ -347,7 +348,7 @@ async def _compact_the_state(engine: AsyncEngine, pk: int) -> None:
 )
 async def test_a_conversation_the_retire_refuses_is_left_whole(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     legacy: Callable[[_Json], _Json],
     spoil: Callable[[AsyncEngine, int], Any],
     before_legacy: bool,
@@ -356,8 +357,8 @@ async def test_a_conversation_the_retire_refuses_is_left_whole(
 ) -> None:
     # The second conversation could be retired, but the first one left stops
     # the run before it writes anything.
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    retired = await _seed(pg_engine, clock, "conversation-2")
+    seeded = await seed(pg_engine, clock, "conversation-1")
+    retired = await seed(pg_engine, clock, "conversation-2")
     if before_legacy:
         await spoil(pg_engine, seeded.pk)
     await store_legacy(pg_engine, legacy, submission=True, conversation=seeded.pk)
@@ -402,13 +403,13 @@ def _amend_with_pick(plan: Plan) -> _Json:
 )
 async def test_a_legacy_plan_left_on_a_closed_turn_is_retired(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     node_input: Callable[[Plan], _Json],
     status: str,
 ) -> None:
     # The turn closed while its node input held the approved plan.
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    plan = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
+    seeded = await seed(pg_engine, clock, "conversation-1")
+    plan = Plan.model_validate(entry_naming("sum_of")["plan"]).approve(at=APPROVED_AT)
     async with pg_engine.begin() as conn:
         await conn.execute(
             text(
@@ -436,17 +437,17 @@ async def test_a_legacy_plan_left_on_a_closed_turn_is_retired(
         "WHERE table_name = 'turn_cursors'",
     )
     assert [json.loads(image) for (image,) in images] == [held["node_input"]]
-    for targets in (plan_rewrite.CURRENT_TARGETS, _MOVED):
+    for targets in (plan_rewrite.CURRENT_TARGETS, MOVED):
         assert (await _rewrite(pg_engine, Mode.COUNT, targets=targets))[0] == 0
 
 
 async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
 ) -> None:
-    paused = await _seed(pg_engine, clock, "conversation-1")
-    first = await _seed(pg_engine, clock, "conversation-2")
-    second = await _seed(pg_engine, clock, "conversation-3")
+    paused = await seed(pg_engine, clock, "conversation-1")
+    first = await seed(pg_engine, clock, "conversation-2")
+    second = await seed(pg_engine, clock, "conversation-3")
     await _pause_on_its_card(pg_engine, paused.pk)
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     before = await _rows(pg_engine)
@@ -499,16 +500,16 @@ async def test_a_run_scoped_past_a_paused_card_retires_the_rest(
 )
 async def test_a_survey_lists_each_conversation_it_failed_to_read(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     failing: str,
     failure: Exception,
     unread: bool,
 ) -> None:
-    first = await _seed(pg_engine, clock, "conversation-1")
-    failed = await _seed(pg_engine, clock, "conversation-2")
-    last = await _seed(pg_engine, clock, "conversation-3")
+    first = await seed(pg_engine, clock, "conversation-1")
+    failed = await seed(pg_engine, clock, "conversation-2")
+    last = await seed(pg_engine, clock, "conversation-3")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     read_rows, select = plan_rewrite._read_rows, retire_legacy_plans.select
 
@@ -584,14 +585,14 @@ async def _delete_it(engine: AsyncEngine, pk: int) -> None:
 )
 async def test_a_conversation_that_changes_before_its_lock_stops_the_apply(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
     change: Callable[[AsyncEngine, int], Any],
     left: str,
     status: int,
 ) -> None:
-    changed = await _seed(pg_engine, clock, "conversation-1")
-    other = await _seed(pg_engine, clock, "conversation-2")
+    changed = await seed(pg_engine, clock, "conversation-1")
+    other = await seed(pg_engine, clock, "conversation-2")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     retire_all = retire_legacy_plans._retire_all
     before: dict[str, Any] = {}
@@ -626,13 +627,13 @@ async def test_a_conversation_that_changes_before_its_lock_stops_the_apply(
 )
 async def test_a_live_lease_stops_the_run_and_a_lapsed_one_is_cleared(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     lease: Callable[[AsyncEngine, int], Any],
     status: int,
     committed: bool,
 ) -> None:
-    leased = await _seed(pg_engine, clock, "conversation-1")
-    await _seed(pg_engine, clock, "conversation-2")
+    leased = await seed(pg_engine, clock, "conversation-1")
+    await seed(pg_engine, clock, "conversation-2")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     await lease(pg_engine, leased.pk)
     before = await _rows(pg_engine)
@@ -652,10 +653,10 @@ async def test_a_live_lease_stops_the_run_and_a_lapsed_one_is_cleared(
 
 async def test_a_retire_past_its_time_limit_is_rolled_back(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
+    seeded = await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     before = await _rows(pg_engine)
     write = retire_legacy_plans._write
@@ -685,14 +686,14 @@ async def test_a_retire_past_its_time_limit_is_rolled_back(
 )
 async def test_a_failed_commit_names_whether_it_may_have_landed(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     failure: Exception,
     ended: bool,
     left: str,
 ) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
+    seeded = await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     before = await _rows(pg_engine)
     execute = asyncpg.connection.Connection.execute
@@ -725,11 +726,11 @@ async def test_a_failed_commit_names_whether_it_may_have_landed(
 
 async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    await _seed(pg_engine, clock, "conversation-1")
+    await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
     execute = asyncpg.connection.Connection.execute
 
@@ -756,13 +757,13 @@ async def test_a_failed_unlock_after_a_commit_keeps_the_runs_status(
 )
 async def test_counts_other_than_those_expected_write_nothing(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
     expect: dict[str, int],
     mismatch: dict[str, tuple[int, int]],
 ) -> None:
-    await _seed(pg_engine, clock, "conversation-1")
+    await seed(pg_engine, clock, "conversation-1")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
-    before = await _snapshot(pg_engine)
+    before = await plan_snapshot(pg_engine)
 
     for mode in (Mode.COUNT, Mode.DRY_RUN, Mode.APPLY):
         status, summary, lines = await _retire(pg_engine, mode, expect=expect)
@@ -773,7 +774,7 @@ async def test_counts_other_than_those_expected_write_nothing(
             for cause, (expected, counted) in mismatch.items()
         }
         assert [line["outcome"] for line in lines] == ["would_retire"]
-    assert await _snapshot(pg_engine) == before
+    assert await plan_snapshot(pg_engine) == before
 
 
 async def test_an_apply_without_expected_counts_is_a_usage_error(
@@ -785,12 +786,12 @@ async def test_an_apply_without_expected_counts_is_a_usage_error(
 
 async def test_a_conversation_in_this_releases_form_is_not_touched(
     pg_engine: AsyncEngine,
-    clock: StoreClock,  # noqa: F811
+    clock: StoreClock,
 ) -> None:
-    await _seed(pg_engine, clock, "conversation-1")
-    before = await _snapshot(pg_engine)
+    await seed(pg_engine, clock, "conversation-1")
+    before = await plan_snapshot(pg_engine)
 
     status, summary, lines = await _retire(pg_engine, Mode.APPLY, expect={})
 
     assert (status, summary["retiring"], summary["committed"], lines) == (0, 0, False, [])
-    assert await _snapshot(pg_engine) == before
+    assert await plan_snapshot(pg_engine) == before

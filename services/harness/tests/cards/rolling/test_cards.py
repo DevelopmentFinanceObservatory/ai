@@ -20,9 +20,7 @@ import json
 import logging
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -41,8 +39,6 @@ from common.materialisation.records.mint_record import (
 from common.materialisation.records.record_lookup import reset_record_lookup, set_record_lookup
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.materialisation.store import FrameExpired
-from common.materialisation.stores.holder import set_store
-from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import (
@@ -56,7 +52,6 @@ from common.service.caller import (
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from data_mcp.definitions.holder import set_store as set_definition_store
-from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.get_data.mint import RootMint
 from data_mcp.upstream.operations import QueuedOperation
 from dfo_analysis_engine.anchor import latest_period
@@ -107,84 +102,36 @@ from ...replay_support import (
     REPORTERS,
     SPEC,
     STAT_VAR,
-    reporter_frame,
     reporter_rows,
     yearly,
 )
-from .test_recipe_replay import _BESIDE, SHARED_WIRE, Scene, Wire, shared_wire, wire_identity
-
-FRANCE, BRITAIN, AMERICA = REPORTERS
-# The growth frame's view: one row for each reporter.
-VIEW = {
-    "dimensions": [
-        {"name": "stat_var", "plural": False, "values": [STAT_VAR], "total_count": 1},
-        {"name": "reporter", "plural": True, "values": list(REPORTERS), "total_count": 3},
-    ]
-}
-EVERY_SERIES = [{"spec_id": SPEC, "bindings": {}}]
-# A dataset version's manifest as dfo-apis served one: the `Manifest` every materialising
-# door answers, `GET /api/datasets/{spec_id}/{content_version}` included.
-_RECORDED_MANIFEST: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "mint_manifest_recent_years.json").read_text()
+from ...support.recipe_replay import (
+    BESIDE,
+    SHARED_WIRE,
+    Scene,
+    Wire,
+    shared_wire,
+    wire_identity,
+)
+from ...support.rolling_cards import (
+    BRITAIN,
+    FRANCE,
+    VIEW,
+    Platform,
+    Replays,
+    WindowDefinitions,
+    apis_definitions,
+    one_reporter_ahead,
 )
 
 
-class WindowDefinitions:
-    """A definition store holding, under every `spec_id`, an identity stating `window`
-    (none when `None`), or holding nothing when `held` is false."""
-
-    def __init__(self, window: Mapping[str, Any] | None, *, held: bool = True) -> None:
-        self.window = window
-        self.held = held
-        self.reads: list[str] = []
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.reads.append(spec_id)
-        if not self.held:
-            return None
-        identity = {} if self.window is None else {"requested_window": dict(self.window)}
-        return StoredDefinition(
-            spec_id=spec_id,
-            schema_version=schema_version,
-            canonical_bytes=json.dumps(identity).encode(),
-        )
+@pytest.fixture
+async def scene(runner: Any) -> AsyncIterator[Scene]:
+    async with one_reporter_ahead(runner) as made:
+        yield made
 
 
-def apis_definitions(
-    window: Mapping[str, Any] | None, *, held: bool = True, asked: list[str] | None = None
-) -> LiveApisClient:
-    """A dfo-apis client whose `GET /api/datasets/{spec_id}/{content_version}/definition`
-    answers the recorded manifest's definition under that id stating `window` (none when `None`),
-    or refuses `snapshot_not_found` when `held` is false. Each path asked is added to
-    `asked`."""
-
-    def answer(request: httpx2.Request) -> httpx2.Response:
-        if asked is not None:
-            asked.append(request.url.path)
-        _, _, _, spec_id, content_version, _ = request.url.path.split("/")
-        if not held:
-            problem = {"code": "snapshot_not_found", "retryable": False, "detail": spec_id}
-            return httpx2.Response(404, json=problem)
-        manifest = copy.deepcopy(_RECORDED_MANIFEST)
-        manifest["content_version"] = content_version
-        identity = manifest["definition"]["identity"]
-        identity.pop("requested_window")
-        if window is not None:
-            identity["requested_window"] = dict(window)
-        manifest["definition"]["spec_id"] = spec_id
-        return httpx2.Response(
-            200,
-            json={
-                "schema_version": 1,
-                "spec_id": spec_id,
-                "content_version": content_version,
-                "definition": manifest["definition"],
-            },
-        )
-
-    return LiveApisClient(
-        base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
-    )
+EVERY_SERIES = [{"spec_id": SPEC, "bindings": {}}]
 
 
 @pytest.mark.parametrize(
@@ -220,81 +167,6 @@ def test_a_select_dimension_counts_when_the_frame_binds_it_or_it_narrows_the_vie
     select: dict[str, Any], bound: frozenset[str], selection: dict[str, list[str]]
 ) -> None:
     assert card_selection(select, view=VIEW, bound=bound) == selection
-
-
-@asynccontextmanager
-async def one_reporter_ahead(runner: Any) -> AsyncIterator[Scene]:
-    """A scene over a store of its own whose dataset has France alone at 2023, on
-    the replayed runner `runner` (`conftest.runner`)."""
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    made = Scene(store, runner)
-    made.dataset.serve(
-        reporter_frame(
-            {
-                FRANCE: yearly(range(2019, 2024), start=100.0),
-                BRITAIN: yearly(range(2019, 2023), start=200.0),
-                AMERICA: yearly(range(2019, 2023), start=300.0),
-            }
-        )
-    )
-    try:
-        yield made
-    finally:
-        set_store(None)
-
-
-@pytest.fixture
-async def scene(runner: Any) -> AsyncIterator[Scene]:
-    async with one_reporter_ahead(runner) as made:
-        yield made
-
-
-class Replays:
-    """`RollingCards`' replay interface over the scene, keeping each call's populations
-    and surface."""
-
-    def __init__(self, scene: Scene) -> None:
-        self._scene = scene
-        self.populations: list[Sequence[Mapping[str, Any]]] = []
-        self.surfaces: list[str] = []
-
-    async def __call__(
-        self,
-        recipe: Mapping[str, Any],
-        *,
-        deadline: CallDeadline,
-        surface: str,
-        populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint | None],
-    ) -> Replayed | Pending | Refused:
-        self.populations.append(populations)
-        self.surfaces.append(surface)
-        return await self._scene.replay(
-            recipe, deadline=deadline, surface=surface, populations=populations, minted=minted
-        )
-
-
-class Platform:
-    """What `admit` reads from the presentation service: every frame's view, and
-    the stored intent of each component."""
-
-    def __init__(self, stored: Mapping[str, Mapping[str, Any]] | None = None) -> None:
-        self._stored = stored or {}
-        self.stored_reads: list[str] = []
-        self.requested_window: Mapping[str, Any] | None = None
-
-    async def window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
-        del frame_ref
-        return self.requested_window
-
-    async def view(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any]:
-        del frame_ref
-        return VIEW
-
-    async def stored(self, component_id: str) -> Mapping[str, Any] | None:
-        self.stored_reads.append(component_id)
-        return self._stored.get(component_id)
 
 
 async def _admit(
@@ -1131,7 +1003,7 @@ async def _unreadable_anchor_root(scene: Scene) -> tuple[FrameRef, dict[str, Any
     columns."""
     ref, recipe = await scene.rolling()
     (root,) = recipe["roots"]
-    unheld = {"spec_id": _BESIDE, "content_version": "cv_" + "0" * 32}
+    unheld = {"spec_id": BESIDE, "content_version": "cv_" + "0" * 32}
     recipe["roots"].append({"frame": unheld, "dataset": unheld})
     recipe["tree"]["anchor_roots"] = [
         {"frame": root["frame"], "root": 0},

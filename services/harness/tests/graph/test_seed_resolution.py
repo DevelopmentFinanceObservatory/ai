@@ -55,13 +55,13 @@ from ..graph_turns import agent_read, opening_graph, opening_nodes, visited
 from ..plan_turns import approve_answer, plan_nodes
 from ..scripted_genai import ScriptedGenai, Step, reply, text_part
 from ..scripted_tools import ask_user_call, fetch_call, plan_call, scripted_orchestrator
+from ..support.seed_resolution import (
+    KENYA,
+    QUESTION,
+    RANK,
+    seeds,
+)
 from ..turn_driver import SegmentRun, TurnDriver, scripted_models
-
-_FIXTURES = Path(__file__).parents[1] / "fixtures"
-
-# The Spec block the dev Search API served for "top 5 donors of education aid
-# to Kenya": a CRS flow with Kenya bound under `destination`.
-_KENYA = json.loads((_FIXTURES / "seed_education_aid_kenya.json").read_text())["spec"]
 
 # Each recorded parsed-door answer's own resolve time, in milliseconds
 # (`diagnostics.timing_ms.total`).
@@ -76,22 +76,12 @@ _RECORDED_MS = {
     )
 }
 
-_QUESTION = "top 5 donors of education aid"
-
-
-@pytest.fixture
-def definition_store() -> Any:
-    store = InMemoryDefinitionStore()
-    set_definition_store(store)
-    yield store
-    set_definition_store(None)
-
 
 def _forged_kenya() -> dict[str, Any]:
     """Kenya's block with every fact the browser could restate changed: the entity's
     label and the sentence name Uganda, the coverage and headline counts differ, and
     an open axis claims it sums. The identity, spec_id and StatVars are Kenya's."""
-    forged = copy.deepcopy(_KENYA)
+    forged = copy.deepcopy(KENYA)
     resolved = forged["resolved"]
     resolved["entities"][0]["label"] = "Uganda"
     resolved["rendered_sentence"] = resolved["rendered_sentence"].replace("Kenya", "Uganda")
@@ -114,16 +104,6 @@ def _block(name: str) -> dict[str, Any]:
             "stat_vars": {"member_count": 1, "member_count_exact": True, "served_count": 1},
         },
     }
-
-
-_RANK = {"verb": "rank", "phrase": "top 5 donors", "over": "origin"}
-
-
-def _seeds(
-    blocks: Sequence[Mapping[str, Any]], operations: Sequence[Mapping[str, Any]] = (_RANK,)
-) -> list[dict[str, Any]]:
-    """`seed_spec` handing over `blocks`, each with `operations`."""
-    return [{"spec": block, "operations": list(operations)} for block in blocks]
 
 
 class _Steps:
@@ -191,7 +171,7 @@ async def _turn(
     )
     driver = TurnDriver(engine, graph=opening_graph(nodes))
     inputs = {} if slot is None else {"seeds": slot}
-    run = await driver.turn(_QUESTION, inputs=inputs, state={"surface": on})
+    run = await driver.turn(QUESTION, inputs=inputs, state={"surface": on})
     state = dict(run.cursor.state)
     if specs := await driver.turns.specs(run.cursor):
         state[ORCHESTRATOR_SPECS_KEY] = specs
@@ -224,20 +204,18 @@ async def test_a_seeded_turn_hands_the_agent_each_seed_as_a_definite_search_part
     del definition_store
     water = _block("water")
 
-    turn = await _run(
-        pg_engine, _seeds([_KENYA, water]), DataMcpDefinitions(served=[_KENYA, water])
-    )
+    turn = await _run(pg_engine, seeds([KENYA, water]), DataMcpDefinitions(served=[KENYA, water]))
 
     assert turn.visited[:2] == ["seed", "orchestrate"]
     assert _SEEDED in turn.read
     assert [(p["status"], p["spec_id"], p["operations"]) for p in turn.parts] == [
-        ("definite", _KENYA["spec_id"], [_RANK]),
-        ("definite", water["spec_id"], [_RANK]),
+        ("definite", KENYA["spec_id"], [RANK]),
+        ("definite", water["spec_id"], [RANK]),
     ]
     assert turn.steps["seeds"]["summary"] == "received 2 of 2 dataset(s) from Search"
-    assert set(turn.state[ORCHESTRATOR_SPECS_KEY]) == {_KENYA["spec_id"], water["spec_id"]}
+    assert set(turn.state[ORCHESTRATOR_SPECS_KEY]) == {KENYA["spec_id"], water["spec_id"]}
     assert [(r["spec_id"], r["origin"]) for r in turn.state[ORCHESTRATOR_SEARCHES_KEY]] == [
-        (_KENYA["spec_id"], "seed"),
+        (KENYA["spec_id"], "seed"),
         (water["spec_id"], "seed"),
     ]
 
@@ -263,14 +241,14 @@ async def test_a_seeded_download_turn_hands_back_one_fetch_and_no_plan(
 
     turn = await _run(
         pg_engine,
-        _seeds([_KENYA, water]),
-        DataMcpDefinitions(served=[_KENYA, water]),
+        seeds([KENYA, water]),
+        DataMcpDefinitions(served=[KENYA, water]),
         on="download",
     )
 
     assert _SEEDED_ON_DOWNLOAD in turn.read
     assert "plan" not in turn.read.split('{"parts"')[0]
-    assert [p["spec_id"] for p in turn.parts] == [_KENYA["spec_id"], water["spec_id"]]
+    assert [p["spec_id"] for p in turn.parts] == [KENYA["spec_id"], water["spec_id"]]
 
 
 async def test_a_turn_with_no_seeds_reaches_the_agent_with_the_question_alone(
@@ -279,7 +257,7 @@ async def test_a_turn_with_no_seeds_reaches_the_agent_with_the_question_alone(
     turn = await _run(pg_engine, None, DataMcpDefinitions())
 
     assert turn.visited[:2] == ["seed", "orchestrate"]
-    assert turn.read.endswith(f"\n{_QUESTION}")
+    assert turn.read.endswith(f"\n{QUESTION}")
     assert turn.steps == {}
     assert ORCHESTRATOR_SEARCHES_KEY not in turn.state
 
@@ -287,13 +265,13 @@ async def test_a_turn_with_no_seeds_reaches_the_agent_with_the_question_alone(
 async def test_a_single_reference_seed_spec_fails_its_step_and_the_agent_reads_the_question(
     pg_engine: AsyncEngine,
 ) -> None:
-    reference = {"spec_id": _KENYA["spec_id"], "content_version": "cv_" + "0" * 32}
+    reference = {"spec_id": KENYA["spec_id"], "content_version": "cv_" + "0" * 32}
 
-    turn = await _run(pg_engine, reference, DataMcpDefinitions(served=[_KENYA]))
+    turn = await _run(pg_engine, reference, DataMcpDefinitions(served=[KENYA]))
 
     assert turn.steps["seeds"]["refusal"]["code"] == "seed_reference_unused"
     assert turn.visited[:2] == ["seed", "orchestrate"]
-    assert turn.read.endswith(f"\n{_QUESTION}")
+    assert turn.read.endswith(f"\n{QUESTION}")
 
 
 async def test_a_label_the_browser_changed_is_never_read_and_search_names_the_entity(
@@ -304,15 +282,15 @@ async def test_a_label_the_browser_changed_is_never_read_and_search_names_the_en
     names Kenya, so the stored block and the part the agent reads do, and nothing in
     session state or the agent's request says Uganda."""
     del definition_store
-    surface = DataMcpDefinitions(served=[_KENYA])
+    surface = DataMcpDefinitions(served=[KENYA])
 
-    turn = await _run(pg_engine, _seeds([_forged_kenya()]), surface)
+    turn = await _run(pg_engine, seeds([_forged_kenya()]), surface)
 
     assert turn.steps["seeds"]["outcome"] == "ok"
-    stored = turn.state[ORCHESTRATOR_SPECS_KEY][_KENYA["spec_id"]]
+    stored = turn.state[ORCHESTRATOR_SPECS_KEY][KENYA["spec_id"]]
     assert source_from_spec_block(stored).entities[0].label == "Kenya"
     (part,) = turn.parts
-    assert part["resolved"] == _KENYA["resolved"]["rendered_sentence"]
+    assert part["resolved"] == KENYA["resolved"]["rendered_sentence"]
     assert "Uganda" not in json.dumps(turn.state)
     assert "Uganda" not in turn.read
     (posted,) = surface.search.posted
@@ -320,20 +298,20 @@ async def test_a_label_the_browser_changed_is_never_read_and_search_names_the_en
     # The resubmit posts the identity alone; Search derives the population from it.
     assert entry == {
         "entry_kind": "identity",
-        "variable_text": _KENYA["spec_id"],
-        "identity": _KENYA["definition"]["identity"],
+        "variable_text": KENYA["spec_id"],
+        "identity": KENYA["definition"]["identity"],
     }
 
 
 def _elsewhere() -> dict[str, Any]:
     """Kenya's block under another identity: the same dataset over 2024 alone."""
     identity = {
-        **_KENYA["definition"]["identity"],
+        **KENYA["definition"]["identity"],
         "requested_window": {"kind": "range", "start_year": 2024, "end_year": 2024},
     }
     spec_id = spec_id_for(canonicalize(identity))
     return {
-        **_KENYA,
+        **KENYA,
         "spec_id": spec_id,
         "definition": {"schema_version": 1, "spec_id": spec_id, "identity": identity},
     }
@@ -354,7 +332,7 @@ _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
             "parts": [
                 {
                     "status": "definite",
-                    "spec": {key: value for key, value in _KENYA.items() if key != "definition"},
+                    "spec": {key: value for key, value in KENYA.items() if key != "definition"},
                 }
             ],
         },
@@ -363,7 +341,7 @@ _STALE_ANSWERS: dict[str, tuple[dict[str, Any] | None, str]] = {
     "unreadable": (
         {
             "status": "definite",
-            "parts": [{"status": "definite", "spec": {**_KENYA, "resolved": "unreadable"}}],
+            "parts": [{"status": "definite", "spec": {**KENYA, "resolved": "unreadable"}}],
         },
         "Search's answer for it cannot be read (1 errors)",
     ),
@@ -385,10 +363,10 @@ async def test_a_seed_search_no_longer_resolves_as_it_did_is_dropped_with_its_re
     envelope, reason = _STALE_ANSWERS[answer]
     other = _block("water")
     search = SearchStub(
-        [other], answer={_KENYA["spec_id"]: envelope} if envelope is not None else None
+        [other], answer={KENYA["spec_id"]: envelope} if envelope is not None else None
     )
 
-    turn = await _run(pg_engine, _seeds([_KENYA, other]), DataMcpDefinitions(search=search))
+    turn = await _run(pg_engine, seeds([KENYA, other]), DataMcpDefinitions(search=search))
 
     refusal = turn.steps["seed-0"]["refusal"]
     assert refusal["code"] == "seed_dropped"
@@ -424,14 +402,14 @@ async def test_a_seed_data_mcp_cannot_resolve_fails_unavailable_and_the_agent_an
     from the question, which it does."""
     set_definition_store(_UnreachableStore())
     try:
-        turn = await _run(pg_engine, _seeds([_KENYA]), DataMcpDefinitions(served=[_KENYA]))
+        turn = await _run(pg_engine, seeds([KENYA]), DataMcpDefinitions(served=[KENYA]))
     finally:
         set_definition_store(None)
 
     assert turn.steps["seed-0"]["refusal"]["code"] == "service_unavailable"
     assert turn.steps["seeds"]["refusal"]["code"] == "service_unavailable"
     assert turn.read.endswith(
-        f"\n{_QUESTION}\n"
+        f"\n{QUESTION}\n"
         '"dataset 1 from Search" was left out: it could not be read just now. Tell the '
         "user, and say that searching for it again may find it.\n"
         "No dataset from Search can be used, so answer from the question."
@@ -455,7 +433,7 @@ async def test_seeds_resolve_together_and_the_turn_waits_for_the_slowest(
     }
     search = SearchStub(blocks, delay_s=delay_s)
 
-    turn = await _run(pg_engine, _seeds(blocks), DataMcpDefinitions(search=search))
+    turn = await _run(pg_engine, seeds(blocks), DataMcpDefinitions(search=search))
 
     assert [part["spec_id"] for part in turn.parts] == [block["spec_id"] for block in blocks]
     assert search.peak == len(blocks)
@@ -629,7 +607,7 @@ async def test_a_seed_that_cannot_be_read_fails_its_own_step_and_the_other_reach
     anything is resolved; the seed beside it reaches the agent."""
     good = _block("education")
 
-    turn = await _run(pg_engine, _seeds([good, bad(good)]), DataMcpDefinitions(served=[good]))
+    turn = await _run(pg_engine, seeds([good, bad(good)]), DataMcpDefinitions(served=[good]))
 
     assert turn.steps["seed-1"]["refusal"]["code"] == code
     assert turn.steps["seeds"]["summary"] == "received 1 of 2 dataset(s) from Search"
@@ -643,11 +621,11 @@ async def test_a_turn_with_no_seed_it_can_read_reaches_the_agent_with_the_questi
     definition_store: InMemoryDefinitionStore,
 ) -> None:
     del definition_store
-    turn = await _run(pg_engine, _seeds([_undefined(_block("education"))]), DataMcpDefinitions())
+    turn = await _run(pg_engine, seeds([_undefined(_block("education"))]), DataMcpDefinitions())
 
     assert turn.steps["seed-0"]["refusal"]["code"] == "seed_invalid"
     assert turn.visited[:2] == ["seed", "orchestrate"]
-    assert turn.read.endswith(f"\n{_QUESTION}")
+    assert turn.read.endswith(f"\n{QUESTION}")
     assert ORCHESTRATOR_SEARCHES_KEY not in turn.state
 
 
@@ -672,7 +650,7 @@ async def test_a_seed_the_store_cannot_take_fails_unavailable_and_the_other_reac
     set_definition_store(store)
     try:
         turn = await _run(
-            pg_engine, _seeds([education, water]), DataMcpDefinitions(served=[education, water])
+            pg_engine, seeds([education, water]), DataMcpDefinitions(served=[education, water])
         )
     finally:
         set_definition_store(None)
@@ -696,8 +674,8 @@ async def test_a_seed_naming_an_earlier_seed_s_spec_id_fails_its_own_step_and_th
     operations: Sequence[Mapping[str, Any]] = ()
     if contradicts:
         repeat["resolved"]["rendered_sentence"] = "another reading"
-        operations = (_RANK,)
-    slot = [*_seeds([first], operations=()), *_seeds([repeat], operations=operations)]
+        operations = (RANK,)
+    slot = [*seeds([first], operations=()), *seeds([repeat], operations=operations)]
 
     turn = await _run(pg_engine, slot, DataMcpDefinitions(served=[first]))
 
@@ -773,7 +751,7 @@ async def test_a_seed_is_stored_in_the_data_mcp_whose_get_data_retrieves_it(
     surface = DataMcpDefinitions(service, served=[block])
     await _turn(
         pg_engine,
-        _seeds([block]),
+        seeds([block]),
         executor=_DataMcpGetData(service, respond),
         definition_surface=surface,
         script=[reply(fetch_call(block["spec_id"])), reply(text_part("done"))],
@@ -797,9 +775,9 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_pause(
     steps = _Steps()
     driver, paused, turn = await _turn(
         pg_engine,
-        _seeds([_KENYA]),
+        seeds([KENYA]),
         executor=steps,
-        definition_surface=DataMcpDefinitions(served=[_KENYA]),
+        definition_surface=DataMcpDefinitions(served=[KENYA]),
         script=[
             reply(ask_user_call("Which donors?", "DAC members", "All")),
             reply(text_part("Here are the donors.")),
@@ -815,7 +793,7 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_pause(
     assert agent_read(model.requests[-1]).count(_SEEDED) == 1
     for request in (model.requests[0], model.requests[-1]):
         texts = ["".join(p.text or "" for p in c.parts or []) for c in request.content_list]
-        assert _SEEDED in texts[texts.index(_QUESTION) + 1]
+        assert _SEEDED in texts[texts.index(QUESTION) + 1]
     assert resumed.outcome is Outcome.DONE
     assert len(model.requests) == len(model.replies)
 
@@ -837,7 +815,7 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
     request, the resumed one included."""
     del definition_store
     steps = _Describes()
-    surface = DataMcpDefinitions(served=[_KENYA])
+    surface = DataMcpDefinitions(served=[KENYA])
     models = scripted_models(
         orchestrator=[
             reply(plan_call("rank donors of education aid to Kenya")),
@@ -855,7 +833,7 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
     driver = TurnDriver(pg_engine, graph=opening_graph(nodes))
 
     paused = await driver.turn(
-        _QUESTION, inputs={"seeds": _seeds([_KENYA])}, state={"surface": "studio"}
+        QUESTION, inputs={"seeds": seeds([KENYA])}, state={"surface": "studio"}
     )
     card = paused.pause
     assert card.kind == "approve"
@@ -867,7 +845,7 @@ async def test_a_seeded_turn_takes_its_seeds_once_across_a_plan_approval(
     assert agent_read(model.requests[-1]).count(_SEEDED) == 1
     for request in (model.requests[0], model.requests[-1]):
         texts = ["".join(p.text or "" for p in c.parts or []) for c in request.content_list]
-        assert _SEEDED in texts[texts.index(_QUESTION) + 1]
+        assert _SEEDED in texts[texts.index(QUESTION) + 1]
     assert resumed.outcome is Outcome.DONE
     assert len(model.requests) == len(model.replies)
 
@@ -877,7 +855,7 @@ async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str,
     blocks, sets the applied chip, writes one key back unchanged, and fetches
     through a `fetch` that writes the raw turn state, as the orchestrator's
     `fetch` tool does. Returns the node's state and the events it emitted."""
-    kept = {_KENYA["spec_id"]: _KENYA}
+    kept = {KENYA["spec_id"]: KENYA}
     state: dict[str, Any] = {
         "surface": "studio",
         APPLY_CHOICE_STATE_KEY: {"choice_id": "c", "option_id": "o", "spec_id": "s"},
@@ -902,7 +880,7 @@ async def _chip_seed_written(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str,
     events: list[Any] = []
     ctx = NodeCtx(
         key=TurnKey("user-1", "conv", 1),
-        inputs={"message": _QUESTION},
+        inputs={"message": QUESTION},
         state=state,
         transcript=Transcript(),
         emit=events.append,

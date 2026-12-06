@@ -52,6 +52,7 @@ from harness.plan.terms.records import Period
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
+    APPROVE_PAUSE,
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -61,19 +62,18 @@ from harness.turn.slots.keys import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .basis_alignment import WholeCompiles, us_2023_block
-from .graph.test_graph import (
-    APPROVE_PAUSE,
-    _ManifestSurface,
-    _output_of,
-    _plan_runner,
-    _Planner,
-    _resume,
-    _start,
-)
+from .plan_cards import _Planner
 from .plan_turns import approve_answer
 from .planner_host import PlannerHarness, plan_call, served_planner
 from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from .scripted_genai import ScriptedGenai, reply, text_part
+from .support.graph_runs import (
+    ManifestSurface,
+    output_of,
+    plan_runner,
+    resume,
+    start_graph,
+)
 from .support.planner_agent import (
     _US_MULTILATERAL,
     _US_TOTAL,
@@ -328,7 +328,7 @@ async def test_an_aligned_inputs_count_states_how_its_compile_was_served(
             ]
         },
     }
-    record_served_scopes(state, cast(Any, _ManifestSurface(frame, manifest)), outcome)
+    record_served_scopes(state, cast(Any, ManifestSurface(frame, manifest)), outcome)
     record_plan(state, recorded)
     (us,) = [r for r in state[ORCHESTRATOR_SEARCHES_KEY] if r["spec_id"] == _TOTAL]
 
@@ -546,12 +546,12 @@ async def test_a_paused_plan_stored_before_the_change_approves_on_its_revision(
     )
     planner = _Planner([{"plan": paused.model_dump(mode="json"), "summary": {}}])
     surface = _Unreachable()
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
-    offered = _output_of(events, "planner")
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
+    offered = output_of(events, "planner")
     assert offered["revision"] == plan_revision(paused)
 
-    await _resume(runner, APPROVE_PAUSE, approve_answer(offered["revision"]))
+    await resume(runner, APPROVE_PAUSE, approve_answer(offered["revision"]))
 
     assert ("get_data", _MULTILATERAL) in surface.calls
 

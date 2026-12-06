@@ -131,7 +131,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.studio.translate.fatal import failure_detail
-from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.events import NodeDone, Paused, TurnEvent
 from harness.turn.node import Next
 from harness.turn.slots.frames import frame_id_for, frame_store_ref
 from harness.turn.slots.keys import (
@@ -151,10 +151,9 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..cards.records.test_turn_records import _example_part, _manifest, _served_identity
 from ..chart_limits import LIMITS
 from ..data_mcp_definitions import DataMcpDefinitions
-from ..graph_turns import agent_read, opening_graph, visited
+from ..graph_turns import agent_read, visited
 from ..plan_cards import (
     SPEC_A,
     ScriptedExecutor,
@@ -164,13 +163,26 @@ from ..plan_cards import (
     _Planner,
     _planner_plan,
 )
-from ..plan_turns import approve_answer, plan_nodes
+from ..plan_turns import approve_answer
 from ..planner_host import node_ctx
-from ..scripted_genai import ScriptedGenai, reply, text_part
-from ..scripted_tools import no_executor, plan_call, scripted_orchestrator
+from ..scripted_genai import ScriptedGenai
+from ..scripted_tools import no_executor
 from ..share_plan import ALL_DONORS, DAC_DONORS, US_DONOR, us_share_of_kenya_oda
 from ..split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, split_draft, stored_split_plan
-from ..turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
+from ..support.graph_runs import (
+    PAUSE_KINDS,
+    ManifestSurface,
+    PlanTurn,
+    output_of,
+    plan_runner,
+    resume,
+    start_graph,
+)
+from ..support.turn_records import (
+    example_part,
+    served_identity,
+    served_manifest,
+)
 
 SPEC_B = "spec_" + "b" * 32
 REF_A = {"spec_id": SPEC_A, "content_version": "cv_" + "1" * 32}
@@ -207,79 +219,13 @@ class _CallRecordingSurface:
         return await self._surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
-_BRIEF = "kenya debt"
-# The pause kind of each pause a turn here answers, by the interrupt a test names.
-_PAUSE_KINDS = {APPROVE_PAUSE: "approve", "planner_ask": "planner_ask"}
-
-
-class _PlanTurn:
-    """One conversation's plan turn on the turn loop: `driver` runs its
-    segments, and `last` is the segment that ran last."""
-
-    def __init__(self, driver: TurnDriver) -> None:
-        self.driver = driver
-        self.last: SegmentRun | None = None
-
-    async def run(self, segment: Any) -> list[TurnEvent]:
-        """Await `segment`, keep it as `last`, and return its events. A node
-        that raised fails the turn, and its error is raised here."""
-        self.last = await segment
-        failed = [event for event in self.last.events if isinstance(event, TurnFailed)]
-        if failed:
-            raise failed[-1].error
-        return self.last.events
-
-
-def _plan_runner(
-    engine: AsyncEngine,
-    planner: Any,
-    *,
-    tool_surface: Any = None,
-    executor: Any = None,
-    early_mints: EarlyMints | None = None,
-    conversation_id: str = CONVERSATION,
-) -> tuple[_PlanTurn, ScriptedGenai]:
-    """The plan path whose agent hands `_BRIEF` to `planner` and then answers
-    in plain text, in conversation `conversation_id`, and the agent's
-    scripted client; `tool_surface` runs the approved plan, and with `None`
-    `execute` refuses."""
-    models = scripted_models(
-        orchestrator=[reply(plan_call(_BRIEF)), *(reply(text_part("done")) for _ in range(4))]
-    )
-    executor = executor or ScriptedExecutor()
-    nodes = plan_nodes(
-        scripted_orchestrator(executor=executor),
-        models,
-        run_ledger=InMemoryRunLedger(),
-        tool_surface=tool_surface,
-        executor=executor,
-        planner=planner,
-        early_mints=early_mints,
-    )
-    driver = TurnDriver(engine, graph=opening_graph(nodes), conversation_id=conversation_id)
-    return _PlanTurn(driver), models.orchestrator
-
-
-async def _start(turn: _PlanTurn) -> list[TurnEvent]:
-    """Run the turn that asks for a plan."""
-    return await turn.run(turn.driver.turn(_BRIEF))
-
-
-async def _resume(turn: _PlanTurn, interrupt_id: str, response: dict[str, Any]) -> list[TurnEvent]:
-    """Answer the pause the turn holds, of the kind `interrupt_id` names, with `response`."""
-    assert turn.last is not None
-    pause = turn.last.pause
-    assert pause.kind == _PAUSE_KINDS[interrupt_id], pause.kind
-    return await turn.run(turn.driver.answer(response, to=pause))
-
-
-def _session_state(turn: _PlanTurn) -> dict[str, Any]:
+def _session_state(turn: PlanTurn) -> dict[str, Any]:
     """The turn's state as its last segment stored it."""
     assert turn.last is not None
     return turn.last.cursor.state
 
 
-async def _store_state(turn: _PlanTurn, key: str, value: Any) -> None:
+async def _store_state(turn: PlanTurn, key: str, value: Any) -> None:
     """Store `value` under `key` in the paused turn's state, for a test that
     needs state no real node would write."""
     assert turn.last is not None
@@ -293,18 +239,9 @@ async def _store_state(turn: _PlanTurn, key: str, value: Any) -> None:
 
 def _pending_interrupt(events: list[TurnEvent]) -> str | None:
     """The interrupt of the pause the turn ended on, if it ended on one."""
-    kinds = {kind: interrupt for interrupt, kind in _PAUSE_KINDS.items()}
+    kinds = {kind: interrupt for interrupt, kind in PAUSE_KINDS.items()}
     paused = [event for event in events if isinstance(event, Paused)]
     return kinds[paused[-1].kind] if paused else None
-
-
-def _output_of(events: list[TurnEvent], node: str) -> Any:
-    outputs = [
-        event.output
-        for event in events
-        if isinstance(event, NodeDone) and event.node == node and event.output is not None
-    ]
-    return outputs[-1] if outputs else None
 
 
 def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
@@ -322,22 +259,11 @@ def handed_back(model: ScriptedGenai) -> tuple[str, dict[str, Any]]:
 # --- execute's served scopes ---------------------------------------------------
 
 
-class _ManifestSurface:
-    """Answers `retrieval_manifest` with `manifest` for the one frame it holds."""
-
-    def __init__(self, frame: FrameRef, manifest: dict[str, Any]) -> None:
-        self.frame = frame
-        self.manifest = manifest
-
-    def retrieval_manifest(self, *, frame_ref: Mapping[str, str | None]) -> dict[str, Any] | None:
-        return self.manifest if frame_ref == self.frame.model_dump() else None
-
-
 def test_a_runs_retrieval_keeps_how_it_was_served_on_the_turns_scoped_reading() -> None:
     """A plan step's retrieval is kept on the reading of its spec_id with
     scope choices, as a fetch of it would be; a reading without any, and
     state no retrieval touched, are left as they are."""
-    scoped = SearchReading.from_part({**_example_part(), "spec_id": SPEC_A})
+    scoped = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
     other = SearchReading(text="life", status="definite", spec_id="spec_" + "c" * 32)
     frame = FrameRef(spec_id=SPEC_A, content_version="cv_" + "1" * 32)
     outcome = Accepted(
@@ -357,7 +283,7 @@ def test_a_runs_retrieval_keeps_how_it_was_served_on_the_turns_scoped_reading() 
         steps=(),
         results={},
     )
-    surface = _ManifestSurface(frame, _manifest(_served_identity(residuals=False)))
+    surface = ManifestSurface(frame, served_manifest(served_identity(residuals=False)))
     state: dict[str, Any] = {
         ORCHESTRATOR_SEARCHES_KEY: [r.model_dump(mode="json") for r in (scoped, other)]
     }
@@ -384,7 +310,7 @@ def test_a_windowed_copys_retrieval_is_kept_on_the_reading_it_was_copied_from() 
     and the plan's source names the reading it was copied from, so the
     basis line states how the copy's figures were counted."""
     copy_id = "spec_" + "d" * 32
-    searched = SearchReading.from_part({**_example_part(), "spec_id": SPEC_A})
+    searched = SearchReading.from_part({**example_part(), "spec_id": SPEC_A})
     frame = FrameRef(spec_id=copy_id, content_version="cv_" + "1" * 32)
     outcome = Accepted(
         revision="rev",
@@ -403,7 +329,9 @@ def test_a_windowed_copys_retrieval_is_kept_on_the_reading_it_was_copied_from() 
         steps=(),
         results={},
     )
-    surface = _ManifestSurface(frame, _manifest(_served_identity(residuals=False), spec_id=copy_id))
+    surface = ManifestSurface(
+        frame, served_manifest(served_identity(residuals=False), spec_id=copy_id)
+    )
     pin = WindowedPin(spec_id=copy_id, identity={}, windowed_from=SPEC_A)
     state: dict[str, Any] = {
         ORCHESTRATOR_SEARCHES_KEY: [searched.model_dump(mode="json")],
@@ -466,11 +394,11 @@ async def _approved_run(
 ) -> list[TurnEvent]:
     """The events of an approved scripted plan's run against `surface`, each
     told to `observe` as the segment emits it."""
-    runner, _ = _plan_runner(engine, ScriptedPlannerModel(), tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(engine, ScriptedPlannerModel(), tool_surface=surface)
+    events = await start_graph(runner)
     runner.driver.observe = observe
-    return await _resume(
-        runner, APPROVE_PAUSE, approve_answer(_output_of(events, "planner")["revision"])
+    return await resume(
+        runner, APPROVE_PAUSE, approve_answer(output_of(events, "planner")["revision"])
     )
 
 
@@ -676,28 +604,28 @@ async def test_stale_version_approval_routes_to_amend(
     redrafts the same canned steps as the next version, bumping `version`
     and `previous_version` the way any `PlannerModel` must."""
     surface = _CallRecordingSurface(ScriptedSurface())
-    runner, _ = _plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
+    events = await start_graph(runner)
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    first = _output_of(events, "planner")
+    first = output_of(events, "planner")
     assert first["new_plan"] is True
 
-    events = await _resume(runner, APPROVE_PAUSE, wrong(first["revision"]))
+    events = await resume(runner, APPROVE_PAUSE, wrong(first["revision"]))
 
     # Wrong answer: nothing executed; the planner redrafted to version 2 and
     # a fresh approval interrupt is pending.
     assert surface.calls == []
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    amended = _output_of(events, "planner")
+    amended = output_of(events, "planner")
     assert amended["version"] == 2
     assert amended["previous_version"] == 1
     assert amended["status"] == "pending_approval"
     assert amended["revision"] != first["revision"]
     assert "new_plan" not in amended
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(amended["revision"]))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(amended["revision"]))
     assert [call[0] for call in surface.calls] == ["get_data", "aggregate"]
-    assert _output_of(events, "execute")["plan_version"] == 2
+    assert output_of(events, "execute")["plan_version"] == 2
 
 
 async def test_a_plan_approved_unchanged_opens_a_span_and_logs_the_facts(
@@ -706,17 +634,17 @@ async def test_a_plan_approved_unchanged_opens_a_span_and_logs_the_facts(
     """Version 1 approved unchanged: `approve`'s `plan.approved` span and log
     line record the version and that no amendment preceded it."""
     surface = _CallRecordingSurface(ScriptedSurface())
-    runner, _ = _plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, ScriptedPlannerModel(), tool_surface=surface)
+    events = await start_graph(runner)
 
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    plan_payload = _output_of(events, "planner")
+    plan_payload = output_of(events, "planner")
     assert plan_payload["version"] == 1
 
     with caplog.at_level("INFO", logger="harness.graph.nodes.approve"):
-        events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_payload["revision"]))
+        events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_payload["revision"]))
 
-    assert _output_of(events, "execute")["plan_version"] == 1
+    assert output_of(events, "execute")["plan_version"] == 1
 
     spans = [s for s in exported_spans.get_finished_spans() if s.name == "plan.approved"]
     assert len(spans) == 1
@@ -1023,20 +951,20 @@ async def test_a_stopped_plan_hands_back_no_derived_steps_figures(
     plan = build_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     executor = ScriptedExecutor()
-    runner, model = _plan_runner(
+    runner, model = plan_runner(
         pg_engine,
         planner,
         tool_surface=_stopping_at_growth_surface(real_schemas),
         executor=executor,
     )
-    await _start(runner)
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    replanned = _output_of(events, "planner")
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(replanned["revision"]))
+    replanned = output_of(events, "planner")
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(replanned["revision"]))
 
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     assert executed["failed_step"]["step_id"] == "change"
     assert [step["step_id"] for step in executed["frame_ref_steps"]] == ["get_data"]
     assert [step["digest"] for step in executed["step_summaries"]] == ["fetched"]
@@ -1075,12 +1003,12 @@ async def test_two_terminal_steps_both_come_back_to_the_agent(
         },
     )
     executor = ScriptedExecutor()
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
-    await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
-    assert len(_output_of(events, "execute")["frame_refs"]) == 2
+    assert len(output_of(events, "execute")["frame_refs"]) == 2
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "describe_frame"]
     _, body = handed_back(model)
     assert len(body["frames"]) == 2
@@ -1388,11 +1316,11 @@ def test_select_binding_ok_rejects_a_non_mapping_select() -> None:
 
 async def test_plan_amendment_lineage_is_real(pg_engine: AsyncEngine) -> None:
     """The plan carried through amend cycles is a valid `planner.plan.Plan`."""
-    runner, _ = _plan_runner(pg_engine, ScriptedPlannerModel())
-    await _start(runner)
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(99))
+    runner, _ = plan_runner(pg_engine, ScriptedPlannerModel())
+    await start_graph(runner)
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(99))
 
-    output = _output_of(events, "planner")
+    output = output_of(events, "planner")
     plan_fields = {k: v for k, v in output.items() if k not in ("summary", "revision")}
     plan = PlannerPlan.model_validate(plan_fields)
     assert plan.version == 2
@@ -1416,11 +1344,11 @@ async def test_the_planner_node_validates_the_planners_plan_and_writes_it_to_sta
     planner = _Planner(
         [{"plan": plan.model_dump(mode="json"), "summary": {"version": plan.version}}]
     )
-    runner, _ = _plan_runner(pg_engine, planner)
+    runner, _ = plan_runner(pg_engine, planner)
 
-    events = await _start(runner)
+    events = await start_graph(runner)
 
-    output = _output_of(events, "planner")
+    output = output_of(events, "planner")
     assert output["summary"] == {"version": 1}
     assert output["revision"] == plan_revision(plan)
     plan_fields = {k: v for k, v in output.items() if k not in ("summary", "revision", "new_plan")}
@@ -1433,10 +1361,10 @@ async def test_the_planner_node_raises_on_a_malformed_plan_rather_than_construct
 ) -> None:
     """A draft the planner could not itself validate must not reach the approve gate."""
     planner = _Planner([{"plan": {"decisions": "not-a-list"}, "summary": {}}])
-    runner, _ = _plan_runner(pg_engine, planner)
+    runner, _ = plan_runner(pg_engine, planner)
 
     with pytest.raises(ValidationError):
-        await _start(runner)
+        await start_graph(runner)
 
 
 class _GatedPlanner:
@@ -1459,7 +1387,7 @@ async def test_the_planner_node_announces_a_draft_before_the_planner_returns(
     """The node's first event reaches the runner stream while the planner is
     still drafting, so Studio can say a plan is under way."""
     planner = _GatedPlanner()
-    runner, _ = _plan_runner(pg_engine, planner)
+    runner, _ = plan_runner(pg_engine, planner)
     started = []
 
     def observe(event: TurnEvent) -> None:
@@ -1468,7 +1396,7 @@ async def test_the_planner_node_announces_a_draft_before_the_planner_returns(
             planner.seen.set()
 
     runner.driver.observe = observe
-    await _start(runner)
+    await start_graph(runner)
 
     assert started == [{"revising": False}]
     assert planner.drafted
@@ -1488,13 +1416,13 @@ async def test_a_refused_redraft_over_an_unreadable_plan_says_the_plan_was_disca
             {"refused": {"text": "The draft budget is spent.", "final": True}},
         ]
     )
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
     await _store_state(runner, "plan", json.dumps({"question": "kenya debt", "tool_calls": []}))
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(1))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(1))
 
-    refused = _output_of(events, "planner")
+    refused = output_of(events, "planner")
     assert refused == {
         "text": f"{UNREADABLE_PLAN_UNPLANNED_NOTE} The draft budget is spent.",
         "final": True,
@@ -1538,20 +1466,20 @@ async def test_a_planner_ask_resumed_over_an_unreadable_plan_drafts_from_the_sta
     says why."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _AskingOnAmendPlanner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
-    events = await _resume(runner, APPROVE_PAUSE, {"approved": None, "amendment": "only 2020"})
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
+    events = await resume(runner, APPROVE_PAUSE, {"approved": None, "amendment": "only 2020"})
     assert _pending_interrupt(events) == _PLANNER_ASK
     assert planner.calls[1]["amendment"] == "only 2020"
     await _store_state(runner, "plan", json.dumps({"question": "kenya debt", "tool_calls": []}))
 
-    events = await _resume(runner, _PLANNER_ASK, {"answer": "2020"})
+    events = await resume(runner, _PLANNER_ASK, {"answer": "2020"})
 
     assert _pending_interrupt(events) == APPROVE_PAUSE
     assert planner.calls[2]["amendment"] == "only 2020"
     assert planner.calls[2]["prior_plan"] is None
     assert planner.calls[2]["restart"] is True
-    redrafted = _output_of(events, "planner")
+    redrafted = output_of(events, "planner")
     assert redrafted["refusal_note"] == UNREADABLE_PLAN_NOTE
     assert redrafted["restarted"] is True
     assert "new_plan" not in redrafted
@@ -1629,38 +1557,38 @@ async def test_an_approval_for_a_superseded_revision_routes_to_amend(
         ]
     )
     executor = ScriptedExecutor()
-    runner, _ = _plan_runner(
+    runner, _ = plan_runner(
         pg_engine, planner, tool_surface=_fixture_surface(real_schemas), executor=executor
     )
-    events = await _start(runner)
+    events = await start_graph(runner)
     assert _pending_interrupt(events) == APPROVE_PAUSE
     revision_1 = plan_revision(plan_v1)
-    assert _output_of(events, "planner")["revision"] == revision_1
+    assert output_of(events, "planner")["revision"] == revision_1
 
     # A wrong answer routes to amend, which redrafts -- an unrelated plan
     # that also happens to be version 1.
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    amended = _output_of(events, "planner")
+    amended = output_of(events, "planner")
     assert amended["version"] == 1
     revision_2 = amended["revision"]
     assert revision_2 != revision_1
 
     # The first card's revision no longer names what's pending: superseded,
     # not approved -- nothing executes and a fresh approval is still pending.
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
     assert executor.calls == []
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    assert _output_of(events, "planner")["revision"] == revision_2
+    assert output_of(events, "planner")["revision"] == revision_2
 
     # The correct, current revision approves cleanly: `approve()` succeeds,
     # the gate is passed (no fresh approval interrupt), and the approved
     # workflow's steps ran through `execute_approved_plan` against the
     # tool surface: the executor only describes the final frame.
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision_2))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_2))
     assert _pending_interrupt(events) is None
     assert [call["tool"] for call in executor.calls] == ["describe_frame"]
-    assert _output_of(events, "execute")["plan_version"] == 1
+    assert output_of(events, "execute")["plan_version"] == 1
 
 
 # The scripted plan as the code at commit 2563638 serialised it, beside the
@@ -1687,19 +1615,19 @@ async def test_a_pending_plan_saved_at_the_base_revision_format_is_approved_unam
     still hashes to that revision, so the answer approves it and it runs."""
     planner = _Planner([{"plan": _BASE_FORMAT_PLAN["plan"], "summary": {}}])
     surface = _CallRecordingSurface(ScriptedSurface())
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    assert _output_of(events, "planner")["revision"] == _BASE_FORMAT_PLAN["revision"]
+    assert output_of(events, "planner")["revision"] == _BASE_FORMAT_PLAN["revision"]
     # The session holds the plan exactly as it was saved.
     await _store_state(runner, "plan", json.dumps(_BASE_FORMAT_PLAN["plan"]))
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(_BASE_FORMAT_PLAN["revision"]))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(_BASE_FORMAT_PLAN["revision"]))
 
     assert _pending_interrupt(events) is None
     assert len(planner.calls) == 1
     assert [call[0] for call in surface.calls] == ["get_data", "aggregate"]
-    assert _output_of(events, "execute")["plan_version"] == 1
+    assert output_of(events, "execute")["plan_version"] == 1
     finished = PlannerPlan.model_validate_json(_session_state(runner)["plan"])
     assert finished.status is PlanStatus.COMPLETED
     assert finished.approved_revision == _BASE_FORMAT_PLAN["revision"]
@@ -1822,21 +1750,21 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
         ]
     )
     executor = ScriptedExecutor()
-    runner, _ = _plan_runner(
+    runner, _ = plan_runner(
         pg_engine, planner, tool_surface=_fixture_surface(real_schemas), executor=executor
     )
-    events = await _start(runner)
+    events = await start_graph(runner)
     assert _pending_interrupt(events) == APPROVE_PAUSE
     revision_1 = plan_revision(plan_v1)
-    assert _output_of(events, "planner")["revision"] == revision_1
+    assert output_of(events, "planner")["revision"] == revision_1
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
 
     # Not a dead end: a fresh approval interrupt for the same, unmodified
     # plan comes back instead, carrying why the amendment did not land.
     assert "plan_done" not in visited(events)
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    refused_output = _output_of(events, "planner")
+    refused_output = output_of(events, "planner")
     assert refused_output["revision"] == revision_1
     assert "budget of 4 plan drafts" in refused_output["refusal_note"]
     assert "still there to approve" in refused_output["refusal_note"]
@@ -1850,7 +1778,7 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     # revision approves it -- the round-cap refusal cost the user their
     # amendment, not their already-drafted plan. The plan's own compiled
     # workflow runs it through to completion against the tool surface.
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision_1))
     assert _pending_interrupt(events) is None
     approved = PlannerPlan.model_validate_json(_session_state(runner)["plan"])
     assert approved.status is PlanStatus.COMPLETED
@@ -1870,15 +1798,15 @@ async def test_the_execute_node_runs_the_approved_workflow_through_the_surface(
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     executor = ScriptedExecutor()
     surface = _CallRecordingSurface(_fixture_surface(real_schemas))
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
     assert [call[0] for call in surface.calls] == ["get_data", "aggregate"]
     assert [call["tool"] for call in executor.calls] == ["describe_frame"]
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     # `Accepted.results` is terminal-steps-only: one frame ref
     # for "totals", not one per step.
     assert executed["frame_refs"] == [
@@ -1889,7 +1817,7 @@ async def test_the_execute_node_runs_the_approved_workflow_through_the_surface(
         ("aggregate", "computed"),
     ]
     assert executed["plan_version"] == 1
-    assert _output_of(events, "execute")["plan_version"] == 1
+    assert output_of(events, "execute")["plan_version"] == 1
 
 
 class _ServedPairsPlatform:
@@ -1947,14 +1875,14 @@ async def test_a_final_retrieval_read_with_extra_columns_is_shown_by_its_manifes
         )
     )
     platform = _ServedPairsPlatform([served, total])
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface, executor=platform)
-    await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface, executor=platform)
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     (aggregate,) = [args for name, args in surface.calls if name == "aggregate"]
     assert aggregate["frame_ref"] == typed
-    assert _output_of(events, "execute")["frame_refs"] == [served, total]
+    assert output_of(events, "execute")["frame_refs"] == [served, total]
     assert [(call["tool"], call["args"]["frame_ref"]) for call in platform.calls] == [
         ("describe_frame", served),
         ("describe_frame", total),
@@ -2123,12 +2051,12 @@ async def test_a_summed_familys_total_reaches_the_agent_in_the_hand_back(
     monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [sentence])
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
-    assert _output_of(events, "execute")["stat_var_totals"] == [sentence]
+    assert output_of(events, "execute")["stat_var_totals"] == [sentence]
     _, body = handed_back(model)
     assert body["totals"] == [sentence]
 
@@ -2142,12 +2070,12 @@ async def test_a_none_tool_surface_refuses_loudly_rather_than_executing_nothing(
     cannot run has to fail loudly."""
     plan = _planner_plan(schemas=real_schemas)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
-    runner, _ = _plan_runner(pg_engine, planner)
-    await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner)
+    await start_graph(runner)
     revision = plan_revision(plan)
 
     with pytest.raises(RuntimeError, match="no tool surface"):
-        await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+        await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
 
 async def test_a_rediscovery_outcome_replans_naming_the_requirement(
@@ -2170,11 +2098,11 @@ async def test_a_rediscovery_outcome_replans_naming_the_requirement(
         text="refused",
     )
     surface = _fixture_surface(real_schemas, get_data_result=refusal)
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
     # Replanned (MAX_REPLANS == 1 covers one round): a fresh approval is
     # pending rather than the turn closing on the first refusal.
@@ -2216,17 +2144,17 @@ async def test_a_method_choice_refusal_replans_once_then_closes_with_failed_step
     )
     surface = _fixture_surface(real_schemas, analysis_call_result=refusal)
     executor = ScriptedExecutor()
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
-    events = await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface, executor=executor)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    replanned = _output_of(events, "planner")
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(replanned["revision"]))
+    replanned = output_of(events, "planner")
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(replanned["revision"]))
 
     assert _pending_interrupt(events) is None
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     assert executed["failed_step"] == {
         "step_id": "totals",
         "tool": "aggregate",
@@ -2277,15 +2205,15 @@ async def test_a_stop_classified_refusal_closes_the_turn_without_spending_a_repl
         text="refused",
     )
     surface = _fixture_surface(real_schemas, analysis_call_result=refusal)
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
     # No replan, no second approval: the turn closes on the first refusal.
     assert _pending_interrupt(events) is None
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     # A plain `Refused` (the `_stopped_by_refusal` catch-all `STEP_REFUSED`,
     # not a `MethodChoiceNeeded`/`RediscoveryNeeded`) carries `tool=None`,
     # but `_failed_step` reports the tool's own `code`/`message` off
@@ -2340,15 +2268,15 @@ async def test_a_member_cardinality_ceiling_closes_the_turn_without_replanning(
         text="refused",
     )
     surface = _fixture_surface(real_schemas, get_data_result=refusal)
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
     # No replan, no second approval: the turn closes on the first refusal.
     assert _pending_interrupt(events) is None
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     assert executed["failed_step"] == {
         "step_id": "get_data",
         "tool": None,
@@ -2401,13 +2329,13 @@ async def test_a_member_cardinality_ceilings_remedy_reaches_the_agent_in_the_han
         text="refused",
     )
     surface = _fixture_surface(real_schemas, get_data_result=refusal)
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface)
-    await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface)
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     assert _pending_interrupt(events) is None
-    assert _output_of(events, "execute")["failed_step"]["remedy"] == remedy
+    assert output_of(events, "execute")["failed_step"]["remedy"] == remedy
     _, body = handed_back(model)
     assert body["failed_step"]["remedy"] == remedy
 
@@ -2430,10 +2358,10 @@ async def test_a_family_returned_unsummed_closes_the_turn_on_a_message_the_user_
         text="fetched",
     )
     surface = _fixture_surface(real_schemas, get_data_result=unsummed)
-    runner, model = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, model = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     assert _pending_interrupt(events) is None
     assert len(planner.calls) == 1
@@ -2442,7 +2370,7 @@ async def test_a_family_returned_unsummed_closes_the_turn_on_a_message_the_user_
         "not add them up, so there is no total to report."
     )
     remedy = "Ask for the component series separately, or ask for the total again later."
-    executed = _output_of(events, "execute")
+    executed = output_of(events, "execute")
     assert executed["failed_step"] == {
         "step_id": "get_data",
         "tool": None,
@@ -2486,11 +2414,11 @@ async def test_an_over_ceiling_rows_refusal_still_replans(
         text="refused",
     )
     surface = _fixture_surface(real_schemas, analysis_call_result=refusal)
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface)
-    events = await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
+    events = await start_graph(runner)
     revision = plan_revision(plan)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
     # A method choice, not a dead end: the planner is asked again (the
     # scripted planner redrafts the same plan, so the version does not bump),
@@ -2596,17 +2524,17 @@ async def test_a_wave_of_dead_ends_closes_the_turn(
         return drafted_plan, stop.model_copy(update={"also_stopped": siblings})
 
     monkeypatch.setattr("harness.graph.nodes.execute.execute_approved_plan", _stub_wave)
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     assert len(planner.calls) == (2 if closed_on is None else 1)
     if closed_on is None:
         assert _pending_interrupt(events) == APPROVE_PAUSE
         return
     assert _pending_interrupt(events) is None
-    failed = _output_of(events, "execute")["failed_step"]
+    failed = output_of(events, "execute")["failed_step"]
     # Another spec avoids `spec_not_exportable`, and the user has to accept a
     # moved family, so the family decides the wave wherever it stands.
     assert failed["code"] == closed_on
@@ -2658,14 +2586,14 @@ async def test_a_transport_stop_closes_the_turn_without_a_replan(
         return drafted_plan, stop
 
     monkeypatch.setattr("harness.graph.nodes.execute.execute_approved_plan", _stub_wave)
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     assert len(planner.calls) == 1
     assert _pending_interrupt(events) is None
-    failed = _output_of(events, "execute")["failed_step"]
+    failed = output_of(events, "execute")["failed_step"]
     assert failed["step_id"] == "get_data"
     assert failed["wave_remedy"] == wave_remedy
 
@@ -2681,8 +2609,8 @@ async def test_an_approval_stored_over_accept_provider_difference_offers_the_car
     plan = us_share_of_kenya_oda(decision, whole=DAC_DONORS, numerator=US_DONOR)
     planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     surface = _CallRecordingSurface(ScriptedSurface())
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=surface)
-    await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=surface)
+    await start_graph(runner)
     decide = approve_module.decide
 
     def stored_with_the_field(ctx: Any, answer: dict[str, Any], *, early_mints: Any) -> Any:
@@ -2695,10 +2623,10 @@ async def test_an_approval_stored_over_accept_provider_difference_offers_the_car
 
     monkeypatch.setattr(approve_module, "decide", stored_with_the_field)
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
 
     assert _pending_interrupt(events) == APPROVE_PAUSE
-    offered = _output_of(events, "execute")
+    offered = output_of(events, "execute")
     assert offered["revision"] == plan_revision(plan)
     assert surface.calls == []
     held = PlannerPlan.model_validate_json(_session_state(runner)["plan"])
@@ -2733,12 +2661,12 @@ async def test_a_not_approved_outcome_raises_instead_of_replanning(
         )
 
     monkeypatch.setattr("harness.graph.nodes.execute.execute_approved_plan", _stub_not_approved)
-    runner, _ = _plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
-    await _start(runner)
+    runner, _ = plan_runner(pg_engine, planner, tool_surface=_fixture_surface(real_schemas))
+    await start_graph(runner)
     revision = plan_revision(plan)
 
     with pytest.raises(RuntimeError, match="not_approved"):
-        await _resume(runner, APPROVE_PAUSE, approve_answer(revision))
+        await resume(runner, APPROVE_PAUSE, approve_answer(revision))
 
 
 def test_a_refused_stop_that_read_a_source_names_it_in_the_replan_payload() -> None:
@@ -3471,28 +3399,28 @@ async def test_each_card_offered_starts_its_retrievals_once_with_the_arguments_e
     )
     sends = _EarlySends()
     surface = _CallRecordingSurface(_fixture_surface(real_schemas))
-    runner, _ = _plan_runner(
+    runner, _ = plan_runner(
         pg_engine,
         planner,
         tool_surface=surface,
         early_mints=EarlyMints(send=sends, max_concurrent=4, settle_s=3.0),
     )
 
-    await _start(runner)
+    await start_graph(runner)
     await asyncio.sleep(0)
     assert sends.sent == [{"spec_id": SPEC_A, "stat_vars": "sum"}]
 
-    events = await _resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
+    events = await resume(runner, APPROVE_PAUSE, approve_answer("not-a-real-revision"))
     await asyncio.sleep(0)
-    revision_2 = _output_of(events, "planner")["revision"]
+    revision_2 = output_of(events, "planner")["revision"]
     assert len(sends.sent) == 2
 
     # An answer naming the superseded card offers the same card again.
-    await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan_v1)))
+    await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan_v1)))
     await asyncio.sleep(0)
     assert len(sends.sent) == 2
 
-    await _resume(runner, APPROVE_PAUSE, approve_answer(revision_2))
+    await resume(runner, APPROVE_PAUSE, approve_answer(revision_2))
     assert [args for tool, args in surface.calls if tool == "get_data"] == sends.sent[1:]
 
 
@@ -3515,16 +3443,16 @@ async def test_an_early_mint_that_fails_is_logged_and_leaves_the_card_and_plan_a
 
     async def card(early_mints: EarlyMints | None) -> tuple[Any, Any, str | None]:
         planner = _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
-        runner, _ = _plan_runner(
+        runner, _ = plan_runner(
             pg_engine,
             planner,
             early_mints=early_mints,
             conversation_id="conv_early" if early_mints is not None else "conv_none",
         )
-        events = await _start(runner)
+        events = await start_graph(runner)
         await asyncio.sleep(0)
         return (
-            _output_of(events, "planner"),
+            output_of(events, "planner"),
             _session_state(runner)["plan"],
             _pending_interrupt(events),
         )
@@ -3670,17 +3598,17 @@ async def test_approving_a_card_withdraws_its_early_calls_and_offering_it_does_n
     early = EarlyMints(send=_EarlySends(), max_concurrent=4, settle_s=3.0)
     withdrawn: list[str] = []
     monkeypatch.setattr(early, "withdraw", lambda: withdrawn.append("withdraw"))
-    runner, _ = _plan_runner(
+    runner, _ = plan_runner(
         pg_engine,
         _Planner([{"plan": plan.model_dump(mode="json"), "summary": {}}]),
         tool_surface=_fixture_surface(real_schemas),
         early_mints=early,
     )
 
-    await _start(runner)
+    await start_graph(runner)
     assert withdrawn == []
 
-    await _resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
+    await resume(runner, APPROVE_PAUSE, approve_answer(plan_revision(plan)))
     assert withdrawn == ["withdraw"]
 
 

@@ -100,7 +100,12 @@ from ...support.planner_entry import (
     entry,
     validate,
 )
-from ...turn.test_store import CONVERSATION, PRINCIPAL, SEGMENT, _conversation
+from ...support.turn_store import (
+    CONVERSATION,
+    PRINCIPAL,
+    SEGMENT,
+    create_conversation,
+)
 
 # France's bilateral and imputed multilateral aid to Guatemala, added into one total
 # whose years the ask puts to one figure.
@@ -650,7 +655,7 @@ async def test_the_stored_program_survives_the_turn_store(
     await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
     drafted = await turn.run()
     assert isinstance(drafted, Next) and drafted.label == "ok"
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await store.open_turn(
         PRINCIPAL,

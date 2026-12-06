@@ -161,19 +161,22 @@ from ..scope_scenarios import (
 from ..scripted_genai import ScriptedGenai, call_part, reply, text_part
 from ..scripted_tools import plan_call, scripted_orchestrator
 from ..session_events import one_answer, turn_pause, user_answer
-from ..support.planner_entry import base_program
-from ..test_planner_entry_eval import entry, validate
-from ..turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
-from .test_orchestrate_ask import (
-    _AID,
-    _BOTH_BASES,
-    _FK_GROSS,
-    _FRANCE_KENYA,
-    _OTHER,
-    _open_reading,
-    _other_window,
-    _UnitSearch,
+from ..support.orchestrate_ask import (
+    AID,
+    BOTH_BASES,
+    FK_GROSS,
+    FRANCE_KENYA,
+    OTHER,
+    UnitSearch,
+    open_reading,
+    other_window,
 )
+from ..support.planner_entry import base_program
+from ..support.planner_entry_eval import (
+    entry,
+    validate,
+)
+from ..turn_driver import SegmentRun, TurnDriver, numbered_call_ids, scripted_models
 
 _BRIEF = "kenya debt"
 
@@ -2481,18 +2484,18 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
 # US dollars, so an answer in those reads neither again.
 _READ_RECENT = "spec_" + "1" * 32
 _READ_EARLY = "spec_" + "2" * 32
-_UNIT_SLOT = f"user_unit_{_FK_GROSS}"
+_UNIT_SLOT = f"user_unit_{FK_GROSS}"
 _UNIT_ROW = f"decision/{_UNIT_SLOT}"
 _USD_2023 = {"currency": "USD", "prices": "constant", "base_year": 2023}
 _USD = {"currency": "USD", "prices": "current"}
-_WINDOWS = {_FK_GROSS: (2018, 2022), _OTHER: (2010, 2014)}
+_WINDOWS = {FK_GROSS: (2018, 2022), OTHER: (2010, 2014)}
 
 
 def _read_in(spec_id: str, unit: Mapping[str, Any], start: int, end: int) -> dict[str, Any]:
     """The France to Kenya block as Search reads it in `unit` under
     `spec_id`, over `start` to `end`, its identity requesting the unit
     (`data_mcp.definitions.writes.unit_identity`)."""
-    block = copy.deepcopy(_FRANCE_KENYA)
+    block = copy.deepcopy(FRANCE_KENYA)
     block["spec_id"] = block["definition"]["spec_id"] = spec_id
     identity = block["definition"]["identity"]
     identity["facets"] = {"unit": {"request": dict(unit)}}
@@ -2505,7 +2508,7 @@ def _unit_state(
     plan: PlannerPlan,
     *,
     unit: Mapping[str, Any] = _USD_2023,
-    parts: tuple[str, ...] = (_FK_GROSS, _OTHER),
+    parts: tuple[str, ...] = (FK_GROSS, OTHER),
 ) -> dict[str, Any]:
     """The state of a turn paused on `plan` after the user answered a unit
     question covering `parts` (aid from France to Kenya since 2018, and the
@@ -2514,24 +2517,24 @@ def _unit_state(
     it, and served each as it stands in current US dollars. The `ask` node
     recorded each part under the question's lead part."""
     reread = unit != _USD
-    reads = dict(zip((_FK_GROSS, _OTHER), (_READ_RECENT, _READ_EARLY), strict=True))
+    reads = dict(zip((FK_GROSS, OTHER), (_READ_RECENT, _READ_EARLY), strict=True))
     fetched = {part: reads[part] if reread else part for part in parts}
-    specs = {_FK_GROSS: _FRANCE_KENYA, _OTHER: _other_window()}
+    specs = {FK_GROSS: FRANCE_KENYA, OTHER: other_window()}
     if reread:
         specs |= {reads[part]: _read_in(reads[part], unit, *_WINDOWS[part]) for part in parts}
     return {
         "plan": plan.model_dump_json(),
         ORCHESTRATOR_SPECS_KEY: specs,
         ORCHESTRATOR_SEARCHES_KEY: [
-            _open_reading(_FK_GROSS, text=_AID),
-            _open_reading(_OTHER, text=_AID),
+            open_reading(FK_GROSS, text=AID),
+            open_reading(OTHER, text=AID),
         ],
         ORCHESTRATOR_UNIT_READ_KEY: {part: [reads[part]] for part in parts} if reread else {},
         ORCHESTRATOR_UNIT_SERVED_KEY: {
             part: {
                 "spec_id": fetched[part],
                 "unit": dict(unit),
-                "group": _FK_GROSS,
+                "group": FK_GROSS,
                 "chosen": dict(unit),
             }
             for part in parts
@@ -2556,21 +2559,21 @@ def _unit_plan(*, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023) -
         fixes=DecisionFixes(prices=unit["prices"]),
     )
     return PlannerPlan(
-        question=_AID,
+        question=AID,
         decisions=[decision],
         evidence_requirements=[
             DatasetRequirement(
                 id=requirement,
                 decision_ids=[slot],
-                measure=_AID,
+                measure=AID,
                 entities=[Entity(name="Kenya", role="recipient")],
                 period=period,
                 source_spec_id=read if reread else part,
                 unit=Unit(**unit),
             )
             for requirement, period, part, read in (
-                ("recent", Period(start=2018, end=2022), _FK_GROSS, _READ_RECENT),
-                ("early", Period(start=2010, end=2014), _OTHER, _READ_EARLY),
+                ("recent", Period(start=2018, end=2022), FK_GROSS, _READ_RECENT),
+                ("early", Period(start=2010, end=2014), OTHER, _READ_EARLY),
             )
         ],
         version=1,
@@ -2589,7 +2592,7 @@ def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
     to are the user's decision, in the unit the requirement states, which
     replaces an earlier pick of another unit. A series no such row moved
     stays undecided."""
-    slot = f"{prefix}{_FK_GROSS}"
+    slot = f"{prefix}{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     cited = next(r for r in base.evidence_requirements if isinstance(r, DatasetRequirement))
     plan = PlannerPlan.model_validate(
@@ -2612,7 +2615,7 @@ def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
     )
     state: dict[str, Any] = {}
     if held is not None:
-        user_prices(state, [_FK_GROSS], held)
+        user_prices(state, [FK_GROSS], held)
 
     record_plan(state, plan)
 
@@ -2620,7 +2623,7 @@ def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
         held_one = spec_price_decision(state, spec_id) or {}
         return held_one.get("source"), held_one.get("unit")
 
-    assert [decision(spec) for spec in (_FK_GROSS, _READ_RECENT, _READ_EARLY)] == [
+    assert [decision(spec) for spec in (FK_GROSS, _READ_RECENT, _READ_EARLY)] == [
         ("user", _USD_2023),
         ("user", _USD_2023),
         (None, None),
@@ -2646,7 +2649,7 @@ def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
     by a requirement pinned to the series in constant 2023 US dollars,
     decides the part and the series in the unit the series' block is served
     in; with that block not on record, nothing is decided."""
-    slot = f"user_prices_{_FK_GROSS}"
+    slot = f"user_prices_{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     cited = next(
         r for r in base.evidence_requirements if isinstance(r, DatasetRequirement) is not fixed
@@ -2671,13 +2674,13 @@ def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
     state: dict[str, Any] = {}
     if block:
         state[ORCHESTRATOR_SPECS_KEY] = {
-            _READ_RECENT: _read_in(_READ_RECENT, _USD_2023, *_WINDOWS[_FK_GROSS])
+            _READ_RECENT: _read_in(_READ_RECENT, _USD_2023, *_WINDOWS[FK_GROSS])
         }
 
     record_plan(state, plan)
 
     assert [
-        (spec_price_decision(state, spec) or {}).get("unit") for spec in (_FK_GROSS, _READ_RECENT)
+        (spec_price_decision(state, spec) or {}).get("unit") for spec in (FK_GROSS, _READ_RECENT)
     ] == decided
 
 
@@ -2713,7 +2716,7 @@ class _UnitRevisingPlanner(_Planner):
         return {"plan": revised, "summary": {}}
 
 
-class _RefusingEarlyWindow(_UnitSearch):
+class _RefusingEarlyWindow(UnitSearch):
     """`_UnitSearch` refusing, as Search refuses an option it does not serve,
     the part read over 2010 to 2014 alone, or, `for_now`, as a Search that
     could not answer just now refuses it."""
@@ -2738,7 +2741,7 @@ class _RefusingEarlyWindow(_UnitSearch):
 
 
 async def _switch_unit(
-    state: dict[str, Any], switch: Mapping[str, Any], search: _UnitSearch
+    state: dict[str, Any], switch: Mapping[str, Any], search: UnitSearch
 ) -> tuple[dict[str, Any], _UnitRevisingPlanner]:
     """What the `switch` node offers for `switch` on a turn holding `state`,
     re-reading through `search`, and the planner that revised."""
@@ -2749,7 +2752,7 @@ async def _switch_unit(
     return done.output, planner
 
 
-def _requested_units(search: _UnitSearch) -> list[dict[str, Any]]:
+def _requested_units(search: UnitSearch) -> list[dict[str, Any]]:
     return [posted["identity"]["facets"]["unit"]["request"] for posted in search.posted]
 
 
@@ -2787,7 +2790,7 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     state = _unit_state(plan, unit=start)
     served = copy.deepcopy(state[ORCHESTRATOR_UNIT_SERVED_KEY])
     pins = {r.id: r.source_spec_id for r in plan.evidence_requirements}
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, planner = await _switch_unit(state, {"choice_id": _UNIT_ROW, **switch}, search)
 
@@ -2823,7 +2826,7 @@ def _dac_donors(block: Mapping[str, Any]) -> dict[str, Any]:
     return named
 
 
-class _DacUnitSearch(_UnitSearch):
+class _DacUnitSearch(UnitSearch):
     """`_UnitSearch` answering each part with the DAC's members as its donors."""
 
     async def call_tool(
@@ -2845,7 +2848,7 @@ async def test_a_unit_row_switch_on_a_group_card_keeps_the_rows_its_search_bound
     plan = _unit_plan(unit=_USD)
     state = _unit_state(plan, unit=_USD)
     specs = state[ORCHESTRATOR_SPECS_KEY]
-    for pin in (_FK_GROSS, _OTHER):
+    for pin in (FK_GROSS, OTHER):
         specs[pin] = {**_dac_donors(specs[pin]), "_bound_refs": [_DAC_ROW]}
 
     offered, planner = await _switch_unit(
@@ -2930,13 +2933,13 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
         }
     )
     state = _unit_state(plan)
-    state[UNIT_ROWS_STATE_KEY] = {_UNIT_SLOT: {_FK_GROSS: ["recent"]}}
+    state[UNIT_ROWS_STATE_KEY] = {_UNIT_SLOT: {FK_GROSS: ["recent"]}}
     if early == "no-block":
         del state[ORCHESTRATOR_SPECS_KEY][_READ_EARLY]
     search = (
         _RefusingEarlyWindow(for_now=early == "refused-for-now")
         if early.startswith("refused")
-        else _UnitSearch()
+        else UnitSearch()
     )
     unit = {**_USD_2023, "base_year": 2015}
     planner = _StoppedUnitRevisingPlanner() if early == "stopped" else _UnitRevisingPlanner()
@@ -2975,7 +2978,7 @@ async def test_a_unit_row_switch_reads_a_window_the_plan_left_out_in_the_unit(
         assert units_reread(state) == {}
         return
     read = next(posted["spec_id"] for posted in search.posted if _is_early(posted))
-    assert units_reread(state) == {_OTHER: ServedUnit(spec_id=read, unit=Unit(**unit))}
+    assert units_reread(state) == {OTHER: ServedUnit(spec_id=read, unit=Unit(**unit))}
 
 
 @pytest.mark.parametrize(
@@ -3008,7 +3011,7 @@ async def test_a_unit_row_switch_to_a_unit_the_row_does_not_offer_asks_search_no
     option the row does not list, and the unit the row holds are refused
     with nothing asked of Search and the plan offered unchanged."""
     plan = _unit_plan()
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, planner = await _switch_unit(
         _unit_state(plan), {"choice_id": _UNIT_ROW, **switch}, search
@@ -3052,7 +3055,7 @@ async def test_a_unit_row_the_plan_does_not_hold_to_one_series_unit_is_not_switc
     state = _unit_state(plan)
     if dropped is not None:
         del state[ORCHESTRATOR_SPECS_KEY][dropped]
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, planner = await _switch_unit(
         state, {"choice_id": _UNIT_ROW, "option_id": "USD-current"}, search
@@ -3078,7 +3081,7 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
     switch to constant 2015 US dollars re-reads those two windows alone and
     re-pins the two requirements citing the row; the lead window is neither
     asked of Search nor re-pinned."""
-    third = _other_window()
+    third = other_window()
     third["spec_id"] = third["definition"]["spec_id"] = _THIRD
     third["definition"]["identity"]["requested_window"] = {
         "kind": "range",
@@ -3086,11 +3089,11 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
         "end": 2004,
     }
     usd_2015 = {**_USD_2023, "base_year": 2015}
-    own = f"user_prices_{_FK_GROSS}"
+    own = f"user_prices_{FK_GROSS}"
     row = _unit_plan().decisions[0]
     requirement = _unit_plan().evidence_requirements[0]
     plan = PlannerPlan(
-        question=_AID,
+        question=AID,
         decisions=[
             row,
             row.model_copy(
@@ -3114,7 +3117,7 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
                 }
             )
             for rid, slot, period, pin, unit in (
-                ("recent", own, Period(start=2018, end=2022), _FK_GROSS, _USD),
+                ("recent", own, Period(start=2018, end=2022), FK_GROSS, _USD),
                 ("early", _UNIT_SLOT, Period(start=2010, end=2014), _READ_EARLY, _USD_2023),
                 ("earliest", _UNIT_SLOT, Period(start=2000, end=2004), _READ_THIRD, _USD_2023),
             )
@@ -3124,25 +3127,23 @@ async def test_a_unit_row_switch_moves_only_the_requirements_citing_it() -> None
     state: dict[str, Any] = {
         "plan": plan.model_dump_json(),
         ORCHESTRATOR_SPECS_KEY: {
-            _FK_GROSS: _FRANCE_KENYA,
-            _OTHER: _other_window(),
+            FK_GROSS: FRANCE_KENYA,
+            OTHER: other_window(),
             _THIRD: third,
             _READ_EARLY: _read_in(_READ_EARLY, _USD_2023, 2010, 2014),
             _READ_THIRD: _read_in(_READ_THIRD, _USD_2023, 2000, 2004),
         },
         ORCHESTRATOR_SEARCHES_KEY: [
-            _open_reading(_FK_GROSS, text=_AID),
-            _open_reading(_OTHER, text=_AID),
-            _open_reading(_THIRD, text=_AID),
+            open_reading(FK_GROSS, text=AID),
+            open_reading(OTHER, text=AID),
+            open_reading(_THIRD, text=AID),
         ],
-        ORCHESTRATOR_UNIT_SETTLED_KEY: sorted(
-            {_FK_GROSS, _OTHER, _THIRD, _READ_EARLY, _READ_THIRD}
-        ),
+        ORCHESTRATOR_UNIT_SETTLED_KEY: sorted({FK_GROSS, OTHER, _THIRD, _READ_EARLY, _READ_THIRD}),
     }
     offers = unit_row_offers(cast(Any, state), plan)
     assert list(offers) == [_UNIT_SLOT]
     assert offers[_UNIT_SLOT].start == UnitChoice.model_validate(_USD_2023)
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, planner = await _switch_unit(
         state,
@@ -3167,7 +3168,7 @@ def test_a_unit_row_offers_what_the_series_it_pins_convert_into() -> None:
     base year 2020 alone. The row offers that range, not the part's."""
     base = _unit_plan()
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
-    state = _unit_state(plan, parts=(_FK_GROSS,))
+    state = _unit_state(plan, parts=(FK_GROSS,))
     read = state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT]
     (usd,) = read["resolved"]["unit_conversion"]["currencies"]
     usd["constant_years"] = {"start_year": 2000, "end_year": 2020}
@@ -3215,14 +3216,14 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
             ),
         }
     )
-    state = _unit_state(plan, parts=(_FK_GROSS,))
-    read = copy.deepcopy(_FRANCE_KENYA)
+    state = _unit_state(plan, parts=(FK_GROSS,))
+    read = copy.deepcopy(FRANCE_KENYA)
     read["spec_id"] = read["definition"]["spec_id"] = _READ_RECENT
     read["definition"]["identity"]["facets"] = {"unit": {"request": _USD_2023}}
     (net,) = read["resolved"]["alternative_measures"]
     net["definition"] = {**net["definition"], "spec_id": _READ_RECENT_NET}
     state[ORCHESTRATOR_SPECS_KEY] = {**state[ORCHESTRATOR_SPECS_KEY], _READ_RECENT: read}
-    search = _UnitSearch()
+    search = UnitSearch()
     node = switch_module.switch_node(
         planner=cast(Any, _UnitRevisingPlanner()), definition_surface=search
     )
@@ -3249,7 +3250,7 @@ async def test_a_unit_row_switch_after_a_count_switch_reads_the_count_switched_t
     assert isinstance(by_unit, Next)
     assert "switch_failed" not in by_unit.output, by_unit.output.get("switch_failed")
     (posted,) = search.posted
-    (gross_net,) = _FRANCE_KENYA["resolved"]["alternative_measures"]
+    (gross_net,) = FRANCE_KENYA["resolved"]["alternative_measures"]
     assert {**posted["identity"], "facets": None} == {
         **gross_net["definition"]["identity"],
         "facets": None,
@@ -3302,7 +3303,7 @@ def _unit_scoped_state(plan: PlannerPlan, scope: dict[str, Any], pin: str) -> di
             "spec_id": pin,
             "identity": scope["compiled"]["identity"],
         },
-        "resolved": {"scope_choices": scope, **_BOTH_BASES},
+        "resolved": {"scope_choices": scope, **BOTH_BASES},
     }
     return {
         "plan": plan.model_dump_json(),
@@ -3331,7 +3332,7 @@ async def test_a_unit_row_switch_after_a_scope_switch_keeps_the_scope_switched_t
     row = f"user_unit_{pin}"
     _, envelope = _switched_answer(scope)
     # Search converts the switched answer as it converts the part.
-    envelope["parts"][0]["spec"]["resolved"].update(_BOTH_BASES)
+    envelope["parts"][0]["spec"]["resolved"].update(BOTH_BASES)
     search = SearchStub(answer={scope["id"]: envelope})
     state = _unit_scoped_state(plan, scope, pin)
     node = switch_module.switch_node(
@@ -3403,12 +3404,12 @@ def _with_net_count(envelope: dict[str, Any]) -> str:
         {"property": "nettingBasis", "binding": {"state": "value", "ref": "Net"}},
     ]
     net = spec_id_for(canonicalize(identity))
-    resolved = _FRANCE_KENYA["resolved"]
+    resolved = FRANCE_KENYA["resolved"]
     (alternative,) = copy.deepcopy(resolved["alternative_measures"])
     alternative["definition"] = {"schema_version": 1, "spec_id": net, "identity": identity}
     spec["resolved"] = {
         **spec["resolved"],
-        **_BOTH_BASES,
+        **BOTH_BASES,
         "alternative_measures": [alternative],
         **{
             key: copy.deepcopy(resolved[key])
@@ -3554,7 +3555,7 @@ async def test_a_unit_row_offers_what_the_series_a_scope_switch_read_converts_in
     plan = _unit_scoped_plan(pin, scope, schemas=real_schemas)
     row = f"user_unit_{pin}"
     _, envelope = _switched_answer(scope)
-    narrower = copy.deepcopy(_BOTH_BASES)
+    narrower = copy.deepcopy(BOTH_BASES)
     (usd,) = narrower["unit_conversion"]["currencies"]
     usd["constant_years"] = {"start_year": 2000, "end_year": 2020}
     usd["base_year_max"] = 2020
@@ -3619,14 +3620,14 @@ async def test_a_unit_row_switch_reads_the_count_picked_beside_the_unit_again() 
     the gross part's."""
     base = _unit_plan()
     plan = base.model_copy(update={"evidence_requirements": base.evidence_requirements[:1]})
-    state = _unit_state(plan, parts=(_FK_GROSS,))
-    (net,) = _FRANCE_KENYA["resolved"]["alternative_measures"]
+    state = _unit_state(plan, parts=(FK_GROSS,))
+    (net,) = FRANCE_KENYA["resolved"]["alternative_measures"]
     read = state[ORCHESTRATOR_SPECS_KEY][_READ_RECENT]
     read["definition"]["identity"] = {
         **copy.deepcopy(net["definition"]["identity"]),
         "facets": {"unit": {"request": _USD_2023}},
     }
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, _ = await _switch_unit(
         state, {"choice_id": _UNIT_ROW, "option_id": "USD-current"}, search
@@ -3647,7 +3648,7 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
     states a part's whole unit under the part's prices slot. A switch of
     that row is refused for good with nothing asked of Search, the plan is
     offered unchanged, and approving it goes on."""
-    slot = f"user_prices_{_FK_GROSS}"
+    slot = f"user_prices_{FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     unit_row = _unit_plan(slot=slot).decisions[0]
     plan = PlannerPlan.model_validate(
@@ -3668,7 +3669,7 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
             ],
         }
     )
-    search = _UnitSearch()
+    search = UnitSearch()
     planner = _UnitRevisingPlanner([{"plan": plan.model_dump(mode="json"), "summary": {}}])
     models = scripted_models(orchestrator=[reply(plan_call(_BRIEF))])
     nodes = plan_nodes(
@@ -3680,7 +3681,7 @@ async def test_an_old_cards_whole_unit_prices_row_is_refused_and_the_card_still_
         planner=planner,
         definition_surface=search,
     )
-    state = {k: v for k, v in _unit_state(plan, parts=(_FK_GROSS,)).items() if k != "plan"}
+    state = {k: v for k, v in _unit_state(plan, parts=(FK_GROSS,)).items() if k != "plan"}
     driver = TurnDriver(
         pg_engine,
         graph=opening_graph(
@@ -3746,7 +3747,7 @@ async def test_a_unit_row_switch_reads_a_window_the_planner_pinned_itself(
         state[ORCHESTRATOR_SPECS_KEY][_PLANNER_WINDOW] = _read_in(
             _PLANNER_WINDOW, _USD_2023, 2010, 2024
         )
-    search = _UnitSearch()
+    search = UnitSearch()
 
     offered, planner = await _switch_unit(
         state, {"choice_id": _UNIT_ROW, "option_id": "USD-current", "unit": _USD}, search

@@ -48,7 +48,9 @@ from ...session_events import (
     turn_pause,
     user_answer,
 )
-from ...test_planner_node import _steps
+from ...support.planner_node import (
+    steps,
+)
 
 _QUESTION = "How much aid did Ghana receive?"
 _USAGE = usage_metadata(prompt=120, cached=40, candidates=9, thoughts=4)
@@ -136,7 +138,7 @@ async def _assert_expected(request: pytest.FixtureRequest, stored: _Stored) -> N
     are not read."""
     expect(
         expectation_name(request),
-        {"steps": _steps(stored.records), "state": stored.state},
+        {"steps": steps(stored.records), "state": stored.state},
         unread=("events", "frames"),
     )
 

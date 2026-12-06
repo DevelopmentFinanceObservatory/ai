@@ -23,6 +23,10 @@ from harness.settings import Settings
 from harness.studio.edit.generative import _EDIT_INSTRUCTION, EDIT_AGENT_NAME, GeminiEdit
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from ...support.generative_edit import (
+    FakeClient,
+)
+
 # The instruction as the model reads it, with its line wrapping folded.
 _EDIT_TEXT = " ".join(_EDIT_INSTRUCTION.split())
 
@@ -54,43 +58,6 @@ def test_edit_instruction_states_the_relative_period_grammar() -> None:
     assert "Its title names no year and no year range" in _EDIT_TEXT
 
 
-class _FakeModels:
-    def __init__(self, text: str, usage: types.GenerateContentResponseUsageMetadata | None) -> None:
-        self._text = text
-        self._usage = usage
-        self.contents: list[Any] = []
-        self.configs: list[Any] = []
-
-    async def generate_content(self, **kwargs: Any) -> types.GenerateContentResponse:
-        self.contents.append(kwargs["contents"])
-        self.configs.append(kwargs["config"])
-        return types.GenerateContentResponse(
-            candidates=[
-                types.Candidate(
-                    content=types.Content(role="model", parts=[types.Part(text=self._text)]),
-                    finish_reason=types.FinishReason.STOP,
-                )
-            ],
-            usage_metadata=self._usage,
-            model_version=kwargs["model"],
-        )
-
-
-class _FakeAio:
-    def __init__(self, text: str, usage: types.GenerateContentResponseUsageMetadata | None) -> None:
-        self.models = _FakeModels(text, usage)
-
-
-class _FakeClient:
-    """Stands in for `google.genai.Client`: only the `.aio.models.
-    generate_content` path `_ModelCall._generate` calls is faked."""
-
-    def __init__(
-        self, text: str, usage: types.GenerateContentResponseUsageMetadata | None = None
-    ) -> None:
-        self.aio = _FakeAio(text, usage)
-
-
 _LATEST = {"anchor": "latest", "offset": 0}
 
 
@@ -116,7 +83,7 @@ async def test_edit_passes_an_order_through_as_the_model_wrote_it(
 ) -> None:
     """A drafted `order` is passed on, and the edit route makes it legal."""
     other = "recreate" if field == "patch" else "patch"
-    client = _FakeClient(
+    client = FakeClient(
         json.dumps({"text": "Done.", f"{field}_json": json.dumps(drafted), f"{other}_json": None})
     )
 
@@ -148,7 +115,7 @@ async def test_edit_passes_a_recreates_period_through_as_the_model_wrote_it(
     period: dict[str, Any],
 ) -> None:
     recreate = {"type": "stat_card", "title": "Aid", "select": {"donor": "country/FRA"}, **period}
-    client = _FakeClient(
+    client = FakeClient(
         json.dumps({"text": "Done.", "patch_json": None, "recreate_json": json.dumps(recreate)})
     )
 
@@ -169,7 +136,7 @@ async def test_edit_passes_a_recreates_period_through_as_the_model_wrote_it(
 _DRAFT = json.dumps({"text": "Done.", "patch_json": '{"title": "Aid"}', "recreate_json": None})
 
 
-async def _edit(client: _FakeClient, **kwargs: Any) -> dict[str, Any]:
+async def _edit(client: FakeClient, **kwargs: Any) -> dict[str, Any]:
     return await GeminiEdit(model_name="test-model", timeout_s=90.0, client=client, **kwargs)(
         message="retitle it",
         stored_intent={"type": "bar_chart", "title": "Old"},
@@ -185,7 +152,7 @@ async def test_the_edit_call_runs_at_the_edit_thinking_level(monkeypatch, raw, l
         monkeypatch.delenv("EDIT_THINKING_LEVEL", raising=False)
     else:
         monkeypatch.setenv("EDIT_THINKING_LEVEL", raw)
-    client = _FakeClient(_DRAFT)
+    client = FakeClient(_DRAFT)
 
     await _edit(client, thinking_level=Settings().edit_thinking_level)
 
@@ -210,7 +177,7 @@ async def test_the_edit_call_is_a_generation_span_with_its_usage(
         thoughts_token_count=5,
     )
 
-    await _edit(_FakeClient(_DRAFT, usage))
+    await _edit(FakeClient(_DRAFT, usage))
 
     (span,) = [s for s in exported_spans.get_finished_spans() if s.name == "chat test-model"]
     attributes = dict(span.attributes or {})
@@ -252,7 +219,7 @@ async def test_the_edit_call_reports_its_usage_to_the_turn(
     )
     token = current_model_usage.set(heard.append)
     try:
-        await _edit(_FakeClient(_DRAFT, usage))
+        await _edit(FakeClient(_DRAFT, usage))
     finally:
         current_model_usage.reset(token)
 

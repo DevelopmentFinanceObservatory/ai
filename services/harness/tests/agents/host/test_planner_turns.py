@@ -28,16 +28,16 @@ from ...context_probe import prefix_key
 from ...planner_expectations import expect, expectation_name, expected, shared
 from ...planner_host import PlannerHarness, planner_calls
 from ...scripted_genai import Request, ScriptedGenai, call_part, reply
-from ...support.translated_plan import _translated_plan
-from ...test_planner_node import (
-    _MODEL,
-    _QUESTION,
-    _SIGNED,
-    _UNREAD,
-    _ask,
-    _entry,
-    _texts,
+from ...support.planner_node import (
+    MODEL,
+    QUESTION,
+    SIGNED,
+    UNREAD,
+    ask_part,
+    run_planner_entry,
+    texts,
 )
+from ...support.translated_plan import _translated_plan
 
 # Gemini's documented placeholder for a first function call sent unsigned.
 SKIP_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"
@@ -68,18 +68,18 @@ def _adapter(
 
 async def _planned(adapter: PlannerAdapter) -> None:
     """One entry of `adapter` whose model asks the user a question."""
-    await PlannerHarness().run(adapter, question=_QUESTION, readings=[])
+    await PlannerHarness().run(adapter, question=QUESTION, readings=[])
 
 
-@pytest.mark.parametrize("named", [_MODEL, f"Gemini:{_MODEL}"])
+@pytest.mark.parametrize("named", [MODEL, f"Gemini:{MODEL}"])
 async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(named: str) -> None:
     """A planner model name with a class prefix names the same model in every request
     as the name without one."""
-    scripted = ScriptedGenai([reply(_ask("a1"))])
+    scripted = ScriptedGenai([reply(ask_part("a1"))])
 
     await _planned(_adapter(scripted, model=named))
 
-    assert [request.model for request in scripted.requests] == [_MODEL]
+    assert [request.model for request in scripted.requests] == [MODEL]
 
 
 def _in_wire_order(config: types.GenerateContentConfig) -> str:
@@ -96,7 +96,7 @@ async def test_a_planned_turns_config_is_sent_in_wire_order(request: pytest.Fixt
     list for list in the order sent, with the stored prefix key. Equal keys alone
     would not show the order, since the key sorts. The stored config is compared as
     the text it dumps to, which keeps its order."""
-    scripted = ScriptedGenai([reply(_ask("a1"))])
+    scripted = ScriptedGenai([reply(ask_part("a1"))])
     await _planned(_adapter(scripted))
     (sent, *_) = scripted.requests
     in_order = _in_wire_order(sent.generate_config)
@@ -128,7 +128,7 @@ def _genai_client(*, vertexai: bool) -> Client:
 
 
 # A Gemini model named by its Vertex AI resource path.
-_VERTEX_MODEL = f"projects/p/locations/global/publishers/google/models/{_MODEL}"
+_VERTEX_MODEL = f"projects/p/locations/global/publishers/google/models/{MODEL}"
 
 
 _ON_VERTEX = "client uses Vertex AI"
@@ -138,9 +138,9 @@ _RESOURCE_PATH = "Vertex AI resource path"
 @pytest.mark.parametrize(
     ("environment", "model_name", "vertexai", "refusal"),
     [
-        pytest.param({}, _MODEL, None, None, id="default-client-developer-api"),
+        pytest.param({}, MODEL, None, None, id="default-client-developer-api"),
         pytest.param(
-            {"GOOGLE_GENAI_USE_VERTEXAI": "1"}, _MODEL, None, _ON_VERTEX, id="default-client-vertex"
+            {"GOOGLE_GENAI_USE_VERTEXAI": "1"}, MODEL, None, _ON_VERTEX, id="default-client-vertex"
         ),
         pytest.param(
             {}, _VERTEX_MODEL, None, _RESOURCE_PATH, id="default-client-vertex-model-name"
@@ -148,8 +148,8 @@ _RESOURCE_PATH = "Vertex AI resource path"
         pytest.param(
             {}, _VERTEX_MODEL, False, _RESOURCE_PATH, id="developer-client-vertex-model-name"
         ),
-        pytest.param({}, _MODEL, True, _ON_VERTEX, id="client-on-vertex"),
-        pytest.param({"GOOGLE_GENAI_USE_VERTEXAI": "1"}, _MODEL, False, None, id="client-decides"),
+        pytest.param({}, MODEL, True, _ON_VERTEX, id="client-on-vertex"),
+        pytest.param({"GOOGLE_GENAI_USE_VERTEXAI": "1"}, MODEL, False, None, id="client-decides"),
     ],
 )
 def test_the_planner_refuses_a_model_that_would_call_vertex_ai(
@@ -223,15 +223,15 @@ async def test_an_amendment_opens_a_turn_of_its_own_and_states_the_change_in_eac
     answer to a question the planner asked on the way."""
     amended = {"prior_plan": plan.model_dump(mode="json"), "amendment": _AMENDMENT}
     scripts = {
-        "amendment": ([reply(_ask("a1"))], [amended]),
+        "amendment": ([reply(ask_part("a1"))], [amended]),
         "ask-during-amendment": (
-            [reply(_ask("a1")), *_texts()],
+            [reply(ask_part("a1")), *texts()],
             [amended, {**amended, "answer": {"answers": {"q1": {"kind": "text", "text": "2020"}}}}],
         ),
     }
     replies, runs = scripts[scenario]
 
-    entry = await _entry(replies, runs)
+    entry = await run_planner_entry(replies, runs)
 
     assert all(_AMENDMENT in _text(sent) for sent in entry.requests), entry.outputs
     assert len(entry.requests) == len(replies)
@@ -243,7 +243,7 @@ async def test_an_amendment_opens_a_turn_of_its_own_and_states_the_change_in_eac
 async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature() -> None:
     """Gemini signs the first function call of a response it thought before. One
     it sent unsigned is replayed with Gemini's placeholder signature."""
-    entry = await _entry([reply(call_part(PLAN_NAME, _UNREAD, id="p1")), *_texts()])
+    entry = await run_planner_entry([reply(call_part(PLAN_NAME, UNREAD, id="p1")), *texts()])
 
     (replayed,) = [
         part
@@ -258,7 +258,9 @@ async def test_calls_without_ids_are_stored_under_adk_ids_and_replayed_without_t
     """Gemini sends its function calls without ids. The planner gives each one
     an `adk-` id, stores the call and its answer under it, and sends the next
     request without it."""
-    entry = await _entry([reply(call_part(PLAN_NAME, _UNREAD, signature=_SIGNED)), *_texts()])
+    entry = await run_planner_entry(
+        [reply(call_part(PLAN_NAME, UNREAD, signature=SIGNED)), *texts()]
+    )
 
     assert [call["id"] for call in planner_calls(entry.records)] == ["adk-1"]
     assert all(

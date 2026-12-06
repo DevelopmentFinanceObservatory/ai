@@ -47,7 +47,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ...store_clock import StoreClock
-from ...turn.test_store import ADMITTED_RUN
+from ...support.turn_store import (
+    ADMITTED_RUN,
+)
 
 PRINCIPAL = "user-1"
 CONVERSATION = "conv-1"

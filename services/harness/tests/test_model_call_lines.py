@@ -23,14 +23,6 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .agents.models.test_gemini_model import (
-    _PARAMETERS,
-    INSTRUCTION,
-    _After,
-    _budget,
-    _HangingGenai,
-    _pai,
-)
 from .planner_host import served_planner
 from .scripted_genai import (
     Reply,
@@ -43,21 +35,36 @@ from .scripted_genai import (
     usage_metadata,
 )
 from .scripted_tools import CannedSearch, definite_envelope, plan_call
-from .studio.edit.test_generative import _FakeClient
-from .studio.test_routes import (
+from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
+from .support.conversation_state import (
+    connection_reset,
+)
+from .support.gemini_model import (
+    INSTRUCTION,
+    PARAMETERS,
+    After,
+    HangingGenai,
+    budget_with,
+    pai,
+)
+from .support.generative_edit import (
+    FakeClient,
+)
+from .support.planner_node import (
+    QUESTION,
+    ask_part,
+)
+from .support.studio_app import (
     COMPONENT,
     PRINCIPAL,
     WRITE_TOKEN,
     ScriptedExecutor,
-    _card,
-    _card_results,
-    _described,
-    _edit_body,
-    _search,
+    canned_search,
+    card_parts,
+    card_results,
+    described_view,
+    edit_body,
 )
-from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
-from .test_planner_node import _QUESTION, _ask
-from .turn.conversation.test_state import _connection_reset
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
@@ -107,13 +114,13 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
     call ends the same way. Each attempt writes one line naming its turn,
     role and arm, and each turn's lines sum to the usage its calls reported."""
     card = [malformed_call_reply(usage=_usage(1))] + [
-        Reply(chunks=[[part]], usage=_usage(n)) for n, part in enumerate(_card(), start=2)
+        Reply(chunks=[[part]], usage=_usage(n)) for n, part in enumerate(card_parts(), start=2)
     ]
     edit_usage = _usage(6)
     planner = ScriptedGenai(
         [
             malformed_call_reply(usage=_usage(8)),
-            reply(_ask("a1"), usage=_usage(9)),
+            reply(ask_part("a1"), usage=_usage(9)),
         ]
     )
     revised = {
@@ -124,12 +131,12 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
     patch = {"title": "Aid to Kenya, 2018-2024"}
     app, _ = orchestrator_app(
         *card,
-        Reply(chunks=[[plan_call(_QUESTION)]], usage=_usage(7)),
-        resolver=_search(),
+        Reply(chunks=[[plan_call(QUESTION)]], usage=_usage(7)),
+        resolver=canned_search(),
         executor=ScriptedExecutor(
             [
-                *_card_results(write_token=WRITE_TOKEN),
-                _described(),
+                *card_results(write_token=WRITE_TOKEN),
+                described_view(),
                 {"outcome": "ok", "frame_refs": [], "component": revised},
             ]
         ),
@@ -137,7 +144,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
         edit_model=GeminiEdit(
             model_name=_EDIT_MODEL,
             timeout_s=30,
-            client=_FakeClient(
+            client=FakeClient(
                 json.dumps(
                     {"text": "Renamed.", "patch_json": json.dumps(patch), "recreate_json": None}
                 ),
@@ -151,9 +158,9 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
         async with studio_client(app) as client:
             drawn = await stream(client, "/api/studio/turn", _body("Aid to Kenya"))
             assert drawn[-1]["event"] == "done"
-            edited = await stream(client, "/api/studio/turn", _edit(_edit_body("rename it")))
+            edited = await stream(client, "/api/studio/turn", _edit(edit_body("rename it")))
             assert edited[-1]["event"] == "done"
-            planned = await stream(client, "/api/studio/turn", _body(_QUESTION))
+            planned = await stream(client, "/api/studio/turn", _body(QUESTION))
             assert planned[-1]["event"] == "elicitation.request"
 
     turns = {line["trace_id"]: line for line in _lines(caplog, "studio.turn")}
@@ -250,7 +257,7 @@ async def _save_losing_the_ack(store: Any) -> None:
             yield conn
         if not faults:
             faults.append(1)
-            raise _connection_reset("COMMIT")
+            raise connection_reset("COMMIT")
 
     store._transaction = losing_the_ack
     try:
@@ -269,7 +276,7 @@ async def test_a_model_call_in_shared_work_writes_no_line() -> None:
     edit = GeminiEdit(
         model_name=_EDIT_MODEL,
         timeout_s=30,
-        client=_FakeClient(
+        client=FakeClient(
             json.dumps({"text": "Done.", "patch_json": None, "recreate_json": None}), _usage(1)
         ),
     )
@@ -307,16 +314,16 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
     the usage the planner's `token usage` line logs, and a first-chunk resend
     reports the usage of the send that answered, once."""
     if bound in ("model-time-cut", "stop"):
-        scripted: ScriptedGenai = _HangingGenai(
+        scripted: ScriptedGenai = HangingGenai(
             [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), finish_reason=None)],
             hang_after=1,
         )
-        budget = _budget(model_time_s=0.05 if bound == "model-time-cut" else 5.0)
+        budget = budget_with(model_time_s=0.05 if bound == "model-time-cut" else 5.0)
     elif bound == "stream-error":
         scripted = ScriptedGenai(
             [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), cut_after=1)]
         )
-        budget = _budget()
+        budget = budget_with()
     else:
         scripted = ScriptedGenai(
             [
@@ -324,8 +331,8 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
                 reply(text_part("Accra"), usage=_usage(2)),
             ]
         )
-        budget = _budget(first_chunk_s=0.05)
-    after = _After()
+        budget = budget_with(first_chunk_s=0.05)
+    after = After()
     model = (
         gemini_model(
             "gemini-test",
@@ -348,12 +355,12 @@ async def test_a_call_a_bound_closes_or_resends_writes_the_usage_it_reported(
 
     if bound == "stream-error":
         with pytest.raises(StreamCutError):
-            await _pai(model)
+            await pai(model)
     elif bound == "stop":
         with pytest.raises(TimeoutError):
-            await asyncio.wait_for(_pai(model), 0.2)
+            await asyncio.wait_for(pai(model), 0.2)
     else:
-        await _pai(model)
+        await pai(model)
 
     assert [(call.role, call.usage) for call in heard] == [(role, _usage(n)) for n in expected]
     if role == "planner" and bound not in ("stream-error", "stop"):
@@ -366,14 +373,14 @@ async def test_a_stream_its_caller_closes_at_a_chunk_writes_the_usage_it_reporte
     """A caller that stops reading the orchestrator's stream at a chunk that
     reported usage, as a Stop or a client leaving does, closes the call there,
     and the attempt reports that usage once."""
-    scripted = _HangingGenai(
+    scripted = HangingGenai(
         [Reply(chunks=[[text_part("Partly")]], usage=_usage(1), finish_reason=None)],
         hang_after=1,
     )
     model = gemini_model(
         "gemini-test",
         client=scripted.client,
-        budget=_budget(),
+        budget=budget_with(),
         role="orchestrator",
         passes_text=True,
     )
@@ -383,7 +390,7 @@ async def test_a_stream_its_caller_closes_at_a_chunk_writes_the_usage_it_reporte
         ModelRequest(parts=[UserPromptPart("Total ODA to Ghana?")], instructions=INSTRUCTION)
     ]
 
-    async with model.request_stream(messages, None, _PARAMETERS) as response:
+    async with model.request_stream(messages, None, PARAMETERS) as response:
         async for _ in response:
             break
 

@@ -6,7 +6,6 @@ import json
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,6 @@ import harness.cards.frames.provenance as provenance_module
 import pytest
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.migrate import MIGRATIONS_DIR, apply_pending
-from harness.pipeline.execution.ledger import PlanApproval, SourcePolicy, new_run
 from harness.turn import store as turn_store
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.slots.frames import frame_store_keys
@@ -37,25 +35,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-PRINCIPAL = "user-1"
-CONVERSATION = "conv-1"
-SEGMENT = "segment-a"
-
-
-async def _conversation(engine: AsyncEngine, *, segment_id: str | None = SEGMENT) -> int:
-    """Insert the conversation row, its lease held by `segment_id`."""
-    async with engine.begin() as conn:
-        return (
-            await conn.execute(
-                text(
-                    "INSERT INTO conversations (principal, conversation_id, lease_segment_id, "
-                    "lease_owner, lease_expires_at) VALUES (:principal, :conversation_id, "
-                    ":segment_id, 'owner', CASE WHEN CAST(:segment_id AS text) IS NULL "
-                    "THEN NULL ELSE extract(epoch FROM now()) + 60 END) RETURNING id"
-                ),
-                {"principal": PRINCIPAL, "conversation_id": CONVERSATION, "segment_id": segment_id},
-            )
-        ).scalar_one()
+from ..support.turn_store import (
+    ADMITTED_RUN,
+    CONVERSATION,
+    PRINCIPAL,
+    SEGMENT,
+    create_conversation,
+)
 
 
 async def _move_lease(engine: AsyncEngine, segment_id: str) -> None:
@@ -107,7 +93,7 @@ async def test_the_turn_tables_apply_on_top_of_the_conversation_tables(
         "0003_turns.sql",
         "0004_card_lineage.sql",
     ]
-    await _conversation(pg_empty_engine)
+    await create_conversation(pg_empty_engine)
     cursor = await _open(TurnStore(pg_empty_engine))
     assert cursor.status is TurnStatus.RUNNING
     async with pg_empty_engine.connect() as conn:
@@ -123,7 +109,7 @@ async def test_the_turn_tables_apply_on_top_of_the_conversation_tables(
 async def test_a_turn_runs_pauses_resumes_and_closes_with_its_transcript_in_order(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
 
@@ -181,7 +167,7 @@ async def test_a_turn_runs_pauses_resumes_and_closes_with_its_transcript_in_orde
 async def test_a_write_from_a_stale_cursor_is_refused_and_leaves_the_row_as_written(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
     await store.advance(
@@ -218,7 +204,7 @@ async def test_a_write_from_a_stale_cursor_is_refused_and_leaves_the_row_as_writ
 async def test_writes_are_refused_once_another_segment_holds_the_lease(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
     await _move_lease(pg_engine, "segment-b")
@@ -240,7 +226,7 @@ async def test_writes_are_refused_once_another_segment_holds_the_lease(
 
 
 async def test_a_turn_opens_only_under_the_conversation_lease(pg_engine: AsyncEngine) -> None:
-    await _conversation(pg_engine, segment_id="segment-b")
+    await create_conversation(pg_engine, segment_id="segment-b")
 
     with pytest.raises(SegmentLost):
         await _open(TurnStore(pg_engine))
@@ -249,7 +235,7 @@ async def test_a_turn_opens_only_under_the_conversation_lease(pg_engine: AsyncEn
 
 
 async def test_one_open_turn_per_conversation(pg_engine: AsyncEngine) -> None:
-    conversation = await _conversation(pg_engine)
+    conversation = await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     first = await _paused(store, await _open(store))
 
@@ -285,7 +271,7 @@ async def test_one_open_turn_per_conversation(pg_engine: AsyncEngine) -> None:
 async def test_an_accepted_answer_is_owed_until_the_next_write_moves_the_cursor(
     pg_engine: AsyncEngine, next_write: str
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     paused = await _paused(store, await _open(store))
     resumed = await store.record_answer(
@@ -314,7 +300,7 @@ async def test_an_accepted_answer_is_owed_until_the_next_write_moves_the_cursor(
 
 
 async def test_only_a_running_turn_can_owe_an_answer(pg_engine: AsyncEngine) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     await _paused(store, await _open(store))
 
@@ -324,7 +310,7 @@ async def test_only_a_running_turn_can_owe_an_answer(pg_engine: AsyncEngine) -> 
 
 
 async def test_answers_are_kept_per_turn_interrupt_and_round(pg_engine: AsyncEngine) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     first_pause = await _paused(store, await _open(store))
     resumed = await store.record_answer(
@@ -363,7 +349,7 @@ async def test_answers_are_kept_per_turn_interrupt_and_round(pg_engine: AsyncEng
 async def test_a_turn_closes_with_an_error_exactly_when_it_failed_or_was_abandoned(
     pg_engine: AsyncEngine, status: TurnStatus, error: dict[str, str] | None
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
     wrong = None if error is not None else {"type": "x", "message": "y"}
@@ -384,20 +370,6 @@ async def test_a_turn_closes_with_an_error_exactly_when_it_failed_or_was_abandon
         await store.finish(closed, segment_id=SEGMENT, status=status, error=error)
 
 
-# A run record as admitted.
-ADMITTED_RUN = new_run(
-    idempotency_key="key",
-    submission_digest="d" * 64,
-    authorisation=PlanApproval(
-        source_policy=SourcePolicy(sources=("spec_" + "a" * 32,)),
-        expires_at=datetime(2030, 1, 1, tzinfo=UTC),
-        plan_version=1,
-        approved_revision="r" * 64,
-        approver=PRINCIPAL,
-        at=datetime(2026, 1, 1, tzinfo=UTC),
-    ),
-    now=datetime(2026, 1, 1, tzinfo=UTC),
-).model_dump(mode="json")
 # One run of each kind a close meets, by run id: computing (`admitted`,
 # `running`), finished with its publication pending (`completed`), and one
 # this release cannot read.
@@ -452,7 +424,7 @@ async def test_only_a_cancelled_close_ends_the_runs_left_computing_and_no_close_
     whose publication is pending for the next turn. Every other close leaves
     the runs as stored. No close reads or writes the Stop columns, so a turn
     abandoned with a Stop requested still closes `abandoned`."""
-    conversation = await _conversation(pg_engine)
+    conversation = await create_conversation(pg_engine)
     await _store_runs(pg_engine, conversation)
     store = TurnStore(pg_engine)
     opened = await _open(store)
@@ -482,7 +454,7 @@ async def test_a_cancelled_close_whose_runs_cannot_be_ended_leaves_the_turn_open
 ) -> None:
     """A close `cancelled` and the end of its runs commit together: when the
     runs cannot be recorded, the turn stays open as stored."""
-    conversation = await _conversation(pg_engine)
+    conversation = await create_conversation(pg_engine)
     await _store_runs(pg_engine, conversation)
     store = TurnStore(pg_engine)
     opened = await _open(store)
@@ -510,7 +482,7 @@ async def _spec_rows(engine: AsyncEngine) -> dict[str, tuple[int, int]]:
 async def test_a_checkpoint_writes_only_the_spec_blocks_that_changed(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     first = await store.advance(
         await _open(store),
@@ -551,7 +523,7 @@ async def test_a_checkpoint_writes_only_the_spec_blocks_that_changed(
 async def test_a_spec_block_reads_back_with_its_keys_in_the_order_the_turn_built_them(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     block = {"spec_id": "spec_a", "title": "ODA", "dims": {"recipient": "KEN", "donor": "DAC"}}
 
@@ -578,7 +550,7 @@ async def test_spec_blocks_read_back_in_the_order_the_turn_last_held_them(
     """A switch drops spec_a and then, failing, puts the mapping back as it
     was: spec_a first again. The next segment reads that order, as it does
     after blocks move without changing and after an earlier one is dropped."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     a, b, c = {"v": "a"}, {"v": "b"}, {"v": "c"}
 
@@ -612,7 +584,7 @@ async def test_the_cursor_holds_spec_blocks_as_stored_and_a_block_changed_in_pla
     """A written cursor holds each block as its JSON decodes, the form a
     rerun reads, and a block a node then changes in place is written at the
     next checkpoint."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     first = await store.advance(
         await _open(store),
@@ -641,7 +613,7 @@ async def test_the_cursor_holds_spec_blocks_as_stored_and_a_block_changed_in_pla
 async def test_a_write_decodes_only_the_spec_blocks_it_changed(pg_engine: AsyncEngine) -> None:
     """A block whose digest did not change is carried as the cursor holds it
     decoded, and a write without state keeps the cursor's blocks."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     first = await store.advance(
         await _open(store),
@@ -670,7 +642,7 @@ async def test_a_write_decodes_only_the_spec_blocks_it_changed(pg_engine: AsyncE
 
 
 async def test_a_pause_round_takes_one_answer(pg_engine: AsyncEngine) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     paused = await _paused(store, await _open(store))
     await store.record_answer(
@@ -692,7 +664,7 @@ async def test_a_pause_round_takes_one_answer(pg_engine: AsyncEngine) -> None:
 async def test_a_value_json_cannot_hold_is_refused_before_the_write(
     pg_engine: AsyncEngine, where: str
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     opened = await _open(store)
     nan = float("nan")
@@ -842,7 +814,7 @@ async def test_a_turns_frames_keep_their_lineage_and_another_store_restores_it(
     """Each store key a frame entry names (`ref` and `store_ref`) has one row
     across the turn's writes, and a store whose provenance is empty puts
     each lineage back with its count and its step's warnings."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     for n in (1, 2, 3):
         _held(provenance, n, warnings=[_REPORTERS_SUMMED] if n == 1 else [])
@@ -874,7 +846,7 @@ async def test_a_lineage_replaced_in_process_replaces_its_row(pg_engine: AsyncEn
     """A key whose lineage the process replaces after its row was written
     (a later retrieval served under the same pair) is written again, so a
     restore states the lineage the process last held."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1, share=0.25, count=1)
     store = _keeping(pg_engine, provenance)
@@ -898,7 +870,7 @@ async def test_a_frame_held_again_after_a_write_without_it_is_written_next(
 ) -> None:
     """A frame the process did not hold when the write that first named it
     ran is written by the next write after the process holds it again."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     store = _keeping(pg_engine, provenance)
     state = _frames({"ref": _key(1)})
@@ -923,7 +895,7 @@ async def test_a_segment_on_the_process_that_wrote_last_draws_without_a_new_fetc
     """The next segment on the process that paused the turn reads its rows
     back over what it holds, so every named frame stays drawable with the
     lineage it was stored with, and a frame the turn dropped is not read."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     for n in (1, 2, 3):
         _held(provenance, n)
@@ -956,7 +928,7 @@ async def test_a_failed_restore_read_leaves_the_rows_as_another_writer_committed
     """Instance A holds L1, B commits L2, and the turn comes back to A, whose
     read of the rows fails: A's next write stores nothing over L2, since A's
     entry predates the segment's restore point and no read confirmed it."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     held_a = ProvenanceStore()
     _held(held_a, 1, share=0.25)
     a = _keeping(pg_engine, held_a)
@@ -993,7 +965,7 @@ async def test_a_named_frame_with_no_row_is_dropped_and_not_stored_again(
     """Instance A holds L1; B's lineage for the frame fails its check, so B's
     write deletes the row. Back on A, the restore finds no row and drops A's
     entry, and A's next write does not store L1 as the turn's record."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     held_a = ProvenanceStore()
     _held(held_a, 1, share=0.25)
     a = _keeping(pg_engine, held_a)
@@ -1034,7 +1006,7 @@ async def test_a_malformed_frames_entry_names_no_frame_and_the_turn_goes_on(
     key: the writes and the next segment's restore go on, the writes store
     the well-formed frames' rows, and each segment logs the case once,
     worded for which of the two it is."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1062,7 +1034,7 @@ async def test_rows_written_by_another_writer_replace_what_the_process_held(
     """Instance A holds a frame as L1, instance B takes the turn over and
     commits L2 for it, and the turn comes back to A: A's restore puts the
     row over its own entry, so A draws from L2 and its next write keeps L2."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     held_a = ProvenanceStore()
     _held(held_a, 1, share=0.25)
     a = _keeping(pg_engine, held_a)
@@ -1096,7 +1068,7 @@ async def test_rows_written_by_another_writer_replace_what_the_process_held(
 async def test_a_frame_key_holding_a_nul_gets_no_row_and_is_never_read(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, part: str
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     nul = {**_key(7), part: _key(7)[part] + "\x00"}
@@ -1128,7 +1100,7 @@ async def test_a_frame_the_process_no_longer_holds_or_json_cannot_hold_writes_no
     store evicted has none, and a lineage holding a NaN has none and is
     logged."""
     monkeypatch.setattr(provenance_module, "_MAX_MANIFESTS_PER_CONVERSATION", 2)
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 4)
     _held(provenance, 1)
@@ -1151,7 +1123,7 @@ async def test_a_frame_the_process_no_longer_holds_or_json_cannot_hold_writes_no
 
 
 async def test_a_closing_write_deletes_the_turns_frame_lineage(pg_engine: AsyncEngine) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1168,7 +1140,7 @@ async def test_a_closing_write_deletes_the_turns_frame_lineage(pg_engine: AsyncE
 async def test_a_frame_lineage_read_that_fails_or_stalls_restores_nothing_and_returns(
     pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1199,7 +1171,7 @@ async def test_a_burst_of_other_turns_mid_segment_keeps_the_segments_frames(
     other segments the process starts and ends while it runs, its frames
     outlive the per-conversation bound and its next write stores the frames
     it produced."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1228,7 +1200,7 @@ async def test_a_second_segment_ending_leaves_the_first_segments_frames_kept(
     """Each running segment keeps its own frames: a second segment of the
     conversation that names none, or the same frame, and then ends, takes
     nothing of the first segment's kept set."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1254,7 +1226,7 @@ async def test_a_segment_that_keeps_no_frame_records_no_kept_entry(
 ) -> None:
     """A chat-only segment, or one whose named frames have no rows, gives the
     provenance store no bucket, so it records no kept entry either."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     store = _keeping(pg_engine, provenance)
     opened = await _open(store)
@@ -1274,7 +1246,7 @@ async def test_a_superseded_segments_write_leaves_the_live_segments_kept_frames(
     """Segment A's lease lapses and segment B of the same process takes the
     turn and keeps its frame. A's write, which the cursor refuses, changes
     nothing of B's kept set, so B's frame outlives the bound."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1303,7 +1275,7 @@ async def test_a_restore_holds_every_frame_the_turn_names_past_the_per_conversat
     """A turn naming more frames than the provenance store's per-conversation
     bound gets every one back on a restore, and later stores in the
     conversation evict other entries before them."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     for n in (1, 2, 3):
         _held(provenance, n)
@@ -1358,7 +1330,7 @@ async def test_a_transient_fault_of_the_lineage_write_fails_the_write_and_counts
     """A fault the store retries whole (here cannot_connect_now, 57P03)
     raises out of the cursor write, which does not commit, and the next
     write stores the row as if the fault never happened."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1382,7 +1354,7 @@ async def test_an_unchanged_lineage_is_not_written_again_whatever_object_holds_i
 ) -> None:
     """The store compares the source's generation, so a source that hands out
     a copy of an unchanged lineage on each read causes no second upsert."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     get = ProvenanceStore.get
@@ -1414,7 +1386,7 @@ async def _row_versions(engine: AsyncEngine) -> list[tuple[str, str]]:
 async def test_a_close_fails_when_the_frame_lineage_delete_fails(pg_engine: AsyncEngine) -> None:
     """The close deletes the turn's rows in its own transaction, so a close
     whose delete fails does not commit and the turn stays open as written."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1437,7 +1409,7 @@ async def test_a_lineage_that_fails_its_check_deletes_the_older_row_and_the_writ
     never reaches the database: the key's older row is deleted, the other
     frames' rows land, the write commits, and the check is logged once while
     the lineage is unchanged."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     for n in (1, 9):
         _held(provenance, n)
@@ -1463,7 +1435,7 @@ async def test_a_lineage_that_fails_its_check_deletes_the_older_row_and_the_writ
 async def test_a_frame_key_postgres_text_cannot_hold_gets_no_row_and_the_write_commits(
     pg_engine: AsyncEngine,
 ) -> None:
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     surrogate = {"spec_id": "spec_\ud800", "content_version": "cv_x"}
@@ -1485,7 +1457,7 @@ async def test_a_database_refusal_of_the_lineage_fails_the_cursor_write_and_comm
     """A refusal by the database (here disk_full, 53100) of the lineage
     statement fails the cursor write as a refusal of the cursor statement
     would: neither the cursor nor any lineage row moves."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     provenance = ProvenanceStore()
     _held(provenance, 1)
     store = _keeping(pg_engine, provenance)
@@ -1593,7 +1565,7 @@ async def test_a_pause_hands_its_cursor_to_committed_once_its_write_commits(
     another segment wrote the turn over. A pause fenced out by a moved lease
     commits nothing and runs nothing."""
     monkeypatch.setattr(turn_store, "PAUSE_READ_BACK_LIMIT_S", 0.5)
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     cursor = await _open(store)
     noted: list[Cursor] = []
@@ -1669,7 +1641,7 @@ async def test_a_cut_of_a_pause_whose_commit_stalls_frees_its_connection(
     whose transaction aborts, so the caller ends in the cancellation within
     the read back's limit, `committed` never runs, and the pool has every
     connection back."""
-    await _conversation(pg_engine)
+    await create_conversation(pg_engine)
     store = TurnStore(pg_engine)
     cursor = await _open(store)
     async with pg_engine.begin() as conn:

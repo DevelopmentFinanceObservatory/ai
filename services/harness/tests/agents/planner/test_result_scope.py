@@ -47,9 +47,11 @@ from harness.plan.terms.records import (
     Reduction,
 )
 
-from ...cards.plan_card.test_display import _retrieve_then_aggregate_plan
 from ...decision_drafts import drafts
 from ...planner_tools import call_planner_tool, planner_tools
+from ...support.plan_display import (
+    retrieve_then_aggregate_plan,
+)
 
 ASK = "how total aid to Ghana changed between 2015 and 2022"
 
@@ -345,7 +347,7 @@ def test_the_plan_card_says_how_many_figures_a_result_gives(
 def test_the_step_whose_result_answers_states_its_scope_on_the_card(
     decision: Callable[..., Decision],
 ) -> None:
-    rows = {row["id"]: row for row in step_rows(_retrieve_then_aggregate_plan(decision))}
+    rows = {row["id"]: row for row in step_rows(retrieve_then_aggregate_plan(decision))}
 
     assert "Result:" not in str(rows["annual_debt_service"]["description"])
     assert str(rows["annual_totals"]["description"]).endswith(

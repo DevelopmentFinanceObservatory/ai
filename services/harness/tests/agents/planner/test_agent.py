@@ -312,7 +312,6 @@ from ...basis_alignment import (
     total_without_bilateral,
     us_2023_block,
 )
-from ...cards.records.test_turn_records import _switchable_scope
 from ...context_probe import plan_record
 from ...data_mcp_definitions import DataMcpDefinitions
 from ...decision_drafts import drafts
@@ -395,6 +394,9 @@ from ...support.planner_agent import (
     _unit_answered,
     _us_2023,
     _us_block,
+)
+from ...support.turn_records import (
+    switchable_scope,
 )
 from ...turn_driver import unconnected_store
 from ...unreachable_surface import unreachable_surface
@@ -3840,7 +3842,7 @@ def _scoped_gross(*, basis_alternative: str = "available") -> dict[str, Any]:
     (`_switchable_scope`), its grant-equivalent basis `basis_alternative`; as
     "unpublished", that basis and net, otherwise blocked by the sector, are both
     unpublished for the part."""
-    scope = _switchable_scope()
+    scope = switchable_scope()
     basis = next(choice for choice in scope["choices"] if choice["axis"] == "measure_basis")
     grant = next(o for o in basis["options"] if o["option_id"] == "measure_basis:grant_equivalent")
     unpublished = {"status": "unavailable", "code": "basis_not_published", "detail": {}}
@@ -3901,7 +3903,7 @@ def test_a_pin_states_each_scope_choice_with_another_option_to_switch_to(
         ("Africa's countries only", ResolvedBy.USER),
         ("gross disbursements, current USD", ResolvedBy.PLANNER_DEFAULT),
     ][: len(axes)]
-    base = _switchable_scope()["id"]
+    base = switchable_scope()["id"]
     assert [d.scope.choice_id for d in scoped if d.scope] == [f"{base}:{axis}" for axis in axes]
     assert [d.active_option_id for d in scoped] == [
         "sector:120",

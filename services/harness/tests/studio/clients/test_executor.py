@@ -126,10 +126,15 @@ from presentation_mcp.assembler.contract import (
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until
 
-from ...cards.records.test_turn_records import _manifest, _served_identity
-from ...cards.rolling.test_cards import WindowDefinitions
 from ...resolved_revision import resolved_revision
 from ...stand_in_child import serve_children
+from ...support.rolling_cards import (
+    WindowDefinitions,
+)
+from ...support.turn_records import (
+    served_identity,
+    served_manifest,
+)
 
 # --- a call's request timeout is raised tagged so `_stream_fatal` can recognise it --
 
@@ -682,9 +687,9 @@ async def test_a_fetch_states_how_its_frame_was_counted_from_the_manifest(
     """`get_data` hands on the minted definition's entities, measure and
     netting and the covered window as `served`, for the `fetch` tool to keep."""
     spec_id = "spec_" + "1" * 32
-    identity = _served_identity(residuals=False)
+    identity = served_identity(residuals=False)
     manifest = {
-        **_manifest(identity, spec_id=spec_id),
+        **served_manifest(identity, spec_id=spec_id),
         "content_version": "cv_" + "1" * 32,
         "trace": {},
     }

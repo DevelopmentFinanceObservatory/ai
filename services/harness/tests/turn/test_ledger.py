@@ -36,9 +36,12 @@ from harness.turn.conversation import segment
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import StudioRunLedger
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..store_clock import StoreClock
+from ..support.turn_ledger import (
+    another_engine,
+)
 
 PRINCIPAL = "principal"
 CONVERSATION = "conv_01run00000"
@@ -70,19 +73,6 @@ def _store(
         engine,
         clock=clock,
         time_sql=time_sql,
-    )
-
-
-async def _another_engine(engine: AsyncEngine) -> AsyncEngine:
-    """A second engine on `engine`'s database and schema, standing for
-    another instance's connection pool."""
-    async with engine.connect() as conn:
-        schema = (await conn.execute(text("SELECT current_schema()"))).scalar_one()
-    return create_async_engine(
-        engine.url,
-        pool_size=2,
-        max_overflow=0,
-        connect_args={"server_settings": {"search_path": schema}},
     )
 
 
@@ -235,7 +225,7 @@ async def test_an_admission_racing_another_decides_against_the_other_writers_run
     """Another instance admits the same key and has not committed when this
     admission inserts its key. This one waits on the key row, then finds that
     run and resumes it rather than writing a second run under the key."""
-    second = await _another_engine(pg_engine)
+    second = await another_engine(pg_engine)
     try:
         store = await _streaming_store(pg_engine, [START])
         ledger = StudioRunLedger(store)
@@ -276,7 +266,7 @@ async def test_an_admission_waiting_while_another_replaces_a_failed_run_resumes_
     """The key's run failed. Another instance admits the key again: it locks
     the key, this admission waits on it, and it moves the key to a new run
     and commits. This one then finds the new run and resumes it."""
-    second = await _another_engine(pg_engine)
+    second = await another_engine(pg_engine)
     try:
         store = await _streaming_store(pg_engine, [START])
         ledger = StudioRunLedger(store)

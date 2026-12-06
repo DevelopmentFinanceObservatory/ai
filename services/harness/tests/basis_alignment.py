@@ -15,7 +15,9 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
 
-from .cards.records.test_turn_records import _switchable_scope
+from .support.turn_records import (
+    switchable_scope,
+)
 
 _FRANCE_KENYA = json.loads(
     (
@@ -49,7 +51,7 @@ def basis_block(
     the CRS when `narrow`, else the US donor total, whose part binds no
     sector and no recipient, and compiles to that identity, and offers gross
     disbursements as `gross`."""
-    scope = _switchable_scope()
+    scope = switchable_scope()
     base = f"{spec_id}_base"
     scope["id"] = scope["base"]["spec_id"] = base
     scope["compiled"]["spec_id"] = spec_id

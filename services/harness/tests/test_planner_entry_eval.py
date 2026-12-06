@@ -20,12 +20,10 @@ import contextlib
 import copy
 import dataclasses
 import datetime
-import importlib.util
 import json
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, get_args
 
 import pytest
@@ -46,42 +44,31 @@ from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
 from pydantic import ValidationError
 
-EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
-
-
-def _load(name: str) -> ModuleType:
-    # Another test file may have loaded the module already; a second copy would hold
-    # classes its own annotations do not name.
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
+from .support.planner_entry_eval import (
+    EVAL_DIR,
+    entry,
+    load,
+    validate,
+)
 
 # `entry` and `run` import these by name, so they load first.
-attribution = _load("attribution")
-_load("cells")
-_load("live_surface")
-score_result = _load("score_result")
-house_policy = _load("house_policy")
-entry = _load("entry")
-validate = _load("validate")
-minimal_entry = _load("minimal_entry")
-summarise = _load("summarise")
+attribution = load("attribution")
+load("cells")
+load("live_surface")
+score_result = load("score_result")
+house_policy = load("house_policy")
+minimal_entry = load("minimal_entry")
+summarise = load("summarise")
 # `run.py` imports `arms` and `langfuse_store` by name, so they load first.
-arms = _load("arms")
-langfuse_store = _load("langfuse_store")
+arms = load("arms")
+langfuse_store = load("langfuse_store")
 # `run.py` imports `refresh`, which imports `record` and `reference`, by name.
-recorder = _load("record")
-_load("reference")
-refresh = _load("refresh")
+recorder = load("record")
+load("reference")
+refresh = load("refresh")
 # `run.py` imports `decide` by name.
-decide = _load("decide")
-run = _load("run")
+decide = load("decide")
+run = load("run")
 
 
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:

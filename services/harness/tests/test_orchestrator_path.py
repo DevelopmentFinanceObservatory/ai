@@ -71,7 +71,7 @@ from .planner_host import FailingPlanner, RefusingPlanner, served_planner
 from .replay_support import RUNNER_EXECUTION_IDENTITY
 from .scripted_genai import ScriptedGenai, call_part, reply, text_part
 from .scripted_tools import no_executor, no_resolver, scripted_orchestrator
-from .test_plan_path import (
+from .support.plan_path import (
     SCRIPTED_SPEC,
     AskingPlanner,
     RefusingGetDataSurface,

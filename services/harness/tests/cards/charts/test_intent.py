@@ -69,7 +69,11 @@ from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from ...chart_limits import LIMITS
 from ...chart_parity import surfaces
 from ...chart_parity_platform import Platform, platform
-from .test_intent_parity import ROWS, _frame, _requests
+from ...support.chart_intent_parity import (
+    ROWS,
+    held_frame,
+    requests,
+)
 
 __all__ = ["platform"]
 
@@ -83,8 +87,8 @@ async def _studio_decision(
     `make_charts` reads it, with the select Studio's chart states."""
     row = ROWS[row_id]
     async with surfaces(platform) as s:
-        held = await _frame(s, row.frame)
-        studio, _ = _requests(row, held)
+        held = await held_frame(s, row.frame)
+        studio, _ = requests(row, held)
         chart = charts.Chart.model_validate({"frame": held.frame, **studio})
         frame = stored_mapping(s.call.state, ORCHESTRATOR_FRAMES_KEY)[held.frame]
         select = json.loads(chart.select_json)
