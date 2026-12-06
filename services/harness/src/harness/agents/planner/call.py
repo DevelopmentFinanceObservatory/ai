@@ -23,7 +23,6 @@ from harness.agents.planner.submit.alignment.bases import Admission, Combination
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.cards.plan_card.display import DECISION_CHOICE_PREFIX, decision_option_id
-from harness.graph.nodes.orchestrate import counts_chosen
 from harness.pipeline.evidence.units import PriceBasis
 from harness.pipeline.prices import (
     PRICES_BY_LABEL,
@@ -65,6 +64,7 @@ from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
     ServedUnit,
+    counts_chosen,
     resume_answers,
     stored_mapping,
     unit_reads,
