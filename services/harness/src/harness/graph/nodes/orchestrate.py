@@ -45,6 +45,7 @@ from harness.plan.search.scope_choices import mark_planner_axes
 from harness.plan.state.plan_slots import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn.slots.keys import (
+    _PRICE_AXIS,
     ORCHESTRATOR_CARRIES_KEY,
     ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
@@ -58,6 +59,9 @@ from harness.turn.slots.keys import (
     PendingAsk,
     TurnInput,
     UnitAsk,
+    _block_picks,
+    _offers,
+    _paired,
     ask_candidates,
     ask_questions,
     count_block,
@@ -721,51 +725,8 @@ def _picked(question: AskQuestion, answer: Mapping[str, Any]) -> AskOption | Non
     return question.options[place] if place is not None else None
 
 
-# The measure axis that holds a reading's price basis, and each basis in words.
-_PRICE_AXIS = "measurementQualifier"
+# Each price basis in words.
 _PRICES = {"Nominal": "current prices", "RealValue": "constant prices"}
-
-
-@dataclass(frozen=True)
-class _Offer:
-    """One reading a search block offers: the block's own, a count on axis
-    "what" with the block's measure, or one of its `alternative_measures`."""
-
-    block: str
-    axis: str
-    label: str | None
-    values: dict[str, Any]
-
-
-def _offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
-    """Each spec_id the turn's search blocks offer, by the first block in
-    stored order to offer it. A search's block precedes the block a later
-    `fetch` of one of its siblings stores, so a sibling reads as the
-    search offered it."""
-    offers: dict[str, _Offer] = {}
-    for spec_id, block in specs.items():
-        resolved = (block or {}).get("resolved") or {}
-        offers.setdefault(
-            spec_id,
-            _Offer(
-                block=spec_id,
-                axis="what",
-                label=resolved.get("measure_label"),
-                values=_axis_values(resolved),
-            ),
-        )
-        for alternative in resolved.get("alternative_measures") or ():
-            if offered := (alternative.get("definition") or {}).get("spec_id"):
-                offers.setdefault(
-                    offered,
-                    _Offer(
-                        block=spec_id,
-                        axis=alternative.get("axis") or "",
-                        label=alternative.get("label"),
-                        values=_axis_values(alternative),
-                    ),
-                )
-    return offers
 
 
 def _prices_picked(
@@ -841,63 +802,6 @@ def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, 
     ]
 
 
-def _block_picks(picked: Sequence[str], offers: Mapping[str, _Offer]) -> dict[str, dict[str, str]]:
-    """`picked` by the block that offered each, then by axis ("what" for a
-    count, the block's own reading included, "unit" for other prices), each
-    axis holding its first pick in `picked` order."""
-    by_block: dict[str, dict[str, str]] = {}
-    for spec_id in picked:
-        if (offer := offers.get(spec_id)) is not None:
-            by_block.setdefault(offer.block, {}).setdefault(offer.axis, spec_id)
-    return by_block
-
-
-def _paired(picks: Mapping[str, str], offers: Mapping[str, _Offer]) -> tuple[str, str | None]:
-    """The reading a count pick and a prices pick of one block name together,
-    in words, and the spec_id of the block's offer measuring exactly that,
-    None when the block lists none. `picks` holds both axes."""
-    count, prices = offers[picks["what"]], offers[picks["unit"]]
-    reading = f"{count.label or picks['what']} in {prices.label or picks['unit']}"
-    basis = prices.values.get(_PRICE_AXIS)
-    if not (count.values and basis):
-        return reading, None
-    wanted = {**count.values, _PRICE_AXIS: basis}
-    listed = next(
-        (
-            spec_id
-            for spec_id, offer in offers.items()
-            if offer.block == prices.block and offer.values == wanted
-        ),
-        None,
-    )
-    return reading, listed
-
-
-def counts_chosen(picked: Sequence[str], specs: Mapping[str, Any]) -> frozenset[str]:
-    """The spec_ids whose count the user chose with `picked`, one pause's
-    picks in question order, read against the turn's search blocks
-    (`ORCHESTRATOR_SPECS_KEY`) as `measure_pair_reply` reads them.
-
-    A pick of other prices alone leaves the count to search: it counts only
-    beside a pick of the reading that offered it. A count picked with other
-    prices of the same block adds the listed reading measuring both, the
-    one the agent is told to fetch. Every other pick counts as it stands."""
-    offers = _offers(specs)
-    chosen = set(picked)
-    for block, picks in _block_picks(picked, offers).items():
-        prices = picks.get("unit")
-        if prices is None:
-            continue
-        if "what" not in picks:
-            chosen.discard(prices)
-            continue
-        if picks["what"] != block:
-            chosen.discard(prices)
-        if (listed := _paired(picks, offers)[1]) is not None:
-            chosen.add(listed)
-    return frozenset(chosen)
-
-
 def measure_pair_reply(
     questions: list[AskQuestion],
     answers: dict[str, dict[str, Any]],
@@ -942,12 +846,3 @@ def measure_pair_reply(
                 f"{_PRICES.get(basis, basis)}. For other prices, search once for that reading."
             )
     return None
-
-
-def _axis_values(reading: Mapping[str, Any]) -> dict[str, Any]:
-    """What `reading` measures, as each `measure_axis_values` axis's ref."""
-    return {
-        value["axis"]: (value.get("value") or {}).get("ref")
-        for value in reading.get("measure_axis_values") or ()
-        if isinstance(value, Mapping) and value.get("axis")
-    }
