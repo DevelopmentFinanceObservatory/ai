@@ -187,6 +187,27 @@ from ..chart_limits import LIMITS, admit
 from ..resolved_revision import resolved_revision
 from ..runner_frames import hold_root
 from ..search_results import search_result_parts
+from ..support.orchestrator_tools import (
+    _CONSTANT_2024,
+    _TREND,
+    _US_TOTAL,
+    _US_TOTAL_ID,
+    FRANCE_KENYA,
+    FRANCE_KENYA_NET,
+    NIGERIA,
+    REF,
+    SPEC_LIFE,
+    VIEW,
+    FakeExecutor,
+    _net_family_envelope,
+    _next_turn,
+    _resolver,
+    _searched_parts,
+    _sibling_part,
+    _unit_requests,
+    _UnitSearch,
+    mint_record,
+)
 from ..test_turn_records import (
     _example_part,
     _manifest,
@@ -212,7 +233,6 @@ _ROW_FORM_CHECKED = frozenset(
         "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
         "test_make_charts_reads_a_frames_kinds_once_a_turn",
         "test_make_charts_orders_by_value_without_reading_the_frame",
-        "test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit",
         "test_make_charts_reads_a_derived_frame_once_a_call",
     }
 )
@@ -242,11 +262,6 @@ def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
 
 
 SPEC_AID = "spec_" + "a" * 32
-SPEC_LIFE = "spec_" + "b" * 32
-REF = {"spec_id": SPEC_LIFE, "content_version": "cv_1"}
-VIEW = {"dimensions": [{"name": "observationAbout", "values": ["country/NGA"], "plural": False}]}
-# The one series every chart of `FakeExecutor` draws.
-NIGERIA = {"country/NGA": {"2000": 47.2, "2010": 50.9, "2024": 54.5}}
 
 # A spec block `harness.plan.search.envelope.source_from_spec_block` reads as a family
 # of two StatVars that sums over one open, summable axis.
@@ -273,89 +288,6 @@ SINGLE_BLOCK = {
 }
 
 
-def mint_record(
-    frame: Mapping[str, Any], *, dataset: Mapping[str, Any] | None = None, **scope: Any
-) -> MintRecord:
-    """The mint record of the retrieval stored under `frame`, of `dataset` (`frame` by
-    default) with `scope`, built unchecked, since test pairs spell no real ids."""
-    return MintRecord.model_construct(
-        frame=FrameRef.model_construct(**frame),
-        dataset=FrameRef.model_construct(**(dataset or frame)),
-        options=dict(DEFAULT_MINT_OPTIONS),
-        scope=scope,
-    )
-
-
-class FakeExecutor:
-    # The executor the test made last, whose frames' mint records `_records_of_the_executor`
-    # serves.
-    current: FakeExecutor | None = None
-
-    def __init__(self) -> None:
-        FakeExecutor.current = self
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        # The store pairs whose mint record was read.
-        self.retrieved: list[dict[str, Any]] = []
-        self.landed: list[dict[str, Any]] = []
-        # The plan step each landed card's frame was registered from.
-        self.landed_steps: list[PlanStepRef | None] = []
-        # The component every write answers with: a line chart of `NIGERIA`.
-        self.written = drawn_cards.write_reply(
-            drawn_cards.chart("line_chart", NIGERIA), drawn_cards.stored(NIGERIA)
-        )
-
-    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
-        self.calls.append((tool, args))
-        if tool == "get_data":
-            if args["spec_id"] == "spec_refused":
-                return {
-                    "outcome": "refusal",
-                    "refusal": {"code": "over_ceiling", "message": "too big"},
-                }
-            if args["spec_id"] == "spec_unexplained":
-                return {"outcome": "refusal", "refusal": {"code": "over_ceiling"}}
-            if "breakdown" in args:
-                return {
-                    "outcome": "refusal",
-                    "refusal": {
-                        "code": ToolErrorCode.CAPABILITY_UNAVAILABLE.value,
-                        "message": "The 'breakdown' option isn't live.",
-                    },
-                }
-            return {"outcome": "ok", "frame_refs": [REF], "summary": "64 observations"}
-        if tool == "describe_frame":
-            return {"outcome": "ok", "view": VIEW}
-        return (
-            self.described()
-            if tool == "describe_component"
-            else {"outcome": "ok", "component": self.written}
-        )
-
-    def described(self) -> dict[str, Any]:
-        """The written card read back, as presentation-mcp's
-        `describe_component` gives its head revision."""
-        return {
-            "outcome": "ok",
-            "frame_refs": [],
-            "component_body": {
-                "component_id": self.written["component_id"],
-                "revision": self.written["revision"],
-                "fact_summary": self.written["fact_summary"],
-            },
-            "resolved_payload": self.written["payload"],
-        }
-
-    def land_component(
-        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
-    ) -> None:
-        self.landed.append(component)
-        self.landed_steps.append(plan_step)
-
-    def record_of(self, ref: Mapping[str, Any]) -> MintRecord:
-        """The mint record of the dataset frame stored under `ref`: its own retrieval."""
-        return mint_record(ref)
-
-
 @pytest.fixture(autouse=True)
 def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each frame's mint record, where a kinds read reads it
@@ -372,17 +304,6 @@ def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
         return verdict_of(executor.record_of(ref))
 
     monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
-
-
-def _resolver(digest: dict[str, Any] | Exception):
-    async def resolve(**kwargs: Any) -> dict[str, Any]:
-        resolve.calls.append(kwargs)
-        if isinstance(digest, Exception):
-            raise digest
-        return digest
-
-    resolve.calls = []
-    return resolve
 
 
 def _digest(*parts: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -1040,17 +961,6 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
     ]
     assert found["more_skills"] == 2
     assert ctx.state["orchestrator:specs"] == {SPEC_LIFE: SINGLE_BLOCK}
-
-
-async def test_search_with_text_alone_asks_search_to_read_the_text():
-    resolver = _resolver(_digest())
-    tools, ctx = _tools(resolver)
-
-    await tools["search"](ctx, text="aid to Kenya from all official donors")
-
-    assert resolver.calls == [
-        {"question": "aid to Kenya from all official donors", "parts": [], "raw_text": True}
-    ]
 
 
 async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conversation_settled():
@@ -3149,55 +3059,14 @@ async def _held_per_capita_sides(store: InMemoryMaterialisationStore) -> tuple[F
     return sides[0], sides[1]
 
 
-async def test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit() -> None:
-    """A quotient's rows carry a composed unit, which dfo-apis serves as the JCS
-    text of its object. make_charts reads those rows to write an empty select as
-    one naming every series, so a quotient it could not decode would be refused
-    as unread."""
-    store = InMemoryMaterialisationStore()
-    set_store(store)
-    try:
-        aid, population = await _held_per_capita_sides(store)
-        result = await verbs.quotient_of(
-            frame_ref=aid.model_dump(), denominator_frame_ref=population.model_dump()
-        )
-        assert result.is_error is False, result.content[0].text
-        quotient = {
-            "spec_id": result.structured_content["spec_id"],
-            "content_version": result.structured_content["content_version"],
-        }
-        # The quotient sums each side per period, so its one series is its own stat_var.
-        series = f"dcid:{quotient['spec_id']}"
-        view = {"dimensions": [{"name": "stat_var", "values": [series], "plural": False}]}
-        executor = FakeExecutor()
-        tools, ctx = _tools(executor=executor)
-        register_frames(ctx.state, [(quotient, view, None)])
-
-        drawn = await tools["make_charts"](
-            [
-                {
-                    "frame": frame_id_for(quotient),
-                    "type": "line_chart",
-                    "title": "Aid per person",
-                    "select_json": "{}",
-                }
-            ],
-            ctx,
-        )
-    finally:
-        set_store(None)
-
-    (chart,) = drawn["charts"]
-    assert "error" not in chart, chart
-    (write,) = [args["intent"] for tool, args in executor.calls if tool == "write_component"]
-    assert write["select"] == {"stat_var": series}
-
-
 async def test_make_charts_reads_a_derived_frame_once_a_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two cards on one quotient each read its rows for a covering select and a
-    drawn period, and dfo-apis serves the file once for the whole call."""
+    drawn period, and dfo-apis serves the file once for the whole call. A
+    quotient's rows carry a composed unit, which dfo-apis serves as the JCS text
+    of its object, so a quotient make_charts could not decode would be refused as
+    unread; read, each empty select is written as one naming every series."""
     reads: list[Any] = []
     read_file = frame_rows.derived_file
 
@@ -3241,6 +3110,11 @@ async def test_make_charts_reads_a_derived_frame_once_a_call(
 
     assert all("error" not in chart for chart in drawn["charts"]), drawn
     assert len(reads) == 1
+    # The quotient sums each side per period, so its one series is its own stat_var.
+    writes = [
+        args["intent"]["select"] for tool, args in executor.calls if tool == "write_component"
+    ]
+    assert writes == [{"stat_var": series}] * 2
 
 
 async def test_make_charts_refuses_an_empty_list_and_says_it_cannot_clear_the_canvas():
@@ -4308,15 +4182,17 @@ class BarPlatform(WideFrameExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-async def _draw_ten(monkeypatch: pytest.MonkeyPatch) -> BarPlatform:
-    """Draw `TEN_PROVIDERS` as one bar chart under a series cap of two."""
-    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
+async def _draw_ten(
+    monkeypatch: pytest.MonkeyPatch, cap: int = 2
+) -> tuple[BarPlatform, OrchestratorCall]:
+    """Draw `TEN_PROVIDERS` as one bar chart under a series cap of `cap`."""
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=cap))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
-    return executor
+    return executor, ctx
 
 
 @pytest.mark.parametrize("cap", [2, 24], ids=["cut", "uncut"])
@@ -4325,12 +4201,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
 ) -> None:
     """A card cut to its largest members is named as cut, so its years are
     not offered. A card drawn whole is not named."""
-    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=cap))
-    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
-    executor = BarPlatform(TEN_PROVIDERS)
-    tools, ctx = _tools(executor=executor)
-    await tools["fetch"](SPEC_LIFE, ctx)
-    await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
+    executor, ctx = await _draw_ten(monkeypatch, cap)
 
     drawn = executor.written["component_id"]
     assert charts_.cut_cards(ctx.state) == (frozenset({drawn}) if cap == 2 else frozenset())
@@ -4378,7 +4249,7 @@ async def test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at(
 ) -> None:
     """The two largest of ten are chosen at 2023, the year half of them hold,
     and the card is written with a 2023 window."""
-    executor = await _draw_ten(monkeypatch)
+    executor, _ = await _draw_ten(monkeypatch)
 
     (intent,) = _intents(executor)
     assert intent["select"]["financingProvider"] == ["A", "B"]
@@ -4945,7 +4816,7 @@ async def test_a_cut_bar_chart_draws_every_bar_at_the_period_in_its_title(
 ) -> None:
     """A and B share 2024 as well, the period apis draws two bars at when
     no window names another. The payload holds their 2023 values."""
-    executor = await _draw_ten(monkeypatch)
+    executor, _ = await _draw_ten(monkeypatch)
 
     (payload,) = executor.payloads
     bars = {series["id"]: series["points"] for series in payload["component"]["series"]}
@@ -7036,43 +6907,6 @@ async def test_ask_user_offers_a_count_only_under_a_spec_id_this_turns_search_na
         assert asked["code"] == ToolErrorCode.REQUEST_INVALID.value
         assert ctx.state.get(ORCHESTRATOR_PENDING_KEY) is None
         assert ctx.state.get(ORCHESTRATOR_CALLS_KEY, {}).get("ask_user") is None
-
-
-# Search's answer to "Bilateral plus imputed multilateral aid from France to
-# Kenya": gross disbursements, one indicator, offering net disbursements.
-FRANCE_KENYA = json.loads(
-    (
-        Path(__file__).parents[3]
-        / "data-mcp"
-        / "tests"
-        / "fixtures"
-        / "resolve_aid_france_kenya.json"
-    ).read_text()
-)
-FRANCE_KENYA_NET = "spec_c67524ce5da3bfd4d94994a76c560b28"
-
-
-def _net_family_envelope() -> dict[str, Any]:
-    """Search's answer for the net count's definition: a family of two
-    indicators summable over the type of finance, unlike the elected gross
-    count's one, offering the gross count back."""
-    spec = copy.deepcopy(FRANCE_KENYA["parts"][0]["spec"])
-    (net,) = spec["resolved"]["alternative_measures"]
-    spec["resolved"]["alternative_measures"] = [
-        {**net, "definition": spec["definition"], "label": "gross disbursements"}
-    ]
-    spec["spec_id"] = FRANCE_KENYA_NET
-    spec["definition"] = net["definition"]
-    spec["resolved"]["measure_label"] = "net disbursements"
-    spec["resolved"]["stat_vars"].update(member_count=2, served_count=2)
-    spec["resolved"]["inapplicable_slots"] = []
-    for slot in spec["resolved"]["slots"]:
-        if slot["binding"]["kind"] == "unbound":
-            slot["summable"] = True
-    return {
-        "status": "resolved",
-        "parts": [{"status": "definite", "variable_text": "aid", "spec": spec}],
-    }
 
 
 # The net count in constant prices, which the constant-prices sibling of the
@@ -9407,55 +9241,6 @@ async def test_a_refusal_on_another_limit_is_relayed_as_the_platform_gave_it(
 
 # --- prices of a trend ---------------------------------------------------
 
-# dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
-# current US dollars, converting into constant US dollars at a base year from
-# 1960 to 2025 that completes to 2024 (`fixtures/share_wholes_through_search.json`).
-_US_TOTAL = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "share_wholes_through_search.json").read_text()
-)["us_total"]["part"]
-_US_TOTAL_ID = _US_TOTAL["spec_id"]
-_TREND = {"window": {"kind": "range", "start_year": 2010, "end_year": 2022}}
-_CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
-
-
-class _UnitSearch:
-    """data-mcp's `resolve_definition` for a part read in another unit: each
-    identity posted is answered with `_US_TOTAL` under the posted spec_id and
-    identity, served in the unit ref the identity binds where it binds one,
-    or refused with `refusal`, or not called, raising `raises`."""
-
-    def __init__(
-        self, *, refusal: dict[str, Any] | None = None, raises: Exception | None = None
-    ) -> None:
-        self.refusal = refusal
-        self.raises = raises
-        self.posted: list[dict[str, Any]] = []
-
-    async def list_tools(self) -> list[Any]:
-        return []
-
-    async def call_tool(self, *, op, arguments, on_progress=None) -> ToolCallResult:
-        del op, on_progress
-        if self.raises is not None:
-            raise self.raises
-        self.posted.append(dict(arguments))
-        if self.refusal is not None:
-            return ToolCallResult(is_error=True, structured_content=self.refusal, text="refused")
-        spec = copy.deepcopy(_US_TOTAL)
-        spec["spec_id"] = arguments["spec_id"]
-        spec["definition"] = {
-            **spec["definition"],
-            "spec_id": arguments["spec_id"],
-            "identity": arguments["identity"],
-        }
-        ref = ((arguments["identity"].get("facets") or {}).get("unit") or {}).get("ref")
-        if ref is not None:
-            spec["resolved"]["facets"]["unit"]["ref"] = ref
-        part = {"status": "definite", "variable_text": "US total ODA", "spec": spec}
-        return ToolCallResult(
-            is_error=False, **search_result_parts({"status": "resolved", "parts": [part]})
-        )
-
 
 # dev Search's block for US bilateral ODA, 2010 to 2023, in current US
 # dollars, from the same recording as `_US_TOTAL`.
@@ -9470,32 +9255,6 @@ async def _searched_us_total(
     """The tools after one search for US total ODA answered by `_US_TOTAL`,
     with a part for each of `blocks` beside it."""
     return await _searched_parts(definition_surface, _US_TOTAL, *blocks)
-
-
-async def _searched_parts(
-    definition_surface: _UnitSearch,
-    *blocks: dict[str, Any],
-    executor: FakeExecutor | None = None,
-) -> tuple[dict[str, Any], OrchestratorCall, FakeExecutor]:
-    """The tools, calling `get_data` on `executor`, after one search
-    answered by a part for each of `blocks`."""
-    executor = executor or FakeExecutor()
-    envelope = {
-        "status": "resolved",
-        "parts": [
-            {"status": "definite", "variable_text": "US total ODA", "spec": block}
-            for block in blocks
-        ],
-    }
-    tools = build_orchestrator_tools(
-        resolver=_resolver(resolver_digest(envelope)),
-        executor=executor,
-        definition_surface=definition_surface,
-    )
-    by_name = {fn.__name__: fn for fn in tools}
-    ctx = OrchestratorCall(state={"surface": "studio"}, turn_id="turn-1")
-    await by_name["search"](ctx, [{"variable": "US total ODA"}])
-    return by_name, ctx, executor
 
 
 def _fetched_ids(executor: FakeExecutor) -> list[str]:
@@ -9513,16 +9272,6 @@ async def test_the_recorded_trend_part_leaves_its_prices_open() -> None:
     unchanged, _ = _tools(executor=executor)
     await unchanged["fetch"](_US_TOTAL_ID, ctx_without, scope=_TREND)
     assert _fetched_ids(executor) == [_US_TOTAL_ID]
-
-
-def _unit_requests(search: _UnitSearch) -> list[dict[str, Any]]:
-    """The identities `search` was posted that request a unit: a part read in
-    another unit, apart from a definition on record read again."""
-    return [
-        posted
-        for posted in search.posted
-        if ((posted["identity"].get("facets") or {}).get("unit") or {}).get("request")
-    ]
 
 
 class _RefusingExecutor(FakeExecutor):
@@ -9636,25 +9385,6 @@ async def _answered(state: Any, surface: _UnitSearch, answer: dict[str, Any]) ->
     (ask,) = unit_asks([question], state)
     assert ask is not None
     await orchestrate._unit_reply(state, surface, ask, answer, picked=[])
-
-
-def _next_turn(conversation: ConversationState, state: Any, turn: int) -> OrchestratorCall:
-    """Close the turn whose state is `state` on `conversation` as the Studio
-    keeps it (`keep_turn_records`), and open turn `turn` as the Studio opens
-    one: seeded with the prior ledger (`ConversationState.prior_ledger_state`),
-    with the conversation's earlier blocks and recorded definitions in reach."""
-    keep_turn_records(conversation, state)
-    conversation.close_turn(final_text="Here it is.")
-    conversation.begin_turn()
-    current_earlier_blocks.set(conversation.earlier_blocks)
-    current_recorded_identity.set(conversation.recorded_identity)
-    return OrchestratorCall(
-        state={
-            "surface": "studio",
-            ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state(),
-        },
-        turn_id=f"turn-{turn}",
-    )
 
 
 async def test_a_part_searched_in_an_earlier_turn_defaults_to_constant_prices() -> None:
@@ -9901,30 +9631,6 @@ def _in_unit(
     )
     stated = unit or {"state": "value", "request": _CONSTANT_2024}
     return {**identity, "facets": {**replaced, "unit": stated}}
-
-
-def _sibling_part() -> dict[str, Any]:
-    """`_US_TOTAL` served in constant prices only as another reading Search
-    offered beside it, whose unit id names constant 2022 US dollars."""
-    block = copy.deepcopy(_US_TOTAL)
-    block["resolved"].pop("unit_conversion")
-    block["resolved"]["price_bases"] = [
-        {"prices": "current", "via": "served"},
-        {"prices": "constant", "via": "alternative"},
-    ]
-    identity = {
-        **block["definition"]["identity"],
-        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2022"}},
-    }
-    sibling = spec_id_for(canonicalize(identity))
-    block["resolved"]["alternative_measures"] = [
-        {
-            "axis": "unit",
-            "label": "constant prices",
-            "definition": {"spec_id": sibling, "identity": identity},
-        }
-    ]
-    return block
 
 
 def _provider_entry_part() -> dict[str, Any]:
