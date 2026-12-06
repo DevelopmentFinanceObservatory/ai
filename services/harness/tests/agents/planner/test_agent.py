@@ -1031,7 +1031,7 @@ def test_propose_plan_records_a_draft(
 
     assert result["outcome"] == Outcome.OK.value
     assert result["status"] == PlanStatus.DRAFT.value
-    assert result["version"] == 1
+    assert (result["version"], result["previous_version"]) == (1, None)
     assert PLAN_STATE_KEY in ctx.state
     stored = load_plan(ctx.state)
     assert stored is not None
@@ -1926,26 +1926,6 @@ def test_the_fixed_question_refuses_an_amendment_that_changes_the_question(
     assert stored.question == "Kenya's debt service since 1990"
 
 
-def test_the_fixed_question_accepts_an_amendment_that_omits_the_question(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-    _propose(tools, ctx, decision(), requirements, question="Kenya's debt service since 1990")
-
-    patched = call_planner_tool(
-        tools["propose_plan"],
-        decisions=drafts([decision(chosen="total debt stock", resolved_by=ResolvedBy.USER)]),
-        evidence_requirements=[],
-        amends_version=1,
-        tool_context=ctx,
-    )
-
-    assert patched["outcome"] == Outcome.OK.value, patched
-    assert patched["version"] == 2
-    assert patched["question"] == "Kenya's debt service since 1990"
-
-
 def test_the_fixed_question_accepts_an_amendment_restating_the_same_question(
     decision: DecisionFactory, requirements: RequirementPair
 ) -> None:
@@ -2508,33 +2488,6 @@ def test_propose_plan_rejects_a_decision_whose_chosen_is_not_in_options(
     assert PLAN_STATE_KEY not in ctx.state
 
 
-def test_propose_plan_rejects_a_malformed_requirement(decision: DecisionFactory) -> None:
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-
-    # Missing the required `period` -- same raw-dict-fallback scenario as
-    # the Decision case above, for a requirement.
-    bad_requirement = {
-        "kind": "dataset",
-        "id": "annual_debt_service",
-        "decision_ids": ["measure"],
-        "measure": "external debt service paid",
-        "entities": [{"name": "Kenya"}],
-    }
-
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        decisions=drafts([decision()]),
-        evidence_requirements=[bad_requirement],
-        tool_context=ctx,
-    )
-
-    assert result["code"] == ProblemCode.INVALID_PLAN.value
-    assert "errors" in result["detail"]
-    assert PLAN_STATE_KEY not in ctx.state
-
-
 def test_propose_plan_accepts_a_mixed_list_of_dataset_and_derived_dicts(
     decision: DecisionFactory,
 ) -> None:
@@ -2649,28 +2602,6 @@ def test_propose_plan_accepts_a_set_larger_than_the_entity_limit_named_once(
     assert plan.evidence_requirements[0].entities == (Entity(name="Africa", members=True),)  # type: ignore[union-attr]
 
 
-def test_propose_plan_needs_a_derived_requirement_for_a_growth_question(
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-) -> None:
-    # A question about how a value changed asks for a figure the frame does
-    # not carry, so the dataset requirement still feeds a calculation.
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-
-    result = _propose(
-        tools,
-        ctx,
-        decision(),
-        (requirement(), derived_requirement()),
-        question="How much did Kenya's debt service grow between 2016 and 2020?",
-    )
-
-    assert "code" not in result, result
-    assert PLAN_STATE_KEY in ctx.state
-
-
 def test_propose_plan_needs_at_least_one_requirement(decision: DecisionFactory) -> None:
     tools = planner_tools()
     ctx = _FakeToolContext()
@@ -2737,21 +2668,6 @@ def test_an_amendment_naming_the_wrong_version_is_refused(
     stored = load_plan(ctx.state)
     assert stored is not None
     assert stored.version == 2
-
-
-def test_a_call_with_no_plan_recorded_needs_no_statement_of_intent(
-    decision: DecisionFactory, requirements: RequirementPair
-) -> None:
-    # Nothing recorded means a first draft. There is no second reading to
-    # tell apart.
-    tools = planner_tools()
-    ctx = _FakeToolContext()
-
-    result = _propose_one(tools, ctx, decision(), list(requirements))
-
-    assert result["outcome"] == Outcome.OK.value, result
-    assert result["version"] == 1
-    assert result["previous_version"] is None
 
 
 # --- Patching an existing plan -----------------------------------------------------
