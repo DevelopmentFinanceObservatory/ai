@@ -1,0 +1,440 @@
+"""The public parent's middleware: result shaping, argument checks, bare-spec registration and refusal of raised errors."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, override
+
+from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
+from common.mcp.echoed_text import truncate_value
+from common.mcp.public_shape import PublicShape
+from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
+from data_mcp.definitions.registration import register_held_definition
+from data_mcp.definitions.writes import SPEC_ID_PATTERN
+from data_mcp.search.digest import render_digest
+from data_mcp.search.result import (
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
+from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
+from fastmcp import FastMCP
+from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
+from fastmcp.resources.base import ResourceResult
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools.base import Tool, ToolResult
+from mcp import types as mt
+from mcp.types import TextContent
+from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
+from pydantic import ValidationError as PydanticValidationError
+
+from harness.public_mcp.server.admission import _refusal
+
+# The public parent logs under the logger name `/mcp`'s request lines have always
+# carried, so a reader that selects them by logger keeps finding them.
+logger = logging.getLogger("harness.combined_mcp")
+
+# How the public parent shows and calls each tool whose form differs from its
+# child's, listed on `/mcp` or run by a `run_steps` step or `chart`, as each child
+# declares it beside the tool.
+_PUBLIC_SHAPES: dict[str, PublicShape] = {
+    **DATA_PUBLIC_SHAPES,
+    **ANALYSIS_PUBLIC_SHAPES,
+    **PRESENTATION_PUBLIC_SHAPES,
+}
+
+# Where `search`'s digest on the parent says to read what DFO holds: the parent lists no
+# `sources` tool, and `describe` reads that catalogue.
+PUBLIC_SOURCES_POINTER = (
+    'To see what DFO holds and how each dataset is made, call `describe` with ref "sources".'
+)
+
+
+def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
+    """`result` of a call to `tool` as a public parent answers it: without
+    `structuredContent` and without `search`'s envelope in `_meta`, and `search`'s
+    digest rendered again from that envelope for the parent's own calls
+    (`PUBLIC_SOURCES_POINTER`).
+
+    The digest in `content` is the surface built for a model. A tool whose
+    `tools/list` entry declares `_meta.ui.resourceUri` is an MCP App tool: its result
+    carries the view's layout in `structuredContent` and the values the view binds in
+    `_meta`, which the host's renderer reads. Its results pass whole, found from the
+    tool's declaration, so a new app tool needs no change here. Refusals pass whole
+    from every tool. `search` puts the whole upstream envelope in its result's `_meta`
+    under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
+    data-mcp in process. An outside client has no reader for it, and it runs to
+    tens of kilobytes, so the rest of `_meta` passes and that key does not. The
+    documentation of the sources a catalogue answer names
+    (`SEARCH_DOCUMENTS_META_KEY`) and the codes of the reads that were refused
+    (`SEARCH_REFUSED_META_KEY`) go into the digest rendered again, and their keys
+    leave `_meta` too.
+    """
+    if result.is_error or _declares_app_view(tool):
+        return result
+    meta = {
+        key: value
+        for key, value in (result.meta or {}).items()
+        if key not in (SEARCH_ENVELOPE_META_KEY, SEARCH_DOCUMENTS_META_KEY, SEARCH_REFUSED_META_KEY)
+    }
+    envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
+    documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
+    refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
+    content = result.content
+    if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
+        digest = render_digest(
+            envelope,
+            sources_pointer=PUBLIC_SOURCES_POINTER,
+            documents=documents if isinstance(documents, Mapping) else None,
+            refused=refused if isinstance(refused, Mapping) else None,
+        )
+        content = [TextContent(type="text", text=digest)]
+    return ToolResult(content=content, meta=meta or None)
+
+
+def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments the child's tool `name` runs with when a public caller sends
+    `sent`: `sent` with its `PublicShape.forced` arguments written over it.
+
+    `sent` naming an argument the public form hides and does not force raises the
+    `ValidationError` an unlisted name raises, which a public parent refuses as
+    `request_invalid` before the child validates or runs the call. A forced argument
+    the caller sends is accepted and overwritten, since clients send `get_data`'s
+    `place_types`.
+    """
+    shape = _PUBLIC_SHAPES.get(name)
+    if shape is None:
+        return dict(sent)
+    if hidden := [
+        argument for argument in sent if argument in shape.hidden and argument not in shape.forced
+    ]:
+        raise ValidationError(f"{name} takes no {', '.join(hidden)}") from (
+            PydanticValidationError.from_exception_data(
+                name,
+                [
+                    {
+                        "type": "unexpected_keyword_argument",
+                        "loc": (argument,),
+                        "input": sent[argument],
+                    }
+                    for argument in hidden
+                ],
+            )
+        )
+    return {**sent, **shape.forced}
+
+
+async def register_bare_specs(name: str, arguments: Mapping[str, Any]) -> ToolResult | None:
+    """Register with dfo-apis the definition of each `spec_` id `arguments` pass
+    alone, before tool `name` runs with them, so an id fresh from `search` reads as
+    `get_data` would mint it (`data_mcp.definitions.registration`).
+
+    Each id registers once a process. A failure a retry may mend lets the call run,
+    and the refusal of a registration dfo-apis refuses with a 4xx is returned, in
+    `name`'s name, to answer the call. Studio goes through `get_data`, which
+    registers as it mints.
+    """
+    outcomes = await asyncio.gather(
+        *(register_held_definition(spec_id, tool=name) for spec_id in _bare_spec_ids(arguments))
+    )
+    return next((outcome for outcome in outcomes if outcome is not None), None)
+
+
+class _ShapeResults(Middleware):
+    """Answers each call with `shape_result`, and drops `outputSchema` from
+    `tools/list`.
+
+    A TypeScript-SDK client rejects a result without structured content from a tool
+    that declares an output schema, so `tools/list` drops every tool's schema. Both
+    apply to every tool the parent serves: a mounted child's, and a tool the parent
+    registers itself, such as `run_steps`, `chart` and `describe`.
+    """
+
+    def __init__(self, *, server: FastMCP) -> None:
+        self._server = server
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        return [
+            tool.model_copy(update={"output_schema": None}) for tool in await call_next(context)
+        ]
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        result = await call_next(context)
+        if result.is_error:
+            return result
+        return shape_result(result, tool=await self._server.get_tool(context.message.name))
+
+
+class _PublicArguments(Middleware):
+    """Lists each tool as `public_tool` declares it, and calls it with
+    `public_arguments`.
+
+    The `ValidationError` `public_arguments` raises for a hidden argument reaches
+    `_RefuseRaisedErrors`, which refuses it as `request_invalid`."""
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        return [public_tool(tool) for tool in await call_next(context)]
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        sent = context.message.arguments or {}
+        arguments = public_arguments(context.message.name, sent)
+        if arguments == sent:
+            return await call_next(context)
+        message = context.message.model_copy(update={"arguments": arguments})
+        return await call_next(context.copy(message=message))
+
+
+# The arguments that name a frame, and the intent member of `write_component` that does.
+_FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref")
+_BARE_SPEC_ID = re.compile(SPEC_ID_PATTERN)
+
+
+def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
+    """The `spec_` ids `arguments` pass alone, each once."""
+    intent = arguments.get("intent")
+    frames = [
+        *(arguments.get(name) for name in _FRAME_ARGUMENTS),
+        intent.get("frame_ref") if isinstance(intent, dict) else None,
+    ]
+    return list(
+        dict.fromkeys(
+            spec_id
+            for frame in frames
+            if isinstance(frame, dict)
+            and frame.get("content_version") is None
+            and isinstance(spec_id := frame.get("spec_id"), str)
+            and _BARE_SPEC_ID.match(spec_id)
+        )
+    )
+
+
+class _RegisterBareSpecs(Middleware):
+    """Runs `register_bare_specs` before each call to one of `tools`, mounted child tools
+    the parent lists. A registration dfo-apis refuses with a 4xx answers the call. A name
+    outside them, disabled or misspelt, never reaches dfo-apis. The parent's own tools,
+    such as `run_steps`, `chart` and `describe`, check their arguments first, and their
+    `harness.public_mcp.ops.ChildExecutor` registers before each child call it sends.
+    """
+
+    def __init__(self, *, tools: frozenset[str]) -> None:
+        self._tools = tools
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        if context.message.name not in self._tools:
+            return await call_next(context)
+        refused = await register_bare_specs(context.message.name, context.message.arguments or {})
+        if refused is not None:
+            return refused
+        return await call_next(context)
+
+
+def public_tool(tool: Tool) -> Tool:
+    """`tool` as a public parent lists it, under its child's `PublicShape`:
+    the shape's paragraphs after the child's description, and every property the
+    shape hides left out wherever the schema holds one. A tool with no shape is
+    listed as its server declares it. Each tool's annotations carry its title."""
+    if tool.annotations is not None and tool.title:
+        tool = tool.model_copy(
+            update={"annotations": tool.annotations.model_copy(update={"title": tool.title})}
+        )
+    shape = _PUBLIC_SHAPES.get(tool.name)
+    if shape is None:
+        return tool
+    return tool.model_copy(
+        update={
+            "description": "\n\n".join((tool.description or "", *shape.paragraphs)),
+            "parameters": shape.parameters(tool.parameters),
+        }
+    )
+
+
+def _declares_app_view(tool: Tool | None) -> bool:
+    """Whether `tool` declares an MCP App view, `_meta.ui.resourceUri`, in `tools/list`."""
+    ui = (tool.meta or {}).get("ui") if tool is not None else None
+    return isinstance(ui, dict) and bool(ui.get("resourceUri"))
+
+
+class _RefuseRaisedErrors(Middleware):
+    """Answers a tool call that raised with a refusal in the envelope a model reads.
+
+    fastmcp reports a raised call to the client as bare text with no code or
+    retry mode. This middleware sits inside every other but `_PublicArguments`,
+    so it sees what the call raised and what `_PublicArguments` raised for it:
+
+    - `NotFoundError`, a name no tool carries: `tool_not_found`, naming the
+      tools `server` serves. The parent resolves the name before any child
+      sees the call. A name in `merged_names` is answered with the listed
+      call that does its work instead.
+    - `ValidationError`, arguments that fail the tool's input schema:
+      `request_invalid`, whose `fix` holds `problems`, one `field: problem`
+      line per error pydantic found, and `accepted`, the arguments the tool's
+      listing (`public_tool`) declares.
+    - Any other exception, which fastmcp has already wrapped in a `ToolError`
+      for an exception the tool raised: `internal_error`, which repeating the
+      call will not clear. Its text can hold a bucket path or a service
+      account, so the exception is logged under a trace id and the refusal
+      carries fixed text.
+
+    A resource read that raised gets the same split. fastmcp raises an error
+    written for the caller (an unknown URI, and every failure of data-mcp's
+    artifact resource, which logs its own) as is, and wraps any other
+    exception in a `ResourceError` raised from it. An error with a `__cause__`
+    is therefore one fastmcp wrapped, and fails with fixed `internal_error`
+    text.
+    Log lines leave out the URI, since a `dfo://artifact` URI is a bearer
+    credential.
+
+    A call made on a child server directly, as Studio's in-process calls are,
+    never passes through here and keeps fastmcp's own reporting.
+    """
+
+    def __init__(
+        self,
+        *,
+        server: FastMCP,
+        merged_names: Mapping[str, MergedName],
+    ) -> None:
+        self._server = server
+        self._merged_names = merged_names
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        name = context.message.name
+        try:
+            return await call_next(context)
+        except NotFoundError:
+            if name in self._merged_names:
+                return _merged_name_refusal(name, self._merged_names[name])
+            tools = sorted(
+                tool.name for tool in await self._server.list_tools(run_middleware=False)
+            )
+            return _refusal(
+                code="tool_not_found",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=(
+                    f"No tool is named {truncate_value(name)!r}. Call one of: {', '.join(tools)}."
+                ),
+                fix={"tools": tools},
+            )
+        except ValidationError as exc:
+            tool = await self._server.get_tool(name)
+            parameters = public_tool(tool).parameters if tool is not None else {}
+            problems = _problems(exc, parameters)
+            return _refusal(
+                code="request_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=(
+                    f"The arguments to {name} do not match its input schema: "
+                    f"{'; '.join(problems)}. Correct them and call again."
+                ),
+                fix={
+                    "tool": name,
+                    "problems": problems,
+                    "accepted": list(parameters.get("properties", {})),
+                },
+            )
+        except Exception:
+            log_unexpected_error(logger, f"combined mcp: tool {name}")
+            return _refusal(
+                code="internal_error",
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                message=internal_error_message(subject=name),
+                fix={"tool": name},
+            )
+
+    @override
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        try:
+            return await call_next(context)
+        except Exception as exc:
+            if isinstance(exc, FastMCPError) and exc.__cause__ is None:
+                raise
+            log_unexpected_error(logger, "combined mcp: resource read")
+            raise ResourceError(
+                "internal_error: " + internal_error_message(subject="Reading this resource")
+            ) from None
+
+
+@dataclass(frozen=True)
+class MergedName:
+    """The listed call that does the work of a name no tool carries.
+
+    Attributes:
+        call: The sentence naming that call, opening with "Call <tool> ".
+        fix: The refusal's `fix`: `tool`, the listed tool, and `op` or `argument`, the
+            `run_steps` op or the argument that selects the work.
+    """
+
+    call: str
+    fix: Mapping[str, str]
+
+
+def _merged_name_refusal(name: str, merged: MergedName) -> ToolResult:
+    """`tool_not_found` for `name`, naming `merged`, the listed call that does its
+    work."""
+    return _refusal(
+        code="tool_not_found",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"No tool is named {name!r}. {merged.call}",
+        fix=dict(merged.fix),
+    )
+
+
+def _problems(exc: ValidationError, parameters: dict[str, Any]) -> list[str]:
+    """One `field: problem` line per error in the pydantic `ValidationError` fastmcp
+    raised `exc` from. A value outside a top-level enum in `parameters` names the
+    values the enum allows. What the caller sent, an argument's name included, and
+    pydantic's message, which can quote it, are echoed capped
+    (`echoed_text.truncate_value`)."""
+    cause = exc.__cause__
+    if not isinstance(cause, PydanticValidationError):
+        return [str(exc)]
+    properties = parameters.get("properties", {})
+    problems = []
+    for error in cause.errors(include_url=False):
+        field = truncate_value(".".join(str(part) for part in error["loc"]))
+        allowed = properties.get(field, {}).get("enum")
+        if error["type"] == "literal_error" and allowed:
+            values = ", ".join(str(value) for value in allowed)
+            sent = truncate_value(repr(error["input"]))
+            problems.append(f"{field}: must be one of {values}, not {sent}")
+        else:
+            problems.append(f"{field}: {truncate_value(error['msg'])}")
+    return problems

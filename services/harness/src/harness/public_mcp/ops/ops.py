@@ -71,7 +71,7 @@ from harness.public_mcp.ops.refusals import (
     public_envelope,
     stamped,
 )
-from harness.public_mcp.server.parent import public_arguments, register_bare_specs
+from harness.public_mcp.server.middleware import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
 

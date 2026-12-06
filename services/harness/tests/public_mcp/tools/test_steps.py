@@ -30,8 +30,9 @@ from harness.public_mcp.ops.ops import (
     op_result,
     refused_op,
 )
+from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
-from harness.public_mcp.server.parent import AdmissionCost, PublicLimits, public_tool
+from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.steps.run import (
     STEPS_META_KEY,
     StepResult,

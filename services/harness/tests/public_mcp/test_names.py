@@ -61,7 +61,7 @@ from harness.public_mcp.catalogue import (
 )
 from harness.public_mcp.ops.ops import OpResult, as_tool_result, op_result
 from harness.public_mcp.server.combined import CHILDREN
-from harness.public_mcp.server.parent import PUBLIC_SOURCES_POINTER, shape_result
+from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from harness.public_mcp.tools.chart.run import in_public_words
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
