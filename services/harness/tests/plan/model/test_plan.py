@@ -1393,14 +1393,16 @@ def test_a_whole_side_over_a_party_nobody_named_is_rejected(
     assert pooling_remedy(one_figure=True, each_side=True) in message
 
 
-def test_a_comparison_reading_a_join_is_rejected(
+@pytest.mark.parametrize("reader", ["comparison", "growth", "rank"])
+def test_a_requirement_reading_a_join_is_rejected(
     decision: DecisionFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
+    reader: str,
 ) -> None:
     # `join` is terminal by contract: nothing reads one, including as one
     # side of a comparison. The read itself is rejected first, before any
-    # entity check runs.
+    # entity, window or shape check runs.
     dataset_a = requirement()
     dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
     agg_a = derived_requirement()  # reads dataset_a, id "annual_totals"
@@ -1408,14 +1410,18 @@ def test_a_comparison_reading_a_join_is_rejected(
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
     )
-    comparison = comparison_of(
-        "excess", agg_a.id, RequirementSide(input_id=joined.id, entity="Not a real entity")
-    )
+    reads_join = {
+        "comparison": lambda: comparison_of(
+            "excess", agg_a.id, RequirementSide(input_id=joined.id, entity="Not a real entity")
+        ),
+        "growth": lambda: growth_of("growth", joined.id, 1900, 2100),
+        "rank": lambda: _rank(joined.id),
+    }[reader]()
 
     with pytest.raises(ValidationError) as refused:
         _plan(
             decision(),
-            evidence_requirements=[dataset_a, dataset_b, agg_a, agg_b, joined, comparison],
+            evidence_requirements=[dataset_a, dataset_b, agg_a, agg_b, joined, reads_join],
         )
     assert _unsupported_operation(refused.value) is UnsupportedOperation.CALCULATION_OVER_COMBINED
 
@@ -1501,29 +1507,6 @@ def test_growth_window_must_fit_the_upstream_dataset_period(
 
     with pytest.raises(ValidationError, match="falls outside"):
         _plan(decision(), evidence_requirements=[dataset, agg, growth])
-
-
-def test_a_growth_reading_a_join_is_rejected(
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-) -> None:
-    # `join` is terminal by contract: nothing reads one. The read itself is
-    # rejected first, before the window is even checked.
-    dataset_a = requirement()
-    dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
-    agg_a = derived_requirement()
-    agg_b = aggregate_of("other_totals", dataset_b.id, GroupBy.PERIOD)
-    joined = JoinRequirement(
-        id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
-    )
-    growth = growth_of("growth", joined.id, 1900, 2100)
-
-    with pytest.raises(ValidationError) as refused:
-        _plan(
-            decision(), evidence_requirements=[dataset_a, dataset_b, agg_a, agg_b, joined, growth]
-        )
-    assert _unsupported_operation(refused.value) is UnsupportedOperation.CALCULATION_OVER_COMBINED
 
 
 def test_a_growth_window_is_checked_through_a_share_of(
@@ -1961,6 +1944,13 @@ def test_a_rank_window_cutting_a_growths_span_is_refused(
     ("predicates", "window"),
     [
         pytest.param((PeriodThreshold(op="eq", year=2020),), {}, id="an-eq"),
+        # `gte 2020` with `lte 2020` admits 2020 and nothing else, so the span
+        # is as collapsed as an `eq` would leave it.
+        pytest.param(
+            (PeriodThreshold(op="gte", year=2020), PeriodThreshold(op="lte", year=2020)),
+            {},
+            id="a-gte-and-lte-on-one-year",
+        ),
         # The window's first year is one the filter removed, so it ranks 2023.
         pytest.param(
             (PeriodThreshold(op="ne", year=2022),),
@@ -1986,27 +1976,6 @@ def test_a_rank_over_a_filter_pinning_one_year_needs_no_reduction(
     plan = _plan(
         _population_decision(decision),
         evidence_requirements=[dataset, one_year, _rank(one_year.id, **window)],
-    )
-
-    assert plan.requirement("ranked").input_id == one_year.id
-
-
-def test_a_rank_over_a_filter_closing_on_one_year_needs_no_reduction(
-    decision: DecisionFactory, requirement: RequirementFactory
-) -> None:
-    # `gte 2020` with `lte 2020` admits 2020 and nothing else, so the span is
-    # as collapsed as an `eq` would leave it.
-    dataset = requirement()
-    one_year = filter_of(
-        "in_2020",
-        dataset.id,
-        PeriodThreshold(op="gte", year=2020),
-        PeriodThreshold(op="lte", year=2020),
-    )
-
-    plan = _plan(
-        _population_decision(decision),
-        evidence_requirements=[dataset, one_year, _rank(one_year.id)],
     )
 
     assert plan.requirement("ranked").input_id == one_year.id
@@ -2344,29 +2313,6 @@ def test_a_rank_over_two_roles_names_its_axis_and_may_state_a_reduction(
     )
 
     assert plan.requirement("ranked").reduction == Reduction.SUM
-
-
-def test_a_requirement_reading_a_join_is_rejected(
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-) -> None:
-    # `join` is terminal by contract: nothing reads one. The read is
-    # rejected before any shape is even built.
-    dataset_a = requirement()
-    dataset_b = requirement(id="other_dataset", entities=[Entity(name="Nigeria", role="creditor")])
-    agg_a = derived_requirement()
-    agg_b = aggregate_of("other_totals", dataset_b.id, GroupBy.PERIOD)
-    joined = JoinRequirement(
-        id="joined", decision_ids=["measure"], left_id=agg_a.id, right_id=agg_b.id
-    )
-
-    with pytest.raises(ValidationError) as refused:
-        _plan(
-            decision(),
-            evidence_requirements=[dataset_a, dataset_b, agg_a, agg_b, joined, _rank(joined.id)],
-        )
-    assert _unsupported_operation(refused.value) is UnsupportedOperation.CALCULATION_OVER_COMBINED
 
 
 # --- The frame-shape walk (harness.plan.shapes.roles, driven from requirements) -----------
@@ -2760,12 +2706,14 @@ def test_a_place_word_keys_a_side_whose_places_state_no_role(
     assert plan.requirement("divided") == requirements[-1]
 
 
-def _patch_of(requirements: list[EvidenceRequirement]) -> None:
-    """Validate `requirements` as the lists one `propose_plan` call states."""
+def _patch_of(requirements: list[EvidenceRequirement] | list[dict[str, Any]]) -> None:
+    """Validate `requirements`, as models or as JSON, as the lists one `propose_plan` call states."""
     _Patch.model_validate(
         {
             "decisions": [],
-            "evidence_requirements": [r.model_dump(mode="json") for r in requirements],
+            "evidence_requirements": [
+                r if isinstance(r, dict) else r.model_dump(mode="json") for r in requirements
+            ],
             "removed_decisions": [],
             "removed_evidence_requirements": [],
             "declined": [],
@@ -3091,14 +3039,7 @@ def test_a_growth_over_a_per_period_rank_needs_a_narrowing_filter_first(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()
-    rank = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        per_period=True,
-    )
+    rank = _rank(dataset.id, per_period=True)
     growth = growth_of("growth", "ranked", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
     # The rank series carries the whole population; a growth reads it as one
@@ -3111,14 +3052,7 @@ def test_a_growth_over_a_rank_needs_per_period_a_filter_and_absolute(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()  # Kenya, role="debtor"
-    rank = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        per_period=True,
-    )
+    rank = _rank(dataset.id, per_period=True)
     narrowed = filter_of("named_entities", "ranked", EntityIn(names=["Kenya"], role="debtor"))
     growth = growth_of("growth", "named_entities", 2016, 2020, change=GrowthChange.ABSOLUTE)
 
@@ -3133,14 +3067,7 @@ def test_a_relative_growth_over_a_rank_fails_even_when_narrowed(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     dataset = requirement()
-    rank = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        per_period=True,
-    )
+    rank = _rank(dataset.id, per_period=True)
     narrowed = filter_of("named_entities", "ranked", EntityIn(names=["Kenya"], role="debtor"))
     growth = growth_of("growth", "named_entities", 2016, 2020)
 
@@ -3370,28 +3297,6 @@ def test_no_rank_reads_a_limited_per_period_rank(
     for rank in (overall, top_three):
         with pytest.raises(ValidationError, match=_RANK_ONCE):
             _plan(_population_decision(decision), evidence_requirements=[dataset, each_year, rank])
-
-
-def test_the_bottom_three_of_each_years_top_ten_fails(
-    decision: DecisionFactory, requirement: RequirementFactory
-) -> None:
-    # "Among each year's top 10 debtors, which 3 paid least?" The second rank
-    # would hold the 8th to 10th largest, and its card would claim it ranked
-    # every entity the source holds.
-    dataset = requirement()
-    top_ten = _rank(dataset.id, id="top_ten", per_period=True, limit=10)
-    bottom_three = _rank(
-        top_ten.id,
-        id="bottom_three",
-        direction=RankDirection.LOWEST_FIRST,
-        per_period=True,
-        limit=3,
-    )
-
-    with pytest.raises(ValidationError, match=_RANK_ONCE):
-        _plan(
-            _population_decision(decision), evidence_requirements=[dataset, top_ten, bottom_three]
-        )
 
 
 def test_a_rank_over_a_limited_rank_of_one_year_fails(
@@ -3799,124 +3704,98 @@ def test_a_translation_and_its_workflow_arrive_together(
         _plan(decision(), evidence_requirements=list(requirements), translation=_translation())
 
 
-def test_a_workflow_compiles_only_the_translations_operations(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    with pytest.raises(ValidationError, match="operations the translation lacks: \\['ghost'\\]"):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=_translation(),
-            workflow=_workflow(step_id="ghost"),
-        )
+def _retrieve(
+    step_id: str = "debt", requirement_id: str = "annual_debt_service"
+) -> RetrieveOperation:
+    return RetrieveOperation(id=step_id, requirement_id=requirement_id, spec_id=SPEC)
 
 
-def test_evidence_is_bound_to_requirements_the_plan_makes(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    with pytest.raises(ValidationError, match="requirements the plan lacks: \\['population'\\]"):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=_translation(),
-            workflow=_workflow(requirement_id="population"),
-        )
-
-
-def test_an_operation_must_name_a_requirement_the_plan_states(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    bogus = Translation(
-        operations=[RetrieveOperation(id="debt", requirement_id="ghost", spec_id=SPEC)],
-        terminal=["debt"],
-    )
-
-    with pytest.raises(
-        ValidationError, match=r"operations name requirements this plan does not state: \['debt'\]"
-    ):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=bogus,
-            workflow=_workflow(),
-        )
-
-
-def test_every_requirement_must_be_carried_out_by_an_operation(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    only_retrieve = Translation(
-        operations=[
-            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC)
-        ],
-        terminal=["debt"],
-    )
-
-    with pytest.raises(
-        ValidationError, match=r"requirements no operation carries out: \['annual_totals'\]"
-    ):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=only_retrieve,
-            workflow=_workflow(),
-        )
-
-
-def test_a_requirement_carried_out_twice_is_rejected(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    twice = Translation(
-        operations=[
-            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC),
-            RetrieveOperation(id="debt_again", requirement_id="annual_debt_service", spec_id=SPEC),
-            AggregateOperation(
-                id="totals",
-                requirement_id="annual_totals",
-                input="debt",
-                reduction=Reduction.SUM,
-                group_by=(GroupBy.PERIOD,),
+@pytest.mark.parametrize(
+    ("translation", "workflow", "refusal"),
+    [
+        pytest.param(
+            _translation(),
+            _workflow(step_id="ghost"),
+            r"operations the translation lacks: \['ghost'\]",
+            id="a-step-for-no-operation",
+        ),
+        pytest.param(
+            _translation(),
+            _workflow(requirement_id="population"),
+            r"requirements the plan lacks: \['population'\]",
+            id="evidence-for-no-requirement",
+        ),
+        pytest.param(
+            Translation(operations=[_retrieve(requirement_id="ghost")], terminal=["debt"]),
+            _workflow(),
+            r"operations name requirements this plan does not state: \['debt'\]",
+            id="an-operation-for-no-requirement",
+        ),
+        pytest.param(
+            Translation(operations=[_retrieve()], terminal=["debt"]),
+            _workflow(),
+            r"requirements no operation carries out: \['annual_totals'\]",
+            id="a-requirement-no-operation-carries-out",
+        ),
+        pytest.param(
+            Translation(
+                operations=[_retrieve(), _retrieve("debt_again"), *_translation().operations[1:]],
+                terminal=["totals"],
             ),
-        ],
-        terminal=["totals"],
-    )
-
-    with pytest.raises(
-        ValidationError,
-        match=r"carried out by more than one operation: \['annual_debt_service'\]",
-    ):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=twice,
-            workflow=_workflow(),
-        )
-
-
-def test_an_operation_must_agree_with_the_requirement_it_carries_out(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    # `annual_totals` asks for `sum`; this operation proposes `mean`.
-    wrong_reduction = Translation(
-        operations=[
-            RetrieveOperation(id="debt", requirement_id="annual_debt_service", spec_id=SPEC),
-            AggregateOperation(
-                id="totals",
-                requirement_id="annual_totals",
-                input="debt",
-                reduction=Reduction.MEAN,
-                group_by=(GroupBy.PERIOD,),
+            _workflow(),
+            r"carried out by more than one operation: \['annual_debt_service'\]",
+            id="a-requirement-carried-out-twice",
+        ),
+        # `annual_totals` asks for `sum`; this operation proposes `mean`.
+        pytest.param(
+            Translation(
+                operations=[
+                    _retrieve(),
+                    AggregateOperation(
+                        id="totals",
+                        requirement_id="annual_totals",
+                        input="debt",
+                        reduction=Reduction.MEAN,
+                        group_by=(GroupBy.PERIOD,),
+                    ),
+                ],
+                terminal=["totals"],
             ),
-        ],
-        terminal=["totals"],
-    )
-
-    with pytest.raises(ValidationError, match="operations disagree with what they carry out"):
+            _workflow(),
+            "operations disagree with what they carry out",
+            id="an-operation-disagreeing-with-its-requirement",
+        ),
+        pytest.param(
+            _translation(),
+            _workflow().model_copy(
+                update={
+                    "evidence_bindings": (
+                        EvidenceBinding(
+                            requirement_id="annual_debt_service",
+                            step_id="debt",
+                            spec_id="spec_" + "c" * 32,
+                        ),
+                    )
+                }
+            ),
+            r"a spec_id the workflow never selected: \['debt'\]",
+            id="evidence-on-a-spec-the-workflow-never-selected",
+        ),
+    ],
+)
+def test_a_translation_and_workflow_must_carry_out_the_plan_as_stated(
+    decision: DecisionFactory,
+    requirements: tuple[EvidenceRequirement, ...],
+    translation: Translation,
+    workflow: Workflow,
+    refusal: str,
+) -> None:
+    with pytest.raises(ValidationError, match=refusal):
         _plan(
             decision(),
             evidence_requirements=list(requirements),
-            translation=wrong_reduction,
-            workflow=_workflow(),
+            translation=translation,
+            workflow=workflow,
         )
 
 
@@ -3968,30 +3847,6 @@ def test_mismatches_reports_every_new_calculation_field_by_name() -> None:
         "axis",
         "denominator_scope",
     }
-
-
-def test_evidence_is_bound_to_a_spec_id_the_workflow_selected(
-    decision: DecisionFactory, requirements: tuple[EvidenceRequirement, ...]
-) -> None:
-    unpinned = _workflow().model_copy(
-        update={
-            "evidence_bindings": (
-                EvidenceBinding(
-                    requirement_id="annual_debt_service",
-                    step_id="debt",
-                    spec_id="spec_" + "c" * 32,
-                ),
-            )
-        }
-    )
-
-    with pytest.raises(ValidationError, match=r"a spec_id the workflow never selected: \['debt'\]"):
-        _plan(
-            decision(),
-            evidence_requirements=list(requirements),
-            translation=_translation(),
-            workflow=unpinned,
-        )
 
 
 def test_amend_clears_the_translation_and_the_workflow(
@@ -4638,13 +4493,6 @@ def test_one_more_than_a_limit_is_refused_naming_the_field(
         f"{[(error['loc'], error['type']) for error in refused.value.errors()]}"
     )
     assert f"at most {limit}" in str(refused.value)
-
-
-def test_a_hundred_kilobyte_measure_is_refused_at_the_schema(
-    requirement: RequirementFactory,
-) -> None:
-    with pytest.raises(ValidationError, match=r"measure\n\s+String should have at most 200"):
-        requirement(measure="m" * 100_000)
 
 
 def test_a_plan_at_the_size_limit_validates_and_one_character_over_is_refused() -> None:
@@ -6207,17 +6055,7 @@ def _creditor_plan(
         )
     ]
     if axis is not None:
-        requirements.append(
-            RankRequirement(
-                id="ranked",
-                decision_ids=["measure"],
-                input_id="debt_service",
-                direction=RankDirection.HIGHEST_FIRST,
-                among=RankAmong.POPULATION,
-                axis=axis,
-                reduction=Reduction.SUM,
-            )
-        )
+        requirements.append(_rank("debt_service", axis=axis, reduction=Reduction.SUM))
     if group_by is not None:
         requirements.append(aggregate_of("summed", "debt_service", group_by=group_by))
     return Plan(
@@ -6906,18 +6744,7 @@ def test_an_approved_plan_stored_with_a_whole_stating_coverage_runs_without_reap
     (shown_whole,) = (r for r in shown["evidence_requirements"] if r["id"] == _G7_WHOLE.id)
     assert not shown_whole.get("entities")
     assert not shown_whole.get("across")
-    _Patch.model_validate(
-        {
-            "decisions": [],
-            "evidence_requirements": shown["evidence_requirements"],
-            "removed_decisions": [],
-            "removed_evidence_requirements": [],
-            "declined": [],
-            "answered": [],
-            "removed_asks": [],
-            "across_years": [],
-        }
-    )
+    _patch_of(shown["evidence_requirements"])
 
 
 def test_a_summed_whole_reads_its_side_open_and_its_sum_closes_it(
@@ -7102,18 +6929,7 @@ def test_a_proposal_stating_coverage_on_a_whole_is_refused(stated: dict[str, Any
     part = _g7_africa_share(whole=_G7_WHOLE)[0].model_dump(mode="json")
 
     with pytest.raises(ValidationError) as raised:
-        _Patch.model_validate(
-            {
-                "decisions": [],
-                "evidence_requirements": [part, whole],
-                "removed_decisions": [],
-                "removed_evidence_requirements": [],
-                "declined": [],
-                "answered": [],
-                "removed_asks": [],
-                "across_years": [],
-            }
-        )
+        _patch_of([part, whole])
     assert [(error["type"], error["loc"]) for error in raised.value.errors()] == [
         ("value_error", ())
     ]
