@@ -1235,11 +1235,11 @@ class _NoisySurface(ScriptedSurface):
         text = "\n\n".join(
             [
                 "Retrieved life expectancy for Kenya.",
-                get_data_digest._frame_reference_line(
+                get_data_digest.frame_reference_line(
                     FrameRef(spec_id="spec_" + "1" * 32, content_version="cv_" + "1" * 32)
                 ),
                 "Source: World Bank.",
-                get_data_digest._operation_poll_line(
+                get_data_digest.operation_poll_line(
                     get_data_digest.OperationPollNote(
                         operation_id="op_123", poll_attempts=2, elapsed_s=31.0
                     )

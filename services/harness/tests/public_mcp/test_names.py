@@ -324,7 +324,7 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
     doc = sources_named._Documentation.model_validate(
         {"details": {"name_of_source": "Kenya Census"}, "license": {"type": "CC BY 4.0"}}
     )
-    entry = sources_named._CatalogueEntry.model_validate(
+    entry = sources_named.CatalogueEntry.model_validate(
         {
             "source": {"ref": knbs["ref"], "label": "KNBS"},
             "data_commons": {"id": "base", "label": "Base"},
@@ -335,7 +335,7 @@ async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None
         census["ref"]: sources_named._documentation_summary(
             census["ref"], doc, today=date(2026, 12, 2)
         ),
-        knbs["ref"]: sources_named._publisher_summary(knbs["ref"], "KNBS", [entry]),
+        knbs["ref"]: sources_named.publisher_summary(knbs["ref"], "KNBS", [entry]),
     }
     child = ToolResult(
         content="unused",

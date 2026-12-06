@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from data_mcp.search.answer import _scope_place, scope_sources
+from data_mcp.search.answer import scope_place, scope_sources
 
 # The `kind`s of a scope source whose documentation the `sources` tool reads, and
 # the `kind` of a publisher, whose datasets the catalogue lists.
@@ -170,7 +170,7 @@ def _named_sentence(envelope: Mapping[str, Any], *, with_sources: bool) -> str:
     """` It named ...`, the confirmed country and, `with_sources`, the labels of the
     sources the scope names; `""` when it names none."""
     names = []
-    if (place := _scope_place(envelope)) is not None:
+    if (place := scope_place(envelope)) is not None:
         names.append(place["label"])
     if with_sources:
         sources = scope_sources(envelope)
@@ -180,7 +180,7 @@ def _named_sentence(envelope: Mapping[str, Any], *, with_sources: bool) -> str:
     return f" It named {', '.join(names)}." if names else ""
 
 
-def _render_answer_kind(
+def render_answer_kind(
     envelope: Mapping[str, Any],
     kind: str,
     *,

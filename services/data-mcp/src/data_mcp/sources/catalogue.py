@@ -6,16 +6,16 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from data_mcp.sources.named import (
-    _CATALOGUE_DESCRIPTION_CAP,
-    _dataset_line,
-    _facts,
-    _first_sentence,
-    _release_dates,
-    _superseded_line,
+    CATALOGUE_DESCRIPTION_CAP,
+    dataset_line,
+    facts,
+    first_sentence,
+    release_dates,
+    superseded_line,
 )
 
 if TYPE_CHECKING:
-    from data_mcp.sources.named import _CatalogueEntry, _Documentation
+    from data_mcp.sources.named import CatalogueEntry, _Documentation
 # The documentation digest's own caps: a methodology past this is cut with a
 # line saying so; data notes, transformation steps and releases past these
 # counts collapse to a count.
@@ -31,13 +31,13 @@ CUT_CATALOGUE_NOTE = (
 )
 
 
-def _entry_lines(entry: _CatalogueEntry, *, with_descriptions: bool) -> list[str]:
+def entry_lines(entry: CatalogueEntry, *, with_descriptions: bool) -> list[str]:
     """One catalogue entry's datasets, a line each, and a line counting those
     served through DFO's own version."""
     lines = [
-        _dataset_line(dataset, with_description=with_descriptions) for dataset in entry.datasets
+        dataset_line(dataset, with_description=with_descriptions) for dataset in entry.datasets
     ]
-    if superseded := _superseded_line(entry):
+    if superseded := superseded_line(entry):
         lines.append(superseded)
     return lines
 
@@ -63,7 +63,7 @@ def _plain_gap(path: str) -> str:
     return named.get(path, path.rsplit(".", 1)[-1].replace("_", " "))
 
 
-def _render_documentation(
+def render_documentation(
     ref: str, doc: _Documentation, *, today: date
 ) -> tuple[str, dict[str, Any]]:
     """One dataset's documentation as a digest, and its small answer; `today`
@@ -71,7 +71,7 @@ def _render_documentation(
     details, licence, scope = doc.details, doc.license, doc.scope_and_units
     title = details.name_of_source or ref
     lines = [f"# {title} [{ref}]"]
-    who = _facts(
+    who = facts(
         f"Publisher: {details.publisher}" if details.publisher else None,
         f"part of {details.data_commons.label}" if details.data_commons else None,
     )
@@ -79,7 +79,7 @@ def _render_documentation(
         lines.append(who + ".")
     if details.description:
         lines.append(details.description.strip())
-    licence_facts = _facts(
+    licence_facts = facts(
         licence.type,
         f"updated {licence.update_cadence.lower()}" if licence.update_cadence else None,
     )
@@ -88,12 +88,12 @@ def _render_documentation(
         if licence.url:
             line += f" Terms: {licence.url}"
         lines.append(line)
-    release_dates = _release_dates(licence, today=today)
-    if release_dates:
-        lines.append(f"{release_dates}.")
-    coverage = _facts(scope.years_covered, scope.granularity, scope.currency)
+    dates = release_dates(licence, today=today)
+    if dates:
+        lines.append(f"{dates}.")
+    coverage = facts(scope.years_covered, scope.granularity, scope.currency)
     if scope.countries:
-        coverage = _facts(coverage, f"{len(scope.countries)} countries")
+        coverage = facts(coverage, f"{len(scope.countries)} countries")
     if coverage:
         lines.append(f"Coverage: {coverage}.")
     if details.citation:
@@ -115,7 +115,7 @@ def _render_documentation(
     if doc.transformation_log:
         shown_steps = doc.transformation_log[:_TRANSFORMATION_CAP]
         steps = "\n".join(
-            f"- {step.transformation}: {_first_sentence(step.description, _CATALOGUE_DESCRIPTION_CAP)}"
+            f"- {step.transformation}: {first_sentence(step.description, CATALOGUE_DESCRIPTION_CAP)}"
             for step in shown_steps
         )
         remaining = len(doc.transformation_log) - len(shown_steps)
@@ -128,7 +128,7 @@ def _render_documentation(
             for release in shown_releases
         )
         lines.append(f"Releases, newest first:\n{releases}")
-    links = _facts(
+    links = facts(
         f"Source page: {details.source_url}" if details.source_url else None,
         f"Data download: {details.source_data_url}" if details.source_data_url else None,
     )

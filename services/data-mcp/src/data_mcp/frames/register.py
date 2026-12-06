@@ -61,10 +61,10 @@ from fastmcp.exceptions import ResourceError
 from pydantic import ValidationError
 
 from data_mcp.frames.fetch import (
-    _fetch_artifact_bytes,
-    _FetchProgress,
-    _kind_columns_refusal,
-    _parquet_footer,
+    FetchProgress,
+    fetch_artifact_bytes,
+    kind_columns_refusal,
+    parquet_footer,
 )
 from data_mcp.frames.parse import frame_from_parquet_bytes, holds_family_ref, observed_shape
 from data_mcp.get_data.manifest import ArtifactEntry, Manifest
@@ -410,8 +410,8 @@ async def _register(
     else:
         assert requested is not None  # refused above
         artifact_digest, link = requested.artifact_digest, None
-    progress = _FetchProgress()
-    fetched = await _fetch_artifact_bytes(
+    progress = FetchProgress()
+    fetched = await fetch_artifact_bytes(
         subject_id=ref.spec_id,
         # The artifact sits under apis' own pair, whatever the rendering.
         content_version=manifest.content_version,
@@ -454,7 +454,7 @@ def _held_kinds_checked(
     (`_kind_columns_refusal`), read off the columns the frame was read back with."""
     if not kinds_asked or checked.role_keys is None:
         return checked
-    refusal = _kind_columns_refusal(
+    refusal = kind_columns_refusal(
         checked.role_keys, frame=f"the frame this service holds for {spec_id}"
     )
     if refusal is None:
@@ -663,7 +663,7 @@ async def _verify_parse_and_register(
         )
 
     try:
-        row_count, columns = _parquet_footer(fetched)
+        row_count, columns = parquet_footer(fetched)
     except pa.ArrowException as exc:
         return _unparseable(exc)
     if row_count > settings.max_frame_rows:
@@ -676,7 +676,7 @@ async def _verify_parse_and_register(
             ),
         )
     if kinds_asked and (
-        refusal := _kind_columns_refusal(columns, frame=f"the frame apis served for {ref.spec_id}")
+        refusal := kind_columns_refusal(columns, frame=f"the frame apis served for {ref.spec_id}")
     ):
         return MaterialisationOutcome(status="refused", attempts=1, refusal=refusal)
     try:

@@ -28,7 +28,7 @@ from ..support.upstream_client import SyncHandler, _client, _problem_body, text_
 @pytest.fixture(autouse=True)
 def _fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
     """A clock before the fixture's next release, so no result depends on the run date."""
-    monkeypatch.setattr(sources_tool, "_today", lambda: date(2026, 10, 11))
+    monkeypatch.setattr(sources_tool, "today", lambda: date(2026, 10, 11))
 
 
 def _search_catalogue() -> dict[str, Any]:
@@ -260,7 +260,7 @@ async def test_licence_dates_are_labelled_for_what_they_hold(
     """`last_update` is DFO's download; the next release is overdue once it is
     before today on the tool's clock, by day for a full date and by month for
     a `YYYY-MM` value."""
-    monkeypatch.setattr(sources_tool, "_today", lambda: today)
+    monkeypatch.setattr(sources_tool, "today", lambda: today)
     licence = {
         **_documentation()["license"],
         "last_update": last_update,
@@ -727,7 +727,7 @@ async def test_a_publisher_with_only_superseded_entries_says_dfo_serves_it_throu
 def test_a_result_with_no_line_break_under_the_cap_is_cut_at_the_cap() -> None:
     content = "x" * 5_000
 
-    bounded = named._bounded(content, what="datasets", cap=1_000)
+    bounded = named.bounded(content, what="datasets", cap=1_000)
 
     assert bounded.startswith("x" * 800 + "\n[Cut to fit one result: 1 more lines of datasets")
 

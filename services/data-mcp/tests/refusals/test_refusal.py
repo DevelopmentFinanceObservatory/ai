@@ -13,16 +13,16 @@ import pytest
 from common.mcp.refusal import REFUSAL_META_KEY, SERVICE_FAILURE, RetryMode
 from data_mcp import server
 from data_mcp.refusals.codes import (
-    _RETRY_MODE_BY_CODE,
     ENTITY_CANDIDATE_CAP,
+    RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
     ToolErrorCode,
 )
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import (
-    _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
     _UPSTREAM_CEILING_KINDS,
-    _UPSTREAM_CODE_MAP,
+    FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
+    UPSTREAM_CODE_MAP,
     EntityCandidate,
     FacetAlternative,
     FacetIssue,
@@ -42,7 +42,7 @@ from ..support.upstream_client import _client, _counting_handler, _problem_body
 # 1. Table completeness.
 def test_retry_mode_table_is_complete() -> None:
     """Every `ToolErrorCode` has exactly one `_RETRY_MODE_BY_CODE` entry, no stray keys."""
-    assert set(_RETRY_MODE_BY_CODE) == set(ToolErrorCode)
+    assert set(RETRY_MODE_BY_CODE) == set(ToolErrorCode)
 
 
 # 2. The two same-`retryable`-different-mode pairs, proven end to end through
@@ -666,7 +666,7 @@ async def test_an_issues_member_that_holds_no_object_still_reaches_its_refusal(
     shape still refuses with its own code, with the fields an issue would have
     set left empty."""
     refusal = await _refusal_from(422, code=code, retryable=False, issues=issues)
-    assert refusal.code == _UPSTREAM_CODE_MAP[code]
+    assert refusal.code == UPSTREAM_CODE_MAP[code]
     assert refusal.fix.get("axes", []) == []
     assert refusal.fix.get("issues", []) == []
     assert "role" not in refusal.fix
@@ -679,7 +679,7 @@ async def test_an_issues_member_that_holds_no_object_still_reaches_its_refusal(
 @pytest.mark.parametrize("axis", [3, ["stat_var"], {"name": "stat_var"}])
 async def test_an_issue_whose_axis_is_no_string_names_no_axis(code: str, axis: object) -> None:
     refusal = await _refusal_from(422, code=code, retryable=False, issues=[{"axis": axis}])
-    assert refusal.code == _UPSTREAM_CODE_MAP[code]
+    assert refusal.code == UPSTREAM_CODE_MAP[code]
     assert refusal.fix.get("axes", []) == []
     assert all(issue["axis"] is None for issue in refusal.fix.get("issues", []))
     assert str(axis) not in refusal.message
@@ -1056,7 +1056,7 @@ async def test_unmapped_non_retryable_code_does_not_claim_a_numeric_wait() -> No
     assert refusal.retry_after_s is None
     assert "Retry after" not in refusal.message
     assert "non-retryable" in refusal.message
-    # `_RETRY_MODE_BY_CODE` alone would say `retry_after_delay` here, which
+    # `RETRY_MODE_BY_CODE` alone would say `retry_after_delay` here, which
     # contradicts the message above -- no wait exists to claim.
     assert refusal.retry_mode == RetryMode.DO_NOT_RETRY
 
@@ -1133,8 +1133,8 @@ async def test_failed_operation_without_a_cause_keeps_its_own_code() -> None:
     "cause_code",
     sorted(
         code
-        for code in _UPSTREAM_CODE_MAP
-        if code != "upstream_error" and code not in _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE
+        for code in UPSTREAM_CODE_MAP
+        if code != "upstream_error" and code not in FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE
     ),
 )
 async def test_failed_operation_reaches_its_causes_typed_factory(cause_code: str) -> None:
@@ -1145,14 +1145,14 @@ async def test_failed_operation_reaches_its_causes_typed_factory(cause_code: str
         500, code="operation_failed", retryable=False, cause={"code": cause_code}
     )
     synchronous = await _refusal_from(422, code=cause_code, retryable=False)
-    assert failed.code == _UPSTREAM_CODE_MAP[cause_code]
+    assert failed.code == UPSTREAM_CODE_MAP[cause_code]
     assert failed.code != ToolErrorCode.UPSTREAM_ERROR
     assert failed.upstream_code is None
     assert (failed.code, failed.retry_mode) == (synchronous.code, synchronous.retry_mode)
 
 
 def test_upstream_version_changed_is_the_one_failed_operation_cause_retried_in_place() -> None:
-    assert sorted(_FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE) == ["upstream_version_changed"]
+    assert sorted(FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE) == ["upstream_version_changed"]
 
 
 @pytest.mark.parametrize("retryable", [True, False])

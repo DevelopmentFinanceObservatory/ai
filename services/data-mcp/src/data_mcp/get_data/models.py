@@ -102,14 +102,14 @@ class GetDataScope(BaseModel):
                         f"entity name length must be 1..{_MAX_ENTITY_NAME_CHARS} characters, "
                         f"got {len(name)} for {name!r}"
                     )
-                if _entity_dcid(name) == "":
+                if entity_dcid(name) == "":
                     raise ValueError(
                         f"{name!r} carries the {ENTITY_DCID_MARKER} marker but no dcid"
                     )
         return self
 
 
-def _entity_dcid(value: str) -> str | None:
+def entity_dcid(value: str) -> str | None:
     """The dcid a `scope.entities` value names, or `None` for a name to resolve.
 
     A value behind the `dcid:` marker is the dcid after it: the marker is how an

@@ -28,15 +28,15 @@ def _utc_today() -> date:
 
 
 # The clock that decides whether a next release is overdue. Tests replace it.
-_today: Callable[[], date] = _utc_today
+today: Callable[[], date] = _utc_today
 _LEADING_DATE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})(?:-(?P<day>\d{2}))?")
 
-_CATALOGUE_ROUTE = "/api/graph/sources"
+CATALOGUE_ROUTE = "/api/graph/sources"
 _DOCUMENTATION_ROUTE = "/api/graph/documentation/{dcid}"
 
 # A dataset's description is cut to its first sentence in the catalogue, and
 # that sentence to this many characters, so the whole catalogue stays one tool result.
-_CATALOGUE_DESCRIPTION_CAP = 240
+CATALOGUE_DESCRIPTION_CAP = 240
 # One result, catalogue or documentation, stays under this many characters,
 # the same bound `get_skill` puts on a skill body. A catalogue over it drops
 # its description sentences first; anything still over is cut at a line break.
@@ -78,7 +78,7 @@ class _Exclusion(BaseModel):
     reason: str
 
 
-class _CatalogueEntry(BaseModel):
+class CatalogueEntry(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     source: _Ref
@@ -174,7 +174,7 @@ class _Documentation(BaseModel):
     document_errors: list[_DocumentError] = []
 
 
-def _ref_refusal(ref: str) -> ToolResult | None:
+def ref_refusal(ref: str) -> ToolResult | None:
     """A refusal for a ref the documentation door could never serve, or `None`."""
     if not is_dcid(ref) or has_dot_segment(ref):
         return to_tool_result(
@@ -191,7 +191,7 @@ def _ref_refusal(ref: str) -> ToolResult | None:
     return None
 
 
-def _refusal_from_upstream(exc: UpstreamError, ref: str | None) -> ToolResult:
+def refusal_from_upstream(exc: UpstreamError, ref: str | None) -> ToolResult:
     """Map a failed Graph source door read onto the refusal grammar.
 
     `node_not_held` is the door's answer for a dataset this deployment does
@@ -222,7 +222,7 @@ def _refusal_from_upstream(exc: UpstreamError, ref: str | None) -> ToolResult:
     return to_tool_result(refusal)
 
 
-def _first_sentence(text: str, cap: int) -> str:
+def first_sentence(text: str, cap: int) -> str:
     """`text` up to its first sentence end, then cut to `cap` characters."""
     flat = " ".join(text.split())
     ends = [at for at in (flat.find(end) for end in (". ", "! ", "? ")) if at != -1]
@@ -233,13 +233,13 @@ def _first_sentence(text: str, cap: int) -> str:
     return flat[: cap - 1].rstrip() + "…"
 
 
-def _facts(*values: str | None) -> str:
+def facts(*values: str | None) -> str:
     """The stated facts of `values`, joined; `""` when none is stated."""
     stated = [value for value in values if value]
     return "; ".join(stated)
 
 
-def _bounded(content: str, *, what: str, cap: int = RESULT_CAP_CHARS) -> str:
+def bounded(content: str, *, what: str, cap: int = RESULT_CAP_CHARS) -> str:
     """`content` cut at its last line break under `cap`, with a closing line
     counting the lines left out; `content` itself when it fits."""
     if len(content) <= cap:
@@ -253,19 +253,19 @@ def _bounded(content: str, *, what: str, cap: int = RESULT_CAP_CHARS) -> str:
     return f"{kept}\n[Cut to fit one result: {left} more lines of {what} left out.]"
 
 
-def _dataset_line(dataset: _Dataset, *, with_description: bool) -> str:
+def dataset_line(dataset: _Dataset, *, with_description: bool) -> str:
     """`- label [ref] (years; cadence; licence)`, and `with_description` the
     first sentence of its description."""
-    facts = _facts(dataset.years_covered, dataset.update_cadence, dataset.license_type)
+    stated = facts(dataset.years_covered, dataset.update_cadence, dataset.license_type)
     line = f"- {dataset.label} [{dataset.ref}]"
-    if facts:
-        line += f" ({facts})"
+    if stated:
+        line += f" ({stated})"
     if with_description and dataset.description:
-        line += f" -- {_first_sentence(dataset.description, _CATALOGUE_DESCRIPTION_CAP)}"
+        line += f" -- {first_sentence(dataset.description, CATALOGUE_DESCRIPTION_CAP)}"
     return line
 
 
-def _superseded_line(entry: _CatalogueEntry) -> str | None:
+def superseded_line(entry: CatalogueEntry) -> str | None:
     """The line counting an entry's datasets served through DFO's own version, or `None`."""
     superseded = [x for x in entry.exclusions if x.reason == "superseded_by_dfo"]
     if not superseded:
@@ -276,7 +276,7 @@ def _superseded_line(entry: _CatalogueEntry) -> str | None:
     )
 
 
-def _release_dates(licence: _License, *, today: date) -> str:
+def release_dates(licence: _License, *, today: date) -> str:
     """The licence's dates, each labelled for what it is: the day DFO downloaded
     the data, and when the publisher's next release is expected. The expected
     date is marked overdue once it falls before `today`, by day for a
@@ -289,13 +289,13 @@ def _release_dates(licence: _License, *, today: date) -> str:
         parts = tuple(int(part) for part in due.groups() if part is not None)
         if parts < (today.year, today.month, today.day)[: len(parts)]:
             expected = f"{expected} (overdue)"
-    return _facts(
+    return facts(
         f"Downloaded by DFO {downloaded}" if downloaded else None,
         f"Next release expected {expected}" if expected else None,
     )
 
 
-async def _read_documentation(
+async def read_documentation(
     ref: str, *, deadline: CallDeadline | None
 ) -> _Documentation | ToolResult:
     """One dataset's documentation, or the refusal for a read that failed."""
@@ -307,7 +307,7 @@ async def _read_documentation(
             deadline=deadline,
         )
     except UpstreamError as exc:
-        return _refusal_from_upstream(exc, ref)
+        return refusal_from_upstream(exc, ref)
     try:
         return _Documentation.model_validate(response.json())
     except ValueError as exc:
@@ -336,7 +336,7 @@ NAMED_SOURCE_CAP = 3_000
 _NAMED_DATASET_LINES = 20
 
 
-def _named_scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
+def named_scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
     """The first `MAX_NAMED_SOURCES` sources a catalogue answer's scope names;
     empty for any other answer or a scope that cannot be read."""
     if envelope.get("kind") != "catalogue":
@@ -349,13 +349,13 @@ def _named_scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
         return []
 
 
-class _Read(NamedTuple):
+class Read(NamedTuple):
     documents: dict[str, str]
     # The refusal's code when a retry would not change it; `None` otherwise.
     code: str | None
 
 
-async def _guarded(what: str, read: Awaitable[dict[str, str] | ToolResult]) -> _Read:
+async def guarded(what: str, read: Awaitable[dict[str, str] | ToolResult]) -> Read:
     """`read`'s documents, or none with a WARNING when it refused or raised, and
     the refusal's code when its retry mode says a retry would not change it, so
     one failed read leaves the rest of a catalogue answer whole."""
@@ -363,7 +363,7 @@ async def _guarded(what: str, read: Awaitable[dict[str, str] | ToolResult]) -> _
         result = await read
     except Exception:
         logger.warning("named source read of %s raised", what, exc_info=True)
-        return _Read({}, None)
+        return Read({}, None)
     if isinstance(result, ToolResult):
         body = result.structured_content or {}
         logger.warning(
@@ -373,15 +373,15 @@ async def _guarded(what: str, read: Awaitable[dict[str, str] | ToolResult]) -> _
             body.get("message"),
         )
         final = body.get("retry_mode") not in _RETRYABLE_MODES
-        return _Read({}, str(body["code"]) if final and body.get("code") else None)
-    return _Read(result, None)
+        return Read({}, str(body["code"]) if final and body.get("code") else None)
+    return Read(result, None)
 
 
-async def _named_documentation(
+async def named_documentation(
     ref: str, *, today: date, deadline: CallDeadline | None
 ) -> dict[str, str] | ToolResult:
     """`{ref: summary}`, or the refusal for a read that failed."""
-    doc = await _read_documentation(ref, deadline=deadline)
+    doc = await read_documentation(ref, deadline=deadline)
     if isinstance(doc, ToolResult):
         return doc
     return {ref: _documentation_summary(ref, doc, today=today)}
@@ -398,20 +398,20 @@ def _documentation_summary(ref: str, doc: _Documentation, *, today: date) -> str
     if details.publisher:
         lines.append(f"Publisher: {details.publisher}.")
     if details.description:
-        lines.append(_first_sentence(details.description, _CATALOGUE_DESCRIPTION_CAP))
-    coverage = _facts(scope.years_covered, scope.granularity, scope.currency)
+        lines.append(first_sentence(details.description, CATALOGUE_DESCRIPTION_CAP))
+    coverage = facts(scope.years_covered, scope.granularity, scope.currency)
     if scope.countries:
-        coverage = _facts(coverage, f"{len(scope.countries)} countries")
+        coverage = facts(coverage, f"{len(scope.countries)} countries")
     if coverage:
         lines.append(f"Coverage: {coverage}.")
     if licence.type:
         lines.append(f"Licence: {licence.type}.")
-    if release_dates := _release_dates(licence, today=today):
-        lines.append(f"{release_dates}.")
-    return _bounded("\n".join(lines), what="documentation", cap=NAMED_SOURCE_CAP)
+    if dates := release_dates(licence, today=today):
+        lines.append(f"{dates}.")
+    return bounded("\n".join(lines), what="documentation", cap=NAMED_SOURCE_CAP)
 
 
-def _publisher_summary(ref: str, label: str, entries: Sequence[_CatalogueEntry]) -> str:
+def publisher_summary(ref: str, label: str, entries: Sequence[CatalogueEntry]) -> str:
     """A named publisher's summary, under `NAMED_SOURCE_CAP`: a heading with its
     label, then one sub-heading per catalogue entry, with the data commons it
     sits in, over that entry's dataset lines without descriptions. It lists at
@@ -426,24 +426,24 @@ def _publisher_summary(ref: str, label: str, entries: Sequence[_CatalogueEntry])
     listed = 0
     total = sum(len(entry.datasets) for entry in entries)
     if total == 0:
-        superseded_only = [line for entry in entries if (line := _superseded_line(entry))]
+        superseded_only = [line for entry in entries if (line := superseded_line(entry))]
         if not superseded_only:
             return ""
         return "\n".join([f"# {label} [{ref}]", *superseded_only])
     for entry in entries:
-        superseded = _superseded_line(entry)
+        superseded = superseded_line(entry)
         full = listed >= _NAMED_DATASET_LINES
         if superseded is None and (full or not entry.datasets):
             continue
         lines.append(f"## {entry.source.label} [{entry.data_commons.label}]")
         shown = entry.datasets[: _NAMED_DATASET_LINES - listed]
-        lines.extend(_dataset_line(dataset, with_description=False) for dataset in shown)
+        lines.extend(dataset_line(dataset, with_description=False) for dataset in shown)
         listed += len(shown)
         if superseded is not None:
             lines.append(superseded)
     if total > listed:
         lines.append(f"- and {total - listed} more.")
-    return _bounded(
+    return bounded(
         "\n".join(
             [
                 f"# Datasets DFO holds from {label} [{ref}]",

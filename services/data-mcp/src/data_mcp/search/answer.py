@@ -11,16 +11,16 @@ from data_mcp.search.scope import REASON_COPY
 
 # Up to two nearest-real suggestions are ever rendered on a no_data part,
 # matching the engine's own cap on how many it returns.
-_NEAREST_REAL_CAP = 2
+NEAREST_REAL_CAP = 2
 
 # Up to six candidates are ever rendered on a candidates part, matching the
 # door's own ceiling on how many it returns. The full list stays in the
 # result's `_meta` envelope; only the model-facing surface is bounded.
-_CANDIDATE_CAP = 6
+CANDIDATE_CAP = 6
 
 # Up to five skills are ever described beneath the part blocks. A longer list
 # collapses to a trailing count.
-_SKILL_CAP = 5
+SKILL_CAP = 5
 
 # The own warnings of a part that refused (`unsupported`, or `no_data` in the
 # `unresolved` category) render only these codes. Each describes something
@@ -41,7 +41,7 @@ _CALLER_INPUT_WARNING_CODES: frozenset[str] = frozenset(
 
 # A sibling measure's `axis` and the words that introduce it on a definite
 # block's measure choice line, in the order the line names them.
-_CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts", "unit": "other prices"}
+CHOICE_AXIS_LEADS: dict[str, str] = {"what": "other counts", "unit": "other prices"}
 
 # The availability statuses of a scope option the caller can ask for.
 _OFFERED_STATUSES = frozenset({"available", "partial"})
@@ -88,11 +88,11 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     match is left out, since the digest names it as a reason for the refusal
     and it is no spec to retrieve.
     """
-    kind = _answer_kind(envelope)
+    kind = answer_kind(envelope)
     if kind != "resolution":
         answer: dict[str, Any] = {"kind": kind, "status": None, "parts": []}
         scope: dict[str, Any] = {}
-        if (place := _scope_place(envelope)) is not None:
+        if (place := scope_place(envelope)) is not None:
             scope["place"] = place
         if sources := scope_sources(envelope):
             scope["sources"] = sources
@@ -100,7 +100,7 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
             answer["scope"] = scope
         if kind == "declined":
             answer["reason"] = envelope.get("reason")
-        warnings = _diagnostics_warnings(envelope)
+        warnings = diagnostics_warnings(envelope)
         if warnings:
             answer["warnings"] = [_answer_warning(warning) for warning in warnings]
         return answer
@@ -110,10 +110,10 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     }
     if "kind" in envelope:
         answer["kind"] = kind
-    skill_ids = ordered_skill_ids(envelope)[:_SKILL_CAP]
+    skill_ids = ordered_skill_ids(envelope)[:SKILL_CAP]
     if skill_ids:
         answer["skills"] = skill_ids
-    warnings = _diagnostics_warnings(envelope)
+    warnings = diagnostics_warnings(envelope)
     if warnings:
         answer["warnings"] = [_answer_warning(warning) for warning in warnings]
     return answer
@@ -128,7 +128,7 @@ def _answer_part(part: Mapping[str, Any]) -> dict[str, Any]:
             for spec in _answer_specs(part)
         ],
     }
-    warnings = _part_warnings(part)
+    warnings = part_warnings(part)
     if warnings:
         entry["warnings"] = [_answer_warning(warning) for warning in warnings]
     return entry
@@ -141,9 +141,9 @@ def _answer_specs(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
         spec = part.get("spec")
         return [spec] if spec else []
     if status == "candidates":
-        return list((part.get("candidates") or {}).get("specs") or [])[:_CANDIDATE_CAP]
+        return list((part.get("candidates") or {}).get("specs") or [])[:CANDIDATE_CAP]
     if status == "no_data":
-        return list((part.get("no_data") or {}).get("nearest_real") or [])[:_NEAREST_REAL_CAP]
+        return list((part.get("no_data") or {}).get("nearest_real") or [])[:NEAREST_REAL_CAP]
     return []
 
 
@@ -151,14 +151,14 @@ def _answer_spec(spec: Mapping[str, Any], *, definite: bool) -> dict[str, Any]:
     entry = {
         "spec_id": spec.get("spec_id"),
         "label": (spec.get("resolved") or {}).get("rendered_sentence"),
-        **_measure(spec),
+        **measure(spec),
     }
     if not definite:
         return entry
-    entry.update(_measure_choice(spec))
-    if scope_choices := _scope_choices(spec):
-        entry["scope_choices"] = scope_choices
-    if dropped := _dropped_scope_entries(spec):
+    entry.update(measure_choice(spec))
+    if choices := scope_choices(spec):
+        entry["scope_choices"] = choices
+    if dropped := dropped_scope_entries(spec):
         entry["dropped_scope_entries"] = dropped
     return entry
 
@@ -170,7 +170,7 @@ def _answer_warning(warning: Mapping[str, Any]) -> dict[str, Any]:
     return entry
 
 
-def _measure(spec: Mapping[str, Any]) -> dict[str, Any]:
+def measure(spec: Mapping[str, Any]) -> dict[str, Any]:
     """What `spec` measures, as data: Search's `measure` label, the family's `member_count`, whether that count is exact, and the axes its members vary along.
 
     The count is `resolved.stat_vars.member_count`, exact unless
@@ -237,7 +237,7 @@ def _varying_axes(resolved: Mapping[str, Any]) -> list[str]:
     return axes
 
 
-def _measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
+def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
     """The measure Search elected for `spec` and the sibling measures it could answer with, as data.
 
     `counted_as` is `resolved.measure_label`. `alternatives` holds each
@@ -255,14 +255,14 @@ def _measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
         spec_id = (alternative.get("definition") or {}).get("spec_id")
         alternative_label = alternative.get("label")
         axis = alternative.get("axis")
-        if spec_id and alternative_label and axis in _CHOICE_AXIS_LEADS:
+        if spec_id and alternative_label and axis in CHOICE_AXIS_LEADS:
             alternatives.append({"spec_id": spec_id, "label": alternative_label, "axis": axis})
     if not isinstance(label, str) or not label or not alternatives:
         return {}
     return {"counted_as": label, "alternatives": alternatives}
 
 
-def _scope_choices(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
+def scope_choices(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Each scope choice Search settled for `spec`, as data, in wire order.
 
     Reads `resolved.scope_choices.choices`. An entry is `{axis, provenance,
@@ -299,7 +299,7 @@ def _scope_choices(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
     return choices
 
 
-def _dropped_scope_entries(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
+def dropped_scope_entries(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Each entry Search left out of `spec`'s scope, as data, in wire order.
 
     Reads `resolved.scope_choices.dropped_entries`: an option the request's
@@ -384,13 +384,13 @@ def _dropped_cause_words(cause: str, *, axis: str, availability: Mapping[str, An
     return words
 
 
-def _answer_kind(envelope: Mapping[str, Any]) -> str:
+def answer_kind(envelope: Mapping[str, Any]) -> str:
     """The resolve answer's `kind`. A body with no `kind` predates the
     discriminator and is a resolution: the parts, as every body was."""
     return str(envelope.get("kind") or "resolution")
 
 
-def _scope_place(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
+def scope_place(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
     """A catalogue or declined answer's confirmed country, `{ref, label}`, or `None`."""
     place = (envelope.get("scope") or {}).get("place")
     if not isinstance(place, Mapping) or not place.get("ref"):
@@ -418,12 +418,12 @@ def scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
     return list(named.values())
 
 
-def _diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+def diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     diagnostics = envelope.get("diagnostics") or {}
     return list(diagnostics.get("warnings") or [])
 
 
-def _part_warnings(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+def part_warnings(part: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     warnings = list(part.get("warnings") or [])
     if _is_refusal(part):
         # A caller-input warning explains the refusal beside it; anything

@@ -189,7 +189,7 @@ async def harness(
     pg_database_url: str,
 ) -> AsyncIterator[Harness]:
     upstream = Upstream()
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", upstream.fetch)
     client_holder.set_client(data_mcp_client(upstream.handler))
     settings = Settings(
         database_url=pg_database_url,
