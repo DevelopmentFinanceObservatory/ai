@@ -50,7 +50,8 @@ from harness.agents.planner.draft.model import (
 from harness.agents.planner.draft.model import lowered as lowered_draft
 from harness.agents.planner.prompt.brief import Brief
 from harness.agents.planner.run import DraftCall, MinimalRun, proposal_arguments
-from harness.agents.planner.submit.chain import Proposal, statement
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.approve import decide

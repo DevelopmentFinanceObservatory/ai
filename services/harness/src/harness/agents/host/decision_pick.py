@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
-from harness.agents.planner.submit.chain import statement
+from harness.agents.planner.submit.pins import statement
 from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import AlignedInput
 from harness.plan_display import (

@@ -13,7 +13,7 @@ from typing import Any, cast
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.reads import source_reads as planner_source_reads
-from harness.agents.planner.submit.chain import Unpinned
+from harness.agents.planner.submit.alignment.pins import Unpinned
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.discover_source import found_blocks
 from harness.plan.search.envelope import outcome_from_envelope

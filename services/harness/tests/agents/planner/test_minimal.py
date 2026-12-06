@@ -61,7 +61,8 @@ from harness.agents.planner.prompt.refusals import (
     translation_problems,
 )
 from harness.agents.planner.run import MAX_PROBLEMS, NO_CALL_NUDGE
-from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,

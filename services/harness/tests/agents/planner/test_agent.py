@@ -46,27 +46,31 @@ from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.reads.reading_pins import _pin_sources
 from harness.agents.planner.reads.source_reads import read_full_history, with_source_reads
 from harness.agents.planner.submit import chain as submission_service
+from harness.agents.planner.submit.alignment import bases as bases_
+from harness.agents.planner.submit.alignment import derivations
+from harness.agents.planner.submit.alignment import pins as pins_
+from harness.agents.planner.submit.alignment.bases import SourceReadings
+from harness.agents.planner.submit.alignment.pins import (
+    SEARCHED_PINS_STATE_KEY,
+    Realignment,
+    save_aligned_pin,
+    searched_pins,
+)
 from harness.agents.planner.submit.chain import (
+    _window_pins,
+    first_year_reads,
+    scope_choice_decisions,
+)
+from harness.agents.planner.submit.held import _resolve_intent
+from harness.agents.planner.submit.pins import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
-    SEARCHED_PINS_STATE_KEY,
-    AlignedPin,
-    Realignment,
-    SourceReadings,
     _choice_not_offered,
     _combination_unasked,
     _entity_dcid_unoffered,
     _entity_dcid_unpicked,
     _repinned,
-    _resolve_intent,
     _source_ref_unpicked,
-    _window_pins,
-    first_year_reads,
-    identity_on_record,
-    identity_or_refusal,
-    save_aligned_pin,
-    scope_choice_decisions,
-    searched_pins,
 )
 from harness.agents.planner.tools import (
     ASK_ACCEPTED,
@@ -208,6 +212,7 @@ from harness.plan.state.plan_slots import (
     REFUSED_SPECS_STATE_KEY,
     SPEC_SEARCHED_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
+    AlignedPin,
     AskBreakdown,
     FullHistory,
     PinSource,
@@ -219,6 +224,8 @@ from harness.plan.state.plan_slots import (
     clear_unsupported,
     current_discovery_time_left,
     current_recorded_identity,
+    identity_on_record,
+    identity_or_refusal,
     load_optional_declines,
     load_plan_rounds,
     load_unsupported,
@@ -8573,7 +8580,7 @@ def test_a_calculations_difference_reads_its_input_groups_without_their_sides(
     def derived(*_: object) -> None:
         raise AssertionError("a difference decision derived a calculation's sides")
 
-    monkeypatch.setattr(submission_service, "_side_derivations", derived)
+    monkeypatch.setattr(derivations, "_side_derivations", derived)
     a = provider_block(
         f"spec_{'a' * 32}", narrow=False, active="provider:bilateral", provenance="explicit"
     )
@@ -10464,7 +10471,8 @@ def test_a_wholes_caveat_reads_each_blocks_scope_record_once(
         read.append(spec_id)
         return parse(spec_id, block)
 
-    monkeypatch.setattr(submission_service, "part_scope", counted)
+    for module in (submission_service, bases_, derivations):
+        monkeypatch.setattr(module, "part_scope", counted)
     whole = AlignedPin(
         origin=part["spec_id"],
         option_ids=(),
@@ -10779,7 +10787,7 @@ def test_a_donor_sets_marker_speaks_for_its_donors_only_where_the_set_is_readabl
     scope = submission_service.part_scope(block["spec_id"], block)
     assert scope is not None
 
-    assert submission_service._own_flows(scope, block) == money
+    assert bases_._own_flows(scope, block) == money
 
 
 def test_donors_a_part_binds_through_a_choice_alone_count_their_own_flows() -> None:
@@ -10790,10 +10798,8 @@ def test_donors_a_part_binds_through_a_choice_alone_count_their_own_flows() -> N
     scope = submission_service.part_scope(block["spec_id"], block)
     assert scope is not None
 
-    assert submission_service._Flows.of(scope, block).donors == {
-        "InternationalDevelopmentAssociation"
-    }
-    assert submission_service._own_flows(scope, block) == {"multilateral"}
+    assert bases_._Flows.of(scope, block).donors == {"InternationalDevelopmentAssociation"}
+    assert bases_._own_flows(scope, block) == {"multilateral"}
 
 
 def _searched_in_words(block: dict[str, Any], *, stated: bool = True) -> dict[str, Any]:
@@ -10918,7 +10924,7 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
 
     read = await planner_source_reads.pin_by_search(
         cast(Any, _Searches()),
-        submission_service.Unpinned(
+        pins_.Unpinned(
             requirement_id="r",
             step_id="s",
             requirement_key="k",
@@ -10954,7 +10960,7 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
 
     read = await planner_source_reads.pin_by_search(
         cast(Any, _Searches()),
-        submission_service.Unpinned(
+        pins_.Unpinned(
             requirement_id="r",
             step_id="s",
             requirement_key="k",
@@ -10988,7 +10994,7 @@ async def test_a_search_that_did_not_complete_is_asked_again_only_when_it_can_su
 
     read = await planner_source_reads.pin_by_search(
         cast(Any, _Unreachable()),
-        submission_service.Unpinned(
+        pins_.Unpinned(
             requirement_id="r",
             step_id="s",
             requirement_key="k",
@@ -11015,7 +11021,7 @@ async def test_a_search_that_did_not_complete_is_asked_again_only_when_it_can_su
 async def test_a_search_against_a_server_that_is_down_is_asked_again() -> None:
     read = await planner_source_reads.pin_by_search(
         unreachable_surface(),
-        submission_service.Unpinned(
+        pins_.Unpinned(
             requirement_id="r",
             step_id="s",
             requirement_key="k",
@@ -11802,7 +11808,7 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
             basis_block(_TOTAL_NET_DEFAULT, narrow=False, active="measure_basis:net")
         ).replace(f"{_TOTAL_NET_DEFAULT}_base", f"{TOTAL}_base")
     )
-    reads = submission_service._Reads.of(
+    reads = bases_._Reads.of(
         DatasetRequirement(
             id="first",
             decision_ids=["measure"],
@@ -11818,26 +11824,24 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
         scope = submission_service.part_scope(block["spec_id"], block)
         assert scope is not None
         (choice,) = [c for c in scope.choices if c.axis == "measure_basis"]
-        return submission_service._InputBasis(
+        return bases_._InputBasis(
             requirement_id=requirement_id,
             pin=block["spec_id"],
             choice=choice,
             stated=False,
-            held=submission_service._Origin(block=block, scope=scope),
+            held=bases_._Origin(block=block, scope=scope),
             reads=reads,
         )
 
-    group = submission_service._InputGroup(
+    group = bases_._InputGroup(
         members=frozenset({"first", "second", *wholes}),
         sides=(
-            submission_service._Derivation(b"s", (("first", TOTAL), (wholes[0], None))),
-            submission_service._Derivation(
-                b"s", (("second", _TOTAL_NET_DEFAULT), (wholes[1], None))
-            ),
+            bases_._Derivation(b"s", (("first", TOTAL), (wholes[0], None))),
+            bases_._Derivation(b"s", (("second", _TOTAL_NET_DEFAULT), (wholes[1], None))),
         ),
     )
 
-    moved = submission_service._sides_one_series(
+    moved = derivations._sides_one_series(
         group,
         {"first": basis("first", gross), "second": basis("second", net)},
         {"first": reads, "second": reads},
@@ -11859,13 +11863,13 @@ def test_a_chain_reading_each_step_twice_is_derived_once_per_step(
     would take 3 * (2**10 - 1) derivations."""
     depth = 10
     derived: list[str] = []
-    canonical = submission_service._canonical
+    canonical = derivations._canonical
 
     def counted(requirement: EvidenceRequirement) -> dict[str, Any]:
         derived.append(requirement.id)
         return canonical(requirement)
 
-    monkeypatch.setattr(submission_service, "_canonical", counted)
+    monkeypatch.setattr(derivations, "_canonical", counted)
     requirements: dict[str, EvidenceRequirement] = {
         "s0": DatasetRequirement(
             id="s0",
@@ -11892,7 +11896,7 @@ def test_a_chain_reading_each_step_twice_is_derived_once_per_step(
             right=RequirementSide(input_id=f"min{level}"),
         )
 
-    found = submission_service._derivation(
+    found = derivations._derivation(
         RequirementSide(input_id=f"s{depth}"), requirements, lambda _pin: None
     )
 

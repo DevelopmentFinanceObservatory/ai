@@ -60,7 +60,8 @@ from harness.agents.planner.draft.model import (
     session_steps,
     user_units,
 )
-from harness.agents.planner.submit.chain import Proposal, statement
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import statement
 from harness.pipeline.prices import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import ResolvedBy, is_code_written
