@@ -17,11 +17,11 @@ from harness.cards.frames.reply_figures import (
 )
 
 from evals.studio.checks import (
-    _REPLY_SIGNIFICANT_FIGURES,
-    _Citation,
-    _cited,
-    _round_significant,
+    REPLY_SIGNIFICANT_FIGURES,
+    Citation,
     check_grounding,
+    cited,
+    round_significant,
 )
 
 # ---------------------------------------------------------------------------
@@ -221,13 +221,13 @@ def _required(spec: Mapping[str, Any], cards: Sequence[ReplyCard]) -> list[tuple
     return found
 
 
-def _writes(citation: _Citation, value: float, *, figures: int) -> bool:
+def _writes(citation: Citation, value: float, *, figures: int) -> bool:
     """Whether `citation` is `value` as a reply writes it: whole, rounded to
     three significant figures, or to as many decimals as the citation writes
     when it writes `figures` figures or more."""
     written = citation.value * citation.scale
     if written == value or math.isclose(
-        written, _round_significant(value, _REPLY_SIGNIFICANT_FIGURES), rel_tol=1e-9
+        written, round_significant(value, REPLY_SIGNIFICANT_FIGURES), rel_tol=1e-9
     ):
         return True
     return (
@@ -237,7 +237,7 @@ def _writes(citation: _Citation, value: float, *, figures: int) -> bool:
 
 
 def _states_value(
-    citation: _Citation, value: float, unit: Any, *, figures: int = _REPLY_SIGNIFICANT_FIGURES
+    citation: Citation, value: float, unit: Any, *, figures: int = REPLY_SIGNIFICANT_FIGURES
 ) -> bool:
     """`_writes` on the magnitude of `value`, read as drawn and, under a unit
     of a magnitude ("millions"), at that scale too: 441.9 in millions is
@@ -276,12 +276,12 @@ def _stated_values(
     for figure in (*figures, *points):
         value = abs(float(figure["value"]))
         for scaled in {value, value * (_magnitude(figure.get("unit")) or 1.0)}:
-            values |= {scaled, _round_significant(scaled, _REPLY_SIGNIFICANT_FIGURES)}
+            values |= {scaled, round_significant(scaled, REPLY_SIGNIFICANT_FIGURES)}
     return values
 
 
 def _is_year(
-    statement: str, start: int, citation: _Citation, cards: Sequence[ReplyCard]
+    statement: str, start: int, citation: Citation, cards: Sequence[ReplyCard]
 ) -> bool | None:
     """Whether the number of `statement` at `start` is a year rather than an
     amount written in four bare digits, such as 1500, or None where nothing
@@ -327,7 +327,7 @@ def _is_year(
     return True if placed else None
 
 
-def _draws(cards: Sequence[ReplyCard], citation: _Citation) -> bool:
+def _draws(cards: Sequence[ReplyCard], citation: Citation) -> bool:
     """Whether `citation` writes a value some card draws."""
     return any(
         _states_value(citation, drawn, one.unit)
@@ -449,7 +449,7 @@ class _Stated:
     states no figure and is still held to the series and year beside it."""
 
     start: int
-    citation: _Citation
+    citation: Citation
     figures: list[tuple[int, Any]]
     drawn: list[str]
     rough: bool = False
@@ -469,7 +469,7 @@ def _stated(
     24 largest"), and nothing decides. One written as a bound ("all above
     60") states no series' value."""
     values = []
-    for start, citation, structural in _cited(statement):
+    for start, citation, structural in cited(statement):
         if start in years:
             continue
         figures = [
@@ -550,7 +550,7 @@ def _read(
         subject = None if named else awaiting
         read = [
             (start, citation, _is_year(statement, start, citation, cards))
-            for start, citation, _ in _cited(statement)
+            for start, citation, _ in cited(statement)
         ]
         years = [(start, int(citation.value)) for start, citation, year in read if year]
         unsure = [citation for _, citation, year in read if year is None]
@@ -678,9 +678,9 @@ def _read(
             elif not years:
                 for at in dated_here:
                     del own_of[at]
-                cited = ", ".join(by_start[at].citation.written for at in dated_here)
+                citations = ", ".join(by_start[at].citation.written for at in dated_here)
                 open_readings.append(
-                    f"{cited} follow a statement of {', '.join(map(str, run))}, and no one "
+                    f"{citations} follow a statement of {', '.join(map(str, run))}, and no one "
                     "way of pairing them with those years fits"
                 )
 
