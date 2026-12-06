@@ -45,6 +45,7 @@ from harness.pipeline.execution.completion import (
     run_hand_back,
     unrecorded_hand_back,
 )
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import (
     LedgerUnavailableError,
     RunLedger,
@@ -67,11 +68,7 @@ from harness.pipeline.execution.outcomes import (
     step_endings,
 )
 from harness.pipeline.execution.outcomes import RunOutcome as ExecutionOutcome
-from harness.pipeline.execution.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    execute_approved_plan,
-)
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
 from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.context import ledger_conversation_id

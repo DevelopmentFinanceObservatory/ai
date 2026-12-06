@@ -45,6 +45,7 @@ from harness.db.plan_rewrite import (
 from harness.graph.execute import REAPPROVE_NOTE, _not_run
 from harness.graph.orchestrate import AgentHandBack, carried_record
 from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
+from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
     RequestAuthorisation,
     SourcePolicy,
@@ -53,7 +54,7 @@ from harness.pipeline.execution.ledger import (
     submission_content,
     submission_digest,
 )
-from harness.pipeline.execution.run import ApprovedWork, Submission, approved_work, run_candidate
+from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY

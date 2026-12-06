@@ -32,6 +32,7 @@ from fastmcp import Client
 from harness.graph.answer import answer_notes
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
+from harness.pipeline.execution.entry import execute_approved_plan, read_anchors
 from harness.pipeline.execution.outcomes import (
     Accepted,
     AnchorResult,
@@ -40,7 +41,7 @@ from harness.pipeline.execution.outcomes import (
     Refused,
     failed_step,
 )
-from harness.pipeline.execution.run import AnchorRead, execute_approved_plan, read_anchors
+from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus

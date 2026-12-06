@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import harness.pipeline.execution.run as executor_run
+import harness.pipeline.execution.statistics as executor_statistics
 import httpx2
 import pytest
 import rfc8785
@@ -85,7 +85,7 @@ _REAL_RUNNER_CLIENT = derived._default_client
 _REAL_GRAPH = (
     (resolution, "resolve_entities", resolution.resolve_entities),
     (node_lookup, "describe_nodes", node_lookup.describe_nodes),
-    (executor_run, "describe_nodes", executor_run.describe_nodes),
+    (executor_statistics, "describe_nodes", executor_statistics.describe_nodes),
 )
 
 
