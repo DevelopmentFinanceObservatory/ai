@@ -309,10 +309,9 @@ from harness.plan.terms.records import (
     Year,
 )
 from harness.plan.terms.workflow import OpenEntityAxis, SelectedSource
-from harness.plan.texts import ASK_USER_NAME
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.plan_display import plan_words
 from harness.sentences import PlanWords
-from harness.turn_events import PLANNER_ASK
 from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python

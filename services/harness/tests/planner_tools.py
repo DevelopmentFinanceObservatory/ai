@@ -23,7 +23,7 @@ from typing import Any
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.skills import read_skill_page
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.turn_events import PLANNER_ASK
+from harness.plan.texts import PLANNER_ASK
 from planner import tools as planner_functions
 from planner.session import SessionCall
 from planner.tools import EndRun

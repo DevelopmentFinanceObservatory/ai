@@ -51,8 +51,7 @@ from harness.plan.model.plan import (
     plan_revision,
     split_of,
 )
-from harness.plan.texts import ASK_USER_NAME
-from harness.turn_events import PLANNER_ASK
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from submission.service import (
     COMBINATION_OPTIONS,
     Proposal,

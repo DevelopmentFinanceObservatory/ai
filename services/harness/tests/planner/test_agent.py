@@ -235,6 +235,7 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
+from harness.plan.texts import PLANNER_ASK
 from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
 from harness.planner_adapter import _RevisionSession
 from harness.public_mcp.ops import vouched_executor
@@ -246,7 +247,6 @@ from harness.switch_outcome import as_authored
 from harness.turn import transcript
 from harness.turn.events import Paused
 from harness.turn.store import AgentRecord
-from harness.turn_events import PLANNER_ASK
 from harness.turn_records import RecordedIdentity, SearchReading, _periods
 from harness.wire import UnitChoice
 from planner import source_reads as planner_source_reads

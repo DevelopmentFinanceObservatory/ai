@@ -64,8 +64,8 @@ from harness.plan.model.plan import (
     save_plan_rounds,
     save_windowed_pins,
 )
+from harness.plan.texts import PLANNER_ASK
 from harness.plan_display import DECISION_CHOICE_PREFIX, decision_option_id
-from harness.turn_events import PLANNER_ASK
 from submission.service import (
     COMBINATION_OPTIONS,
     COMBINE_OPTION,
