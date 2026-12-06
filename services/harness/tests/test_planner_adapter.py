@@ -73,61 +73,56 @@ from harness.pipeline.surface.tool_surface import (
 from harness.pipeline.translation.discovery.discover_source import current_cut_calls
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY
 from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan, decision_pick, load_plan, plan_revision, save_plan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    AlignedInput,
+    DatasetRequirement,
+    Entity,
+    GrowthRequirement,
+    JoinRequirement,
+    QuotientRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    WholeOf,
+    rolls_from_its_start,
+)
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.search.envelope import bound_refs
+from harness.plan.state.plan_slots import (
     ALIGNMENTS_STATE_KEY,
     ASKS_STATE_KEY,
-    CUT_MARKER,
     MAX_PLAN_ROUNDS,
-    MAX_QUESTION_CHARS,
     OPTIONAL_DECLINES_STATE_KEY,
     REFUSED_SPECS_STATE_KEY,
     TERMINAL_DECLINES_STATE_KEY,
     UNSUPPORTED_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
-    AggregateRequirement,
-    AlignedInput,
-    AnswerMode,
-    DatasetRequirement,
-    Decision,
-    Entity,
     FullHistory,
-    GrowthRequirement,
-    JoinRequirement,
-    Period,
     PinSource,
-    Plan,
-    PlanStatus,
-    QuotientRequirement,
     RefusedSpec,
-    RequirementSide,
-    ResolvedBy,
     SessionState,
-    ShareOfRequirement,
-    WholeOf,
     alignments,
     amendment_entry,
     current_discovery_time_left,
     current_earlier_blocks,
     current_recorded_identity,
-    decision_pick,
     discovery_time_left,
     full_histories,
-    held_sources,
-    load_plan,
     load_refused_specs,
     pin_sources,
-    plan_revision,
-    rolls_from_its_start,
     save_pin_sources,
-    save_plan,
     save_refused_specs,
     windowed_origins,
 )
-from harness.plan.search.envelope import bound_refs
+from harness.plan.state.standing import held_sources
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
 from harness.plan.terms.records import (
     GroupBy,
+    Period,
     Reduction,
     RelativePeriod,
     RollingWindow,

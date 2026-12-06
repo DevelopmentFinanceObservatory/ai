@@ -39,16 +39,10 @@ from harness.graph.state import (
 )
 from harness.pipeline.prices import prices_slot, unit_slot
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.plan.model.plan import (
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    Entity,
-    Period,
-    Plan,
-    ResolvedBy,
-    Unit,
-)
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
+from harness.plan.terms.records import Period
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.transcript import Transcript

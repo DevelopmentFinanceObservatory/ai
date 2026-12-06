@@ -53,20 +53,17 @@ from harness.pipeline.evidence.check import (
 )
 from harness.pipeline.evidence.check import requested_unit as requested_unit_of
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
+from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     BaseYearUnstatedError,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     EvidenceRequirement,
-    PinSource,
-    Plan,
-    ResolvedBy,
-    SessionState,
     Unit,
 )
 from harness.plan.search.envelope import readable_source
+from harness.plan.state.plan_slots import PinSource, SessionState
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 

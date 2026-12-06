@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from harness.pipeline.compilation.shapes import ResolvedShape, shapes_for
-from harness.plan.model.plan import (
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
     Entity,

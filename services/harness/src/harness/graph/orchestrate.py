@@ -68,8 +68,8 @@ from harness.graph.state import (
 )
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.plan.model.plan import SessionState
 from harness.plan.search.scope_choices import mark_planner_axes
+from harness.plan.state.plan_slots import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn_records import SearchReading
 from harness.unit_offer import priced_unit, served_unit, unit_phrase

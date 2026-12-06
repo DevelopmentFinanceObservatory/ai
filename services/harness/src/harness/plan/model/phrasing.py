@@ -23,7 +23,8 @@ from collections.abc import Mapping, Sequence
 
 from common.reading.lists import joined
 
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
@@ -32,7 +33,6 @@ from harness.plan.model.plan import (
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     ShareOfRequirement,

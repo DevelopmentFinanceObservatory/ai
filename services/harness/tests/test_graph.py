@@ -94,28 +94,24 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
 )
 from harness.pipeline.translation.discovery.discover_source import PartFault, PartNotResolvedError
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import (
-    ASKS_STATE_KEY,
-    WINDOWED_PINS_STATE_KEY,
-    AggregateRequirement,
-    Coverage,
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    Entity,
-    GrowthRequirement,
-    Period,
-    PlanStatus,
-    ResolvedBy,
-    WindowedPin,
     authored,
-    open_window,
     plan_revision,
     repinned,
     save_decision_pick,
     with_authored_requirements,
 )
-from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    Coverage,
+    DatasetRequirement,
+    Entity,
+    GrowthRequirement,
+    open_window,
+)
+from harness.plan.state.plan_slots import ASKS_STATE_KEY, WINDOWED_PINS_STATE_KEY, WindowedPin
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -127,6 +123,7 @@ from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
     GroupBy,
+    Period,
     Reduction,
     RelativePeriod,
     RollingWindow,

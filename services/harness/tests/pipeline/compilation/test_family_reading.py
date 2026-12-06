@@ -32,21 +32,18 @@ import pytest
 from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult, compile_plan
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import (
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
-    AnswerMode,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
-    Plan,
-    PlanStatus,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
 )
 from harness.plan.search.envelope import outcome_from_envelope, source_from_spec_block
 from harness.plan.search.families import default_reading, is_family, stat_var_reading

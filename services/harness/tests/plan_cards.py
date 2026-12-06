@@ -18,18 +18,12 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
-from harness.plan.model.plan import (
-    AggregateRequirement,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    Period,
-    PinSource,
-    ResolvedBy,
-)
+from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.requirements import AggregateRequirement, DatasetRequirement, Entity
+from harness.plan.state.plan_slots import PinSource
 from harness.plan.terms.operations import AggregateOperation, RetrieveOperation, Translation
-from harness.plan.terms.records import GroupBy, Reduction
+from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.plan.terms.workflow import (
     EvidenceBinding,
     SelectedSource,

@@ -62,28 +62,24 @@ from harness.pipeline.execution.run import AnchorRead, planned_anchor
 from harness.pipeline.surface.parent import list_tool_schemas
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
+from harness.plan.model.plan import Plan, frame_shapes, with_authored_requirements
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
-    Period,
-    Plan,
-    PlanStatus,
-    ResolvedBy,
     Unit,
-    frame_shapes,
     inputs_of,
-    with_authored_requirements,
 )
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import (
     GroupBy,
+    Period,
     PeriodThreshold,
     Reduction,
     RelativePeriod,

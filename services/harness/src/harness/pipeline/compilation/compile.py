@@ -101,22 +101,24 @@ from harness.pipeline.surface.capabilities import (
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_hash_error
 from harness.plan.model.plan import (
-    DatasetRequirement,
-    Entity,
-    EvidenceRequirement,
     Plan,
-    Unit,
     entities_named,
     keeps_one_level,
-    opened_role,
     split_of,
     stated_names,
     stated_under,
     unknown_names,
+)
+from harness.plan.model.proof import mismatches
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    Entity,
+    EvidenceRequirement,
+    Unit,
+    opened_role,
     whole_on_source,
     whole_side,
 )
-from harness.plan.model.proof import mismatches
 from harness.plan.search.families import (
     FamilyOverlap,
     bound_codes,

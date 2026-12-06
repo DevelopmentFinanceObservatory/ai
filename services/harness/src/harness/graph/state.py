@@ -36,19 +36,17 @@ from harness.pipeline.prices import (
     measure_key,
     plan_unit,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import stored_plan
+from harness.plan.model.requirements import DatasetRequirement, Unit
+from harness.plan.state.plan_slots import (
     AskBreakdown,
-    DatasetRequirement,
     SessionState,
-    Unit,
     earlier_block,
     earlier_blocks,
-    held_sources,
     scope_unread,
-    stored_plan,
-    with_blocks,
 )
-from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.state.standing import held_sources, with_blocks
 from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import (
     PRICES_BEFORE_DECISIONS,

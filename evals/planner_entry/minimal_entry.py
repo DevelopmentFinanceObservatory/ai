@@ -100,12 +100,12 @@ from harness.graph.state import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.plan.model.plan import (
+from harness.plan.model.plan import load_plan
+from harness.plan.state.plan_slots import (
     AlignedPin,
     SessionState,
     current_earlier_blocks,
     current_recorded_identity,
-    load_plan,
 )
 from harness.planner_adapter import PlannerAdapter
 from harness.public_mcp.catalogue import compact_json

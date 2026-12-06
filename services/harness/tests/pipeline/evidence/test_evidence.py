@@ -37,14 +37,8 @@ from harness.pipeline.evidence.check import (
     unlabelled_series_cells,
     with_series_labels,
 )
-from harness.plan.model.plan import (
-    Coverage,
-    DatasetRequirement,
-    Entity,
-    Unit,
-    open_window,
-    truncate,
-)
+from harness.plan.model.requirements import Coverage, DatasetRequirement, Entity, Unit, open_window
+from harness.plan.model.text import truncate
 from harness.plan.search.envelope import bound_refs, outcome_from_envelope, source_from_spec_block
 from harness.plan.search.families import member_digest, stat_var_reading
 from harness.plan.terms.records import (

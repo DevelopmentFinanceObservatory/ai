@@ -58,7 +58,8 @@ from harness.pipeline.translation.discovery.discover_source import (
     load_log,
 )
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
@@ -66,14 +67,13 @@ from harness.plan.model.plan import (
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Plan,
     QuotientRequirement,
     RankRequirement,
-    SessionState,
     ShareOfRequirement,
     SumOfRequirement,
     inputs_of,
 )
+from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

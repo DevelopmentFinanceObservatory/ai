@@ -28,7 +28,8 @@ from harness.pipeline.execution.ledger import (
     RunStatus,
 )
 from harness.pipeline.surface.context import current_conversation_id
-from harness.plan.model.plan import Plan, PlanStatus
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
 from harness.provenance import ProvenanceStore
 from harness.scripted import ScriptedSurface
 from harness.settings import Settings

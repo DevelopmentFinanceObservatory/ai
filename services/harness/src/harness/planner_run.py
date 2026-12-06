@@ -11,7 +11,7 @@ from typing import Any
 
 from harness.pipeline.execution.classify import internal_fault
 from harness.pipeline.results import Outcome
-from harness.plan.model.plan import discovery_time_left
+from harness.plan.state.plan_slots import discovery_time_left
 from harness.sentences import StopCode
 
 

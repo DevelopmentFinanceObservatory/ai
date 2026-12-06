@@ -71,33 +71,28 @@ from harness.pipeline.translation.stated_drop import (
     SERVED_READING,
     load_stated_drop,
 )
-from harness.plan.model.plan import (
-    ALIGNED_PINS_STATE_KEY,
-    MAX_NAMED_YEARS,
-    PLAN_STATE_KEY,
-    AlignedPin,
+from harness.plan.model.decisions import PlanStatus, ResolvedBy, ScopeWords, scope_choice_slot
+from harness.plan.model.plan import Plan, covered, load_plan, plan_revision, stored_plan
+from harness.plan.model.requirements import (
     DatasetRequirement,
-    PinSource,
-    Plan,
-    PlanStatus,
     ProviderOptionId,
-    ResolvedBy,
-    ScopeWords,
     UnsupportedOperation,
-    aligned_pins,
-    covered,
-    load_optional_declines,
-    load_plan,
-    plan_revision,
-    save_pin_sources,
-    scope_choice_slot,
-    stored_plan,
     whole_on_source,
-    windowed_pins,
 )
+from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import open_side_column
 from harness.plan.search.scope_choices import ProviderScope
+from harness.plan.state.plan_slots import (
+    ALIGNED_PINS_STATE_KEY,
+    PLAN_STATE_KEY,
+    AlignedPin,
+    PinSource,
+    aligned_pins,
+    load_optional_declines,
+    save_pin_sources,
+    windowed_pins,
+)
 from harness.plan.terms.licence import Licence
 from harness.plan_display import choice_id
 from harness.sentences import FAILURE_CLASS, FailureClass

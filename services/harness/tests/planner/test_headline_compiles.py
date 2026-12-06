@@ -13,8 +13,10 @@ from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import AnswerMode, load_plan, pin_sources
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.plan import load_plan
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import pin_sources
 from harness.plan.terms.workflow import Workflow
 from harness.public_mcp.ops import vouched_executor
 

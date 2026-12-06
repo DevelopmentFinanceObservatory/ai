@@ -35,8 +35,10 @@ from harness.pipeline.translation.discovery.discover_source import (
     requirement_revision,
     save_log,
 )
-from harness.plan.model.plan import PLAN_STATE_KEY, DatasetRequirement, Plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import SelectedSource
 
 ContextHolding = Callable[[Plan], Any]

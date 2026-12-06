@@ -32,20 +32,18 @@ from typing import Any
 import pytest
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.pipeline.translation.discovery.discover_source import requirement_revision
-from harness.plan.model.plan import (
-    AskBreakdown,
+from harness.plan.model.decisions import DecisionScope, ScopeWords
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     ComparisonRequirement,
     DatasetRequirement,
-    DecisionScope,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ScopeWords,
     ShareOfRequirement,
     SumOfRequirement,
-    plan_revision,
 )
+from harness.plan.state.plan_slots import AskBreakdown
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,

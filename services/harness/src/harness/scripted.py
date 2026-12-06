@@ -32,7 +32,8 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     deliver_progress,
 )
-from harness.plan.model.plan import Unit, plan_revision
+from harness.plan.model.plan import plan_revision
+from harness.plan.model.requirements import Unit
 from harness.scripted_plan import (
     SCRIPTED_TOOL_SCHEMAS,
     scripted_aggregate_result,

@@ -337,7 +337,9 @@ from harness.pipeline.surface.tool_surface import (
     step_budget,
     transient,
 )
-from harness.plan.model.plan import DatasetRequirement, Plan, PlanStatus, plan_revision
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.records import StrictModel
 from harness.plan.terms.workflow import (
     ArtifactKind,

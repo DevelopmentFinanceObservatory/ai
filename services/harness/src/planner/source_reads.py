@@ -46,24 +46,8 @@ from harness.pipeline.translation.discovery.discover_source import (
     resolved_spec,
 )
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, stated_drop_answer
-from harness.plan.model.plan import (
-    FullHistory,
-    PinSource,
-    SessionState,
-    UnsupportedOperation,
-    compile_warnings,
-    full_histories,
-    full_history,
-    held_sources,
-    pin_sources,
-    record_optional_decline,
-    record_spec_searched,
-    record_unsupported,
-    save_full_history,
-    save_pin_sources,
-    save_read_sources,
-    warning_codes,
-)
+from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.model.text import save_read_sources
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -75,6 +59,21 @@ from harness.plan.search.scope_choices import (
     planner_axes,
     switch_entries,
 )
+from harness.plan.state.plan_slots import (
+    FullHistory,
+    PinSource,
+    SessionState,
+    full_histories,
+    full_history,
+    pin_sources,
+    record_optional_decline,
+    record_spec_searched,
+    record_unsupported,
+    save_full_history,
+    save_pin_sources,
+    warning_codes,
+)
+from harness.plan.state.standing import compile_warnings, held_sources
 from harness.plan.terms.records import (
     OpenPeriodFault,
 )

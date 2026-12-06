@@ -38,14 +38,9 @@ from harness.graph.state import (
     stored_mapping,
 )
 from harness.pipeline.stated_scope import StatedOption
-from harness.plan.model.plan import (
-    AnswerMode,
-    PinSource,
-    Plan,
-    current_earlier_blocks,
-    load_plan,
-    warning_codes,
-)
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.workflow import Workflow
 from harness.studio_state import ConversationState
 from harness.switch_outcome import _user_picks, program_of

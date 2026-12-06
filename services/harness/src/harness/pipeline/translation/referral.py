@@ -91,7 +91,7 @@ from pydantic import Field, ValidationError, ValidationInfo, field_validator, mo
 
 from harness.pipeline.compilation.compile import CompileIssueCode
 from harness.pipeline.results import Outcome
-from harness.plan.model.plan import SessionState
+from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.parties import flow_side, party_role
 from harness.plan.terms.records import (
     AmbiguousEntityReading,

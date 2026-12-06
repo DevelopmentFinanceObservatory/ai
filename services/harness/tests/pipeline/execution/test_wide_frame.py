@@ -42,26 +42,22 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.run import AnchorRead, execute_approved_plan, read_anchors
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
     JoinRequirement,
-    Period,
-    Plan,
-    PlanStatus,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
-    plan_revision,
 )
 from harness.plan.search.families import member_digest, pinned_stat_var
 from harness.plan.terms.operations import (
@@ -86,6 +82,7 @@ from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
     GrowthChange,
+    Period,
     PeriodThreshold,
     PlaceLevel,
     PlaceType,

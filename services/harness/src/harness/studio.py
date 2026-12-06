@@ -118,13 +118,9 @@ from harness.place_options import (
     places_offered,
     read_role_places,
 )
-from harness.plan.model.plan import (
-    PlanStatus,
-    current_earlier_blocks,
-    current_recorded_identity,
-    plan_revision,
-    stored_plan,
-)
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import plan_revision, stored_plan
+from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.provenance import ProvenanceStore
 from harness.run_ledger import ApprovedRun, StudioRunLedger
 from harness.seeds import seeds_slot

@@ -78,7 +78,8 @@ from dfo_frame_grammar.grammar import (
 from harness.graph.answer import answer_frames
 from harness.pipeline.execution.outcomes import Accepted, StopCause, stop_cause
 from harness.pipeline.execution.run import RunAbandonedError, execute_approved_plan
-from harness.plan.model.plan import Plan, PlanStatus
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
 from harness.plan.terms.workflow import SelectedSource, Workflow
 from live_surface import FaultWatch
 from pydantic import BaseModel, ConfigDict, Field, ValidationError

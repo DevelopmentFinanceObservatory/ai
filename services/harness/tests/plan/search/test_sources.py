@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from harness.pipeline.evidence.check import named_members
-from harness.plan.model.plan import Entity
+from harness.plan.model.requirements import Entity
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     bound_refs,

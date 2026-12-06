@@ -20,20 +20,12 @@ from typing import Any
 
 import pytest
 from harness.pipeline.results import Outcome, ProblemCode
-from harness.plan.model.plan import (
-    ASKS_STATE_KEY,
-    AnswerMode,
-    AskAnswer,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    Period,
-    PinSource,
-    RankRequirement,
-    load_plan,
-    save_pin_sources,
-)
-from harness.plan.terms.records import RankAmong, RankDirection
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision
+from harness.plan.model.plan import load_plan
+from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity, RankRequirement
+from harness.plan.state.plan_slots import ASKS_STATE_KEY, PinSource, save_pin_sources
+from harness.plan.terms.records import Period, RankAmong, RankDirection
 
 from ..decision_drafts import drafts
 from ..planner_tools import call_planner_tool, planner_tools

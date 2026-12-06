@@ -33,7 +33,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from harness.pipeline.surface.skills import GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.plan.model.plan import EvidenceRequirement
+from harness.plan.model.requirements import EvidenceRequirement
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent

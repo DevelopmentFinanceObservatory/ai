@@ -47,22 +47,20 @@ from harness.pipeline.translation.discovery.discover_source import (
     resolve_definition,
     resolved_spec,
 )
-from harness.plan.model.plan import (
-    DatasetRequirement,
-    Plan,
+from harness.plan.model.decisions import is_scope_choice, is_search_pin, pin_slot_moves
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.model.text import save_read_sources
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import (
     SessionState,
     WindowedPin,
-    is_scope_choice,
-    is_search_pin,
-    pin_slot_moves,
-    save_read_sources,
     save_windowed_pins,
     scope_unread,
     windowed_origins,
     windowed_pins,
-    with_blocks,
 )
-from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.standing import with_blocks
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import Part, decided

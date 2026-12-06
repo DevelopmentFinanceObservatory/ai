@@ -96,20 +96,17 @@ from harness.pipeline.translation.stated_drop import (
     load_stated_drop,
     note_asked,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import is_code_written
+from harness.plan.model.plan import Plan, authored, load_plan, save_plan
+from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
-    DatasetRequirement,
-    Plan,
     amendment_entry,
-    authored,
     clear_plan,
-    is_code_written,
     load_asks,
-    load_plan,
     save_pin_sources,
-    save_plan,
     save_plan_rounds,
     windowed_origins,
 )

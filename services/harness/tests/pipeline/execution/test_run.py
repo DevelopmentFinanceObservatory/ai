@@ -81,19 +81,17 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     current_spec_uses,
 )
-from harness.plan.model.plan import (
+from harness.plan.checks.references import WholeSum
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     Coverage,
     DatasetRequirement,
-    Decision,
     Entity,
-    Plan,
-    PlanStatus,
     RequirementSide,
     ShareOfRequirement,
     WholeOf,
-    WholeSum,
-    plan_revision,
     with_whole_sums,
 )
 from harness.plan.terms.operations import (

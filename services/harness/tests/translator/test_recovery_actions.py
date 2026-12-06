@@ -42,33 +42,33 @@ from harness.pipeline.translation.discovery.discover_source import (
 )
 from harness.pipeline.translation.mechanical import TranslatorCore
 from harness.pipeline.translation.referral import load_referral
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
+from harness.plan.model.decisions import Decision, DecisionFixes
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
-    Period,
-    PinSource,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     Unit,
-    current_discovery_time_left,
-    plan_revision,
-    save_pin_sources,
 )
 from harness.plan.search.envelope import DiscoveryStatus, source_from_spec_block
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    PinSource,
+    current_discovery_time_left,
+    save_pin_sources,
+)
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.parties import party_role
 from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
     GroupBy,
+    Period,
     RankAmong,
     RankDirection,
     Reduction,
