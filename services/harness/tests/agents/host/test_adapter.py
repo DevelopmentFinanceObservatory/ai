@@ -52,7 +52,8 @@ from harness.agents.planner.session import SessionCall
 from harness.agents.planner.submit.alignment.pins import save_aligned_pin
 from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.tools import load_pending_ask
-from harness.agents.planner.translate.tool import build_translate, permitted_repair
+from harness.agents.planner.translate.repairs import permitted_repair
+from harness.agents.planner.translate.tool import build_translate
 from harness.graph import switch
 from harness.graph.execute import _refusal_shape
 from harness.graph.planning import plan_start

@@ -21,8 +21,9 @@ from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
+from harness.agents.planner.translate import core as core_
 from harness.agents.planner.translate import tool
-from harness.agents.planner.translate.tool import build_translator_core
+from harness.agents.planner.translate.core import build_translator_core
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
@@ -685,7 +686,7 @@ async def test_a_read_past_the_entrys_time_records_the_plan_as_written(
     """With no time left the read is not started, and a read the entry's time cuts short is
     dropped; either is recorded on the trace, and the run's own check guards the years."""
     events: list[str] = []
-    monkeypatch.setattr(tool, "record_event", lambda name, **_: events.append(name))
+    monkeypatch.setattr(core_, "record_event", lambda name, **_: events.append(name))
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(
         schemas=real_schemas,
