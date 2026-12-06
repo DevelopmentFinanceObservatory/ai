@@ -26,43 +26,35 @@ _POSITIONAL_CALLS = {"harness/public_mcp/ops/ops.py", "planner_entry/record.py"}
 _MIN_DEFINITIONS = 15
 _MIN_CALLS = 21
 
-# Files that call or implement the surface by op and name no `ToolId`.
-# `harness.pipeline.execution.run` keeps `ToolId` for the step it runs (`_record_attempt`).
-_NO_TOOL_ID = (
-    *(
-        _SRC / path
-        for path in (
-            "harness/pipeline/surface/tool_surface.py",
-            "harness/pipeline/surface/parent.py",
-            "harness/tools/reference.py",
-            "harness/studio/refresh.py",
-            "harness/studio/clients/executor.py",
-            "harness/cards/rolling/recipe_replay.py",
-            "harness/scripted.py",
-            "harness/studio/edit/reads.py",
-            "harness/studio/translate/translator.py",
-            "harness/agents/planner/run.py",
-            "harness/pipeline/surface/skills.py",
-            "harness/agents/planner/reads/source_reads.py",
-            "harness/pipeline/translation/discovery/deadline.py",
-            "harness/pipeline/translation/discovery/definitions.py",
-        )
-    ),
-    *(
-        _EVALS / path
-        for path in (
-            "planner_entry/entry.py",
-            "planner_entry/house_policy.py",
-            "planner_entry/live_surface.py",
-            "planner_entry/minimal_entry.py",
-            "planner_entry/record.py",
-            "planner_entry/reference.py",
-            "planner_entry/replay_drafts.py",
-            "planner_entry/run.py",
-            "studio/orchestrator_scripted.py",
-        )
-    ),
+# The files under `src` that may name `ToolId`: the workflow terms that define it
+# and the plan, compilation and execution code that reads a step's tool.
+# `harness.pipeline.execution.run` keeps `ToolId` for the step it runs
+# (`_record_attempt`). Every other file under `src/harness` and the planner-entry
+# and Studio evals calls or implements the surface by op and names no `ToolId`.
+_MAY_NAME_TOOL_ID = frozenset(
+    {
+        "harness/db/legacy_steps.py",
+        "harness/pipeline/compilation/checks/width.py",
+        "harness/pipeline/compilation/issues.py",
+        "harness/pipeline/compilation/state.py",
+        "harness/pipeline/early_mint.py",
+        "harness/pipeline/execution/outcomes.py",
+        "harness/pipeline/execution/run.py",
+        "harness/pipeline/surface/capabilities.py",
+        "harness/pipeline/surface/frame_columns.py",
+        "harness/plan/terms/workflow.py",
+    }
 )
+
+
+def _no_tool_id() -> Iterator[Path]:
+    """Every file under `src/harness`, `evals/planner_entry` and `evals/studio`
+    outside `_MAY_NAME_TOOL_ID`."""
+    for path in sorted((_SRC / "harness").rglob("*.py")):
+        if path.relative_to(_SRC).as_posix() not in _MAY_NAME_TOOL_ID:
+            yield path
+    for root in (_EVALS / "planner_entry", _EVALS / "studio"):
+        yield from sorted(root.rglob("*.py"))
 
 
 def _faults(source: str, path: str) -> tuple[list[str], int, int]:
@@ -170,8 +162,9 @@ def test_every_surface_call_tool_takes_and_passes_an_op_name() -> None:
 def test_the_surface_s_callers_and_implementations_name_no_tool_id() -> None:
     named = {
         path.relative_to(_HARNESS.parents[1]).as_posix(): lines
-        for path in _NO_TOOL_ID
+        for path in _no_tool_id()
         if (lines := _names_tool_id(path.read_text()))
     }
 
     assert named == {}
+    assert sorted(name for name in _MAY_NAME_TOOL_ID if not (_SRC / name).is_file()) == []
