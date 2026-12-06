@@ -51,7 +51,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.turn.conversation.state import _turn_identities
+from harness.turn.conversation.digest import _turn_identities
 from harness.turn.store import AgentRecord
 
 from ...basis_alignment import HEALTH, TOTAL, provider_block

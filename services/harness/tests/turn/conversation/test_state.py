@@ -66,26 +66,23 @@ from harness.studio.store.store import (
     StudioStore,
     TurnMoved,
 )
+from harness.turn.conversation import digest as digest_
+from harness.turn.conversation import segment
 from harness.turn.conversation import state as studio_state
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
+from harness.turn.conversation.digest import CONVERSATION_DIGEST_MAX_BYTES, _digest_entry
+from harness.turn.conversation.pending import _PendingInterrupt, _PendingQuestion
+from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
-    CONVERSATION_DIGEST_MAX_BYTES,
     ConversationState,
-    DatabaseUnavailable,
-    Segment,
-    SegmentBusy,
-    SegmentLost,
-    TurnUsage,
-    _digest_entry,
     _next_manifest,
-    _PendingInterrupt,
-    _PendingQuestion,
     land_component,
     make_recall_part,
     remove_cards,
 )
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.slots.keys import (
     BUDGETS,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -394,17 +391,15 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
 
     entry = _digest_entry(component)
 
-    assert len(entry["entities"]) == studio_state._DIGEST_SHOW_CAP
+    assert len(entry["entities"]) == digest_._DIGEST_SHOW_CAP
     state = _canvas({"cmp_two": entry})
     digest = state.canvas_listing_state()
     assert digest is not None
     (block,) = digest["blocks"]
-    assert len(block["entities"]) == studio_state._DIGEST_SHOW_CAP
-    assert all(
-        _serialised(name) <= studio_state._DIGEST_NAME_BYTE_CAP for name in block["entities"]
-    )
+    assert len(block["entities"]) == digest_._DIGEST_SHOW_CAP
+    assert all(_serialised(name) <= digest_._DIGEST_NAME_BYTE_CAP for name in block["entities"])
     assert block["entities_truncated"] == {
-        "showing": studio_state._DIGEST_SHOW_CAP,
+        "showing": digest_._DIGEST_SHOW_CAP,
         "total": 200,
         "rule": "display order",
     }
@@ -512,11 +507,11 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     assert ids[11] in model_facing
     assert ids[12] not in model_facing
 
-    assert studio_state.drawn_series_ids({"component_id": card_id, "revision": 2}) == {}
+    assert digest_.drawn_series_ids({"component_id": card_id, "revision": 2}) == {}
     fewer = drawn_cards.write_reply(
         drawn_cards.chart("bar_chart", {codes[0]: {"2024": 1.0}}), drawn_cards.stored(codes[:1])
     )
-    state.components[card_id].update(studio_state.drawn_series_ids(fewer))
+    state.components[card_id].update(digest_.drawn_series_ids(fewer))
     assert state.canvas_series_ids() == ids[:1]
 
 
@@ -561,7 +556,7 @@ def test_an_entry_stored_without_series_ids_gives_those_its_fact_summary_lists()
     assert _canvas({"cmp_two": {"type": "line_chart", "revision": 1}}).canvas_series_ids() == []
 
 
-def _shows(name: str, time: str, *, count: int = studio_state._DIGEST_SHOW_CAP) -> dict[str, Any]:
+def _shows(name: str, time: str, *, count: int = digest_._DIGEST_SHOW_CAP) -> dict[str, Any]:
     """The `entities` / `time` keys `_digest_shows` adds to an entry."""
     return {"entities": [name] * count, "time": time}
 
@@ -673,9 +668,9 @@ def test_an_oversized_title_is_cut_and_says_so():
 
     assert digest is not None
     title = digest["blocks"][0]["title"]
-    assert title.endswith(studio_state._CUT_MARKER)
+    assert title.endswith(digest_._CUT_MARKER)
     assert title.startswith("ttt")
-    assert _serialised(title) <= studio_state._TITLE_BYTE_CAP
+    assert _serialised(title) <= digest_._TITLE_BYTE_CAP
 
 
 def test_a_title_of_escaped_characters_is_cut_by_its_serialised_size():
@@ -685,8 +680,8 @@ def test_a_title_of_escaped_characters_is_cut_by_its_serialised_size():
 
     assert digest is not None
     title = digest["blocks"][0]["title"]
-    assert title.endswith(studio_state._CUT_MARKER)
-    assert _serialised(title) <= studio_state._TITLE_BYTE_CAP
+    assert title.endswith(digest_._CUT_MARKER)
+    assert _serialised(title) <= digest_._TITLE_BYTE_CAP
 
 
 def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subset():
@@ -712,18 +707,17 @@ def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subse
     }
     assert [item["id"] for item in summary["series"]] == [item["id"] for item in series[:showing]]
     assert summary["shared_coordinates"] == {"unit": "Year"}
-    assert _serialised(summary) <= studio_state._FACT_SUMMARY_BYTE_CAP
+    assert _serialised(summary) <= digest_._FACT_SUMMARY_BYTE_CAP
     assert (
-        _serialised({**summary, "series": series[: showing + 1]})
-        > studio_state._FACT_SUMMARY_BYTE_CAP
+        _serialised({**summary, "series": series[: showing + 1]}) > digest_._FACT_SUMMARY_BYTE_CAP
     )
 
 
 @pytest.mark.parametrize(
     ("recipe_bytes", "series", "kept", "cut"),
     [
-        (studio_state._FACT_SUMMARY_BYTE_CAP, 3, False, False),
-        (studio_state._UNIT_OBJECT_BYTE_CAP + 100, 3, True, False),
+        (digest_._FACT_SUMMARY_BYTE_CAP, 3, False, False),
+        (digest_._UNIT_OBJECT_BYTE_CAP + 100, 3, True, False),
         (0, BIG // 500, True, True),
     ],
     ids=["crowds-the-series-out", "over-its-cap-but-the-summary-fits", "small-beside-cut-series"],
@@ -742,7 +736,7 @@ def test_a_unit_object_is_shed_only_when_it_is_over_its_cap_and_the_summary_is_o
 
     assert digest is not None
     shown = digest["blocks"][0]["fact_summary"]
-    assert shown["unit"] == (unit if kept else studio_state._CUT_MARKER)
+    assert shown["unit"] == (unit if kept else digest_._CUT_MARKER)
     assert ("series_truncated" in shown) is cut
     assert (len(shown["series"]) < series) is cut
 
@@ -784,11 +778,11 @@ def test_an_oversized_fact_summary_becomes_a_stub_that_says_it_was_cut():
         summary = digest["blocks"][0]["fact_summary"]
         assert set(summary) == {"cut"}
         assert str(_serialised(oversized)) in summary["cut"]
-        assert _serialised(summary) <= studio_state._FACT_SUMMARY_BYTE_CAP
+        assert _serialised(summary) <= digest_._FACT_SUMMARY_BYTE_CAP
 
 
 def test_a_fact_summary_at_its_cap_is_kept_and_one_byte_over_is_cut():
-    cap = studio_state._FACT_SUMMARY_BYTE_CAP
+    cap = digest_._FACT_SUMMARY_BYTE_CAP
     at_cap = "s" * (cap - 2)  # the two quotes complete the cap
     state = _canvas(
         {"cmp_01": _entry("at", at_cap), "cmp_02": _entry("over", at_cap + "s")},
@@ -807,11 +801,11 @@ def _largest_canvas() -> ConversationState:
     every card just inside its cap, and past their caps this turn's cards, the
     pinned cards of an earlier turn, the cards still on the canvas of another,
     and turns of cards off the canvas."""
-    title = "t" * (studio_state._TITLE_BYTE_CAP - 2)
-    summary = "s" * (studio_state._FACT_SUMMARY_BYTE_CAP - 2)
+    title = "t" * (digest_._TITLE_BYTE_CAP - 2)
+    summary = "s" * (digest_._FACT_SUMMARY_BYTE_CAP - 2)
     shows = _shows(
-        "n" * (studio_state._DIGEST_NAME_BYTE_CAP - 2),
-        "y" * (studio_state._DIGEST_TIME_BYTE_CAP - 2),
+        "n" * (digest_._DIGEST_NAME_BYTE_CAP - 2),
+        "y" * (digest_._DIGEST_TIME_BYTE_CAP - 2),
     )
     group = studio_state._DIGEST_BLOCK_CAP + studio_state._LISTING_COMPACT_CAP + 2
     # Oldest first: the pinned cards' turn, turns of one card off the canvas,
@@ -889,7 +883,7 @@ def test_the_canvas_listing_stays_under_its_maximum_however_large_the_inputs():
         f"cmp_{index:016d}": _entry(
             ASTRAL * BIG,
             {"series": ["x" * BIG]},
-            shows=_shows(ASTRAL * BIG, ASTRAL * BIG, count=3 * studio_state._DIGEST_SHOW_CAP),
+            shows=_shows(ASTRAL * BIG, ASTRAL * BIG, count=3 * digest_._DIGEST_SHOW_CAP),
         )
         for index in range(3 * studio_state._DIGEST_BLOCK_CAP)
     }
@@ -1306,15 +1300,15 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
     assert digest is not None
     assert _serialised(digest) <= CANVAS_LISTING_MAX_BYTES
     first, second = digest["blocks"]
-    assert _serialised(first["component_id"]) <= studio_state._BLOCK_ID_BYTES
-    assert first["component_id"].endswith(studio_state._CUT_MARKER)
-    assert _serialised(first["type"]) <= studio_state._BLOCK_TYPE_BYTES
-    assert _serialised(second["title"]) <= studio_state._TITLE_BYTE_CAP
+    assert _serialised(first["component_id"]) <= digest_._BLOCK_ID_BYTES
+    assert first["component_id"].endswith(digest_._CUT_MARKER)
+    assert _serialised(first["type"]) <= digest_._BLOCK_TYPE_BYTES
+    assert _serialised(second["title"]) <= digest_._TITLE_BYTE_CAP
     assert state.components[huge_id]["type"] == "t" * BIG  # the digest cuts a copy
 
 
 def test_every_component_type_fits_the_type_cap_so_a_real_type_is_never_cut():
-    assert all(_serialised(kind.value) <= studio_state._BLOCK_TYPE_BYTES for kind in ComponentType)
+    assert all(_serialised(kind.value) <= digest_._BLOCK_TYPE_BYTES for kind in ComponentType)
 
 
 def test_recall_serves_the_uncut_canvas_entries():
@@ -1692,7 +1686,7 @@ def test_the_digest_keeps_asks_and_the_previous_answer_whole_and_states_each_pla
     # The older answer keeps its leading sentences, cut where one ends.
     assert older["assistant"] == (
         "The United States gave the most, followed by the European Union institutions. "
-        "Germany came third and Japan fourth." + studio_state._CUT_MARKER
+        "Germany came third and Japan fourth." + digest_._CUT_MARKER
     )
     assert previous["assistant"] == _LONG_ANSWER
     assert len(json.dumps(digest)) <= CONVERSATION_DIGEST_MAX_BYTES
@@ -1716,7 +1710,7 @@ def test_the_digest_skips_a_stored_plan_record_that_no_longer_validates(
         {"user": "q2", "assistant": "a2"},
     ]
 
-    with caplog.at_level(logging.WARNING, logger="harness.turn.conversation.state"):
+    with caplog.at_level(logging.WARNING, logger="harness.turn.conversation.digest"):
         digest = state.conversation_digest_state()
 
     assert digest is not None
@@ -1752,7 +1746,7 @@ def test_every_reader_of_stored_turn_records_skips_one_that_no_longer_validates(
     state.turn_plans = [{**_PLAN_JSON, **_MALFORMED_PLAN}, _PLAN_JSON]
     state.turn_readings = [_READING_JSON]
 
-    with caplog.at_level(logging.WARNING, logger="harness.turn.conversation.state"):
+    with caplog.at_level(logging.WARNING, logger="harness.turn.conversation.digest"):
         served = read(state)
 
     assert served
@@ -2037,9 +2031,9 @@ def test_a_turn_with_a_huge_cards_list_stays_under_the_byte_cap():
     assert digest is not None
     assert _serialised(digest) <= CONVERSATION_DIGEST_MAX_BYTES
     (turn,) = digest["turns"]
-    assert len(turn["cards"]) == studio_state._HISTORY_CARD_CAP
-    assert turn["cards_omitted"] == len(cards) - studio_state._HISTORY_CARD_CAP
-    assert turn["cards"][0]["title"].endswith(studio_state._CUT_MARKER)
+    assert len(turn["cards"]) == digest_._HISTORY_CARD_CAP
+    assert turn["cards_omitted"] == len(cards) - digest_._HISTORY_CARD_CAP
+    assert turn["cards"][0]["title"].endswith(digest_._CUT_MARKER)
     assert turn["cards"][0]["component_id"] == "cmp_0000000000000000"
 
 
@@ -2051,8 +2045,8 @@ def test_an_oversized_turn_error_is_cut_and_says_so():
 
     assert digest is not None
     error = digest["turns"][0]["error"]
-    assert error.endswith(studio_state._CUT_MARKER)
-    assert _serialised(error) <= studio_state._HISTORY_ERROR_BYTE_CAP
+    assert error.endswith(digest_._CUT_MARKER)
+    assert _serialised(error) <= digest_._HISTORY_ERROR_BYTE_CAP
     assert _serialised(digest) <= CONVERSATION_DIGEST_MAX_BYTES
 
 
@@ -2768,7 +2762,7 @@ async def test_a_lease_less_save_during_another_instances_live_lease_is_refused(
     with pytest.raises(ConversationStale):
         await store_b.save("principal", CONVERSATION)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     await store_b.save("principal", CONVERSATION)
     reloaded = await new_store(clock=clock).load("principal", CONVERSATION)
     assert reloaded.turn_final_text == "b's write"
@@ -2827,7 +2821,7 @@ async def test_each_claim_numbers_its_frames_past_every_number_reserved_before(
     await store_b.save("principal", CONVERSATION)
     assert state_b.seq == SEQ_BLOCK
     state_b.seq = SEQ_BLOCK + 10
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)  # B dies mid-segment
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # B dies mid-segment
 
     store_c = new_store(clock=clock)
     state_c = await store_c.load("principal", CONVERSATION)
@@ -2835,7 +2829,7 @@ async def test_each_claim_numbers_its_frames_past_every_number_reserved_before(
     await store_c.save("principal", CONVERSATION)
     assert state_c.seq == 2 * SEQ_BLOCK
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     state_c.segment = None
     await store_c.save("principal", CONVERSATION)
     state_c.begin_turn()
@@ -2856,7 +2850,7 @@ async def test_a_takeover_numbers_past_every_frame_a_segment_sent_without_reserv
     store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
     state_a.seq = 10_000
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
 
     store_b = new_store(clock=clock)
     state_b = await store_b.load("principal", CONVERSATION)
@@ -2886,10 +2880,10 @@ async def test_claim_segment_raises_segment_busy_while_a_live_segment_exists(
     with pytest.raises(SegmentBusy) as excinfo:
         store_b.claim_segment("principal", CONVERSATION)
 
-    assert excinfo.value.retry_after_seconds == studio_state.SEGMENT_TTL_S - 10
+    assert excinfo.value.retry_after_seconds == segment.SEGMENT_TTL_S - 10
 
 
-@pytest.mark.parametrize("gap", [0, studio_state.SEGMENT_TTL_S + 5], ids=["at-once", "past-ttl"])
+@pytest.mark.parametrize("gap", [0, segment.SEGMENT_TTL_S + 5], ids=["at-once", "past-ttl"])
 async def test_a_claim_save_starts_the_lease_at_the_write(new_store, clock, gap) -> None:
     """A claim save (`/interrupt`'s, Edit Card's) may come long after its
     claim. The lease runs `SEGMENT_TTL_S` from the save however long that
@@ -2908,11 +2902,11 @@ async def test_a_claim_save_starts_the_lease_at_the_write(new_store, clock, gap)
     saved_at = clock.at
     stored = (await new_store(clock=clock).load("principal", CONVERSATION)).segment
     assert stored is not None
-    assert (stored.id, stored.expires_at) == (segment_id, saved_at + studio_state.SEGMENT_TTL_S)
+    assert (stored.id, stored.expires_at) == (segment_id, saved_at + segment.SEGMENT_TTL_S)
     live = store_a.current("principal", CONVERSATION)
     assert live is not None and live.segment == stored
     assert store_a.lease_deadline("principal", CONVERSATION) == (
-        saved_at + studio_state.SEGMENT_TTL_S - studio_store.LEASE_MARGIN_S
+        saved_at + segment.SEGMENT_TTL_S - studio_store.LEASE_MARGIN_S
     )
     await store_b.load("principal", CONVERSATION)
     with pytest.raises(SegmentBusy):
@@ -2932,7 +2926,7 @@ async def test_claim_segment_succeeds_once_the_live_segment_has_expired(
     first_id = store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     await store_b.load("principal", CONVERSATION)
 
     second_id = store_b.claim_segment("principal", CONVERSATION)
@@ -2947,7 +2941,7 @@ async def test_renew_reports_lost_after_a_takeover(new_store, clock) -> None:
     segment_id = store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)  # A's segment has expired
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
     await store_b.load("principal", CONVERSATION)
     store_b.claim_segment("principal", CONVERSATION)
     await store_b.save("principal", CONVERSATION)
@@ -2969,7 +2963,7 @@ async def test_renew_reports_ok_and_pushes_the_ttl_forward(new_store, clock, pg_
     reloaded = await new_store().load("principal", CONVERSATION)
     assert reloaded.segment is not None
     assert await _stop_columns(pg_engine) == (False, None)
-    assert reloaded.segment.expires_at == clock.at + studio_state.SEGMENT_TTL_S
+    assert reloaded.segment.expires_at == clock.at + segment.SEGMENT_TTL_S
 
 
 async def test_renew_reports_cancelled_and_still_pushes_the_ttl_forward(
@@ -3001,7 +2995,7 @@ async def test_renew_reports_cancelled_and_still_pushes_the_ttl_forward(
         None,
         first.stop_id,
     )
-    assert reloaded.segment.expires_at == clock.at + studio_state.SEGMENT_TTL_S
+    assert reloaded.segment.expires_at == clock.at + segment.SEGMENT_TTL_S
 
 
 async def _stop_columns(engine: AsyncEngine) -> tuple[bool, str | None]:
@@ -3217,7 +3211,7 @@ async def test_the_next_lease_write_stamps_a_stop_with_the_turn_index_it_found(
         case "drop-lease":
             await store.drop_lease("principal", CONVERSATION, segment_id)
         case _:
-            await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+            await clock.advance(segment.SEGMENT_TTL_S + 1)
             other = new_store(clock=clock)
             await other.load("principal", CONVERSATION)
             work = other.draft("principal", CONVERSATION)
@@ -3326,7 +3320,7 @@ async def test_a_closing_write_that_does_not_commit_stores_nothing_and_holds_the
     timeout = 5.0
     match fault:
         case "takeover":
-            await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+            await clock.advance(segment.SEGMENT_TTL_S + 1)
             other = new_store(clock=clock)
             await other.load("principal", CONVERSATION)
             other.claim_segment("principal", CONVERSATION)
@@ -3469,7 +3463,7 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
     assert _turn_log_lines(caplog, status=None) == []
     store.evict("principal", CONVERSATION)
     if lease == "lapsed":
-        await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
 
     other = new_store(clock=clock)
     loaded = await other.load("principal", CONVERSATION)
@@ -3513,7 +3507,7 @@ async def test_a_claim_that_starts_work_refuses_a_live_stop_and_one_that_acts_on
     begins the next turn or resumes this one refuses, and leaves the row as
     it was. A claim that acts on the Stop lands and names the open turn."""
     await _streaming_turn(new_store, clock, pg_engine, "running")
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     other = new_store(clock=clock)
     await other.load("principal", CONVERSATION)
 
@@ -3546,7 +3540,7 @@ async def test_request_cancel_returns_false_once_the_segment_has_expired(new_sto
     store.claim_segment("principal", CONVERSATION)
     await store.save("principal", CONVERSATION)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
 
     assert await store.request_cancel("principal", CONVERSATION) is False
 
@@ -3564,7 +3558,7 @@ async def test_the_closing_write_is_lost_after_a_takeover_and_writes_nothing(
     segment_id = store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)  # A's segment has expired
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
     await store_b.load("principal", CONVERSATION)
     new_segment_id = store_b.claim_segment("principal", CONVERSATION)
     await store_b.save("principal", CONVERSATION)
@@ -3902,7 +3896,7 @@ async def test_a_stream_whose_segment_was_taken_over_lands_no_card(new_store, cl
     state_a = await store_a.create("principal", CONVERSATION)
     store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     store_b = new_store(clock=clock)
     await store_b.load("principal", CONVERSATION)
     store_b.claim_segment("principal", CONVERSATION)
@@ -4020,7 +4014,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
     store.claim_segment("principal", CONVERSATION)
     await store.save("principal", CONVERSATION)
     deadline = store.lease_deadline("principal", CONVERSATION)
-    assert deadline == clock.at + studio_state.SEGMENT_TTL_S - studio_store.LEASE_MARGIN_S
+    assert deadline == clock.at + segment.SEGMENT_TTL_S - studio_store.LEASE_MARGIN_S
     await clock.set(deadline)
 
     async def dropped(*args: Any, **kwargs: Any) -> None:
@@ -4697,7 +4691,7 @@ async def test_a_removal_fenced_out_by_a_takeover_ends_the_stream(new_store, clo
     store_a.claim_segment("principal", CONVERSATION)
     await store_a.save("principal", CONVERSATION)
     await store_a.change_canvas("principal", CONVERSATION, lambda work: land_component(work, _CARD))
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+    await clock.advance(segment.SEGMENT_TTL_S + 1)
     store_b = new_store(clock=clock)
     await store_b.load("principal", CONVERSATION)
     store_b.claim_segment("principal", CONVERSATION)
@@ -4820,7 +4814,7 @@ async def test_a_cancelled_segment_write_still_lands_then_reraises_the_cancel(
         assert reloaded.segment is None
     else:
         assert reloaded.segment is not None
-        assert reloaded.segment.expires_at == clock.at + studio_state.SEGMENT_TTL_S
+        assert reloaded.segment.expires_at == clock.at + segment.SEGMENT_TTL_S
 
 
 async def test_a_write_whose_caller_is_cancelled_ends_in_the_cancellation_whatever_it_raises():
@@ -5344,7 +5338,7 @@ async def test_a_closing_write_that_meets_a_dropped_connection_logs_its_close_on
     with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
         at_close = [(line["trace_id"], line["error"]) for line in _turn_log_lines(caplog)]
-        await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         other = new_store(clock=clock)
         await other.load("principal", CONVERSATION)
         work = other.draft("principal", CONVERSATION)
@@ -5616,7 +5610,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
     await store.save("principal", CONVERSATION)
 
     if write == "abandoning-claim-save":
-        await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         other = new_store(clock=clock)
         await other.load("principal", CONVERSATION)
         work = other.draft("principal", CONVERSATION)
@@ -5644,7 +5638,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
         )
         await turns.finish(opened, segment_id=segment_id, status=TurnStatus.CANCELLED)
         store.evict("principal", CONVERSATION)
-        await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         other = new_store(clock=clock)
         faults = _dropping_connection(other, acknowledged=True)
         loaded = await other.load("principal", CONVERSATION)
@@ -5792,7 +5786,7 @@ async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_it
 
     with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
         if failure == "taken-over":
-            await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+            await clock.advance(segment.SEGMENT_TTL_S + 1)
             await store_b.load("principal", CONVERSATION)
             store_b.claim_segment("principal", CONVERSATION)
             await store_b.save("principal", CONVERSATION)
@@ -5803,7 +5797,7 @@ async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_it
         assert closed is (SegmentClose.LOST if failure == "taken-over" else SegmentClose.FAILED)
         assert _turn_log_lines(caplog, status=None) == []
 
-        await clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         later = await store_b.load("principal", CONVERSATION)
         assert later is not None
         work = store_b.draft("principal", CONVERSATION)

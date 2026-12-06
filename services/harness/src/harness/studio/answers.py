@@ -24,12 +24,8 @@ from harness.graph.seeds import seeds_slot
 from harness.pipeline.stated_scope import LICENCE_STATE_KEY
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
-from harness.turn.conversation.state import (
-    ConversationState,
-    _PendingInterrupt,
-    _PendingQuestion,
-    _tool_error_response,
-)
+from harness.turn.conversation.pending import _PendingInterrupt, _PendingQuestion
+from harness.turn.conversation.state import ConversationState, _tool_error_response
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,

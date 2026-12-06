@@ -34,14 +34,13 @@ from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
 from harness.studio.edit.generative import GeminiEdit
 from harness.studio.store.store import Renewal, SegmentClose, StudioStore, record_closed_turn
+from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.conversation.state import (
     CARRIED_HISTORY_TOKEN_CAP,
-    SEGMENT_TTL_S,
     ConversationState,
-    TurnUsage,
-    history_arm,
     make_carried_history,
 )
+from harness.turn.conversation.usage import TurnUsage, history_arm
 from harness.turn.node import TurnKey
 from harness.turn.slots.keys import (
     ORCHESTRATOR_CARRIES_KEY,

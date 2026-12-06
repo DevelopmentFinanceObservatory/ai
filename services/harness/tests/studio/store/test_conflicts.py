@@ -30,7 +30,8 @@ from harness.studio.store.store import (
     _assign_changed,
     _shallow_copy,
 )
-from harness.turn.conversation.state import ConversationState, TurnUsage, _next_manifest
+from harness.turn.conversation.state import ConversationState, _next_manifest
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import StudioRunLedger
 from harness.wire.cards import (
     ComponentType,

@@ -21,38 +21,20 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import hashlib
 import json
 import logging
-import re
-import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from common.mcp.refusal import RetryMode
-from common.reading.held_note import (
-    drawn_window,
-    held_period,
-    held_runs,
-    holds_projections,
-    reaches,
-)
-from common.reading.periods import period_year
 from common.telemetry.tracing import end_turn_segment, start_turn_segment
-from data_mcp.definitions.identity import IdentityMismatch
-from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from harness.cards.frames.reply_figures import drawn_series
 from harness.cards.records.plan import (
-    TURN_CARD_PROJECTED,
-    TURN_CARD_RUNS,
-    TURN_CARD_SPECS,
     PlanRecord,
-    PlanSource,
     RecordedIdentity,
     SearchReading,
     named_spec_ids,
@@ -74,11 +56,39 @@ from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.text import cut_user_text
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.search.groups import alternative_definitions
-from harness.settings import DIGEST_HISTORY, HistorySettings, StudioHistory
+from harness.settings import DIGEST_HISTORY, HistorySettings
 from harness.turn.conversation.approval import ApprovalRecord
+from harness.turn.conversation.digest import (
+    _BLOCK_ID_BYTES,
+    _BLOCK_TYPE_BYTES,
+    _DIGEST_NAME_BYTE_CAP,
+    _DIGEST_SHOW_CAP,
+    _DIGEST_TIME_BYTE_CAP,
+    _DRAWN_CARD,
+    _FACT_SUMMARY_BYTE_CAP,
+    _HISTORY_CARD_CAP,
+    _HISTORY_CARD_TITLE_BYTE_CAP,
+    _HISTORY_NEWEST_TEXT_CAP,
+    _INHERIT,
+    _SERIES_IDS,
+    _TITLE_BYTE_CAP,
+    CONVERSATION_DIGEST_MAX_BYTES,
+    PLAN_LINK_KEY,
+    _block_title,
+    _copied_sources,
+    _cut_text,
+    _digest_block,
+    _digest_entry,
+    _history_turn,
+    _model_entry,
+    _turn_component_entry,
+    _turn_identities,
+    _validated,
+    card_runs,
+)
+from harness.turn.conversation.pending import _CanvasRank, _PendingInterrupt
+from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentLost, _wire_id
+from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, _loads_as_history, history_arm
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
     ComponentType,
@@ -89,7 +99,7 @@ from harness.wire.cards import (
     LayoutHint,
     LayoutHintType,
 )
-from harness.wire.frames import ElicitationInput, PlanApproved, PlanLink, PlanProposed, StudioFrame
+from harness.wire.frames import PlanApproved, PlanLink
 from harness.wire.requests import (
     AddOp,
     ClientFeature,
@@ -99,7 +109,7 @@ from harness.wire.requests import (
     SetCardMetaOp,
     SetLayoutHintsOp,
 )
-from harness.wire.units import UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice
 
 if TYPE_CHECKING:
     from harness.cards.frames.provenance import CardLineage
@@ -119,32 +129,7 @@ logger = logging.getLogger(__name__)
 # about 600 bytes and each further series adds about 150, so the cap holds a
 # chart of about twenty series. Titles run about 40 bytes.
 _DIGEST_BLOCK_CAP = 16
-_TITLE_BYTE_CAP = 200
-_FACT_SUMMARY_BYTE_CAP = 4_096
-# The wire forwards a unit object whole, so a large one is replaced by
-# `_CUT_MARKER` before any series is cut.
-_UNIT_OBJECT_BYTE_CAP = 512
-_CUT_MARKER = "[cut]"
-# Around its title and fact summary a block carries the keys, a type name of up
-# to `_BLOCK_TYPE_BYTES` (the longest `ComponentType` is 16), the revision (an
-# integer the platform mints, taken to be at most ten digits), and a component
-# id of up to `_BLOCK_ID_BYTES` (the platform mints `cmp_` and 16 hex digits).
-# `_BLOCK_FRAME_BYTES` covers the keys, the type and the revision, and the id
-# adds its own cap. The id and the type are cut to their caps, so the bound
-# holds for any input except a revision of more than ten digits.
-_BLOCK_ID_BYTES = 64
-_BLOCK_TYPE_BYTES = 32
 _BLOCK_FRAME_BYTES = 128
-# What a block shows (`_digest_shows`): up to `_DIGEST_SHOW_CAP` entity names,
-# the widest select a component admits (`line_chart`'s 8 values), each cut to
-# `_DIGEST_NAME_BYTE_CAP`, and a time span cut to `_DIGEST_TIME_BYTE_CAP`.
-# `_BLOCK_SHOWS_BYTES` covers the list with its key, brackets and separators,
-# and the time span with its key.
-# A list cut to its cap carries an `entities_truncated` label of up to
-# `_SUBSET_LABEL_BYTES`, key included (`_subset_label`).
-_DIGEST_SHOW_CAP = 8
-_DIGEST_NAME_BYTE_CAP = 64
-_DIGEST_TIME_BYTE_CAP = 24
 _SUBSET_LABEL_BYTES = 96
 _BLOCK_SHOWS_BYTES = (
     16
@@ -153,9 +138,6 @@ _BLOCK_SHOWS_BYTES = (
     + 12
     + _DIGEST_TIME_BYTE_CAP
 )
-# The rule that chooses which items a cut list keeps: its leading items, in the
-# order the card displays them.
-_SUBSET_RULE = "display order"
 # `recall(part="canvas")`'s listing (`ConversationState.canvas_listing_state`)
 # names cards in the order `ConversationState._canvas_rank` ranks them by the
 # turn that drew each card: this turn's cards on the canvas, the pinned cards,
@@ -212,14 +194,6 @@ CANVAS_SUMMARY_MAX_BYTES = _SUMMARY_WRAPPER_BYTES + _BLOCK_ID_BYTES + _FULL_ENTR
 _HISTORY_TURN_CAP = 10
 _HISTORY_TEXT_CAP = 280
 _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
-_HISTORY_PLAN_CAP = 1_000
-_HISTORY_CARD_CAP = 8
-_HISTORY_CARD_TITLE_BYTE_CAP = 100
-_HISTORY_ERROR_BYTE_CAP = 100
-CONVERSATION_DIGEST_MAX_BYTES = 5_000
-# What a newest turn's ask and answer are cut to once the newest turn alone
-# is over the digest's cap, halved each further try.
-_HISTORY_NEWEST_TEXT_CAP = CONVERSATION_DIGEST_MAX_BYTES // 2
 # On the `full` history arm, the most tokens a carried conversation may hold,
 # counted as the largest input plus output tokens any call in it reported
 # (`harness.graph.nodes.orchestrate.carried_record`). Past it the next turn opens a
@@ -235,8 +209,6 @@ type RecallPart = Literal["plan", "readings", "canvas"]
 # ids a refusal lists.
 _RECALL_TEXT_BUDGET = 4_000
 _RECALL_ID_CAP = 20
-# Where a sentence ends: its closing mark, when whitespace follows.
-_SENTENCE_END = re.compile(r"[.!?](?=\s)")
 
 _COUNT_KEYS: dict[ComponentType, str] = {
     ComponentType.STAT_CARD: "stats",
@@ -247,10 +219,6 @@ _COUNT_KEYS: dict[ComponentType, str] = {
     ComponentType.NOTE_USER: "notes",
     ComponentType.NOTE_NARRATION: "notes",
 }
-
-
-def _wire_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 
 def _apply_operations(
@@ -329,322 +297,6 @@ def _tool_error_response(error: ToolError, *, status_code: int) -> JSONResponse:
     return JSONResponse(
         status_code=status_code, content=error.model_dump(mode="json", exclude_none=True)
     )
-
-
-# ---------------------------------------------------------------------------
-# Conversation bookkeeping
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _CanvasRank:
-    """The conversation's cards as `ConversationState._canvas_rank` ranks them
-    for the canvas views. `this_turn` holds the cards on the canvas the open
-    turn drew, in the order it drew them; `pinned` the other pinned cards,
-    newest drawing turn first; `on_canvas` the other cards on the canvas,
-    newest drawing turn first and each turn's in the order it drew them, with
-    the cards of no recorded turn last; `off_canvas` the cards off the canvas
-    by the turn that drew them, the open turn's first, then newest turn first,
-    then the cards of no recorded turn under `None`. `turn_of` maps a card to
-    the turn that last drew or revised it, and `composed` holds the cards on
-    the canvas."""
-
-    focus: str | None
-    this_turn: list[str]
-    pinned: list[str]
-    on_canvas: list[str]
-    off_canvas: list[tuple[int | None, list[str]]]
-    turn_of: dict[str, int]
-    composed: set[str]
-    pinned_ids: set[str]
-
-
-@dataclass(frozen=True)
-class _PendingQuestion:
-    """One question of a pending elicitation, as `/interrupt` checks an
-    answer against it and writes it into the turn's record."""
-
-    id: str
-    question: str
-    # Each offered option id to its label.
-    options: dict[str, str] = field(default_factory=dict)
-    skippable: bool = False
-    # How the question is answered, which names the answer kinds it takes.
-    input: ElicitationInput = ElicitationInput.SINGLE_SELECT
-    # A unit question's offer, which a unit answer must lie inside. A unit
-    # question sent as a `single_select` keeps it too: its options are the
-    # offer's whole units (`harness.cards.units.offer.whole_units`).
-    unit: UnitOffer | None = None
-    # The form the question takes for a client that renders every form, when
-    # the frame sent another because the client declared it does not render
-    # this one (`ConversationState.client_features`): `unit` or
-    # `multi_select` for a question sent as a `single_select`. `None` when
-    # `input` is the question's own form.
-    native_input: ElicitationInput | None = None
-
-
-@dataclass(frozen=True)
-class _PendingOption:
-    """One option of a scope choice the plan card shows, as `/interrupt`
-    checks a switch against it: its label and whether it can be served
-    (`available`, `partial`, `unavailable`)."""
-
-    label: str
-    status: str
-
-
-@dataclass(frozen=True)
-class _PendingChoice:
-    """A scope choice the plan card shows, as `/interrupt` checks a switch
-    against it: its active option and each option by id."""
-
-    active: str
-    options: dict[str, _PendingOption] = field(default_factory=dict)
-
-
-@dataclass
-class _PendingInterrupt:
-    """One wire interrupt the conversation is paused on, with what
-    `/interrupt` checks an answer to it against. `adk_id` is the wire
-    interrupt id, under the key stored conversations hold it by."""
-
-    adk_id: str
-    kind: str  # "plan" | "elicitation"
-    plan_version: int | None = None
-    # The plan revision this interrupt is keyed on. The resumed answer is
-    # compared against this rather than against `plan_version`, so a stale
-    # plan card cannot approve a later plan sharing its version number.
-    plan_revision: str | None = None
-    # An elicitation's questions, in frame order. Empty for a plan.
-    questions: tuple[_PendingQuestion, ...] = ()
-    # The elicitation frame's top-level `skippable`. When true, the whole
-    # pause may be dismissed with `decision: "skip"`.
-    skippable: bool = False
-    # A "plan" interrupt's workflow step order at the moment `plan.proposed`
-    # was built. Nothing reads it; it stays in the stored shape of an
-    # interrupt.
-    step_order: tuple[str, ...] = ()
-    # The same plan's label for each step, by step id, restored before a
-    # resumed segment starts so its Activity lines carry the plan's own step
-    # names, whichever instance answers the interrupt. Empty for an
-    # interrupt saved before labels were kept.
-    step_labels: dict[str, str] = field(default_factory=dict)
-    # The plan card's step each workflow step runs for
-    # (`harness.cards.plan_card.display.card_steps`), restored beside `step_labels` so a
-    # resumed segment's Activity lines name the card's steps. Empty for an
-    # interrupt saved before it was kept.
-    card_steps: dict[str, str] = field(default_factory=dict)
-    # Set by `/interrupt` to the id of the segment resuming this interrupt,
-    # instead of deleting the entry outright: a crash between the answer
-    # being appended and the resumed segment's own closing write leaves a
-    # durable, retryable record. Cleared by `ConversationState.drop_resuming`
-    # once that segment ends, win or lose; a crashed segment leaves it set,
-    # and the same answer resumes again on a fresh segment.
-    resuming_segment: str | None = None
-    # The decision, payload and answers `/interrupt` was called with,
-    # recorded alongside `resuming_segment` so a retried resume can be
-    # verified against what actually resumed.
-    answer: dict[str, Any] | None = None
-    # A plan's scope choices the card shows, by choice id: what a switch on
-    # this card may name. Empty for an elicitation, a plan with none, and a
-    # plan paused before choices were kept.
-    choices: dict[str, _PendingChoice] = field(default_factory=dict)
-    # A plan's `plan.proposed` frame as the stream sent it: the card a
-    # refused stale answer gets back (`PlanRevisionStaleError.current_plan`).
-    # None for an elicitation and a plan paused before cards were kept.
-    card: PlanProposed | None = None
-    # The run the save that recorded this plan interrupt's approval admitted
-    # and left for `execute` to compute, `admitted` or `running`
-    # (`harness.studio.routes._approval_admission`); None when it admitted none or
-    # the key named a finished run. A retry resuming the same answer names
-    # it to `approve` as the first did.
-    admitted_run: str | None = None
-    # Every frame the pause was sent as, in order, its card or questions
-    # last: a plan's refusal note and `plan.versioned` come first. A replay
-    # of the pause to a client that never read it sends these again under
-    # fresh `seq`s (`harness.studio.translate.translator._Translator._interrupt_frames`),
-    # so it mints, supersedes and versions nothing. Empty for an entry
-    # stored before the frames were kept, which a replay translates afresh.
-    frames: tuple[StudioFrame, ...] = ()
-
-
-# A conversation's active stream may run on any instance; this is the
-# lease that keeps at most one running at a time. TTL 45s means a crashed
-# owner blocks the conversation for at most that long before another
-# instance can take over.
-SEGMENT_TTL_S = 45
-# How often a stream's heartbeat renews the live segment's lease
-# (`harness.turn.loop.run_segment`, `harness.studio.routes.StudioRunner._heartbeat`),
-# well inside the TTL so a slow renewal still lands before it lapses.
-HEARTBEAT_INTERVAL_S = 5
-
-
-class SegmentBusy(Exception):  # noqa: N818 -- named for the wire 409, not an error condition
-    """Raised by `StudioStore.claim_segment` when a live segment already
-    owns this conversation. `retry_after_seconds` is the ceiling of its
-    remaining TTL, the wait before a fresh claim can succeed."""
-
-    def __init__(self, retry_after_seconds: int) -> None:
-        super().__init__(
-            f"conversation already has a live segment; retry in {retry_after_seconds}s"
-        )
-        self.retry_after_seconds = retry_after_seconds
-
-
-class SegmentLost(Exception):  # noqa: N818 -- named for the wire condition, not an error kind
-    """Raised by `StudioStore`'s fenced writes (`change_canvas`) when the
-    stored live segment is no longer the one the call writes on behalf of. Another
-    instance took over after this one's TTL lapsed."""
-
-
-class DatabaseUnavailable(Exception):  # noqa: N818 -- named for the condition the stream reports
-    """Raised by `StudioStore`'s retried write
-    (`change_canvas`) when the database stayed unreachable
-    until the lease's deadline. The stream ends as a lost segment does,
-    leaving the turn as stored, since no close could be saved either."""
-
-
-@dataclass(frozen=True)
-class Segment:
-    """One durable claim on a conversation's active stream, the lease
-    columns of its stored row. `id` is the fencing token
-    `StudioStore.claim_segment` mints; every later write on behalf of this
-    segment (`renew`, `change_canvas`) is fenced against it, never against
-    `owner`. `owner` is the claiming instance's id, carried for logs only.
-    `expires_at` is a wall-clock epoch second past which the claim is dead
-    and takeable. The Stop requests made of the conversation live in columns
-    of their own (`harness.studio_store.StopState`)."""
-
-    id: str
-    owner: str
-    expires_at: float
-
-
-# The message, and the `event` field, of the log line `StudioStore` writes
-# for each turn close and each pause one of its writes commits.
-TURN_LOG_EVENT = "studio.turn"
-# The message, and the `event` field, of the log line written for each model
-# call attempt of a turn (`harness.studio.store.store.write_model_call_line`).
-MODEL_CALL_LOG_EVENT = "studio.model_call"
-
-# A turn record's `ended_by` for a turn the user ended by typing a different
-# question on its plan card (`ConversationState.close_turn`).
-NEW_QUESTION = "new_question"
-# The reply such a turn closes on, which a client that does not read
-# `done.new_question` still shows.
-SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new question."
-# What the conversation digest says of such a turn (`_history_turn`).
-_SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
-
-# The salt ahead of the conversation id in the hash that assigns its history
-# arm (`history_arm`), so another split hashed on the same ids divides the
-# conversations independently of this one.
-_HISTORY_ARM_SALT = "studio_history:"
-
-
-def history_arm(conversation_id: str, *, full_share: float) -> StudioHistory:
-    """The history arm `STUDIO_HISTORY=split` assigns `conversation_id`:
-    `full` when the first 8 bytes of the sha256 of the salted id, read as an
-    unsigned integer over 2**64, fall below `full_share`, else `digest`."""
-    digest = hashlib.sha256(f"{_HISTORY_ARM_SALT}{conversation_id}".encode()).digest()
-    return "full" if int.from_bytes(digest[:8], "big") / 2**64 < full_share else "digest"
-
-
-def _loads_as_history(history: object) -> bool:
-    """Whether `history`, a stored carried conversation, is JSON text that
-    validates as this revision's `orchestrator.run.StoredHistory`."""
-    # `harness.agents.orchestrator.run` imports `harness.turn.slots.keys`, which imports this module.
-    from harness.agents.orchestrator.run import StoredHistory  # noqa: PLC0415
-
-    if not isinstance(history, str):
-        return False
-    try:
-        StoredHistory.model_validate_json(history)
-    except ValidationError:
-        return False
-    return True
-
-
-@dataclass
-class TurnUsage:
-    """Who asked the current turn and which specs it used, for its
-    `TURN_LOG_EVENT` line and its telemetry spans.
-
-    `caller` is the `conversation:` caller the harness's MCP clients send for
-    the conversation (`harness.conversation.current_conversation_caller`).
-    `account` is the website's digest of a signed-in account, `visitor` the
-    website's `ip:` caller, and `surface` the turn's `harness.wire.Surface`
-    value; each is `None` when the request named none. `prompt_source` is
-    the `harness.wire.PromptSource` value of a turn whose question came from
-    an example the page offered, and `None` for a typed one or a value outside those three. `fetched_specs` holds
-    each spec a foreground `get_data` call retrieved and `drawn_specs` each
-    spec a card drawn this turn rests on, once each, in the order first used
-    (`compiler.surface.current_spec_uses`). `trace_id` is the turn's
-    `ConversationState.trace_id`, so a stored usage naming another turn's
-    reads as unset (`harness.studio_store._turn_usage`). `started_at` is when
-    `begin_turn` began the turn, as an ISO 8601 UTC timestamp, so a turn
-    closed days later still counts on the day it ran.
-
-    `turn` is the turn's number in its conversation, and the history fields
-    say how its orchestrator read the earlier turns, fixed by `begin_turn`
-    (`ConversationState.fix_history`). `history` is the turn's effective arm,
-    `digest` or `full`, which its opening, its carry and its model spans
-    follow. `history_mode` is `split` when that arm is the one stored with the
-    conversation, or `forced` when `STUDIO_HISTORY` named the arm for every
-    turn. `history_arm` and `history_assigned_turn` are the stored arm and the
-    turn that assigned it, `None` when none is stored. `history_chain` says how
-    a `full` turn's orchestrator opened: `fresh` on a first turn, `extended`
-    on the previous turn's conversation, of `carried_tokens` tokens, or
-    `reset:<reason>` from the whole digest (`ConversationState.carried_opening`).
-    It is `None` on a `digest` turn and on a turn that opened no orchestrator,
-    such as an Edit Card or a card change (`apply_change`, `apply_unit`).
-    Each is `None` on a turn that began before the harness kept it.
-    """
-
-    trace_id: str | None = None
-    started_at: str | None = None
-    caller: str | None = None
-    account: str | None = None
-    visitor: str | None = None
-    surface: str | None = None
-    prompt_source: str | None = None
-    fetched_specs: list[str] = field(default_factory=list)
-    drawn_specs: list[str] = field(default_factory=list)
-    turn: int | None = None
-    history: StudioHistory | None = None
-    history_mode: Literal["split", "forced"] | None = None
-    history_arm: StudioHistory | None = None
-    history_assigned_turn: int | None = None
-    history_chain: str | None = None
-    carried_tokens: int | None = None
-
-    @property
-    def user_id(self) -> str | None:
-        """The Langfuse user of the turn: the account, else the visitor."""
-        return self.account or self.visitor
-
-    @property
-    def tags(self) -> list[str]:
-        """The Langfuse tags of the turn: its surface, when it names one."""
-        return [self.surface] if self.surface else []
-
-    @property
-    def trace_metadata(self) -> dict[str, str]:
-        """The Langfuse trace metadata of the turn: its `prompt_source`, and
-        its history arm and mode (`history`, `history_mode`), each when it has
-        one."""
-        metadata = {
-            "prompt_source": self.prompt_source,
-            "history": self.history,
-            "history_mode": self.history_mode,
-        }
-        return {key: value for key, value in metadata.items() if value}
-
-    def copy(self) -> TurnUsage:
-        """A copy whose spec lists are lists of their own."""
-        return dataclasses.replace(
-            self, fetched_specs=list(self.fetched_specs), drawn_specs=list(self.drawn_specs)
-        )
 
 
 @dataclass
@@ -2007,542 +1659,6 @@ def make_remove_cards(store: StudioStore) -> Any:
             raise
 
     return remove
-
-
-# ---------------------------------------------------------------------------
-# Executor recording -- the progress channel
-# ---------------------------------------------------------------------------
-
-
-def _cut_text(text: str, cap: int) -> str:
-    """`text` when its serialised form fits `cap` bytes, else a prefix ending
-    in `_CUT_MARKER` that does. Empty when `cap` cannot hold the marker."""
-    if len(text) < cap and len(json.dumps(text)) <= cap:
-        return text
-    # Each character serialises to at least one byte, and the quotes and the
-    # marker take `len(_CUT_MARKER) + 2` more, so a longer prefix cannot fit.
-    # Slicing first keeps a long text cheap to cut.
-    kept = text[: max(cap - len(_CUT_MARKER) - 2, 0)]
-    while kept and len(json.dumps(kept + _CUT_MARKER)) > cap:
-        kept = kept[:-1]
-    cut = kept + _CUT_MARKER
-    return cut if len(json.dumps(cut)) <= cap else ""
-
-
-def _subset_label(*, showing: int, total: int) -> dict[str, Any]:
-    """The label a cut list carries, so a model reads `showing` items as a
-    subset of `total` chosen by `_SUBSET_RULE`."""
-    return {"showing": showing, "total": total, "rule": _SUBSET_RULE}
-
-
-def _factored_fact_summary(summary: Any) -> dict[str, Any] | None:
-    """A wire fact summary with each coordinate that every series holds at
-    the same value stated once, as `shared_coordinates`. Every other
-    coordinate stays on the series that holds it. The component id and
-    revision, which the block carries, are left out. None for a summary that
-    is not a dict whose series are dicts."""
-    if not isinstance(summary, dict) or not isinstance(summary.get("series"), list):
-        return None
-    series = [item for item in summary["series"] if isinstance(item, dict)]
-    if len(series) != len(summary["series"]):
-        return None
-    coordinates = [item.get("coordinates") or {} for item in series]
-    first, *rest = coordinates or [{}]
-    shared = {
-        key: value
-        for key, value in first.items()
-        if all(key in other and other[key] == value for other in rest)
-    }
-    factored_series = []
-    for item, own in zip(series, coordinates, strict=True):
-        entry = {key: value for key, value in item.items() if key != "coordinates"}
-        if kept := {key: value for key, value in own.items() if key not in shared}:
-            entry["coordinates"] = kept
-        factored_series.append(entry)
-    factored = {
-        key: value
-        for key, value in summary.items()
-        if key not in ("component_id", "revision", "series")
-    }
-    if shared:
-        factored["shared_coordinates"] = shared
-    factored["series"] = factored_series
-    return factored
-
-
-def _bounded_fact_summary(summary: Any) -> Any:
-    """`summary`, factored where it can be (`_factored_fact_summary`), when
-    that fits `_FACT_SUMMARY_BYTE_CAP`. Over it, a factored summary keeps the
-    most leading series that fit, and `series_truncated` labels them a subset
-    of the card's series chosen by `_SUBSET_RULE`. A summary the platform
-    already cut (its own `series_truncated`) states the platform's total in
-    that label. Anything else over the cap becomes a `{"cut": ...}` stub
-    stating the summary's size and the limit. A summary over the cap first has
-    any `unit` object over `_UNIT_OBJECT_BYTE_CAP` replaced by `_CUT_MARKER`,
-    so it cannot crowd out the series."""
-    factored = _factored_fact_summary(summary)
-    platform_total = 0
-    if factored is not None and isinstance(cut := factored.get("series_truncated"), dict):
-        platform_total = cut.get("total", 0)
-        factored["series_truncated"] = _subset_label(
-            showing=len(factored["series"]), total=max(platform_total, len(factored["series"]))
-        )
-    shown = summary if factored is None else factored
-    if len(json.dumps(shown)) <= _FACT_SUMMARY_BYTE_CAP:
-        return shown
-    if (
-        isinstance(summary, dict)
-        and isinstance(unit := summary.get("unit"), dict)
-        and len(json.dumps(unit)) > _UNIT_OBJECT_BYTE_CAP
-    ):
-        return _bounded_fact_summary({**summary, "unit": _CUT_MARKER})
-    if factored is not None:
-        series = factored["series"]
-        total = max(platform_total, len(series))
-
-        def leading(count: int) -> dict[str, Any]:
-            return {
-                **factored,
-                "series": series[:count],
-                "series_truncated": _subset_label(showing=count, total=total),
-            }
-
-        # The largest count that fits, by bisection, since each series kept adds bytes.
-        low, high = -1, len(series) - 1
-        while low < high:
-            middle = (low + high + 1) // 2
-            if len(json.dumps(leading(middle))) <= _FACT_SUMMARY_BYTE_CAP:
-                low = middle
-            else:
-                high = middle - 1
-        if low >= 0:
-            return leading(low)
-    size = len(json.dumps(summary))
-    return {"cut": f"a {size}-byte fact summary exceeds the {_FACT_SUMMARY_BYTE_CAP}-byte limit"}
-
-
-def _digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
-    """One card of a canvas view in full: the stored entry with its id, type,
-    title, fact summary and what it shows bounded. An `entities` list
-    shorter than the names the card draws carries an `entities_truncated`
-    label. The stored entry stays whole for `recall_part`
-    and the composition "add" op. The keys `_model_entry` drops are left out."""
-    block: dict[str, Any] = {
-        "component_id": _cut_text(component_id, _BLOCK_ID_BYTES),
-        **_model_entry(entry),
-    }
-    if isinstance(block.get("type"), str):
-        block["type"] = _cut_text(block["type"], _BLOCK_TYPE_BYTES)
-    if block.get("title") is not None:
-        block["title"] = _cut_text(str(block["title"]), _TITLE_BYTE_CAP)
-    if "fact_summary" in block:
-        block["fact_summary"] = _bounded_fact_summary(block["fact_summary"])
-    if "entities" in block:
-        drawn = _entity_names(entry.get("fact_summary"))
-        names = block["entities"] if isinstance(block["entities"], list) else [block["entities"]]
-        block["entities"] = [
-            _cut_text(str(name), _DIGEST_NAME_BYTE_CAP) for name in names[:_DIGEST_SHOW_CAP]
-        ]
-        total = max(len(names), len(set(drawn)))
-        if total > len(block["entities"]):
-            block["entities_truncated"] = _subset_label(showing=len(block["entities"]), total=total)
-    if "time" in block:
-        block["time"] = _cut_text(str(block["time"]), _DIGEST_TIME_BYTE_CAP)
-    return block
-
-
-def _history_turn(
-    turn: dict[str, Any], *, answer_cap: int | None = None, shrink: int = 0
-) -> dict[str, Any]:
-    """One turn of the conversation digest.
-
-    The ask is whole, and the answer whole unless `answer_cap` holds it to
-    its leading sentences (`_leading_sentences`). `shrink` tightens the
-    newest turn when it alone is over the digest's cap: the ask and answer
-    are cut to `_HISTORY_NEWEST_TEXT_CAP` bytes and every other cap is
-    halved, `shrink` times each. Past the cards' cap, `cards_omitted` counts
-    the cards left out."""
-    cards = turn.get("cards") or []
-    kept = [
-        {
-            **{
-                key: value
-                for key, value in card.items()
-                if key not in (TURN_CARD_RUNS, TURN_CARD_PROJECTED, TURN_CARD_SPECS)
-            },
-            **(
-                {"title": _cut_text(card["title"], _HISTORY_CARD_TITLE_BYTE_CAP >> shrink)}
-                if isinstance(card.get("title"), str)
-                else {}
-            ),
-        }
-        for card in cards[: _HISTORY_CARD_CAP >> shrink]
-    ]
-    user, assistant = turn["user"], turn["assistant"]
-    if answer_cap is not None:
-        assistant = _leading_sentences(assistant, answer_cap)
-    if shrink:
-        user = _cut_text(user, _HISTORY_NEWEST_TEXT_CAP >> shrink)
-        assistant = _cut_text(assistant, _HISTORY_NEWEST_TEXT_CAP >> shrink)
-    record: dict[str, Any] = {"user": user, "assistant": assistant}
-    plans = [
-        _cut_text(plan.digest_line(), _HISTORY_PLAN_CAP >> shrink)
-        for plan in _validated(
-            PlanRecord, turn.get("plans") or (), reader="conversation digest", what="plan record"
-        )
-    ]
-    if plans:
-        record["plans"] = plans
-    if kept:
-        record["cards"] = kept
-    if len(cards) > len(kept):
-        record["cards_omitted"] = len(cards) - len(kept)
-    if turn.get("error"):
-        record["error"] = _cut_text(turn["error"], _HISTORY_ERROR_BYTE_CAP >> shrink)
-    if turn.get("ended_by") == NEW_QUESTION:
-        record["ended"] = _SET_ASIDE
-    return record
-
-
-def _turn_identities(
-    specs: dict[str, Any],
-    plans: Iterable[PlanRecord],
-    *,
-    held: Mapping[str, RecordedIdentity] | None = None,
-) -> dict[str, RecordedIdentity]:
-    """The identity of each spec block in `specs`, of each source of `plans`,
-    and each of `held`, identities the turn holds with no block, by spec_id.
-
-    A block is read as a source (`source_from_spec_block`) for its
-    `definition.identity`, and for the identity of each measure it offers
-    beside its own (`alternative_definitions`), with the block's named sets,
-    so a pin of one is read from Search's answer for it. A block of that
-    measure's own wins. A plan source states its identity (`PlanSource`). An
-    identity data-mcp's `resolve_definition` would refuse
-    (`caller_definition`: one that does not hash to its spec_id, or one past
-    `MAX_IDENTITY_BYTES` as compact JSON) is left out, so each entry is one
-    a later pin can resolve, and none takes more than that cap. The rest of
-    a block is dropped."""
-    offered: dict[str, RecordedIdentity] = {}
-    found: dict[str, RecordedIdentity] = {}
-    for spec_id, block in specs.items():
-        if not isinstance(block, dict):
-            continue
-        try:
-            source = source_from_spec_block(block)
-        except ValueError:
-            continue
-        if source.identity is not None:
-            found[spec_id] = RecordedIdentity(
-                identity=source.identity,
-                groups=source.groups,
-                resolved_sources=source.resolved_sources,
-            )
-        for alternative, identity in alternative_definitions(block).items():
-            offered.setdefault(
-                alternative,
-                RecordedIdentity(
-                    identity=identity,
-                    groups=source.groups,
-                    resolved_sources=source.resolved_sources,
-                ),
-            )
-    for plan in plans:
-        for source in plan.sources:
-            if source.identity is not None:
-                found[source.spec_id] = RecordedIdentity(
-                    identity=source.identity,
-                    groups=source.groups,
-                    resolved_sources=source.resolved_sources,
-                )
-            if source.elected_measure is not None:
-                for alternative in source.elected_measure.alternatives:
-                    if alternative.identity is not None:
-                        offered.setdefault(
-                            alternative.spec_id,
-                            RecordedIdentity(
-                                identity=alternative.identity,
-                                groups=source.groups,
-                                resolved_sources=source.resolved_sources,
-                            ),
-                        )
-    found = {**offered, **(held or {}), **found}
-    identities: dict[str, RecordedIdentity] = {}
-    for spec_id, recorded in found.items():
-        try:
-            caller_definition(
-                {"schema_version": 1, "spec_id": spec_id, "identity": recorded.identity}
-            )
-        except (IdentityMismatch, IdentityUnusable):
-            logger.warning("not recording the identity of %s, which does not resolve", spec_id)
-            continue
-        identities[spec_id] = recorded
-    return identities
-
-
-def _copied_sources(
-    sources: Iterable[PlanSource], candidates: dict[str, RecordedIdentity]
-) -> set[str]:
-    """The spec_ids of `candidates` that one of `sources` copies over another window.
-
-    A copy's identity is its source's with `requested_window` replaced
-    (`data_mcp.definitions.writes.windowed_identity`), so a candidate whose
-    identity over the copy's window hashes to the copy's spec_id is the one
-    it copies.
-    """
-    copied: set[str] = set()
-    for source in sources:
-        window = (source.identity or {}).get("requested_window")
-        if not isinstance(window, dict):
-            continue
-        for spec_id, recorded in candidates.items():
-            if (
-                spec_id != source.spec_id
-                and windowed_identity(recorded.identity, window)[0] == source.spec_id
-            ):
-                copied.add(spec_id)
-                break
-    return copied
-
-
-def _validated[M: BaseModel](
-    model: type[M], stored: Iterable[Any], *, reader: str, what: str
-) -> list[M]:
-    """Each of `stored` as a `model`. A record that fails validation is logged
-    and skipped, so a turn stored under an older schema still reads as the
-    records that do validate."""
-    records: list[M] = []
-    for raw in stored:
-        try:
-            records.append(model.model_validate(raw))
-        except ValidationError:
-            logger.warning("%s: skipping a stored %s", reader, what, exc_info=True)
-    return records
-
-
-def _leading_sentences(text: str, cap: int) -> str:
-    """`text` when it is at most `cap` characters, else its leading sentences
-    that fit `cap` ending in `_CUT_MARKER`, or, when its first sentence is
-    already longer, a prefix cut to `cap` (`planner.plan.cut_user_text`)."""
-    if len(text) <= cap:
-        return text
-    end = max((match.end() for match in _SENTENCE_END.finditer(text, 0, cap)), default=0)
-    return text[:end] + _CUT_MARKER if end else cut_user_text(text, cap)
-
-
-# The key of a stored component entry holding the id of every series the card
-# draws. No digest, listing or recall states it, and `canvas_series_ids` reads it.
-_SERIES_IDS = "series_ids"
-# The key of a stored entry holding, for a card `make_charts` drew, the intent
-# it was written from and the revision it was drawn as, so a later turn's
-# `make_charts` of the same intent reads the card's figures rather than
-# drawing it again while the canvas holds that revision (`canvas_cards`). No
-# digest, listing or recall states it either.
-_DRAWN_CARD = "drawn_card"
-# The key of a stored entry holding the id of the card whose canvas slot this
-# card took (`ComponentCreated.replaces`), set by the swap that landed it
-# (`harness.studio.edit.change._swapped`). The state read gives it on the card's
-# `StoredCard`. No digest, listing or recall states it.
-REPLACED_CARD_KEY = "replaces"
-# The key of a stored entry holding the plan and plan step whose frame the
-# card draws (`harness.wire.frames.PlanLink`), which its `component.created` names
-# in `created_from`, kept so a card that takes its slot names them too
-# (`harness.studio.edit.change._swapped`). No digest, listing or recall states it.
-PLAN_LINK_KEY = "plan_link"
-
-
-def _digest_entry(component: dict[str, Any]) -> dict[str, Any]:
-    """The stored entry of a component: the per-component slice of the
-    models' canvas views, and the ids of the series it draws
-    (`drawn_series_ids`). The digest slice states what the card is and what
-    it shows, as names only, no rows: the entities it draws and the span it
-    covers. The resolved revision in `payload` contributes only its title
-    (`_block_title`) and its series ids. The model never sees the rest of
-    it."""
-    return {
-        "type": str(component.get("type", "")),
-        "title": _block_title(component),
-        "revision": int(component.get("revision") or 1),
-        "fact_summary": component.get("fact_summary"),
-        **_digest_shows(component),
-        **drawn_series_ids(component),
-    }
-
-
-def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
-    """The `_SERIES_IDS` member of a stored entry: the id of every series
-    the resolved revision in `component`'s `payload` draws
-    (`harness.reply_figures.drawn_series`). Empty for a component that
-    carries no resolved revision, so its entry states no ids."""
-    drawn = (component.get("payload") or {}).get("component")
-    if not isinstance(drawn, dict):
-        return {}
-    series = drawn_series(drawn, component.get("fact_summary") or {})
-    return {_SERIES_IDS: [one.id for one in series if one.id]}
-
-
-def _model_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """A stored entry as a model may read it, without its `_SERIES_IDS`,
-    `_DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
-    return {
-        key: value
-        for key, value in entry.items()
-        if key not in {_SERIES_IDS, _DRAWN_CARD, CARD_UNIT_KEY, REPLACED_CARD_KEY, PLAN_LINK_KEY}
-    }
-
-
-def _turn_component_entry(
-    *,
-    component_id: str,
-    type: str | None,
-    title: str | None,
-    action: str,
-    window: Any,
-    runs: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """One `conversation.turn_components` entry, `window` included only when
-    the digest entry resolved one (`_digest_shows`' `time`), and the card's
-    partial and projected runs (`runs`, `card_runs`) where it states any.
-    See `land_component`'s docstring for what reads it back."""
-    entry: dict[str, Any] = {
-        "component_id": component_id,
-        "type": type,
-        "title": title,
-        "action": action,
-    }
-    if window:
-        entry["window"] = window
-    entry.update(runs or {})
-    return entry
-
-
-def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
-    """The keys a turn card entry records for the partial and projected runs
-    of `component`, a card drawn from the frame of `lineage`: every run its
-    manifests state (`TURN_CARD_RUNS`, `common.reading.held_note.held_runs`), with
-    its `source` and marked `reached` where the card's window, or its
-    manifests' where it states none, reaches it (`common.reading.held_note.reaches`,
-    `drawn_window`). A run keeps its first year, which names the latest
-    reported year before it. A drawn (`served`) run ends at the card's drawn
-    end where that falls inside it (`_drawn_end`), as the card's label does
-    (`harness.mcp_client._held_periods`), and a run left out keeps its whole
-    span. The keys also record whether a manifest states a projected run at
-    all (`TURN_CARD_PROJECTED`, `common.reading.held_note.holds_projections`) and the
-    spec_ids the card reads (`TURN_CARD_SPECS`). The reply's closing line and
-    projection chip read them (`harness.turn_records.held_back_line`,
-    `projection_chip`).
-
-    A card with no lineage, or a lineage holding no manifest, records no
-    runs, since its freshness lists runs already cut to the window it draws,
-    which would word a cut run's first year as the run's. Whether its data
-    holds projections is then unknown, so a card reading any spec_id records
-    `TURN_CARD_PROJECTED` as `None`, and the reply does not say the data
-    holds none. Any other card stating no run records none of these keys.
-    """
-    manifests = [member.manifest for member in lineage.lineage] if lineage is not None else []
-    runs: list[dict[str, Any]] = []
-    projected: bool | None = None if _card_specs(component) else False
-    if manifests:
-        summary = component.get("fact_summary")
-        drawn = summary.get("window") if isinstance(summary, Mapping) else None
-        drawn = drawn_window(drawn if isinstance(drawn, Mapping) else {}, manifests)
-        periods = [(held_period(fact), fact.source) for fact in held_runs(manifests)]
-        runs = [
-            {
-                **_drawn_end(period, drawn=drawn),
-                "source": source,
-                "reached": reaches(period, drawn=drawn),
-            }
-            for period, source in periods
-        ]
-        projected = any(holds_projections(manifest) for manifest in manifests)
-    keys: dict[str, Any] = {}
-    if runs:
-        keys[TURN_CARD_RUNS] = runs
-    if projected is not False:
-        keys[TURN_CARD_PROJECTED] = projected
-    if keys:
-        keys[TURN_CARD_SPECS] = _card_specs(component)
-    return keys
-
-
-def _drawn_end(period: dict[str, Any], *, drawn: Mapping[str, Any]) -> dict[str, Any]:
-    """`period`, a wire `HeldPeriod` dict, with a drawn (`served`) run's end
-    cut to the end of `drawn`, the card's `{start, end}` window, where that
-    falls inside the run."""
-    last = period_year(drawn.get("end"))
-    start, end = period_year(period.get("start")), period_year(period.get("end"))
-    if not period.get("served") or last is None or start is None or end is None:
-        return period
-    return {**period, "end": str(last)} if start <= last < end else period
-
-
-def _card_specs(component: Mapping[str, Any]) -> list[str]:
-    """The spec_ids a component's wire provenance reads (`Provenance.inputs`)."""
-    provenance = component.get("provenance")
-    inputs = provenance.get("inputs") if isinstance(provenance, Mapping) else None
-    return [
-        str(ref["spec_id"])
-        for ref in inputs or ()
-        if isinstance(ref, Mapping) and ref.get("spec_id")
-    ]
-
-
-def _digest_shows(component: dict[str, Any]) -> dict[str, Any]:
-    """The `entities` / `time` keys of a digest entry, from the component's
-    wire fact summary: each series carries the entity's label and `window`
-    the resolved span. The summary is decoded for its names only, and a key
-    the summary cannot answer is left out. The list is capped at
-    `_DIGEST_SHOW_CAP`, keeping the entry's size bounded however many series
-    the underlying frame holds.
-    """
-    summary = component.get("fact_summary") or {}
-    names = _entity_names(summary)
-
-    shows: dict[str, Any] = {}
-    if names:
-        shows["entities"] = _bounded_names(names)
-    window = summary.get("window") or {}
-    start = window.get("start") if isinstance(window, dict) else None
-    end = window.get("end") if isinstance(window, dict) else None
-    if start and end:
-        shows["time"] = f"{start}-{end}"
-    return shows
-
-
-def _entity_names(summary: Any) -> list[str]:
-    """The series labels a wire fact summary draws, in display order. Empty
-    for a summary that is not a dict."""
-    if not isinstance(summary, dict):
-        return []
-    return [
-        str(series["label"])
-        for series in summary.get("series") or []
-        if isinstance(series, dict) and series.get("label")
-    ]
-
-
-def _bounded_names(names: list[str]) -> list[str]:
-    """Names in first-seen order, deduplicated and capped at
-    `_DIGEST_SHOW_CAP`, so a stored entry's size does not follow the frame's
-    series count. Deduplication runs on the full name, so two distinct labels
-    that share a long prefix both survive; `_digest_block` cuts each name to
-    its byte cap."""
-    unique = list(dict.fromkeys(names))
-    return unique[:_DIGEST_SHOW_CAP]
-
-
-def _block_title(component: dict[str, Any]) -> str:
-    """A block's display title, from the resolved revision's
-    `component.title.text`, or the component type when that member carries
-    no title (a note or a source card)."""
-    title = (component.get("payload") or {}).get("component", {}).get("title")
-    if isinstance(title, dict) and isinstance(title.get("text"), str):
-        return title["text"]
-    return component.get("type", "component")
-
-
-_INHERIT: Any = object()
 
 
 def _next_manifest(

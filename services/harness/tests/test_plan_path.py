@@ -57,7 +57,8 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.state.plan_slots import AskBreakdown, load_asks
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
-from harness.turn.conversation.state import ConversationState, SegmentLost
+from harness.turn.conversation.segment import SegmentLost
+from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Outcome, run_segment

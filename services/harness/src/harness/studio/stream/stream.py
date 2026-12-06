@@ -99,11 +99,8 @@ from harness.studio.store.store import SegmentClose
 from harness.studio.stream.relay import Channel, StudioStream
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S
 from harness.studio.translate.recording import SEGMENT_LOST_DETAIL
-from harness.turn.conversation.state import (
-    ConversationState,
-    DatabaseUnavailable,
-    SegmentLost,
-)
+from harness.turn.conversation.segment import DatabaseUnavailable, SegmentLost
+from harness.turn.conversation.state import ConversationState
 from harness.turn.loop import Outcome, pending_owed_work
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import (

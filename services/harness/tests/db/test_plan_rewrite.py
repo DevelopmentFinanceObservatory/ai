@@ -64,7 +64,7 @@ from harness.studio.store.store import SEGMENT_TTL_S, ConversationStale, Segment
 from harness.studio.translate.questions import _plan_from_payload
 from harness.turn import transcript
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
-from harness.turn.conversation.state import _PendingInterrupt
+from harness.turn.conversation.pending import _PendingInterrupt
 from harness.turn.ledger import admit_on, store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput

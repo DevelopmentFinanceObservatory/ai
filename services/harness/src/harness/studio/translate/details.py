@@ -25,7 +25,7 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.scope_choices import REASON_COPY
 from harness.studio.translate.fatal import failure_detail
-from harness.turn.conversation.state import _PendingChoice, _PendingOption
+from harness.turn.conversation.pending import _PendingChoice, _PendingOption
 from harness.wire.frames import (
     ComingCard,
     PlanApproved,

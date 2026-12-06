@@ -107,7 +107,7 @@ from harness.cards.frames.provenance import (
 from harness.db.best_effort import bounded_read
 from harness.db.commit import committing, transaction_committed
 from harness.db.jsonb import json_or_none, to_json_param
-from harness.turn.conversation.state import SegmentLost
+from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import end_unfinished
 
 logger = logging.getLogger(__name__)
