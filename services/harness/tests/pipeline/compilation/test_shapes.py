@@ -1,12 +1,12 @@
 """Tests for `compiler.shapes`: the compiler's own driver for the frame-shape algebra.
 
-`planner.shapes` is exercised directly in `tests/planner/test_shapes.py`; this
+`planner.shapes` is exercised directly in `tests/plan/shapes/test_shapes.py`; this
 file covers what `compiler.shapes` adds on top of it -- wrapping each role
 dimension with the literal source column behind it (`ResolvedRole`), and
 `shapes_for`'s walk over a translation's own operations, sources and
 requirements rather than over a plan's requirements. Each case drives
 `shapes_for` directly, the module's one public entry point, the same way
-`tests/compiler/test_compile.py` drives only `compile_plan`.
+`tests/pipeline/compilation/test_compile.py` drives only `compile_plan`.
 """
 
 from __future__ import annotations
@@ -402,19 +402,25 @@ def _two_role_requirement_and_source() -> tuple[DatasetRequirement, SelectedSour
     return req, src
 
 
+def _rank(**overrides: object) -> RankOperation:
+    """A rank of the named entities in `debt`, highest first."""
+    fields: dict[str, object] = {
+        "id": "rank",
+        "requirement_id": "rank_of_debt",
+        "input": "debt",
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.NAMED,
+    }
+    return RankOperation(**(fields | overrides))  # type: ignore[arg-type]
+
+
 def test_rank_over_a_lone_role_narrows_columns_to_nothing_else(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
     req = requirement()
     src = source()
-    rank_op = RankOperation(
-        id="rank",
-        requirement_id="rank_of_debt",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.NAMED,
-    )
+    rank_op = _rank()
 
     shapes, issues = _resolve(
         _retrieve(), rank_op, requirements={"annual_debt_service": req}, sources={"debt": src}
@@ -426,14 +432,7 @@ def test_rank_over_a_lone_role_narrows_columns_to_nothing_else(
 
 def test_rank_over_two_roles_keeps_only_the_axis_columns_own_role() -> None:
     req, src = _two_role_requirement_and_source()
-    rank_op = RankOperation(
-        id="rank",
-        requirement_id="rank_of_debt",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.NAMED,
-        axis="creditor",
-    )
+    rank_op = _rank(axis="creditor")
 
     shapes, issues = _resolve(
         _retrieve(), rank_op, requirements={"annual_debt_service": req}, sources={"debt": src}
@@ -455,15 +454,7 @@ def test_rank_per_period_carries_the_axis_roles_own_narrowed_flag_forward() -> N
         input="debt",
         predicates=(EntityIn(names=("China",), role="creditor"),),
     )
-    rank_op = RankOperation(
-        id="rank",
-        requirement_id="rank_of_debt",
-        input="named",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.NAMED,
-        axis="creditor",
-        per_period=True,
-    )
+    rank_op = _rank(input="named", axis="creditor", per_period=True)
 
     shapes, issues = _resolve(
         _retrieve(),
@@ -481,13 +472,7 @@ def test_rank_per_period_carries_the_axis_roles_own_narrowed_flag_forward() -> N
 
 def test_a_rank_with_no_axis_over_two_roles_is_refused() -> None:
     req, src = _two_role_requirement_and_source()
-    rank_op = RankOperation(
-        id="rank",
-        requirement_id="rank_of_debt",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.NAMED,
-    )
+    rank_op = _rank()
 
     shapes, issues = _resolve(
         _retrieve(), rank_op, requirements={"annual_debt_service": req}, sources={"debt": src}
@@ -547,11 +532,8 @@ def test_filter_naming_a_role_explicitly_narrows_only_that_one() -> None:
 # --- share_of: output columns come from the numerator alone ---
 
 
-def test_share_of_keeps_only_the_numerators_own_columns(
-    requirement: RequirementFactory,
-    source: SourceFactory,
-) -> None:
-    req = requirement()
+def _gdp() -> tuple[DatasetRequirement, SelectedSource, RetrieveOperation]:
+    """Kenya's GDP, 2015 to 2024: a second retrieval for a two-sided verb."""
     gdp_req = DatasetRequirement(
         id="annual_gdp",
         decision_ids=["measure"],
@@ -573,71 +555,43 @@ def test_share_of_keeps_only_the_numerators_own_columns(
         identity={"stat_var": "Gdp"},
     )
     retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
-    share_op = ShareOfOperation(
-        id="share",
-        requirement_id="share",
-        numerator=Side(input="debt"),
-        denominator=Side(input="gdp"),
-        axis="debtor",
-        denominator_scope=DenominatorScope.PER_AXIS,
-    )
-
-    shapes, issues = _resolve(
-        _retrieve(),
-        retrieve_gdp,
-        share_op,
-        requirements={"annual_debt_service": req, "annual_gdp": gdp_req},
-        sources={"debt": source(), "gdp": gdp_src},
-    )
-
-    assert issues == []
-    assert shapes["share"].columns == shapes["debt"].columns
-    assert shapes["share"].shape.roles == shapes["debt"].shape.roles
+    return gdp_req, gdp_src, retrieve_gdp
 
 
-def test_an_unkeyed_share_of_carries_no_columns(
+@pytest.mark.parametrize(
+    ("keyed", "keeps_columns"),
+    [({"axis": "debtor", "denominator_scope": DenominatorScope.PER_AXIS}, True), ({}, False)],
+    ids=["keyed", "unkeyed"],
+)
+def test_a_share_of_keeps_only_the_numerators_own_columns_and_only_when_keyed(
     requirement: RequirementFactory,
     source: SourceFactory,
+    keyed: dict[str, Any],
+    keeps_columns: bool,
 ) -> None:
-    req = requirement()
-    gdp_req = DatasetRequirement(
-        id="annual_gdp",
-        decision_ids=["measure"],
-        measure="gross domestic product",
-        entities=[Entity(name="Kenya", role="debtor")],
-        period=Period(start=2015, end=2024),
-    )
-    gdp_src = SelectedSource(
-        spec_id=SPEC_OTHER,
-        sentence="Kenya's GDP, 2015 to 2024",
-        confidence="high",
-        has_data=True,
-        served_count=1,
-        shape_member_digest=member_digest(["Gdp"]),
-        entities=(ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),),
-        unit_ref="usd",
-        unit_label="US dollars",
-        coverage_window=Period(start=2010, end=2024),
-        identity={"stat_var": "Gdp"},
-    )
-    retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
+    gdp_req, gdp_src, retrieve_gdp = _gdp()
     share_op = ShareOfOperation(
         id="share",
         requirement_id="share",
         numerator=Side(input="debt"),
         denominator=Side(input="gdp"),
+        **keyed,
     )
 
     shapes, issues = _resolve(
         _retrieve(),
         retrieve_gdp,
         share_op,
-        requirements={"annual_debt_service": req, "annual_gdp": gdp_req},
+        requirements={"annual_debt_service": requirement(), "annual_gdp": gdp_req},
         sources={"debt": source(), "gdp": gdp_src},
     )
 
     assert issues == []
-    assert shapes["share"].columns == ()
+    if keeps_columns:
+        assert shapes["share"].columns == shapes["debt"].columns
+        assert shapes["share"].shape.roles == shapes["debt"].shape.roles
+    else:
+        assert shapes["share"].columns == ()
 
 
 def _top_five_each_year(**overrides: object) -> RankOperation:
@@ -1140,32 +1094,6 @@ def test_join_keeps_the_left_sides_column_for_a_shared_role() -> None:
 
 
 # --- compare over an aggregate: a max or min keeps single years -----------
-
-
-def _gdp() -> tuple[DatasetRequirement, SelectedSource, RetrieveOperation]:
-    """Kenya's GDP, 2015 to 2024: a second retrieval for a two-sided verb."""
-    gdp_req = DatasetRequirement(
-        id="annual_gdp",
-        decision_ids=["measure"],
-        measure="gross domestic product",
-        entities=[Entity(name="Kenya", role="debtor")],
-        period=Period(start=2015, end=2024),
-    )
-    gdp_src = SelectedSource(
-        spec_id=SPEC_OTHER,
-        sentence="Kenya's GDP, 2015 to 2024",
-        confidence="high",
-        has_data=True,
-        served_count=1,
-        shape_member_digest=member_digest(["Gdp"]),
-        entities=(ResolvedEntity(role="recipient", ref="country/KEN", label="Kenya"),),
-        unit_ref="usd",
-        unit_label="US dollars",
-        coverage_window=Period(start=2010, end=2024),
-        identity={"stat_var": "Gdp"},
-    )
-    retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
-    return gdp_req, gdp_src, retrieve_gdp
 
 
 def _peak(

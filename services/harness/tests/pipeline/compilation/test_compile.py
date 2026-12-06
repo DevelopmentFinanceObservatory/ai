@@ -25,7 +25,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from itertools import permutations
 from pathlib import Path
 from typing import Any
@@ -103,6 +103,7 @@ from harness.plan.terms.records import (
     PeriodThreshold,
     PlaceLevel,
     PlaceType,
+    Predicate,
     RankAmong,
     RankDirection,
     StatVarReading,
@@ -123,6 +124,7 @@ from pydantic import TypeAdapter, ValidationError
 from translator.tool import _compile_failure_action, permitted_repair
 
 from ... import three_recipients
+from ...support.compile_plans import _draft, _pinned, _translation
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
@@ -133,35 +135,6 @@ DerivedRequirementFactory = Callable[..., EvidenceRequirement]
 SourceFactory = Callable[..., SelectedSource]
 
 Code = CompileIssueCode
-
-
-def _pinned(stat_var: str, fields: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """`fields` as a source whose identity pins `stat_var`, the one StatVar `search`
-    serves for it: two such sources overlap only when they pin one StatVar. The
-    identity members `fields` states win over the pin."""
-    fields = dict(fields or {})
-    identity = {"shape": {"kind": "stat_var", "id": stat_var}} | fields.pop("identity", {})
-    return {
-        "served_count": 1,
-        "shape_member_digest": member_digest([stat_var]),
-        **fields,
-        "identity": identity,
-    }
-
-
-def _draft(
-    decisions: Sequence[Decision],
-    requirements: Sequence[EvidenceRequirement],
-    *,
-    answer_mode: AnswerMode = AnswerMode.COMPUTED,
-) -> Plan:
-    return Plan(
-        question="How much does Kenya pay to service its debt each year?",
-        answer_mode=answer_mode,
-        decisions=decisions,
-        evidence_requirements=requirements,
-        status=PlanStatus.DRAFT,
-    )
 
 
 def _retrieve(**overrides: Any) -> RetrieveOperation:
@@ -182,10 +155,6 @@ def _aggregate(**overrides: Any) -> AggregateOperation:
         "group_by": (GroupBy.PERIOD,),
     }
     return AggregateOperation(**(fields | overrides))
-
-
-def _translation(*operations: Operation, terminal: Sequence[str] = ("totals",)) -> Translation:
-    return Translation(operations=operations, terminal=terminal)
 
 
 def _codes(result: CompileResult) -> list[Code]:
@@ -411,26 +380,6 @@ def test_every_step_precedes_the_steps_reading_it_under_any_listing(
     assert len({workflow.model_dump_json() for workflow in workflows}) == 1
 
 
-def test_grouping_by_entity_writes_the_sources_role_columns(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-) -> None:
-    plan = _draft(
-        [decision()],
-        [requirement(), derived_requirement(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))],
-    )
-
-    result = build(
-        plan, _translation(_retrieve(), _aggregate(group_by=(GroupBy.ENTITY, GroupBy.PERIOD)))
-    )
-
-    assert result.ok, result.issues
-    assert result.workflow is not None
-    assert result.workflow.steps[1].args["group_by"] == ["destination", "time_period"]
-
-
 def _two_role_source(source: SourceFactory) -> SelectedSource:
     """A source resolving Kenya as the recipient and China as the creditor."""
     return source(
@@ -441,16 +390,23 @@ def _two_role_source(source: SourceFactory) -> SelectedSource:
     )
 
 
+@pytest.mark.parametrize(
+    ("two_roles", "columns"),
+    [(False, ["destination", "time_period"]), (True, ["recipient", "time_period"])],
+    ids=["one-role", "two-roles"],
+)
 def test_grouping_by_entity_writes_only_the_role_columns_the_requirement_resolves_under(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
     derived_requirement: DerivedRequirementFactory,
     source: SourceFactory,
+    two_roles: bool,
+    columns: list[str],
 ) -> None:
-    # The plan names Kenya alone; the source also resolves a creditor. Grouping
-    # by the creditor column would split the answer along a line the plan
-    # never stated, so only the column Kenya resolved under is a key.
+    # With two roles the plan names Kenya alone and the source also resolves a
+    # creditor. Grouping by the creditor column would split the answer along a
+    # line the plan never stated, so only the column Kenya resolved under is a key.
     plan = _draft(
         [decision()],
         [requirement(), derived_requirement(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))],
@@ -459,12 +415,12 @@ def test_grouping_by_entity_writes_only_the_role_columns_the_requirement_resolve
     result = build(
         plan,
         _translation(_retrieve(), _aggregate(group_by=(GroupBy.ENTITY, GroupBy.PERIOD))),
-        discovered={"annual_debt_service": _two_role_source(source)},
+        discovered={"annual_debt_service": _two_role_source(source) if two_roles else source()},
     )
 
     assert result.ok, result.issues
     assert result.workflow is not None
-    assert result.workflow.steps[1].args["group_by"] == ["recipient", "time_period"]
+    assert result.workflow.steps[1].args["group_by"] == columns
 
 
 def test_a_growth_step_writes_the_window_as_years_and_the_entity_columns(
@@ -630,29 +586,27 @@ def test_a_difference_subtracts_its_subtrahend_from_its_minuend(
     }
 
 
+@pytest.mark.parametrize(
+    ("limit", "written"), [({}, {}), ({"limit": 10}, {"limit": 10})], ids=["no-limit", "limit"]
+)
 def test_a_rank_step_writes_the_sources_role_columns_as_rank_by(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirement: RequirementFactory,
+    limit: dict[str, Any],
+    written: dict[str, int],
 ) -> None:
-    rank_req = RankRequirement(
-        id="ranked",
+    # Without a limit the step carries no `limit` key at all, so the tool keeps
+    # every ranked entity.
+    rank_req, ranked = _rank_over(
+        "annual_debt_service",
+        reads="debt",
         decision_ids=["measure"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
         reduction=Reduction.SUM,
+        **limit,
     )
     plan = _draft(
         [decision(fixes=DecisionFixes(among=RankAmong.POPULATION))], [requirement(), rank_req]
-    )
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
     )
 
     result = build(plan, _translation(_retrieve(), ranked, terminal=["ranked"]))
@@ -661,49 +615,13 @@ def test_a_rank_step_writes_the_sources_role_columns_as_rank_by(
     assert result.workflow is not None
     step = result.workflow.steps[1]
     assert step.tool.name == "rank"
-    assert step.args == {"rank_by": ["destination"], "ascending": False, "aggregation": "sum"}
-    assert step.bindings == {"frame_ref": Binding(from_step="debt", output=ArtifactKind.FRAME_REF)}
-
-
-def test_a_rank_step_with_a_limit_writes_it_as_an_argument(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-) -> None:
-    # Without a limit the step carries no `limit` key at all (the test above
-    # pins the whole argument dict), so the tool keeps every ranked entity.
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
-        limit=10,
-    )
-    plan = _draft(
-        [decision(fixes=DecisionFixes(among=RankAmong.POPULATION))], [requirement(), rank_req]
-    )
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
-        limit=10,
-    )
-
-    result = build(plan, _translation(_retrieve(), ranked, terminal=["ranked"]))
-
-    assert result.ok, result.issues
-    assert result.workflow is not None
-    assert result.workflow.steps[1].args == {
+    assert step.args == {
         "rank_by": ["destination"],
         "ascending": False,
         "aggregation": "sum",
-        "limit": 10,
+        **written,
     }
+    assert step.bindings == {"frame_ref": Binding(from_step="debt", output=ArtifactKind.FRAME_REF)}
 
 
 def test_a_rank_step_ranks_by_the_role_column_the_requirement_resolves_under(
@@ -714,24 +632,11 @@ def test_a_rank_step_ranks_by_the_role_column_the_requirement_resolves_under(
 ) -> None:
     # A rank is per entity by construction, so the creditor the plan never
     # named is not pooled -- but it is not a ranking key either.
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
+    rank_req, ranked = _rank_over(
+        "annual_debt_service", reads="debt", decision_ids=["measure"], reduction=Reduction.SUM
     )
     plan = _draft(
         [decision(fixes=DecisionFixes(among=RankAmong.POPULATION))], [requirement(), rank_req]
-    )
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
     )
 
     result = build(
@@ -794,24 +699,9 @@ def test_a_two_role_rank_without_an_axis_is_refused(
     # the one role its own entities name -- "Kenya" never resolving is a
     # fact only source discovery reveals -- so this is a case the compiler
     # alone can catch.
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
-    )
+    rank_req, ranked = _rank_over("annual_debt_service", reads="debt", reduction=Reduction.SUM)
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [requirement(), rank_req])
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
-    )
     unmatched_source = source(
         entities=(
             ResolvedEntity(role="debtor", ref="country/UGA", label="Uganda"),
@@ -836,26 +726,11 @@ def test_a_rank_writes_only_the_axis_column(
 ) -> None:
     # The fix: naming an axis over a two-role input writes that column
     # alone, not both -- `rank_by` is never a debtor-creditor pair.
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
+    rank_req, ranked = _rank_over(
+        "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [_two_role_requirement(), rank_req])
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
-    )
 
     result = build(
         plan,
@@ -879,37 +754,21 @@ def test_a_named_rank_over_a_wider_source_is_refused(
     # never filtered, so a source resolving a surplus debtor (Uganda, which
     # the requirement never names) leaks into what the rank reduces over,
     # unseen.
-    filter_req = FilterRequirement(
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service",
         id="named_creditors",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
         predicates=(EntityIn(names=("France", "Germany"), role="creditor"),),
+        reads="debt",
     )
-    rank_req = RankRequirement(
-        id="ranked",
+    rank_req, ranked_op = _rank_over(
+        "named_creditors",
+        reads="named_creditors",
         decision_ids=["measure"],
-        input_id="named_creditors",
-        direction=RankDirection.HIGHEST_FIRST,
         among=RankAmong.NAMED,
         axis="creditor",
         reduction=Reduction.SUM,
     )
     plan = _draft([decision()], [_two_role_requirement(), filter_req, rank_req])
-    filter_op = FilterOperation(
-        id="named_creditors",
-        requirement_id="named_creditors",
-        input="debt",
-        predicates=(EntityIn(names=("France", "Germany"), role="creditor"),),
-    )
-    ranked_op = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="named_creditors",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.NAMED,
-        axis="creditor",
-        reduction=Reduction.SUM,
-    )
     wide_creditor_source = _two_role_creditor_source(
         source,
         entities=(
@@ -953,26 +812,11 @@ def test_a_population_rank_over_a_column_its_requirement_names_a_party_on_is_rep
     is refused as wider than the requirement, with a filter to add. A creditor it does
     not name sits in the field the rank ranks, the wider field a `population` rank
     states, so the rank compiles."""
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
+    rank_req, ranked_op = _rank_over(
+        "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [_two_role_requirement(), rank_req])
-    ranked_op = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
-    )
     wide_source = _two_role_creditor_source(
         source,
         entities=(
@@ -1007,26 +851,11 @@ def test_a_population_rank_is_not_reported_for_a_column_its_requirement_names_no
     source binds, all of them unnamed. Evidence refuses the names; the rank is not
     reported, since no filter keeping named parties could narrow a debtor column the
     requirement names nobody on."""
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
+    rank_req, ranked_op = _rank_over(
+        "annual_debt_service", reads="debt", axis="creditor", reduction=Reduction.SUM
     )
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [_two_role_requirement(), rank_req])
-    ranked_op = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="creditor",
-        reduction=Reduction.SUM,
-    )
     unnamed = _two_role_creditor_source(
         source,
         entities=(
@@ -1390,19 +1219,10 @@ def test_a_filter_naming_a_group_keeps_its_members(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    kept = FilterRequirement(
-        id="kept",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(EntityIn(names=("Africa",)),),
+    kept, filter_op = _filter_over(
+        "annual_debt_service", id="kept", predicates=(EntityIn(names=("Africa",)),), reads="debt"
     )
     plan = _draft([decision()], [_g7_to_africa_requirement(requirement), kept])
-    filter_op = FilterOperation(
-        id="kept",
-        requirement_id="kept",
-        input="debt",
-        predicates=(EntityIn(names=("Africa",)),),
-    )
 
     result = build(
         plan,
@@ -1460,6 +1280,8 @@ def test_a_share_of_step_binds_both_frames_when_the_sides_differ(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
+    # Each side carries one member, so an axis-less share pools nothing an
+    # axis would have named and `share_axis_required` stays silent.
     gdp = requirement(id="annual_gdp", measure="gross domestic product")
     share = ShareOfRequirement(
         id="share",
@@ -1493,6 +1315,48 @@ def test_a_share_of_step_binds_both_frames_when_the_sides_differ(
     }
 
 
+def _health_share_of_total(
+    scope: DenominatorScope, *, decision_ids: Sequence[str] = ("measure",)
+) -> tuple[
+    tuple[DatasetRequirement, DatasetRequirement, ShareOfRequirement],
+    tuple[RetrieveOperation, RetrieveOperation, ShareOfOperation],
+]:
+    """Kenya's ODA to health as a share of its total ODA, keyed by donor: the two
+    dataset requirements and the share reading them, then the operations carrying
+    them out, the health retrieval on `SPEC_KENYA` and the total on `SPEC_OTHER`."""
+    health, total = (
+        DatasetRequirement(
+            id=requirement_id,
+            decision_ids=["measure"],
+            measure=measure,
+            entities=[Entity(name="Kenya", role="donor")],
+            period=Period(start=2015, end=2024),
+        )
+        for requirement_id, measure in (("req_health", "ODA to health"), ("req_total", "total ODA"))
+    )
+    share_req = ShareOfRequirement(
+        id="share",
+        decision_ids=list(decision_ids),
+        numerator=RequirementSide(input_id="req_health"),
+        denominator=RequirementSide(input_id="req_total"),
+        axis="donor",
+        denominator_scope=scope,
+    )
+    share_op = ShareOfOperation(
+        id="share",
+        requirement_id="share",
+        numerator=Side(input="health"),
+        denominator=Side(input="total"),
+        axis="donor",
+        denominator_scope=scope,
+    )
+    return (health, total, share_req), (
+        RetrieveOperation(id="health", requirement_id="req_health", spec_id=SPEC_KENYA),
+        RetrieveOperation(id="total", requirement_id="req_total", spec_id=SPEC_OTHER),
+        share_op,
+    )
+
+
 def test_a_keyed_share_of_axis_naming_an_unknown_role_is_share_key_unknown(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -1505,39 +1369,10 @@ def test_a_keyed_share_of_axis_naming_an_unknown_role_is_share_key_unknown(
     # fallback (every column the source has) hands the denominator's shape
     # a role named for its raw column ("recipient"), not the phrase "donor"
     # the plan stated -- a mismatch source discovery alone can surface.
-    health = DatasetRequirement(
-        id="req_health",
-        decision_ids=["measure"],
-        measure="ODA to health",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
-    )
-    total = DatasetRequirement(
-        id="req_total",
-        decision_ids=["measure"],
-        measure="total ODA",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
-    )
-    share_req = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="req_health"),
-        denominator=RequirementSide(input_id="req_total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.PER_AXIS,
+    (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
+        DenominatorScope.PER_AXIS
     )
     plan = _draft([decision()], [health, total, share_req])
-    health_op = RetrieveOperation(id="health", requirement_id="req_health", spec_id=SPEC_KENYA)
-    total_op = RetrieveOperation(id="total", requirement_id="req_total", spec_id=SPEC_OTHER)
-    share_op = ShareOfOperation(
-        id="share",
-        requirement_id="share",
-        numerator=Side(input="health"),
-        denominator=Side(input="total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.PER_AXIS,
-    )
     donor_source = source(
         entities=(ResolvedEntity(role="donor", ref="country/KEN", label="Kenya"),)
     )
@@ -1681,41 +1516,6 @@ def test_a_keyed_share_of_the_same_multi_member_shape_is_not_share_axis_required
     ]
 
 
-def test_an_axis_less_share_of_single_member_sides_compiles_clean(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    source: SourceFactory,
-) -> None:
-    # Kenya's debt service as a share of Kenya's GDP: each side already
-    # carries exactly one member, so pooling it loses nothing an axis
-    # would have named -- the guard is not blanket.
-    gdp = requirement(id="annual_gdp", measure="gross domestic product")
-    share = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="annual_debt_service"),
-        denominator=RequirementSide(input_id="annual_gdp"),
-    )
-    plan = _draft([decision()], [requirement(), gdp, share])
-    share_op = ShareOfOperation(
-        id="share",
-        requirement_id="share",
-        numerator=Side(input="debt"),
-        denominator=Side(input="gdp"),
-    )
-    retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
-
-    result = build(
-        plan,
-        _translation(_retrieve(), retrieve_gdp, share_op, terminal=["share"]),
-        discovered={"annual_debt_service": source(), "annual_gdp": source(spec_id=SPEC_OTHER)},
-    )
-
-    assert result.ok, result.issues
-    assert Code.SHARE_AXIS_REQUIRED not in _codes(result)
-
-
 def test_a_join_step_writes_the_role_columns_both_sources_share(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -1745,6 +1545,7 @@ def test_a_join_step_writes_the_role_columns_both_sources_share(
         "frame_ref": Binding(from_step="debt", output=ArtifactKind.FRAME_REF),
         "right_frame_ref": Binding(from_step="gdp", output=ArtifactKind.FRAME_REF),
     }
+    assert step.expected_role_keys == _frame_role_columns(["destination"])
 
 
 def test_a_rank_over_a_join_is_one_typed_issue(
@@ -1764,25 +1565,12 @@ def test_a_rank_over_a_join_is_one_typed_issue(
     joined = JoinRequirement(
         id="joined", decision_ids=["measure"], left_id="annual_debt_service", right_id="annual_gdp"
     )
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
+    rank_req, ranked_op = _rank_over(
+        "annual_debt_service", reads="joined", op_id="ranked_op", reduction=Reduction.SUM
     )
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [requirement(), gdp, joined, rank_req])
     join_op = JoinOperation(id="joined", requirement_id="joined", left="debt", right="gdp")
-    ranked_op = RankOperation(
-        id="ranked_op",
-        requirement_id="ranked",
-        input="joined",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
-    )
     retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
 
     result = build(
@@ -1873,58 +1661,14 @@ def test_a_rank_over_a_keyed_share_of_now_compiles(
     # two retrievals. A walk to a single upstream retrieval returns `None`
     # for anything reading a share_of's shape, the case #202 fixes, so this
     # test compiles a rank over a keyed share_of end to end.
-    health = DatasetRequirement(
-        id="req_health",
-        decision_ids=["measure"],
-        measure="ODA to health",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
+    (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
+        DenominatorScope.POOLED, decision_ids=("measure", "pooled")
     )
-    total = DatasetRequirement(
-        id="req_total",
-        decision_ids=["measure"],
-        measure="total ODA",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
-    )
-    share_req = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure", "pooled"],
-        numerator=RequirementSide(input_id="req_health"),
-        denominator=RequirementSide(input_id="req_total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.POOLED,
-    )
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="share",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.MEAN,
-    )
+    rank_req, ranked_op = _rank_over("share", reads="share")
     pooled = decision(slot="pooled", fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), pooled, population], [health, total, share_req, rank_req])
 
-    health_op = RetrieveOperation(id="health", requirement_id="req_health", spec_id=SPEC_KENYA)
-    total_op = RetrieveOperation(id="total", requirement_id="req_total", spec_id=SPEC_OTHER)
-    share_op = ShareOfOperation(
-        id="share",
-        requirement_id="share",
-        numerator=Side(input="health"),
-        denominator=Side(input="total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.POOLED,
-    )
-    ranked_op = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="share",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.MEAN,
-    )
     donor_entities = (ResolvedEntity(role="donor", ref="country/KEN", label="Kenya"),)
     donor_source = source(entities=donor_entities)
     total_source = source(spec_id=SPEC_OTHER, entities=donor_entities)
@@ -1954,11 +1698,8 @@ def test_degenerate_sides_are_detected_across_a_filter(
     # reads directly; the requirement names one entity, so both sides are
     # Kenya's own series once the filter's single-input chain is walked back.
     kenya_only = (ValueThreshold(op="gt", value=0),)
-    filter_req = FilterRequirement(
-        id="positive",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=kenya_only,
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="positive", predicates=kenya_only, reads="debt"
     )
     share = ShareOfRequirement(
         id="share",
@@ -1967,9 +1708,6 @@ def test_degenerate_sides_are_detected_across_a_filter(
         denominator=RequirementSide(input_id="annual_debt_service"),
     )
     plan = _draft([decision()], [requirement(), filter_req, share])
-    filter_op = FilterOperation(
-        id="positive", requirement_id="positive", input="debt", predicates=kenya_only
-    )
     share_op = ShareOfOperation(
         id="share",
         requirement_id="share",
@@ -2004,16 +1742,10 @@ def test_a_filter_step_writes_its_predicate(
     predicate: ValueThreshold | PeriodIn,
     written: dict[str, Any],
 ) -> None:
-    filter_req = FilterRequirement(
-        id="filtered",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(predicate,),
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="filtered", predicates=(predicate,), reads="debt"
     )
     plan = _draft([decision()], [requirement(period=Period(start=2000, end=2020)), filter_req])
-    filter_op = FilterOperation(
-        id="filtered", requirement_id="filtered", input="debt", predicates=(predicate,)
-    )
 
     result = build(plan, _translation(_retrieve(), filter_op, terminal=["filtered"]))
 
@@ -2033,11 +1765,8 @@ def test_a_filter_step_writes_a_category_match_predicate_from_a_resolved_entity(
     requirement: RequirementFactory,
     wide_source: SourceFactory,
 ) -> None:
-    filter_req = FilterRequirement(
-        id="filtered",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(EntityIn(names=("Kenya",)),),
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="filtered", predicates=(EntityIn(names=("Kenya",)),), reads="debt"
     )
     plan = _draft(
         [decision()],
@@ -2047,12 +1776,6 @@ def test_a_filter_step_writes_a_category_match_predicate_from_a_resolved_entity(
             ),
             filter_req,
         ],
-    )
-    filter_op = FilterOperation(
-        id="filtered",
-        requirement_id="filtered",
-        input="debt",
-        predicates=(EntityIn(names=("Kenya",)),),
     )
 
     result = build(
@@ -2090,23 +1813,59 @@ def test_a_requirement_no_operation_carries_out_is_reported(
     assert result.workflow is None
 
 
-def test_a_requirement_carried_out_twice_is_reported(
+@pytest.mark.parametrize(
+    ("operations", "code"),
+    [
+        pytest.param(
+            (
+                _retrieve(),
+                _retrieve(id="debt_again", requirement_id="annual_debt_service"),
+                _aggregate(),
+            ),
+            Code.DUPLICATE_SATISFACTION,
+            id="carried-out-twice",
+        ),
+        pytest.param(
+            # "annual_totals" is an aggregate requirement; a growth operation cannot
+            # carry it out, whatever its own fields say.
+            (
+                _retrieve(),
+                GrowthOperation(
+                    id="totals",
+                    requirement_id="annual_totals",
+                    input="debt",
+                    window_start=2015,
+                    window_end=2023,
+                ),
+            ),
+            Code.KIND_MISMATCH,
+            id="wrong-kind",
+        ),
+        pytest.param(
+            (_retrieve(), _aggregate(input="ghost")),
+            Code.DANGLING_INPUT,
+            id="reading-nothing",
+        ),
+        pytest.param(
+            (_retrieve(), _aggregate(), _aggregate()), Code.DUPLICATE_ID, id="repeated-id"
+        ),
+        pytest.param(
+            (_retrieve(spec_id=None), _aggregate()), Code.SOURCE_UNSELECTED, id="no-source"
+        ),
+    ],
+)
+def test_a_translation_breaking_the_plan_s_shape_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     requirements: tuple[EvidenceRequirement, ...],
+    operations: tuple[Operation, ...],
+    code: Code,
 ) -> None:
     plan = _draft([decision()], list(requirements))
 
-    result = build(
-        plan,
-        _translation(
-            _retrieve(),
-            _retrieve(id="debt_again", requirement_id="annual_debt_service"),
-            _aggregate(),
-        ),
-    )
+    result = build(plan, _translation(*operations))
 
-    assert Code.DUPLICATE_SATISFACTION in _codes(result)
+    assert code in _codes(result)
 
 
 def test_an_operation_naming_an_unknown_requirement_is_reported(
@@ -2124,27 +1883,6 @@ def test_an_operation_naming_an_unknown_requirement_is_reported(
     assert Code.REQUIREMENT_UNSATISFIED in _codes(result)
 
 
-def test_an_operation_of_the_wrong_kind_is_a_kind_mismatch(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirements: tuple[EvidenceRequirement, ...],
-) -> None:
-    plan = _draft([decision()], list(requirements))
-    # "annual_totals" is an aggregate requirement; a growth operation cannot
-    # carry it out, whatever its own fields say.
-    wrong_kind = GrowthOperation(
-        id="totals",
-        requirement_id="annual_totals",
-        input="debt",
-        window_start=2015,
-        window_end=2023,
-    )
-
-    result = build(plan, _translation(_retrieve(), wrong_kind, terminal=["totals"]))
-
-    assert Code.KIND_MISMATCH in _codes(result)
-
-
 def test_an_aggregate_disagreeing_on_reduction_is_an_operation_mismatch(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -2158,18 +1896,6 @@ def test_an_aggregate_disagreeing_on_reduction_is_an_operation_mismatch(
     assert Code.OPERATION_MISMATCH in _codes(result)
     mismatch = next(i for i in result.issues if i.code is Code.OPERATION_MISMATCH)
     assert "reduction" in mismatch.reason
-
-
-def test_an_operation_reading_nothing_is_reported(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirements: tuple[EvidenceRequirement, ...],
-) -> None:
-    plan = _draft([decision()], list(requirements))
-
-    result = build(plan, _translation(_retrieve(), _aggregate(input="ghost")))
-
-    assert Code.DANGLING_INPUT in _codes(result)
 
 
 def test_operations_reading_each_other_in_a_cycle_are_reported_once(
@@ -2321,17 +2047,11 @@ def test_a_terminal_another_operation_reads_compiles(
 ) -> None:
     # `positive` answers an ask and `totals` reads it, so it is both terminal and read.
     positive = (ValueThreshold(op="gt", value=0),)
-    filter_req = FilterRequirement(
-        id="positive",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=positive,
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="positive", predicates=positive, reads="debt"
     )
     plan = _draft(
         [decision()], [requirement(), filter_req, derived_requirement(input_id="positive")]
-    )
-    filter_op = FilterOperation(
-        id="positive", requirement_id="positive", input="debt", predicates=positive
     )
 
     result = build(
@@ -2372,9 +2092,8 @@ def test_a_translation_that_stops_at_the_retrieval_compiles(
     [
         ({"served_count": 2}, {"stat_vars": "separate"}),
         ({"served_count": None}, {"stat_vars": "separate"}),
-        ({"served_count": 1}, {}),
     ],
-    ids=["a-family", "unsettled", "one-served"],
+    ids=["a-family", "unsettled"],
 )
 def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     build: Callable[..., CompileResult],
@@ -2385,8 +2104,9 @@ def test_a_retrieval_writes_the_spec_id_and_a_family_s_reading_alone(
     expected: dict[str, object],
 ) -> None:
     # The mint resolves the family's members itself, so a retrieval posts no
-    # StatVar: a family states its reading, and a source serving one StatVar
-    # states nothing beside its spec_id and, for a flow source, its party totals.
+    # StatVar: a family states its reading. A source serving one StatVar states
+    # nothing beside its spec_id and, for a flow source, its party totals
+    # (`test_a_translation_that_stops_at_the_retrieval_compiles`).
     plan = _draft([decision()], [requirement()], answer_mode=AnswerMode.SERIES)
 
     result = build(
@@ -2423,31 +2143,7 @@ def test_an_operation_feeding_no_terminal_is_reported(
     assert unreachable.operation_id == "stray"
 
 
-def test_a_repeated_operation_id_is_reported(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirements: tuple[EvidenceRequirement, ...],
-) -> None:
-    plan = _draft([decision()], list(requirements))
-
-    result = build(plan, _translation(_retrieve(), _aggregate(), _aggregate()))
-
-    assert Code.DUPLICATE_ID in _codes(result)
-
-
 # --- Sources ----------------------------------------------------------------------------
-
-
-def test_a_retrieval_without_a_source_is_reported(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirements: tuple[EvidenceRequirement, ...],
-) -> None:
-    plan = _draft([decision()], list(requirements))
-
-    result = build(plan, _translation(_retrieve(spec_id=None), _aggregate()))
-
-    assert Code.SOURCE_UNSELECTED in _codes(result)
 
 
 def test_a_source_discovery_did_not_record_is_reported(
@@ -2664,17 +2360,11 @@ def test_a_filter_naming_the_entity_narrows_a_wider_source(
     # The filter keeps Kenya's rows, so the sum downstream pools nothing the
     # plan did not state.
     kenya_only = (EntityIn(names=("Kenya",)),)
-    filter_req = FilterRequirement(
-        id="kenya_only",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=kenya_only,
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="kenya_only", predicates=kenya_only, reads="debt"
     )
     plan = _draft(
         [decision()], [requirement(), filter_req, derived_requirement(input_id="kenya_only")]
-    )
-    filter_op = FilterOperation(
-        id="kenya_only", requirement_id="kenya_only", input="debt", predicates=kenya_only
     )
 
     result = build(
@@ -2700,18 +2390,12 @@ def test_an_unqualified_filter_does_not_narrow_a_role_it_never_matched(
     # downstream, which pools every role together, still pools China's debt
     # into the total though the plan never named it.
     kenya_only = (EntityIn(names=("Kenya",)),)
-    filter_req = FilterRequirement(
-        id="kenya_only",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=kenya_only,
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="kenya_only", predicates=kenya_only, reads="debt"
     )
     plan = _draft(
         [decision()],
         [_two_role_requirement(), filter_req, derived_requirement(input_id="kenya_only")],
-    )
-    filter_op = FilterOperation(
-        id="kenya_only", requirement_id="kenya_only", input="debt", predicates=kenya_only
     )
     surplus_creditor_source = _two_role_creditor_source(
         source,
@@ -2830,8 +2514,8 @@ def test_a_whole_side_reading_a_filter_counts_the_entities_it_kept(
     # series, keeping two leaves two that the side would pool, and the issue
     # names those two.
     predicates = (EntityIn(names=kept),)
-    filtered = FilterRequirement(
-        id="kept", decision_ids=["measure"], input_id="annual_debt_service", predicates=predicates
+    filtered, filter_op = _filter_over(
+        "annual_debt_service", id="kept", predicates=predicates, reads="debt"
     )
     debt = requirement(
         decision_ids=["measure", "comparison"],
@@ -2845,9 +2529,6 @@ def test_a_whole_side_reading_a_filter_counts_the_entities_it_kept(
         chosen="Kenya against the others",
     )
     plan = _draft([decision(), comparison_decision], [debt, filtered, gdp, derived])
-    filter_op = FilterOperation(
-        id="kept", requirement_id="kept", input="debt", predicates=predicates
-    )
     retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
 
     result = build(
@@ -2942,17 +2623,17 @@ def test_a_two_branch_graph_reports_source_width_once_not_once_per_path(
     # else the compare's degenerate self-comparison and its two whole sides
     # report, where a walk restarting from the retrieval for each reader
     # would report it once per branch.
-    from_2018 = FilterRequirement(
+    from_2018, from_2018_op = _filter_over(
+        "annual_debt_service",
         id="from_2018",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
         predicates=(PeriodThreshold(op="gte", year=2018),),
+        reads="debt",
     )
-    filter_req = FilterRequirement(
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service",
         id="just_period",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
         predicates=(PeriodThreshold(op="lte", year=2022),),
+        reads="debt",
     )
     comparison = ComparisonRequirement(
         id="gap",
@@ -2961,18 +2642,6 @@ def test_a_two_branch_graph_reports_source_width_once_not_once_per_path(
         subtrahend=RequirementSide(input_id="from_2018"),
     )
     plan = _draft([decision()], [requirement(), from_2018, filter_req, comparison])
-    from_2018_op = FilterOperation(
-        id="from_2018",
-        requirement_id="from_2018",
-        input="debt",
-        predicates=(PeriodThreshold(op="gte", year=2018),),
-    )
-    filter_op = FilterOperation(
-        id="just_period",
-        requirement_id="just_period",
-        input="debt",
-        predicates=(PeriodThreshold(op="lte", year=2022),),
-    )
     gap = CompareOperation(
         id="gap",
         requirement_id="gap",
@@ -3553,24 +3222,11 @@ def test_rank_needs_a_source_that_resolves_entities(
 ) -> None:
     # A plan naming Kenya keeps the reason when the source bound nothing,
     # whether or not it defaulted a scope: only `across` reads an open axis.
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
+    rank_req, ranked = _rank_over(
+        "annual_debt_service", reads="debt", decision_ids=["measure"], reduction=Reduction.SUM
     )
     plan = _draft(
         [decision(fixes=DecisionFixes(among=RankAmong.POPULATION))], [requirement(), rank_req]
-    )
-    ranked = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="debt",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        reduction=Reduction.SUM,
     )
 
     result = build(
@@ -5123,21 +4779,15 @@ def test_filter_entity_names_must_be_an_entity_of_the_upstream_requirement(
     # The plan refuses a filter naming what its requirement does not
     # (`harness.plan.model.plan.unknown_names`), and the compiler reads the same rule for
     # a filter operation that departs from its requirement.
-    uganda = FilterRequirement(
+    uganda, filter_op = _filter_over(
+        "annual_debt_service",
         id="filtered",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
         predicates=(EntityIn(names=("Uganda",)),),
+        reads="debt",
     )
     assert "keeps ['Uganda']" in _plan_refusal([decision()], [requirement(), uganda])
     kenya = uganda.model_copy(update={"predicates": (EntityIn(names=("Kenya",)),)})
     plan = _draft([decision()], [requirement(), kenya])
-    filter_op = FilterOperation(
-        id="filtered",
-        requirement_id="filtered",
-        input="debt",
-        predicates=(EntityIn(names=("Uganda",)),),
-    )
 
     result = build(plan, _translation(_retrieve(), filter_op, terminal=["filtered"]))
 
@@ -5150,19 +4800,10 @@ def test_filter_entity_names_must_resolve_on_the_source(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    filter_req = FilterRequirement(
-        id="filtered",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(EntityIn(names=("Kenya",)),),
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="filtered", predicates=(EntityIn(names=("Kenya",)),), reads="debt"
     )
     plan = _draft([decision()], [requirement(), filter_req])
-    filter_op = FilterOperation(
-        id="filtered",
-        requirement_id="filtered",
-        input="debt",
-        predicates=(EntityIn(names=("Kenya",)),),
-    )
 
     result = build(
         plan,
@@ -5283,13 +4924,10 @@ def test_a_filter_writing_one_predicate_twice_is_refused_as_analysis_mcp_refuses
     # plan, and one `category_match` once resolved, which analysis-mcp's
     # filter refuses as a predicate stated twice (`op_spec_invalid`).
     predicates = (EntityIn(names=("France",), role="creditor"), EntityIn(names=("France",)))
-    filter_req = FilterRequirement(
-        id="france", decision_ids=["measure"], input_id="annual_debt_service", predicates=predicates
+    filter_req, filter_op = _filter_over(
+        "annual_debt_service", id="france", predicates=predicates, reads="debt"
     )
     plan = _draft([decision()], [_two_role_requirement(), filter_req])
-    filter_op = FilterOperation(
-        id="france", requirement_id="france", input="debt", predicates=predicates
-    )
 
     result = build(
         plan,
@@ -5416,32 +5054,6 @@ def test_expected_role_keys_are_frozen_onto_every_step(
     assert totals.expected_role_keys == _frame_role_columns(["recipient"])
 
 
-def test_a_joins_expected_role_keys_are_the_shared_columns(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    source: SourceFactory,
-) -> None:
-    gdp = requirement(id="annual_gdp", measure="gross domestic product")
-    joined = JoinRequirement(
-        id="joined", decision_ids=["measure"], left_id="annual_debt_service", right_id="annual_gdp"
-    )
-    plan = _draft([decision()], [requirement(), gdp, joined])
-    join_op = JoinOperation(id="joined", requirement_id="joined", left="debt", right="gdp")
-    retrieve_gdp = _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_OTHER)
-
-    result = build(
-        plan,
-        _translation(_retrieve(), retrieve_gdp, join_op, terminal=["joined"]),
-        discovered={"annual_debt_service": source(), "annual_gdp": source(spec_id=SPEC_OTHER)},
-    )
-
-    assert result.ok, result.issues
-    assert result.workflow is not None
-    step = result.workflow.steps[-1]
-    assert step.expected_role_keys == _frame_role_columns(["destination"])
-
-
 def test_rank_donors_by_their_share_of_oda_to_health_compiles_end_to_end(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -5451,63 +5063,15 @@ def test_rank_donors_by_their_share_of_oda_to_health_compiles_end_to_end(
     # ("donor" against "provider"), but the phrase both requirements state
     # ("donor") is what pairs them. This guards against a positional-pairing
     # bug at the compiler's own column-resolution level.
-    health = DatasetRequirement(
-        id="req_health",
-        decision_ids=["measure"],
-        measure="ODA to health",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
+    (health, total, share_req), (health_op, total_op, share_op) = _health_share_of_total(
+        DenominatorScope.PER_AXIS
     )
-    total = DatasetRequirement(
-        id="req_total",
-        decision_ids=["measure"],
-        measure="total ODA",
-        entities=[Entity(name="Kenya", role="donor")],
-        period=Period(start=2015, end=2024),
-    )
-    share_req = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="req_health"),
-        denominator=RequirementSide(input_id="req_total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.PER_AXIS,
-    )
-    rank_req = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="share",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="donor",
-        reduction=Reduction.MEAN,
-        window_start=2020,
-        window_end=2024,
+    rank_req, ranked_op = _rank_over(
+        "share", reads="share", axis="donor", window_start=2020, window_end=2024
     )
     population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
     plan = _draft([decision(), population], [health, total, share_req, rank_req])
 
-    health_op = RetrieveOperation(id="health", requirement_id="req_health", spec_id=SPEC_KENYA)
-    total_op = RetrieveOperation(id="total", requirement_id="req_total", spec_id=SPEC_OTHER)
-    share_op = ShareOfOperation(
-        id="share",
-        requirement_id="share",
-        numerator=Side(input="health"),
-        denominator=Side(input="total"),
-        axis="donor",
-        denominator_scope=DenominatorScope.PER_AXIS,
-    )
-    ranked_op = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="share",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="donor",
-        reduction=Reduction.MEAN,
-        window_start=2020,
-        window_end=2024,
-    )
     health_source = source(
         entities=(ResolvedEntity(role="donor", ref="country/KEN", label="Kenya"),)
     )
@@ -5558,11 +5122,11 @@ def test_how_has_kenyas_rank_changed_compiles_with_the_filter_between_rank_and_g
         entities=[Entity(name="Kenya", role="recipient")],
         period=Period(start=2010, end=2024),
     )
-    filter_req = FilterRequirement(
+    filter_req, filter_op = _filter_over(
+        "ranked",
         id="kenya_only",
-        decision_ids=["measure"],
-        input_id="ranked",
         predicates=(EntityIn(names=("Kenya",), role="recipient"),),
+        reads="ranked",
     )
     growth_req = GrowthRequirement(
         id="growth_of_rank",
@@ -5596,12 +5160,6 @@ def test_how_has_kenyas_rank_changed_compiles_with_the_filter_between_rank_and_g
         per_period=True,
         window_start=2010,
         window_end=2024,
-    )
-    filter_op = FilterOperation(
-        id="kenya_only",
-        requirement_id="kenya_only",
-        input="ranked",
-        predicates=(EntityIn(names=("Kenya",), role="recipient"),),
     )
     growth_op = GrowthOperation(
         id="growth_of_rank",
@@ -5750,22 +5308,46 @@ def _every_country(**overrides: Any) -> DatasetRequirement:
 
 
 def _rank_over(
-    input_id: str, *, axis: str | None, reads: str = "fetch"
+    input_id: str,
+    *,
+    axis: str | None = None,
+    reads: str = "fetch",
+    op_id: str = "ranked",
+    decision_ids: Sequence[str] = ("measure", "population"),
+    **fields: Any,
 ) -> tuple[RankRequirement, RankOperation]:
-    """A population rank over `input_id`, as a requirement and the operation carrying it out.
+    """A rank over `input_id`, as requirement `ranked` and the operation carrying it out.
 
-    `reads` is the operation producing `input_id`'s frame.
+    `reads` is the operation producing `input_id`'s frame. `fields` override the
+    population, highest-first, mean rank both sides state.
     """
-    fields: dict[str, Any] = {
-        "id": "ranked",
+    fields = {
         "direction": RankDirection.HIGHEST_FIRST,
         "among": RankAmong.POPULATION,
         "axis": axis,
         "reduction": Reduction.MEAN,
+        **fields,
     }
     return (
-        RankRequirement(decision_ids=["measure", "population"], input_id=input_id, **fields),
-        RankOperation(requirement_id="ranked", input=reads, **fields),
+        RankRequirement(id="ranked", decision_ids=list(decision_ids), input_id=input_id, **fields),
+        RankOperation(id=op_id, requirement_id="ranked", input=reads, **fields),
+    )
+
+
+def _filter_over(
+    input_id: str,
+    *,
+    id: str,
+    predicates: tuple[Predicate, ...],
+    reads: str = "fetch",
+    decision_ids: Sequence[str] = ("measure",),
+) -> tuple[FilterRequirement, FilterOperation]:
+    """A filter `id` over `input_id`, as a requirement and the operation reading `reads`."""
+    return (
+        FilterRequirement(
+            id=id, decision_ids=list(decision_ids), input_id=input_id, predicates=predicates
+        ),
+        FilterOperation(id=id, requirement_id=id, input=reads, predicates=predicates),
     )
 
 
@@ -8902,24 +8484,7 @@ def test_a_rank_names_the_column_of_role_less_places_by_a_place_word(
         numerator_role=None,
         keys={"axis": "country", "denominator_axis": "country"},
     )
-    ranked = RankRequirement(
-        id="ranked",
-        decision_ids=["measure", "population"],
-        input_id="divided",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="place",
-        reduction=Reduction.MEAN,
-    )
-    rank = RankOperation(
-        id="ranked",
-        requirement_id="ranked",
-        input="divided",
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis="place",
-        reduction=Reduction.MEAN,
-    )
+    ranked, rank = _rank_over("divided", reads="divided", axis="place")
 
     result = build(
         _draft([decision(), _population_decision(decision)], [*requirements, ranked]),

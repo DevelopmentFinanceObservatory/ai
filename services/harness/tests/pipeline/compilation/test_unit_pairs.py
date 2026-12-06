@@ -37,7 +37,7 @@ from harness.plan.terms.operations import (
     SumOfOperation,
 )
 
-from .test_compile import _draft, _pinned, _translation
+from ...support.compile_plans import _draft, _pinned, _translation
 
 _UNIT_CODES = {
     CompileIssueCode.SUM_UNITS_DIFFER,
