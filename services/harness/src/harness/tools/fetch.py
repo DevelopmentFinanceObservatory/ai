@@ -38,6 +38,7 @@ from harness.tools.budgets import (
 )
 from harness.tools.call import OrchestratorCall
 from harness.turn.price_gate import serve_part
+from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -46,9 +47,6 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
-    DescribedFrame,
-    forget_plan_steps,
-    register_frames,
     stored_mapping,
     stored_sequence,
 )

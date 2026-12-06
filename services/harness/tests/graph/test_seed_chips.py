@@ -24,13 +24,13 @@ from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
 from harness.scripted import SCRIPTED_CV
 from harness.tools.build import build_orchestrator_tools
+from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
     ORCHESTRATOR_APPLIED_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    frame_id_for,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 

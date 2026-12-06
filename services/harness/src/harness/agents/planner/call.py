@@ -61,15 +61,10 @@ from harness.plan.state.plan_slots import (
     save_windowed_pins,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_SPECS_KEY,
-    ServedUnit,
-    counts_chosen,
-    resume_answers,
-    stored_mapping,
-    unit_reads,
-    units_served,
-)
+from harness.turn.slots.asks import resume_answers
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.searches import counts_chosen
+from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
 # The session-state slot holding how many records of the turn's transcript
 # the call that recorded the plan on record read (`CallSession.record_admission`).

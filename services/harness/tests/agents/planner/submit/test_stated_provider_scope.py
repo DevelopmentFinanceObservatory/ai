@@ -97,7 +97,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.licence import Licence
 from harness.studio import routes as studio_module
-from harness.turn.slots.keys import readable_plan
+from harness.turn.slots.searches import readable_plan
 from harness.turn.store import AgentRecord
 
 from ....basis_alignment import (

@@ -65,10 +65,7 @@ from harness.plan.terms.workflow import (
     SelectedSource,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.turn.slots.keys import (
-    record_unit_read,
-    record_unit_served,
-)
+from harness.turn.slots.units import record_unit_read, record_unit_served
 from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 

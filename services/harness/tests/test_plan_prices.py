@@ -85,8 +85,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    price_decision,
 )
+from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice
 
 from .planner_tools import PROPOSE_PLAN, PlannerTool, call_planner_tool, planner_tools

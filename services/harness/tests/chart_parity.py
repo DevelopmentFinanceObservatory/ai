@@ -51,12 +51,8 @@ from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
 from harness.tools.fetch import FetchScope
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_FRAMES_KEY,
-    frame_id_for,
-    register_frames,
-    stored_mapping,
-)
+from harness.turn.slots.frames import frame_id_for, register_frames
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 
 from .chart_parity_platform import Exchange, Platform
 

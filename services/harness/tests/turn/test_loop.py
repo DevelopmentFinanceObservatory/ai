@@ -41,7 +41,8 @@ from harness.turn.loop import (
     stop_turn,
 )
 from harness.turn.node import Next, Node, NodeCtx, Pause
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, frame_store_keys
+from harness.turn.slots.frames import frame_store_keys
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (
     SPECS_KEY,
     AgentRecord,

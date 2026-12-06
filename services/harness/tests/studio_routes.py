@@ -49,7 +49,7 @@ from harness.turn.conversation.state import (
     make_remove_cards,
 )
 from harness.turn.ledger import StudioRunLedger
-from harness.turn.slots.keys import frame_id_for, frame_store_keys
+from harness.turn.slots.frames import frame_id_for, frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore
 from harness.wire.frames import STUDIO_FRAME_ADAPTER
 from harness.wiring import handing_back_planner_failures

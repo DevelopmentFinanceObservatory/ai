@@ -30,7 +30,7 @@ from pydantic_core import PydanticUndefined
 from harness.plan.texts import (
     GET_SKILL_PARAM_DESCRIPTIONS,
 )
-from harness.turn.slots.keys import AskQuestion
+from harness.turn.slots.asks import AskQuestion
 
 
 def ask_user_fields() -> dict[str, tuple[Any, FieldInfo]]:

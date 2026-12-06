@@ -121,7 +121,8 @@ from harness.turn import transcript
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.node import Next, NodeCtx, StopScope, TurnKey
-from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY, pending_action
+from harness.turn.slots.budgets import pending_action
+from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.turn.transcript import Transcript
 
 _ENCODING = tiktoken.get_encoding("o200k_base")

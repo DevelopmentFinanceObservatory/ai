@@ -79,7 +79,8 @@ from harness.tools import charts
 from harness.turn.conversation.digest import PLAN_LINK_KEY
 from harness.turn.conversation.segment import DatabaseUnavailable
 from harness.turn.conversation.state import ConversationState
-from harness.turn.slots.keys import frame_id_for, price_decision
+from harness.turn.slots.frames import frame_id_for
+from harness.turn.slots.units import price_decision
 from harness.wire.cards import CompositionManifest
 from harness.wire.frames import PlanLink
 from harness.wire.requests import TurnRequest

@@ -81,13 +81,9 @@ from harness.tools.recall import _nothing_removed_note
 from harness.tools.texts import _ANSWER_NOW
 from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_FRAMES_KEY,
-    count_call,
-    frame_plan_ref,
-    frame_store_ref,
-    stored_mapping,
-)
+from harness.turn.slots.budgets import count_call
+from harness.turn.slots.frames import frame_plan_ref, frame_store_ref
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

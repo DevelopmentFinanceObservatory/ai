@@ -80,9 +80,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_REPLANNED_STOP_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
-    readable_plan,
     stored_sequence,
 )
+from harness.turn.slots.searches import readable_plan
 
 logger = logging.getLogger(__name__)
 

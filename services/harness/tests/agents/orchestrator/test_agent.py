@@ -16,7 +16,7 @@ from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import Opening, run_orchestrator
 from harness.tools.build import build_orchestrator_tools
-from harness.turn.slots.keys import BUDGETS
+from harness.turn.slots.budgets import BUDGETS
 
 from ...scripted_genai import ScriptedGenai, reply, text_part
 

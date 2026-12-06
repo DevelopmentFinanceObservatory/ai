@@ -51,7 +51,7 @@ from harness.studio.translate.details import (
 from harness.studio.translate.fatal import failure_detail
 from harness.tools.charts import current_chart_entry
 from harness.turn.executor import Executor
-from harness.turn.slots.keys import PlanStepRef
+from harness.turn.slots.frames import PlanStepRef
 from harness.wire.base import ErrorCode
 
 logger = logging.getLogger(__name__)

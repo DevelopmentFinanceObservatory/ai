@@ -152,13 +152,13 @@ from harness.tools.search import _search_context
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.node import NodeCtx
+from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    pending_action,
     stored_mapping,
 )
 from harness.turn.store import AgentRecord

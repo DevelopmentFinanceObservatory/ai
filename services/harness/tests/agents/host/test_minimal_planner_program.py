@@ -69,7 +69,9 @@ from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, alignment
 from harness.settings import Settings
 from harness.turn import transcript
 from harness.turn.node import Next, Pause
-from harness.turn.slots.keys import ORCHESTRATOR_UNIT_SERVED_KEY, ServedUnit, conversation_readings
+from harness.turn.slots.keys import ORCHESTRATOR_UNIT_SERVED_KEY
+from harness.turn.slots.searches import conversation_readings
+from harness.turn.slots.units import ServedUnit
 from harness.turn.store import AgentRecord, TurnStore
 from sqlalchemy.ext.asyncio import AsyncEngine
 

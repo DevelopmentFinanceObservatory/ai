@@ -15,7 +15,8 @@ from harness.tools.asks import (
 )
 from harness.tools.budgets import _spend
 from harness.tools.call import OrchestratorCall
-from harness.turn.slots.keys import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY, PendingPlan
+from harness.turn.slots.asks import PendingPlan
+from harness.turn.slots.keys import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

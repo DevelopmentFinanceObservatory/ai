@@ -121,12 +121,9 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.events import NodeDone, Paused, TurnFailed
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    PlanStepRef,
-    save_card_unit_offers,
-)
+from harness.turn.slots.frames import PlanStepRef
+from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.units import save_card_unit_offers
 from harness.turn.store import AgentRecord
 from harness.wire.cards import CompositionActor, CompositionManifest
 from harness.wire.frames import (

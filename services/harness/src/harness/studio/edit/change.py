@@ -181,15 +181,15 @@ from harness.turn.conversation.state import (
     _replace_block,
 )
 from harness.turn.price_gate import PartRead, part_unit, serve_part, turn_time_left
+from harness.turn.slots.frames import frame_store_ref
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
-    frame_store_ref,
-    store_search,
 )
+from harness.turn.slots.searches import store_search
 from harness.wire.cards import CompositionActor
 from harness.wire.frames import (
     ActivityStep,

@@ -24,7 +24,8 @@ from harness.plan.state.plan_slots import (
 from harness.settings import Settings
 from harness.turn.conversation.state import ConversationState
 from harness.turn.node import Next, Pause
-from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY, pending_action
+from harness.turn.slots.budgets import pending_action
+from harness.turn.slots.keys import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY
 
 from ..planner_host import node_ctx
 from .planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, entry, validate
