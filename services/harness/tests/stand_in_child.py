@@ -20,7 +20,7 @@ from common.service.supplied_call import supplied_call_meta
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
-from harness.studio.clients import executor as mcp_client
+from harness.studio.clients import resolver
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 
@@ -67,4 +67,4 @@ def serve_children(monkeypatch: pytest.MonkeyPatch, client: Callable[[], Any]) -
     """Answer every in-process call of a resolver or executor built after this
     through `client()`. A resolver or executor picks its child servers as it is
     built."""
-    monkeypatch.setattr(mcp_client, "_child_server", lambda name: stand_in_child(name, client))
+    monkeypatch.setattr(resolver, "_child_server", lambda name: stand_in_child(name, client))

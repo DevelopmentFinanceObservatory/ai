@@ -52,7 +52,8 @@ from harness.settings import (
     HistorySettings,
     Settings,
 )
-from harness.studio.clients.executor import McpExecutor, McpResolver
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.clients.resolver import McpResolver
 from harness.studio.edit.generative import GeminiEdit
 from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes import create_studio_router

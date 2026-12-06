@@ -36,7 +36,7 @@ from harness.pipeline.surface.context import current_conversation_caller
 from harness.pipeline.surface.tool_surface import record_tool_result
 from harness.scripted import ScriptedExecutor, ScriptedSurface
 from harness.settings import Settings
-from harness.studio.clients import executor as mcp_client
+from harness.studio.clients import resolver as resolver_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.runner import StudioRunner
 from harness.studio.store.standing import ConversationStale, SegmentClose
@@ -1050,7 +1050,7 @@ def _answer_data_calls(monkeypatch: pytest.MonkeyPatch, data: _SlowDataClient) -
     async def call(self: object, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         return await data.call_tool(tool, arguments)
 
-    monkeypatch.setattr(mcp_client._InProcessCalls, "call", call)
+    monkeypatch.setattr(resolver_._InProcessCalls, "call", call)
 
 
 async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unsent(

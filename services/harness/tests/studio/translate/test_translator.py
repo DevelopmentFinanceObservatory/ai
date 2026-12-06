@@ -96,7 +96,7 @@ from harness.plan.texts import ASK_USER_NAME
 from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from harness.scripted_plan import scripted_plan
 from harness.studio.answers import _chip_label
-from harness.studio.clients.executor import _held_periods
+from harness.studio.clients.summaries import _held_periods
 from harness.studio.routes import _closed_turn
 from harness.studio.runner import _close_work
 from harness.studio.store import serialize

@@ -39,7 +39,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.studio.clients.executor import _manifest_summary
+from harness.studio.clients.summaries import _manifest_summary
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.details import (
     _SEED_UNUSED,

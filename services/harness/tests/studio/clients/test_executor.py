@@ -90,13 +90,15 @@ from harness.pipeline.surface.tool_surface import (
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
-from harness.studio.clients.executor import (
-    McpExecutor,
-    McpResolver,
+from harness.studio.clients import resolver as resolver_
+from harness.studio.clients import resolver as resolver__
+from harness.studio.clients import summaries
+from harness.studio.clients import summaries as summaries_
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
+from harness.studio.clients.summaries import (
     _manifest_summary,
-    _McpTimeoutError,
     _presentation_refusal_outcome,
-    _raise_call_tool_error,
     _refusal_outcome,
     _withheld_card,
 )
@@ -416,7 +418,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
     """Serve every child call from `server`, as the child the executor calls
     through its vouched executor. A resolver or executor picks its children as it
     is built."""
-    monkeypatch.setattr(mcp_client_module, "_child_server", lambda _name: server)
+    monkeypatch.setattr(resolver_, "_child_server", lambda _name: server)
 
 
 @pytest.fixture
@@ -933,13 +935,13 @@ class _UnreachableDefinitions:
         pytest.param(
             "missing",
             "frame_unavailable",
-            mcp_client._WINDOW_UNKNOWN_MESSAGE,
+            resolver__._WINDOW_UNKNOWN_MESSAGE,
             id="nothing-held",
         ),
         pytest.param(
             "unreachable",
             "service_unavailable",
-            mcp_client._WINDOW_PENDING_MESSAGE,
+            resolver__._WINDOW_PENDING_MESSAGE,
             id="store-unreachable",
         ),
     ],
@@ -1291,7 +1293,7 @@ async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_
     async def read_warnings(ref: FrameRef) -> list[dict[str, Any]]:
         raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
 
-    monkeypatch.setattr(mcp_client, "derived_warnings", read_warnings)
+    monkeypatch.setattr(summaries_, "derived_warnings", read_warnings)
     drawn = _drawn_on_f()
     lineage_f = drawn.get(conversation=conversation, **_FRAME_F)
     assert lineage_f is not None
@@ -1772,10 +1774,8 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
     def rooted(_name: str) -> Iterator[bool]:
         yield True
 
-    monkeypatch.setattr(mcp_client_module, "root_if_span_ended", rooted)
-    monkeypatch.setattr(
-        mcp_client_module, "start_telemetry_flush", lambda: flushes.append("started")
-    )
+    monkeypatch.setattr(resolver_, "root_if_span_ended", rooted)
+    monkeypatch.setattr(resolver_, "start_telemetry_flush", lambda: flushes.append("started"))
     if outcome == "timeout":
         monkeypatch.setattr(CallDeadlines, "call_timeout_s", lambda self, tool: 0.05)
     # The caller's cancel is the one a call hears: the child hangs until it.
@@ -1789,7 +1789,7 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
         def unnamed() -> CallerTurn:
             raise raised
 
-        monkeypatch.setattr(mcp_client_module, "current_caller_turn", unnamed)
+        monkeypatch.setattr(resolver_, "current_caller_turn", unnamed)
 
     call = executor.get_data_in_background if background else executor._get_data
     raises: tuple[type[BaseException], ...] = (
@@ -1994,7 +1994,7 @@ async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serv
     executor = McpExecutor(settings=Settings(), provenance=store)
     envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
 
-    with caplog.at_level(logging.WARNING, logger=mcp_client_module.logger.name):
+    with caplog.at_level(logging.WARNING, logger=summaries.logger.name):
         component = await _assembled_component(
             executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
         )
@@ -2315,7 +2315,7 @@ async def test_a_stored_card_the_frame_cannot_be_built_from_is_refused_naming_th
     assert component is not None
     component = {**component, **fault}
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.clients.executor"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.clients.summaries"):
         outcome = _withheld_card(component, args)
 
     if not refused:
@@ -3106,13 +3106,13 @@ async def test_a_call_runs_under_its_tools_own_deadline(
     """Each call is bounded by its tool's pinned deadline, else the configured
     default (`harness.agents.studio_deadlines`)."""
     deadlines: list[float] = []
-    real_call_child = mcp_client_module.call_child
+    real_call_child = resolver_.call_child
 
     async def spied(*args: Any, timeout_s: float, **kwargs: Any) -> Any:
         deadlines.append(timeout_s)
         return await real_call_child(*args, timeout_s=timeout_s, **kwargs)
 
-    monkeypatch.setattr(mcp_client_module, "call_child", spied)
+    monkeypatch.setattr(resolver_, "call_child", spied)
     refused = SimpleNamespace(
         is_error=True, structured_content={"code": "stop"}, content=[], meta=None
     )
@@ -3275,7 +3275,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
     mint admission, writer and view support the call carries, and the caller gets
     the results and progress."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
-    monkeypatch.setattr(mcp_client_module, "_child_server", _real_child)
+    monkeypatch.setattr(resolver_, "_child_server", _real_child)
     settings = Settings(mcp_api_token=_PARITY_TOKEN)
     context = SearchContext(
         user_message="aid to Africa\n(then: now Kenya)",
@@ -3481,7 +3481,7 @@ async def _classified_call(
             # Tests start presentation-mcp with no platform, so it mounts no tools.
             presentation_mcp_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
         elif kind == "caller-unnamed":
-            patch.setattr(mcp_client_module, "current_caller_turn", _unnamed_caller)
+            patch.setattr(resolver_, "current_caller_turn", _unnamed_caller)
         else:
             added = _MIDDLEWARE_RAISES[kind]() if kind in _MIDDLEWARE_RAISES else hangs
             if not isinstance(added, Middleware):
@@ -3520,7 +3520,7 @@ async def test_a_failing_child_is_classified_by_how_it_failed(
     its deadline raises `_McpTimeoutError` and is cancelled in the child. One app serves every
     case, since each app's start and stop costs seconds; the 22 calls take about 5 s."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
-    monkeypatch.setattr(mcp_client_module, "_child_server", _real_child)
+    monkeypatch.setattr(resolver_, "_child_server", _real_child)
     base = Settings(mcp_api_token=_PARITY_TOKEN)
     outcomes: dict[str, tuple[tuple[Any, ...], int]] = {}
     async with running_lifespan(app):

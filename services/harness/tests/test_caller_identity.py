@@ -53,7 +53,7 @@ from harness.pipeline.surface.tool_surface import current_spec_uses
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
-from harness.studio.clients import executor as mcp_client
+from harness.studio.clients import resolver
 from harness.studio.clients.executor import McpExecutor
 from presentation_mcp import server
 from presentation_mcp.assembler.client import PlatformAssembler
@@ -97,7 +97,7 @@ def _served_by(
 ) -> tuple[McpExecutor, ParentSurface]:
     """The executor and the Studio surface, each calling `data` and `analysis` in
     place of the real child servers."""
-    monkeypatch.setattr(mcp_client, "_child_server", lambda name: data)
+    monkeypatch.setattr(resolver, "_child_server", lambda name: data)
     deadlines = studio_deadlines(settings=Settings())
     surface = ParentSurface(
         servers=(data, analysis),

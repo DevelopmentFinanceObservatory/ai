@@ -53,7 +53,8 @@ from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
 from harness.scripted import SCRIPTED_SPEC
 from harness.scripted import ScriptedSurface as ScriptedToolSurface
 from harness.settings import Settings
-from harness.studio.clients.executor import McpExecutor, _envelope_partial_period, _wire_provenance
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.clients.summaries import _envelope_partial_period, _wire_provenance
 from harness.studio.translate.recording import _RecordingSurface
 from harness.wire.base import Freshness, HeldPeriod
 
