@@ -84,7 +84,8 @@ from harness.agents.planner.call import Step as SessionStep
 from harness.agents.planner.draft.model import note_step
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.run import DraftCall, note_answer
-from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, COMBINE_OPTION, PROPOSE_PLAN
+from harness.agents.planner.submit.chain import PROPOSE_PLAN
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.pipeline.results import ProblemCode

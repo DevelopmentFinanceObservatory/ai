@@ -28,7 +28,7 @@ from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from harness.agents.planner.submit.chain import _choice_not_offered
+from harness.agents.planner.submit.pins import _choice_not_offered
 from harness.agents.planner.translate.tool import build_translator_core
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import ProblemCode

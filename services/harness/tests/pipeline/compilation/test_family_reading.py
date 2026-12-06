@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.agents.planner.submit import chain as submission_service
+from harness.agents.planner.submit.alignment import derivations
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import ToolCapability
@@ -769,7 +769,7 @@ def test_a_yearly_sum_passes_its_input_through_only_where_the_compiler_reads_one
     )
     requirements = {"oda": dataset, "yearly_total": _yearly_total("oda")}
 
-    through = submission_service._passed_through(
+    through = derivations._passed_through(
         requirements["yearly_total"], requirements, {source.spec_id: source}.get
     )
 

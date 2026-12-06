@@ -26,7 +26,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
-from harness.agents.planner.submit.chain import COMBINE_OPTION
+from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface

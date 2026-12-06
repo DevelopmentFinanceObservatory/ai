@@ -39,12 +39,9 @@ from harness.agents.planner.call import (
     candidate_ids,
 )
 from harness.agents.planner.reads.source_reads import with_source_reads
-from harness.agents.planner.submit.chain import (
-    COMBINATION_OPTIONS,
-    Proposal,
-    submit,
-)
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
+from harness.agents.planner.submit.chain import Proposal, submit
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.translate.tool import Translate, authored_answer
 from harness.pipeline.prices import PRICES_OPTIONS
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem

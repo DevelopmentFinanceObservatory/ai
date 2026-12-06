@@ -23,7 +23,8 @@ from typing import Any
 import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from harness.agents.planner.reads.reading_pins import _pin_sources
-from harness.agents.planner.submit.chain import OneYear, _window_pins
+from harness.agents.planner.submit.chain import _window_pins
+from harness.agents.planner.submit.pins import OneYear
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy

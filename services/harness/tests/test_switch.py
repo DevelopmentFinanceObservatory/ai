@@ -43,13 +43,12 @@ from harness.agents.host.adapter import store_searched_pin_readings
 from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, PlannerCall
 from harness.agents.planner.session import session_steps
-from harness.agents.planner.submit.chain import (
-    AlignedPin,
+from harness.agents.planner.submit.alignment.pins import (
     SearchedPin,
     save_aligned_pin,
     save_searched_pin,
-    scope_choice_decisions,
 )
+from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph import approve as approve_module
 from harness.graph import switch as switch_module
@@ -104,6 +103,7 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, PartScope
 from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
+    AlignedPin,
     PinSource,
     SessionState,
     current_recorded_identity,

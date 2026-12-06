@@ -56,7 +56,8 @@ from harness.agents.planner.draft.model import (
     wire_form,
 )
 from harness.agents.planner.run import lower_settling
-from harness.agents.planner.submit.chain import COMBINE_OPTION, Proposal, refused_in_force
+from harness.agents.planner.submit.chain import Proposal, refused_in_force
+from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,

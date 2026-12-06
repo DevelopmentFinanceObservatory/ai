@@ -64,6 +64,7 @@ from harness.agents.orchestrator.declarations import tool_declaration
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.submit import chain as submission_service
+from harness.agents.planner.submit import held as held_
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.derived_frames import DerivedFile
@@ -9615,7 +9616,7 @@ async def test_a_defaulted_unit_is_no_reading_and_no_choice_of_the_users() -> No
 
     readings = [r["spec_id"] for r in ctx.state[ORCHESTRATOR_SEARCHES_KEY]]
     assert posted["spec_id"] not in readings
-    assert (units_served(ctx.state), submission_service._answered_parts(ctx)) == ({}, {})
+    assert (units_served(ctx.state), held_._answered_parts(ctx)) == ({}, {})
     assert unit_settled(ctx.state) == set()
     assert (spec_price_decision(ctx.state, _US_TOTAL_ID) or {}).get("source") == "default"
     asked = tools["ask_user"]([{"question": "In which prices?", "unit_of": _US_TOTAL_ID}], ctx)

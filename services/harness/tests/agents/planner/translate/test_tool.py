@@ -36,7 +36,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from harness.agents.planner.entry_ends import not_ready
 from harness.agents.planner.reads.source_reads import compile_on_basis
-from harness.agents.planner.submit.chain import Realignment, save_aligned_pin
+from harness.agents.planner.submit.alignment.pins import Realignment, save_aligned_pin
 from harness.agents.planner.translate.tool import (
     ANCHOR_READS_STATE_KEY,
     IssueResolution,

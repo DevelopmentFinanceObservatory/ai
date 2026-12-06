@@ -39,7 +39,8 @@ from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnsw
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.session import PLANNER_ASK_PAUSE, session_steps
-from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, scope_choice_decisions
+from harness.agents.planner.submit.chain import scope_choice_decisions
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.graph.planning import planner_ask_pause
 from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,

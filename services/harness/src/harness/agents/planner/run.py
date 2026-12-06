@@ -128,7 +128,8 @@ from harness.agents.planner.pydantic_run import (
     run_planner,
 )
 from harness.agents.planner.reads.reading_pins import HeldReadings, pin_sources
-from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, Proposal, refused_in_force
+from harness.agents.planner.submit.chain import Proposal, refused_in_force
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
