@@ -34,7 +34,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
-from harness.agents.planner.translate.tool import IssueResolution, issue_resolution
+from harness.agents.planner.translate.repairs import IssueResolution, issue_resolution
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind

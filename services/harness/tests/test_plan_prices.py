@@ -26,8 +26,9 @@ from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.agents.planner.submit.pins import statement
-from harness.agents.planner.translate import tool as translator_tool
-from harness.agents.planner.translate.tool import _unit_not_served, build_translate
+from harness.agents.planner.translate import core
+from harness.agents.planner.translate.repairs import _unit_not_served
+from harness.agents.planner.translate.tool import build_translate
 from harness.graph.state import (
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -1414,7 +1415,7 @@ async def test_a_decision_made_while_the_plan_compiled_prices_it_again(
             _decide(conversation.state, _US_TOTAL, decided(constant_2024, source="default"))
         return compile_plan(**kwargs)
 
-    monkeypatch.setattr(translator_tool, "compile_plan", compiled)
+    monkeypatch.setattr(core, "compile_plan", compiled)
 
     await conversation.propose([_dataset(), _totals()])
 
@@ -1638,7 +1639,7 @@ async def test_a_decision_moving_during_two_compiles_refers_the_plan_retryably(
         }
         return compile_plan(**kwargs)
 
-    monkeypatch.setattr(translator_tool, "compile_plan", compiled)
+    monkeypatch.setattr(core, "compile_plan", compiled)
 
     answer = await conversation.propose([_dataset(), _totals()], translated=False)
 

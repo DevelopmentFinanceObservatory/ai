@@ -16,6 +16,7 @@ from data_mcp.upstream import resolution
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.surface import build_studio_surface, studio_deadlines
 from harness.agents.models.settings import AgentSettings
+from harness.agents.planner.translate import core
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
 from harness.pipeline.translation.discovery import definitions
@@ -70,7 +71,7 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
     """The planner's translation takes the real resolve door and newest-year read, the
     two `evals/planner_entry` replaces through `build_translate`'s keywords."""
     built: dict[str, Any] = {}
-    real_core = translator_tool.build_translator_core
+    real_core = core.build_translator_core
 
     def spy(**kwargs: Any) -> Any:
         built.update(kwargs)
@@ -81,7 +82,7 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
     build_planner(settings=Settings(), surface=FixtureSurface(schemas=[]))
 
     assert built["resolve_entities"] is definitions.graph_resolve
-    assert built["anchor_read"] is translator_tool.read_within_entry
+    assert built["anchor_read"] is core.read_within_entry
     # `graph_resolve` reads `data_mcp.upstream.resolution` when called, so the conftest's
     # stand-in for the graph answers here.
     outcomes = await definitions.graph_resolve({"names": ["Kenya"]})
