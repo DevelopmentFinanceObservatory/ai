@@ -59,30 +59,16 @@ from testkit.clock import until
 from testkit.env import clean_env
 
 from ...resolved_revision import resolved_revision
-from .test_combined import (
-    _RECORDED_RELEASE,
+from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
+    COMBINED,
     TOKEN,
-    _envelope,
-    _minted_with_a_scalar_rank_by,
-    _StubPlatform,
+    StubPlatform,
+    envelope_of,
+    minted_with_a_scalar_rank_by,
+    serve_recorded_release,
 )
 
-COMBINED = "/mcp/"
-
-
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
-
-
-@pytest.fixture(autouse=True)
-def _recorded_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    release = json.loads(_RECORDED_RELEASE.read_text())
-
-    class _RecordedPlatform(_StubPlatform):
-        @override
-        async def release(self) -> dict[str, Any]:
-            return release
-
-    monkeypatch.setattr(server, "PlatformAssembler", _RecordedPlatform)
 
 
 async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
@@ -163,7 +149,7 @@ async def test_mcp_lists_its_seven_tools_and_serves_no_other(
     facets = get_data["inputSchema"]["properties"]["scope"]["properties"]["facets"]
     assert facets["description"] == FACETS_DESCRIPTION
     assert set(re.findall(r"`(\w+)`", surface["instructions"])) == set(listed)
-    assert _envelope(hidden) == {
+    assert envelope_of(hidden) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
         "fix": {"tools": sorted(PUBLIC_TOOLS)},
@@ -227,7 +213,7 @@ async def _minting_app(
 ) -> AsyncIterator[tuple[Any, _Minted]]:
     """The harness app with dfo-apis answering search with `_CATALOGUE` and holding one
     minted frame, whose file's facts the snapshot states, under a running lifespan."""
-    manifest, frame = _minted_with_a_scalar_rank_by()
+    manifest, frame = minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
@@ -316,8 +302,8 @@ _FRAME_IN_TEXT = re.compile(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[
 _COMPONENT_IN_TEXT = re.compile(r"component_id=(cmp_[A-Za-z0-9_-]+)")
 
 
-class _HoldingPlatform(_StubPlatform):
-    """`_StubPlatform` that also describes any frame as one series over 2015-2022 and
+class _HoldingPlatform(StubPlatform):
+    """`StubPlatform` that also describes any frame as one series over 2015-2022 and
     holds the chart it creates, so `describe` reads it back."""
 
     intent: dict[str, Any] | None = None
@@ -446,7 +432,7 @@ async def test_a_call_holds_the_slots_its_cost_names_or_none(
         await unit
         admitted = await client.call_tool("heavy", {}, raise_on_error=False)
 
-    assert _envelope(refused)["code"] == "rate_limited"
+    assert envelope_of(refused)["code"] == "rate_limited"
     assert count_while_refused == 1
     assert admitted.content[0].text == "heavy"
     assert started == ["unit", "heavy"]
@@ -480,7 +466,7 @@ async def test_a_call_draws_the_tokens_its_cost_names_or_none(
         ]
 
     assert [answer.is_error for answer in answers] == [False, True, False, False]
-    assert _envelope(answers[1])["code"] == "rate_limited"
+    assert envelope_of(answers[1])["code"] == "rate_limited"
     assert started == ["unit", "unit", "unit"]
 
 
