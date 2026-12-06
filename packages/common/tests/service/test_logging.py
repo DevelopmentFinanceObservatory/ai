@@ -12,9 +12,9 @@ from common.service.logging import JSON_FIELDS, _CloudRunFormatter, configure_lo
 def _reset_configured_flag():
     """`configure_logging` is idempotent via a module-level flag; reset it
     between tests so each test observes its own call."""
-    common_logging._configured = False
+    common_logging.configured = False
     yield
-    common_logging._configured = False
+    common_logging.configured = False
 
 
 def test_configure_logging_sets_root_handler(monkeypatch):

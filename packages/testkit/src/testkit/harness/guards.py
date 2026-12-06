@@ -243,7 +243,7 @@ def _reset_lazy_holders() -> Iterator[None]:
 
 
 # The loggers `common.service.logging.configure_logging` sets besides the root.
-_CONFIGURED_LOGGERS = (*common_logging._UVICORN_LOGGERS, "opentelemetry.context")
+_CONFIGURED_LOGGERS = (*common_logging.UVICORN_LOGGERS, "opentelemetry.context")
 
 
 @pytest.fixture(autouse=True)
@@ -256,13 +256,13 @@ def _restore_logging() -> Iterator[None]:
     configured flag go back to what they were before the test. Handlers pytest's
     logging plugin adds for the teardown phase stay: the plugin removes them."""
     root = logging.getLogger()
-    configured = common_logging._configured
+    configured = common_logging.configured
     level = root.level
     handlers = list(root.handlers)
     loggers = [logging.getLogger(name) for name in _CONFIGURED_LOGGERS]
     states = [(logger.level, list(logger.handlers), logger.propagate) for logger in loggers]
     yield
-    common_logging._configured = configured
+    common_logging.configured = configured
     root.setLevel(level)
     root.handlers = [
         handler
