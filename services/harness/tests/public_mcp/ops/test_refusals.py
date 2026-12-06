@@ -93,7 +93,8 @@ from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
-from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps, schema_problems
+from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
+from harness.public_mcp.tools.steps.validate import schema_problems
 from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp import server as presentation_mcp_server

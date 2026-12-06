@@ -99,12 +99,8 @@ from harness.public_mcp.skill.serve import (
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DESCRIBE, DescribeTool
-from harness.public_mcp.tools.steps.run import (
-    RUN_STEPS,
-    RUN_STEPS_COST,
-    RunStepsListing,
-    RunStepsTool,
-)
+from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
+from harness.public_mcp.tools.steps.validate import RUN_STEPS
 from harness.rolling_cards import CardReplay, RollingCards
 from harness.settings import Settings
 

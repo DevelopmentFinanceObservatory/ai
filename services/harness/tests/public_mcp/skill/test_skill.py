@@ -33,7 +33,7 @@ from harness.public_mcp.skill.serve import (
     DfoSkill,
     get_dfo_skill,
 )
-from harness.public_mcp.tools.steps.run import validate_plan
+from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import types as mt

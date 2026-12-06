@@ -59,14 +59,8 @@ from harness.public_mcp.catalogue import CHART, Catalogue, TopN
 from harness.public_mcp.ops.macros import expand
 from harness.public_mcp.ops.stated import PickedCall, StatedEntry, columns_of, menu
 from harness.public_mcp.server.next_line import Offer, Projecting, offered_line
-from harness.public_mcp.tools.steps.run import (
-    RUN_STEPS,
-    CatalogueSource,
-    FactsOf,
-    StepLine,
-    plan_reads,
-    validate_plan,
-)
+from harness.public_mcp.tools.steps.run import CatalogueSource, FactsOf, StepLine, plan_reads
+from harness.public_mcp.tools.steps.validate import RUN_STEPS, validate_plan
 
 logger = logging.getLogger(__name__)
 
