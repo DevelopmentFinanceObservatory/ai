@@ -46,7 +46,7 @@ from harness.pipeline.surface.tool_surface import (
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, JoinRequirement
+from harness.plan.model.requirements import DatasetRequirement, JoinRequirement
 from harness.plan.search.families import member_digest
 from harness.plan.terms.records import Period, PlaceLevel, PlaceType, StatVarReading
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
@@ -58,6 +58,7 @@ from harness.studio_translate import _RecordingSurface
 from harness.wire import Freshness, HeldPeriod
 
 from ...resolved_revision import resolved_revision
+from ...support.requirement_builders import filter_of
 from ...unreachable_surface import unreachable_surface
 from .conftest import (
     CONTENT_VERSION,
@@ -1189,12 +1190,8 @@ def _level_filtered_join_plan(
                 across=("country",),
                 period=period,
             ),
-            FilterRequirement(
-                id="debt_countries", decision_ids=["level"], input_id="debt", predicates=countries
-            ),
-            FilterRequirement(
-                id="gdp_countries", decision_ids=["level"], input_id="gdp", predicates=countries
-            ),
+            filter_of("debt_countries", "debt", decision_ids=["level"], predicates=countries),
+            filter_of("gdp_countries", "gdp", decision_ids=["level"], predicates=countries),
             JoinRequirement(
                 id="combined",
                 decision_ids=["level"],

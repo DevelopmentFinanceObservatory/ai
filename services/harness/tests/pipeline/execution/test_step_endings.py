@@ -58,10 +58,15 @@ from harness.wire import ActivityStep, StepStatus
 
 from ...translating import translated
 from ...turn_driver import unconnected_store
-from .conftest import RESULT_FRAME, ScriptedSurface, ok, refusal
-
-# The table's rolling rows ask for the rolling plan by name (`_rows_plan`).
-from .test_rolling import _anchor, _answers, _served, rolling_plan  # noqa: F401
+from .conftest import (
+    RESULT_FRAME,
+    ScriptedSurface,
+    analysis_answers,
+    ok,
+    refusal,
+    rolling_anchor,
+    served_refusal,
+)
 
 _TRANSPORT = failure_sentence("transport_failed", "do_not_retry")
 
@@ -241,8 +246,8 @@ def _rolling(request: pytest.FixtureRequest, **overrides: Any) -> _Scenario:
     plan = request.getfixturevalue("rolling_plan")()
     responses: dict[str, Any] = {
         "get_data": [ok(request.getfixturevalue("manifest")())],
-        "resolve_anchor": [_anchor()],
-        **_answers(plan),
+        "resolve_anchor": [rolling_anchor()],
+        **analysis_answers(plan),
     }
     surface = ScriptedSurface(
         schemas=request.getfixturevalue("real_schemas"), responses=responses | overrides
@@ -256,7 +261,7 @@ def _anchor_refused(request: pytest.FixtureRequest) -> _Scenario:
     served = ToolRefusal.rolling_anchor_unresolved(
         detail="pairing_shares_no_key", reason="the two sides of the pairing share no key"
     )
-    return _rolling(request, resolve_anchor=[_served(served)])
+    return _rolling(request, resolve_anchor=[served_refusal(served)])
 
 
 def _expired_before_a_retry(request: pytest.FixtureRequest) -> _Scenario:
@@ -273,7 +278,7 @@ def _anchor_fault(request: pytest.FixtureRequest) -> _Scenario:
     served = ToolRefusal.rolling_anchor_unresolved(
         detail="literal_differs", reason="the record differs"
     )
-    return _rolling(request, growth=[_served(served)])
+    return _rolling(request, growth=[served_refusal(served)])
 
 
 def _two_terminal_steps(request: pytest.FixtureRequest, second: ToolCallResult) -> _Scenario:
@@ -402,7 +407,7 @@ _ROWS = [
         id="a-transport-stop-no-attempt-gets-past",
     ),
     pytest.param(
-        lambda request: _rolling(request, resolve_anchor=[_anchor("2023")]),
+        lambda request: _rolling(request, resolve_anchor=[rolling_anchor("2023")]),
         "change",
         failure_sentence("rolling_anchor_behind_plan", "do_not_retry", _ANCHOR_BEHIND),
         id="rolling-anchor-behind-plan",
@@ -608,7 +613,7 @@ def _digest(outcome: Any) -> str:
     [
         pytest.param(_anchor_refused, None, id="its-refusal-states-the-stops-words"),
         pytest.param(
-            lambda request: _rolling(request, resolve_anchor=[_anchor("2023")]),
+            lambda request: _rolling(request, resolve_anchor=[rolling_anchor("2023")]),
             None,
             id="its-answer-times-nothing",
         ),

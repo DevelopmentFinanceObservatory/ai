@@ -36,18 +36,14 @@ from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import SelectedSource
 
+from ...support.tool_result_keys import ENVELOPE_KEYS, flat_keys
+
 ContextHolding = Callable[[Plan], Any]
 DraftFactory = Callable[..., Plan]
 RequirementFactory = Callable[..., DatasetRequirement]
 
 REQUIREMENT_ID = "annual_debt_service"
 SPEC_KENYA = "spec_" + "a" * 32
-
-# A `ToolCallResult`'s own field names, and the key an upstream payload would
-# arrive under if a tool returned its answer object rather than a typed shape.
-_ENVELOPE_KEYS = frozenset(
-    {"structured_content", "structuredContent", "meta", "_meta", "is_error", "isError", "text"}
-)
 
 # `compact_source`'s fields: what a model may see of a source.
 _SOURCE_FIELDS = frozenset(
@@ -66,20 +62,6 @@ _SOURCE_FIELDS = frozenset(
         "definition",
     }
 )
-
-
-def _flat_keys(value: Any) -> set[str]:
-    """Every mapping key reachable in `value`, at any depth."""
-    keys: set[str] = set()
-    stack = [value]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, dict):
-            keys.update(str(key) for key in current)
-            stack.extend(current.values())
-        elif isinstance(current, (list, tuple)):
-            stack.extend(current)
-    return keys
 
 
 async def _discover(
@@ -122,7 +104,7 @@ async def test_a_search_envelope_reaches_the_model_only_as_the_typed_shape(
     result = await _discover(surface, context)
 
     assert result["outcome"] == Outcome.OK.value
-    leaked = _flat_keys(result) & _ENVELOPE_KEYS
+    leaked = flat_keys(result) & ENVELOPE_KEYS
     assert leaked == set(), f"an upstream key reached the model-facing result: {sorted(leaked)}"
     assert isinstance(result["sources"], list) and result["sources"]
     for source in result["sources"]:
@@ -151,7 +133,7 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
     assert set(result) <= set(ToolProblem.model_fields) | {"outcome"}
     # The refusal body is nested in `detail` as data, not merged into the
     # top-level shape, so the model still reads one typed problem.
-    assert "structured_content" not in _flat_keys(result)
+    assert "structured_content" not in flat_keys(result)
 
 
 async def test_a_describe_envelope_becomes_one_definition_string_and_nothing_else(
@@ -186,7 +168,7 @@ async def test_a_describe_envelope_becomes_one_definition_string_and_nothing_els
     # the stored source, whose model-facing projection is `compact_source`.
     assert enriched.sources[REQUIREMENT_ID][SPEC_KENYA].definition == "d"
     assert enriched.records[-1].tool == "describe"
-    assert _flat_keys(enriched.model_dump(mode="json")) & _ENVELOPE_KEYS == set()
+    assert flat_keys(enriched.model_dump(mode="json")) & ENVELOPE_KEYS == set()
 
 
 async def test_a_unavailable_surface_reaches_the_model_as_a_typed_problem(
@@ -201,7 +183,7 @@ async def test_a_unavailable_surface_reaches_the_model_as_a_typed_problem(
 
     assert result["outcome"] == Outcome.REFUSED.value
     assert result["code"] == ProblemCode.SURFACE_UNAVAILABLE.value
-    assert _flat_keys(result) & _ENVELOPE_KEYS == set()
+    assert flat_keys(result) & ENVELOPE_KEYS == set()
 
 
 def test_the_three_typed_shapes_carry_only_named_fields() -> None:

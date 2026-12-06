@@ -63,13 +63,14 @@ from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResu
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan
-from harness.plan.model.requirements import DatasetRequirement, GrowthRequirement
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio_state import SegmentLost
 from harness.studio_store import ConversationStale
 from pydantic import JsonValue
 
+from ...support.requirement_builders import growth_of
 from .conftest import (
     CONTENT_VERSION,
     RESULT_FRAME,
@@ -802,13 +803,7 @@ def _value_and_growth_plan(
 ) -> Plan:
     """An approved plan returning a retrieval and its growth over the years it reads."""
     dataset = requirement()
-    growth = GrowthRequirement(
-        id="growth",
-        decision_ids=["measure"],
-        input_id=dataset.id,
-        window_start=2015,
-        window_end=2024,
-    )
+    growth = growth_of("growth", dataset.id, 2015, 2024)
     draft = Plan(
         question="How much did Kenya pay to service its debt, and how did it grow?",
         decisions=[decision()],
