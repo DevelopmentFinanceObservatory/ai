@@ -19,7 +19,9 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import httpx2
 import pytest
+from harness.wire import STUDIO_FRAME_ADAPTER
 
 EVALS = Path(__file__).resolve().parents[3] / "evals"
 sys.path.insert(0, str(EVALS / "x1_host"))
@@ -1005,3 +1007,312 @@ def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
     assert len(asked) == 1
     (stage,) = json.loads((tmp_path / "manifest.json").read_text())["stages"]
     assert stage["build_end"] == stage["build"] == _BUILD
+
+
+# --- the Studio arm (`studio.py`) ----------------------------------------------------
+
+
+def _studio() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("x1_studio", EVALS / "x1_host" / "studio.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # Its dataclasses resolve their annotations through the module's entry.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_FRAME_FIXTURES = Path(__file__).resolve().parent / "wire_fixtures" / "studio"
+
+
+def _frame(name: str, **changes: Any) -> Any:
+    raw = json.loads((_FRAME_FIXTURES / f"{name}.json").read_text())
+    return STUDIO_FRAME_ADAPTER.validate_python({**raw, **changes})
+
+
+def _reply(text: str) -> list[Any]:
+    return [
+        STUDIO_FRAME_ADAPTER.validate_python({"event": "message.complete", "seq": 9, "text": text}),
+        _frame("event-12-done"),
+    ]
+
+
+def _scripted(segments: list[list[Any] | Exception], sent: list[tuple[str, dict[str, Any]]]):
+    """A Studio stream that answers each request with the next of `segments`,
+    raising it when it is an error, and keeps each request in `sent`."""
+
+    async def segment(path: str, body: dict[str, Any]):
+        sent.append((path, body))
+        frames = segments.pop(0)
+        if isinstance(frames, Exception):
+            raise frames
+        for frame in frames:
+            yield frame
+
+    return segment
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://x1eval---dfo-dev-ai-41292283861.northamerica-northeast1.run.app",
+        "https://dfo-prod-ai-41292283861.northamerica-northeast1.run.app",
+        "http://dfo-dev-ai-41292283861.northamerica-northeast1.run.app",
+        "https://dfo-dev-ai-99999999999.northamerica-northeast1.run.app",
+        "https://dfo-dev-ai-41292283861.europe-west1.run.app",
+        "https://developmentfinance.org",
+        "http://localhost:8080",
+    ],
+)
+def test_the_studio_arm_calls_the_plain_dev_service_alone(base_url: str) -> None:
+    studio = _studio()
+    assert studio.check_dev(target.DEV_BASE_URL + "/") == target.DEV_BASE_URL
+    with pytest.raises(studio.HostRefusedError):
+        studio.check_dev(base_url)
+
+
+def test_the_studio_arm_records_each_pause_it_answered() -> None:
+    studio = _studio()
+    sent: list[tuple[str, dict[str, Any]]] = []
+    elicitation = _frame("event-14-elicitation-questions")
+    stream = _scripted(
+        [[elicitation], [_frame("event-03-plan-proposed")], _reply("ODA was $3.3 billion.")], sent
+    )
+
+    turn = asyncio.run(studio.drive_turn(stream, "q", conversation_id="c1"))
+
+    (asked,) = turn.elicitations
+    first = elicitation.questions[0]
+    chosen = next((o for o in first.options if o.recommended), first.options[0])
+    assert asked["decision"] == "answer"
+    assert asked["questions"][0]["chosen"] == chosen.label
+    assert sent[1][1]["answers"][first.id] == {"kind": "option", "option_id": chosen.id}
+    assert turn.approvals == [{"version": 1, "decision": "approve"}]
+    assert sent[2][1]["decision"] == "approve"
+    assert [path for path, _ in sent] == ["/api/studio/turn"] + ["/api/studio/interrupt"] * 2
+    assert (turn.reply, turn.ending, turn.route) == ("ODA was $3.3 billion.", "done", "planner")
+
+
+@pytest.mark.parametrize(
+    ("first", "requests", "ending", "elicitations"),
+    [
+        # An error after the plan card ends the turn, as ask.py exits 1 on it.
+        (["event-03-plan-proposed", "event-11-error"], 1, "error", 0),
+        # Of two pauses in one segment, the last is answered.
+        (["event-14-elicitation-questions", "event-03-plan-proposed"], 2, "done", 0),
+        (["event-03-plan-proposed", "event-14-elicitation-questions"], 2, "done", 1),
+    ],
+)
+def test_the_last_terminal_frame_of_a_segment_ends_it(
+    first: list[str], requests: int, ending: str, elicitations: int
+) -> None:
+    studio = _studio()
+    sent: list[tuple[str, dict[str, Any]]] = []
+    frames = [_frame(name) for name in first]
+    stream = _scripted([frames, _reply("Done.")], sent)
+
+    turn = asyncio.run(studio.drive_turn(stream, "q", conversation_id="c1"))
+
+    assert (len(sent), turn.ending, len(turn.elicitations)) == (requests, ending, elicitations)
+    if requests == 2:
+        assert sent[1][1]["interrupt_id"] == frames[-1].interrupt_id
+
+
+def test_a_stream_closed_with_no_ending_is_void() -> None:
+    studio = _studio()
+    stream = _scripted([[_frame("event-02-message-complete")]], [])
+    case = cases.Case("t", "q", "main", 1)
+
+    turn, void, _, _, _ = asyncio.run(studio.run_task(stream, case))
+
+    assert (turn, void) == (None, "stream closed")
+
+
+@pytest.mark.parametrize(
+    ("status", "void"),
+    [(503, True), (500, True), (429, True), (408, True), (409, True), (422, False), (404, False)],
+)
+def test_a_studio_status_is_void_when_it_says_nothing_of_the_turn(status: int, void: bool) -> None:
+    studio = _studio()
+    assert (studio.void_reason(studio.StatusError(status, "x")) is not None) is void
+
+
+def test_the_studio_arm_scores_the_cards_a_turn_drew() -> None:
+    studio = _studio()
+    card = {
+        "payload": {
+            "component": {
+                "type": "line_chart",
+                "title": {"text": "Aid to Kenya"},
+                "series": [
+                    {
+                        "id": "s",
+                        "label": "Kenya",
+                        "unit": {"magnitude": "billions"},
+                        "points": [{"period": "2023", "value": 3.26}],
+                    }
+                ],
+            }
+        },
+        "fact_summary": {},
+    }
+    held = _figure(3_258_094_428)
+    assert studio.card_pass([held], [card])[0]
+    assert not studio.card_pass([_figure(5_334_406_079)], [card])[0]
+    assert not studio.card_pass([held], [])[0]
+
+
+def _studio_record(task: str, *, passed: bool, **extra: Any) -> dict[str, Any]:
+    return {
+        "task": task,
+        "attempt": 1,
+        "void": None,
+        "passed": passed,
+        "card_passed": passed,
+        "derived_steps": 1,
+        "expressible": True,
+        "elicited": False,
+        "route": "planner",
+        "ending": "done",
+        **extra,
+    }
+
+
+def _seven_records(outcomes: Sequence[tuple[str, bool]]) -> list[dict[str, Any]]:
+    return [
+        {"task": t, "arm": "seven", "rep": 1, "set": "main", "stage": "1", "attempt": 1}
+        | {"void": None, "passed": p}
+        for t, p in outcomes
+    ]
+
+
+def _write_records(directory: Path, records: Sequence[dict[str, Any]]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+
+
+def test_the_studio_summary_counts_wins_and_losses_against_the_seven_arm(tmp_path: Path) -> None:
+    studio = _studio()
+    seven = _seven_records((("a", True), ("b", False), ("c", True), ("d", False)))
+    # Rep 2, the plan arm, a void attempt and a later stage are not the comparison.
+    seven += [
+        {**seven[0], "rep": 2, "passed": False},
+        {**seven[1], "arm": "plan", "passed": True},
+        {**seven[3], "attempt": 2, "void": "status 503", "passed": True},
+        {**seven[2], "stage": "2", "attempt": 2, "passed": False},
+    ]
+    _write_records(tmp_path, seven)
+    records = [
+        _studio_record("a", passed=False),
+        _studio_record("b", passed=True, elicited=True, card_passed=False),
+        _studio_record("c", passed=True, route="direct"),
+        _studio_record("d", passed=False, card_passed=True, derived_steps=2),
+        _studio_record("d", passed=True, attempt=2, void="status 502"),
+        # A task the seven arm holds no outcome for is no part of the comparison.
+        _studio_record("e", passed=True),
+    ]
+
+    summary = studio.summarise(records, total=5, seven=studio._seven(tmp_path), aa_discordant=7)
+
+    assert summary["passed"] == "3/5"
+    versus = summary["versus_seven"]
+    assert versus["per_task"] == {"a": "L", "b": "W", "c": "=", "d": "="}
+    assert (versus["n"], versus["passed"], versus["seven_passed"]) == (4, 2, 2)
+    assert (versus["wins"], versus["losses"]) == (1, 1)
+    assert summary["no_elicitation"] == {
+        "n": 3,
+        "passed": 1,
+        "seven_passed": 2,
+        "wins": 0,
+        "losses": 1,
+    }
+    assert summary["strata"]["two or more derived steps"]["n"] == 1
+    assert summary["plan_vs_reply"]["plan_right_reply_wrong"] == ["d"]
+    assert summary["plan_vs_reply"]["reply_right_plan_wrong"] == ["b"]
+    assert summary["route"] == {"direct": {"n": 1, "passed": 1}, "planner": {"n": 4, "passed": 2}}
+
+
+def _studio_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, seven: Sequence[str] = ("t1", "t2")
+) -> tuple[ModuleType, list[str], Path]:
+    """The Studio arm over tasks t1 and t2, its argv, and its key-figures file."""
+    studio = _studio()
+    tasks = [cases.Case(t, f"question {t}", "main", 1) for t in ("t1", "t2")]
+    figures = tmp_path / "key_figures.json"
+    figures.write_text(
+        json.dumps({"tasks": {t.id: key_figures.to_json([_figure(5.0)]) for t in tasks}})
+    )
+    _write_records(tmp_path / "seven", _seven_records([(t, True) for t in seven]))
+    monkeypatch.setattr(studio.cases, "run_list", lambda *_: tasks)
+    monkeypatch.setattr(studio, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    monkeypatch.setenv("STUDIO_API_TOKEN", "t0k")
+    argv = ["--key-figures", str(figures), "--out", str(tmp_path / "run")]
+    argv += ["--versus", str(tmp_path / "seven"), "--aa", str(tmp_path / "aa")]
+    return studio, argv, figures
+
+
+def test_the_studio_arm_retries_a_void_turn_and_skips_finished_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio, argv, _ = _studio_main(tmp_path, monkeypatch)
+    # A run killed mid-write left a torn line; its task runs again.
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "records.jsonl").write_text('{"task": "t1", "atte')
+    builds = iter([build.Build("r1", DIGEST, COMMIT)])
+    monkeypatch.setattr(studio, "deployed_build", lambda _: next(builds))
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(studio, "_sleep", sleep)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    segments: list[Any] = [
+        studio.StatusError(503, "busy"),
+        httpx2.ConnectError("refused"),
+        _reply("It was 5.0."),
+        studio.StatusError(429, "slow down"),
+        [_frame("event-02-message-complete")],
+        studio.StatusError(422, "refused"),
+    ]
+
+    assert asyncio.run(studio.main(argv, segment=_scripted(segments, sent))) == 0
+
+    records = studio.read_records(tmp_path / "run")
+    assert [(r["task"], r["attempt"], r["void"], r["passed"]) for r in records] == [
+        ("t1", 1, "status 503", False),
+        ("t1", 2, "transport: ConnectError", False),
+        ("t1", 3, None, True),
+        ("t2", 1, "status 429", False),
+        ("t2", 2, "stream closed", False),
+        ("t2", 3, None, False),
+    ]
+    assert waits == [10.0, 30.0, 10.0, 30.0]
+    # The build at the end could not be read; the summary is written all the same.
+    (entry,) = json.loads((tmp_path / "run" / "manifest.json").read_text())["runs"]
+    assert entry["build_end"] is None and entry["build_end_error"]
+    assert json.loads((tmp_path / "run" / "summary.json").read_text())["passed"] == "1/2"
+
+    monkeypatch.setattr(studio, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    assert asyncio.run(studio.main(argv, segment=_scripted([], sent))) == 0
+    assert len(studio.read_records(tmp_path / "run")) == 6
+    assert asyncio.run(studio.main([*argv, "--only", "t1"], segment=_scripted([], sent))) == 0
+    summary = json.loads((tmp_path / "run" / "summary.json").read_text())
+    assert (summary["passed"], summary["scored"], summary["unscored"]) == ("1/1", 1, 0)
+
+
+@pytest.mark.parametrize("refusal", ["seven arm lacks a task", "other key figures"])
+def test_the_studio_arm_refuses_a_run_it_cannot_compare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    seven = ("t1",) if refusal == "seven arm lacks a task" else ("t1", "t2")
+    studio, argv, figures = _studio_main(tmp_path, monkeypatch, seven=seven)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    if refusal == "other key figures":
+        asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0"), _reply("5.0")], sent)))
+        figures.write_text(figures.read_text().replace("5.0", "6.0"))
+        sent.clear()
+
+    with pytest.raises(SystemExit):
+        asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0")], sent)))
+    assert sent == []
