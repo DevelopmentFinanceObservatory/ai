@@ -30,9 +30,11 @@ from google.genai import types
 from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.orchestrator.declarations import tool_declaration
+from harness.agents.planner import carried
 from harness.agents.planner import run as agent
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import Step as CallStep
+from harness.agents.planner.carried import MAX_PROBLEMS
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
@@ -54,7 +56,7 @@ from harness.agents.planner.prompt.refusals import (
     repairable_codes,
     translation_problems,
 )
-from harness.agents.planner.run import MAX_PROBLEMS, NO_CALL_NUDGE
+from harness.agents.planner.run import NO_CALL_NUDGE
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.graph.state import (
@@ -971,7 +973,7 @@ def test_the_years_search_for_an_unpinned_read_sends_the_part_translation_sends(
     year goes without one."""
     step = DraftStep.model_validate({"id": "oda", "op": "read", **read})
 
-    assert agent.search_part(step) == part
+    assert carried.search_part(step) == part
 
 
 _PINNED = {"id": "oda", "spec": "spec_" + "0" * 32}
@@ -1003,7 +1005,7 @@ def test_a_field_that_fails_validation_is_named_where_the_call_sent_it(
     with pytest.raises(ValidationError) as raised:
         Draft.model_validate(args)
 
-    found = agent._validation_problems(raised.value, args)
+    found = carried._validation_problems(raised.value, args)
 
     assert [(p["step"], p["field"], p["code"]) for p in found] == [
         (step, field, "bad_field") for step, field in named

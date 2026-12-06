@@ -32,6 +32,7 @@ import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from harness.agents.models.settings import agent_thinking_config
+from harness.agents.planner import carried
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
@@ -105,7 +106,7 @@ async def test_each_amendment_task_hands_back_the_message_it_names(
     tasks = [task for task in entry.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
     if reworded:
-        handed_back = minimal_agent._handed_back
+        handed_back = carried._handed_back
 
         def other_words(*args: Any) -> Any:
             words = handed_back(*args)

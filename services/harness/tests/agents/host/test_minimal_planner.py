@@ -30,8 +30,10 @@ from harness.agents.host.decision_pick import decision_pick
 from harness.agents.host.events import PlannerStarted
 from harness.agents.host.switch_outcome import picked_revision
 from harness.agents.models.gemini_wire import StreamResumedError
+from harness.agents.planner import carried as carried_
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.call import CallSession, Step, prices_chosen, user_spoke_since_recorded
+from harness.agents.planner.carried import EntryKind, carried_picks
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import (
     DEFAULT_TOP_N,
@@ -50,7 +52,7 @@ from harness.agents.planner.prompt.brief import MAX_READINGS, Brief
 from harness.agents.planner.prompt.instruction import INSTRUCTION
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
 from harness.agents.planner.run import MINIMAL_AGENT_NAME as AGENT_NAME
-from harness.agents.planner.run import DraftCall, EntryKind, MinimalRun, carried_picks
+from harness.agents.planner.run import DraftCall, MinimalRun
 from harness.agents.planner.session import (
     ANSWERS,
     ASKED_CALL_ID,
@@ -900,7 +902,7 @@ _MALAWI_CROWDED = {
         *_MALAWI_RENAMED["steps"],
         *(
             {**MALAWI_PROGRAM["steps"][1], "id": f"extra_{index}", "picked": {"n": 3}}
-            for index in range(minimal_agent.MAX_PROBLEMS)
+            for index in range(carried_.MAX_PROBLEMS)
         ),
     ]
 }
@@ -924,7 +926,7 @@ _ASK = {"questions": [{"question": "Which years should the ranking cover?"}]}
         ),
         (
             [[("plan", _MALAWI_CROWDED)], [("plan", _MALAWI_RENAMED)], [("plan", _MALAWI_RENAMED)]],
-            [["picked_not_held"] * minimal_agent.MAX_PROBLEMS, ["picked_step_dropped"]],
+            [["picked_not_held"] * carried_.MAX_PROBLEMS, ["picked_step_dropped"]],
         ),
     ],
     ids=["read-before-the-ask", "ended-on", "past-max-problems"],
