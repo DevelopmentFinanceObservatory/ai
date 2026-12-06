@@ -73,7 +73,13 @@ from harness.turn_records import (
     newest_per_spec_id,
 )
 
-from ....support.planner_entry import entry, validate
+from ....support.planner_entry import (
+    _LEGACY_VIEWS,
+    LEGACY_PLANS,
+    TASKS,
+    entry,
+    validate,
+)
 
 # The payloads that do not round-trip, each pinned with its cause: every other
 # payload projects to a draft that lowers to the workflow it compiles to itself.
@@ -171,9 +177,6 @@ async def compiled(task: Any, payload: Any, translation: Any) -> tuple[str, dict
     plan = load_plan(run.state)
     assert plan is not None and plan.workflow is not None
     return workflow_revision(plan.workflow), run.state
-
-
-TASKS = entry.load_tasks()
 
 
 class RoundTripWarning(UserWarning):
@@ -1873,24 +1876,6 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
 
 
-# Stored plans with no program, one for each of the eval's payloads
-# (`legacy_compiled_plans.json`), as open conversations hold them.
-LEGACY_PLANS = json.loads(
-    (Path(__file__).resolve().parents[3] / "fixtures" / "legacy_compiled_plans.json").read_text()
-)
-# Each task as the fixture's capture proposed it: a plan-change amendment as the
-# first turn its re-draft is proposed in (`entry.plan_change_task`).
-_LEGACY_VIEWS = {
-    task.id: task
-    for task in [
-        *TASKS,
-        *(
-            entry.plan_change_task(amendment)
-            for amendment in entry.load_amendment_tasks(tasks=TASKS)
-            if amendment.amendment is not None and not amendment.amendment.asks_new
-        ),
-    ]
-}
 # The legacy plans no draft states, and why. Each but the last three compiles to the
 # workflow of a draft that computes the same figures, which `_same_plan` refuses as
 # another plan.

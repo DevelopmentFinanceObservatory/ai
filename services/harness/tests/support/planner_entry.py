@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -95,3 +96,25 @@ async def base_program(task_id: str) -> dict[str, Any]:
     admitted = await validate.accepted_run(base, entry.load_recording(base.id), payload)
     draft = project(Proposal(**payload.body), Readings.from_state(admitted.state))
     return draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+
+
+TASKS = entry.load_tasks()
+
+# Stored plans with no program, one for each of the eval's payloads
+# (`legacy_compiled_plans.json`), as open conversations hold them.
+LEGACY_PLANS = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()
+)
+# Each task as the fixture's capture proposed it: a plan-change amendment as the
+# first turn its re-draft is proposed in (`entry.plan_change_task`).
+_LEGACY_VIEWS = {
+    task.id: task
+    for task in [
+        *TASKS,
+        *(
+            entry.plan_change_task(amendment)
+            for amendment in entry.load_amendment_tasks(tasks=TASKS)
+            if amendment.amendment is not None and not amendment.amendment.asks_new
+        ),
+    ]
+}

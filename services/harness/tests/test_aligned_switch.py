@@ -65,21 +65,6 @@ from harness.plan.terms.workflow import ResolvedGroup
 from harness.plan_display import choice_id, shown_decisions
 from harness.turn_records import SearchReading
 
-from .agents.planner.submit.test_aligned_identity import (
-    _GROSS,
-    _NET,
-    _gross_compared_with_net_average,
-    _gross_compiles,
-    _left_on_net,
-)
-from .agents.planner.test_agent import (
-    _COMPARE,
-    DecisionFactory,
-    _difference,
-    _FakeToolContext,
-    _reduced,
-    _show_blocks,
-)
 from .basis_alignment import (
     HEALTH,
     TOTAL,
@@ -94,6 +79,21 @@ from .decision_drafts import drafts
 from .planner_host import node_ctx, served_planner
 from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
 from .scripted_genai import ScriptedGenai
+from .support.planner_agent import (
+    _COMPARE,
+    DecisionFactory,
+    _difference,
+    _FakeToolContext,
+    _reduced,
+    _show_blocks,
+)
+from .support.planner_aligned import (
+    _GROSS,
+    _NET,
+    _gross_compared_with_net_average,
+    _gross_compiles,
+    _left_on_net,
+)
 
 _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 

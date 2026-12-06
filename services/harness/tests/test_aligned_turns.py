@@ -58,8 +58,12 @@ from harness.studio_state import ConversationState
 from harness.turn_records import PlanRecord, SearchReading, basis_line, loose_match_notes
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .agents.planner.submit.test_aligned_identity import _multilateral_compiles
-from .agents.planner.test_agent import (
+from .basis_alignment import WholeCompiles, us_2023_block
+from .plan_turns import approve_answer
+from .planner_host import PlannerHarness, plan_call, served_planner
+from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .scripted_genai import ScriptedGenai, reply, text_part
+from .support.planner_agent import (
     _US_MULTILATERAL,
     _US_TOTAL,
     DecisionFactory,
@@ -72,11 +76,7 @@ from .agents.planner.test_agent import (
     _show_blocks,
     _us_2023,
 )
-from .basis_alignment import WholeCompiles, us_2023_block
-from .plan_turns import approve_answer
-from .planner_host import PlannerHarness, plan_call, served_planner
-from .planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
-from .scripted_genai import ScriptedGenai, reply, text_part
+from .support.planner_aligned import _multilateral_compiles
 from .test_graph import (
     APPROVE_PAUSE,
     _ManifestSurface,
