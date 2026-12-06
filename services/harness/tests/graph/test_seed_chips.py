@@ -16,7 +16,8 @@ import pytest
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from harness import scripted
 from harness.agents.orchestrator.agent import orchestrator_agent
-from harness.cards.records.plan import CHIP_STALE_NOTE, SearchReading
+from harness.cards.records.chips import CHIP_STALE_NOTE
+from harness.cards.records.text import SearchReading
 from harness.graph.nodes.seed import chip_fetch
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED
 from harness.pipeline.contracts import HarnessCode, reading_facts

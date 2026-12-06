@@ -36,7 +36,7 @@ from harness.agents.orchestrator.run import (
     StoredHistory,
     run_orchestrator,
 )
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import priced_unit, served_unit, unit_phrase
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
 from harness.pipeline.contracts import resolver_digest

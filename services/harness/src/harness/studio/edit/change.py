@@ -95,12 +95,8 @@ from harness.cards.frames.rows import (
     reads_kinds,
 )
 from harness.cards.plan_card.sentences import advises_asking_again, failure_cause
-from harness.cards.records.plan import (
-    TURN_CARD_RUNS,
-    RecordedIdentity,
-    SearchReading,
-    held_back_line,
-)
+from harness.cards.records.plan import RecordedIdentity
+from harness.cards.records.text import TURN_CARD_RUNS, SearchReading, held_back_line
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     UNIT_GONE_NOTE,

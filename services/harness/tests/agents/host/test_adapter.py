@@ -59,7 +59,8 @@ from harness.cards.plan_card.sentences import (
     referral_reason,
     refusal_sentence,
 )
-from harness.cards.records.plan import RecordedIdentity, SearchReading
+from harness.cards.records.plan import RecordedIdentity
+from harness.cards.records.text import SearchReading
 from harness.graph.nodes import switch
 from harness.graph.nodes.execute import _refusal_shape
 from harness.graph.nodes.planning import plan_start

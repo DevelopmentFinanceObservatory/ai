@@ -25,7 +25,7 @@ from common.mcp.refusal import RetryMode
 from data_mcp.definitions.writes import windowed_identity
 from pydantic import ValidationError
 
-from harness.cards.records.plan import NoPriceDefault, PriceDefault, price_default
+from harness.cards.records.prices import NoPriceDefault, PriceDefault, price_default
 from harness.cards.units.offer import (
     alternatives,
     definition_unit,

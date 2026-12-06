@@ -17,28 +17,25 @@ from typing import Any, get_args
 
 import pytest
 from harness.cards.plan_card.display import requirement_rows
-from harness.cards.records.plan import (
-    CandidateReading,
+from harness.cards.records.chips import ScopeChip, basis_line, chip_kept, scope_chips, stored_count
+from harness.cards.records.plan import PlanAsk, PlanRecord
+from harness.cards.records.prices import (
     NoPriceDefault,
-    PlanAsk,
-    PlanRecord,
     PriceDefault,
-    ScopeChip,
+    open_prices,
+    price_default,
+    prices_form,
+)
+from harness.cards.records.search import refusals_in_force
+from harness.cards.records.text import (
+    CandidateReading,
     SearchReading,
     SiblingReading,
     WindowReading,
-    basis_line,
-    chip_kept,
     loose_match_notes,
     measure_choice_text,
-    open_prices,
     part_name,
-    price_default,
-    prices_form,
-    refusals_in_force,
     render_readings,
-    scope_chips,
-    stored_count,
 )
 from harness.pipeline.contracts import reading_facts
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy, search_pin_slot

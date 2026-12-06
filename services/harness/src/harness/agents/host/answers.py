@@ -25,7 +25,7 @@ from harness.agents.planner.submit.pins import pinned_sources
 from harness.agents.planner.tools import AcceptedAsk, clear_pending_ask
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import PlanWords, StopCode
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
 from harness.pipeline.prices import PricesAnswers
 from harness.pipeline.results import Outcome, ProblemCode

@@ -14,7 +14,9 @@ from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from harness.cards.records.plan import SETTLED_STATUSES, SearchReading, named_spec_ids
+from harness.cards.records.chips import named_spec_ids
+from harness.cards.records.search import SETTLED_STATUSES
+from harness.cards.records.text import SearchReading
 from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,

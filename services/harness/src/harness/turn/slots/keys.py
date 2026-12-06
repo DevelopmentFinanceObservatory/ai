@@ -28,7 +28,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple
 from data_mcp.search.tool import MAX_PARTS
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter, ValidationError
 
-from harness.cards.records.plan import Origin, PricesForm, SearchReading, open_prices, prices_form
+from harness.cards.records.prices import PricesForm, open_prices, prices_form
+from harness.cards.records.text import Origin, SearchReading
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,

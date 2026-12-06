@@ -9,7 +9,12 @@ from common.mcp.refusal import RetryMode
 from fastapi.responses import JSONResponse
 
 from harness.agents.host.decision_pick import is_decision_choice
-from harness.cards.records.plan import CHIP_STALE_NOTE, is_count_choice, stored_choice, stored_count
+from harness.cards.records.chips import (
+    CHIP_STALE_NOTE,
+    is_count_choice,
+    stored_choice,
+    stored_count,
+)
 from harness.cards.units.card import PLACES_NOT_SERVED, ChangeMove, UnitMove, change_move, unit_move
 from harness.cards.units.offer import (
     offered_unit_refusal,

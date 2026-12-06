@@ -45,7 +45,8 @@ from common.service.logging import JSON_FIELDS
 from fastapi.responses import JSONResponse
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput
-from harness.cards.records.plan import PlanRecord, RecordedIdentity, SearchReading
+from harness.cards.records.plan import PlanRecord, RecordedIdentity
+from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import whole_unit_options, whole_units
 from harness.cards.units.price_decisions import part_identity
 from harness.db import engine as engine_module

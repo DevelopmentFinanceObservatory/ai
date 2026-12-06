@@ -10,7 +10,7 @@ import pytest
 from data_mcp.definitions.writes import unit_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.scope import ScopeEntry
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.plan.search.scope_choices import PartScope, ScopeDefinition
