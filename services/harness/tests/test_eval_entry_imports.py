@@ -41,7 +41,6 @@ def _run(args: list[str], *, path: Path, cwd: Path) -> subprocess.CompletedProce
             "planner_entry",
             ["run", "entry", "validate", "record", "refresh", "live_surface", "replay_drafts"],
         ),
-        ("rolling_anchor", ["run", "generator"]),
         ("studio", ["run", "checks", "orchestrator_scripted"]),
     ],
 )

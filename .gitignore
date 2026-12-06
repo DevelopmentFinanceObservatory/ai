@@ -51,7 +51,6 @@ AGENTS.md
 /evals/studio/.results/
 # harness-planner-entry-v1 runs (records and summary per run.py invocation)
 /evals/planner_entry/.results/
-/evals/x1_host/.results/
 # Local working notes (deliberately untracked)
 /notes/
 issues.md
