@@ -16,7 +16,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import GLOSS, Catalogue, read_catalogue
 from harness.public_mcp.server.combined import CHILDREN
-from harness.public_mcp.server.parent import public_tool
+from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     DESCRIPTION_MAX_CHARS,

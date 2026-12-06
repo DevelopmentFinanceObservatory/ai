@@ -15,7 +15,7 @@ from harness.public_mcp.catalogue import (
     read_catalogue,
 )
 from harness.public_mcp.server.combined import CHILDREN
-from harness.public_mcp.server.parent import public_tool
+from harness.public_mcp.server.middleware import public_tool
 
 
 async def _children_tools() -> list[Tool]:
