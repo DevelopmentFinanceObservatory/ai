@@ -292,16 +292,13 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
     return database
 
 
-def log_place_options(app: FastAPI) -> None:
-    """Log whether `STUDIO_PLACE_OPTIONS` offers a change of places. With it
-    on, whether apis serves the options door is learnt when the door is read
-    (`harness.place_options.ApisPlaceOptions`), so startup reads nothing."""
-    if app.state.place_options is None:
-        logger.info("studio place options: off (STUDIO_PLACE_OPTIONS is false)")
-        return
+def log_place_options() -> None:
+    """Log that cards offer a change of places. Whether apis serves the options
+    door is learnt when the door is read (`harness.place_options.ApisPlaceOptions`),
+    so startup reads nothing."""
     logger.info(
-        "studio place options: on (STUDIO_PLACE_OPTIONS is true; apis' options door "
-        "is checked when it answers 404 or outside its contract)"
+        "studio place options: on (apis' options door is checked when it answers "
+        "404 or outside its contract)"
     )
 
 
@@ -317,7 +314,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         budget_s=_STARTUP_DB_RETRY_BUDGET_S,
         lapsed_ledger_leases=app.state.settings.lapsed_ledger_leases,
     )
-    log_place_options(app)
+    log_place_options()
     yield
     # Early mints still running are cancelled first, while the child servers
     # they call in process are still up. apis finishes any mint already posted. No closing
@@ -325,8 +322,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # for its stream's mints (`harness.early_mint.EarlyMints.settle`), so the
     # wait below spends its budget on closing writes alone.
     try:
-        if app.state.early_mints is not None:
-            await app.state.early_mints.aclose()
+        await app.state.early_mints.aclose()
     except Exception:
         logger.exception("failed to cancel the early mints during shutdown")
     # The owners of Studio streams still running finish their closing writes
@@ -342,13 +338,11 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except Exception:
         logger.exception("failed to close the live refresh clients during shutdown")
     try:
-        if app.state.stated_scope is not None:
-            await app.state.stated_scope.aclose()
+        await app.state.stated_scope.aclose()
     except Exception:
         logger.exception("failed to close the stated-scope reader during shutdown")
     try:
-        if app.state.place_options is not None:
-            await app.state.place_options.aclose()
+        await app.state.place_options.aclose()
     except Exception:
         logger.exception("failed to close the place options reader during shutdown")
     # Disposes whatever `build_database` opened: the engine for the
@@ -516,23 +510,16 @@ def create_app(
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.
-    early_mints = (
-        EarlyMints(
-            send=executor.get_data_in_background,
-            max_concurrent=resolved_settings.executor_max_concurrent_steps,
-            settle_s=resolved_settings.early_mint_wait_s,
-        )
-        if resolved_settings.early_mint
-        else None
+    early_mints = EarlyMints(
+        send=executor.get_data_in_background,
+        max_concurrent=resolved_settings.executor_max_concurrent_steps,
+        settle_s=resolved_settings.early_mint_wait_s,
     )
     app.state.early_mints = early_mints
-    if early_mints is not None:
-        logger.info(
-            "early mints: on; a card's stream waits up to %gs for their mint POSTs",
-            resolved_settings.early_mint_wait_s,
-        )
-    else:
-        logger.info("early mints: off (EARLY_MINT=false)")
+    logger.info(
+        "early mints: on; a card's stream waits up to %gs for their mint POSTs",
+        resolved_settings.early_mint_wait_s,
+    )
     # Built once and threaded into both the `execute` node below and
     # `build_planner`'s planner (which reads skills through it and
     # passes it on to the translator), so the two compile against one set

@@ -34,13 +34,6 @@ def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) ->
     assert captured["surface"] is surface
 
 
-async def test_the_stated_scope_reader_is_built_only_while_the_setting_is_on() -> None:
-    assert build_stated_scope_reader(Settings(planner_stated_scope=False)) is None
-    reader = build_stated_scope_reader(Settings(planner_stated_scope=True))
-    assert reader is not None
-    await reader.aclose()
-
-
 async def test_the_stated_scope_reader_needs_no_presentation_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -56,7 +49,7 @@ async def test_the_stated_scope_reader_needs_no_presentation_settings(
 
     monkeypatch.setattr("harness.wiring.apis_stated_scope_reader", _record)
 
-    reader = build_stated_scope_reader(Settings(planner_stated_scope=True))
+    reader = build_stated_scope_reader(Settings())
 
     assert reader is not None
     await reader.aclose()

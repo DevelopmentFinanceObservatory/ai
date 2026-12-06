@@ -49,7 +49,13 @@ from planner.records import (
     SeriesEntity,
     StatVarReading,
 )
-from planner.workflow import OpenEntityAxis, ResolvedEntity, ResolvedGroup, SelectedSource
+from planner.workflow import (
+    BoundEntity,
+    OpenEntityAxis,
+    ResolvedEntity,
+    ResolvedGroup,
+    SelectedSource,
+)
 
 RequirementFactory = Callable[..., DatasetRequirement]
 SourceFactory = Callable[..., SelectedSource]
@@ -3970,6 +3976,67 @@ def test_a_set_read_as_its_members_meets_an_entity_asking_for_them(
     )
 
     assert _entity_codes(issues) == []
+
+
+_EARTH = ResolvedEntity(role="observationAbout", ref="Earth", label="World")
+_WORLD_ROW = BoundEntity(identity="World", text="World", refs=("Earth",))
+_AFRICA_ROW = BoundEntity(
+    identity="Africa", text="Africa", refs=("africa", "country/KEN", "country/GHA")
+)
+
+
+@pytest.mark.parametrize(
+    ("entity", "fields", "codes"),
+    [
+        (Entity(name="World"), {"entities": (_EARTH,)}, []),
+        (Entity(name="World", members=True), {"entities": (_EARTH,)}, ["group_read_as_entity"]),
+        (
+            Entity(name="World", members=True),
+            {"entities": (_EARTH,), "bound_refs": (_WORLD_ROW,)},
+            ["group_read_as_entity"],
+        ),
+        (
+            Entity(name="World", members=True),
+            {
+                "entities": (_EARTH.model_copy(update={"label": "Earth"}),),
+                "entity_refs": {"world": "Earth"},
+            },
+            ["group_read_as_entity"],
+        ),
+        # Search's one ref is no entity of the source, which holds World under
+        # another ref, so the label answers.
+        (
+            Entity(name="World", members=True),
+            {"entities": (_EARTH.model_copy(update={"ref": "WLD"}),), "bound_refs": (_WORLD_ROW,)},
+            ["group_read_as_entity"],
+        ),
+        # Search bound Africa's row to the set and its members, and one member
+        # holds data: a set read as its members, whatever number of them survive.
+        (Entity(name="Africa", members=True), {"bound_refs": (_AFRICA_ROW,)}, []),
+    ],
+    ids=[
+        "bare",
+        "members-by-label",
+        "members-bound-one-ref",
+        "members-by-ref",
+        "members-one-ref-unplaced-by-label",
+        "members-expanded-one-held",
+    ],
+)
+def test_a_name_asked_for_its_members_and_bound_as_one_entity_is_refused(
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    entity: Entity,
+    fields: dict[str, Any],
+    codes: list[str],
+) -> None:
+    """A name read member by member over a source binding it as one entity and no
+    set: a reader would take World for its countries."""
+    issues = check_evidence(
+        requirement(entities=[entity]), evidence_from_source(source(identity=None, **fields))
+    )
+
+    assert _entity_codes(issues) == codes
 
 
 _US_REF = {"united states": "country/USA"}

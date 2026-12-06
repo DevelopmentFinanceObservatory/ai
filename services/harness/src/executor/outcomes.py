@@ -904,6 +904,7 @@ _DATA_STOP_REMEDY: dict[str, Remedy] = {
     "entity_role_mismatch": Remedy.REPLAN,
     "entity_role_unverified": Remedy.REPLAN,
     "group_read_as_total": Remedy.REPLAN,
+    "group_read_as_entity": Remedy.REPLAN,
     "open_axis_unresolved": Remedy.REPLAN,
     "scope_entities_unbound": Remedy.REPLAN,
     "scope_entities_wider": Remedy.REPLAN,

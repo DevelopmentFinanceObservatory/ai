@@ -222,6 +222,10 @@ class CompileIssueCode(StrEnum):
     SOURCE_NOT_DISCOVERED_FOR_REQUIREMENT = "source_not_discovered_for_requirement"
     SOURCE_PIN_VIOLATED = "source_pin_violated"
     SOURCE_UNUSABLE = "source_unusable"
+    # A dataset requirement asks for a set's members and its source binds the
+    # name as one entity or as the set's published total (`_MEMBERS_NOT_READ`),
+    # which the planner repairs by naming the members or stating `across`.
+    MEMBERS_NOT_READ = "members_not_read"
     SOURCE_WIDER_THAN_REQUIREMENT = "source_wider_than_requirement"
     WINDOW_OUTSIDE_PERIOD = "window_outside_period"
     ROLLING_NEEDS_OPEN_PERIOD = "rolling_needs_open_period"
@@ -268,8 +272,8 @@ class CompileIssueCode(StrEnum):
 class CompileIssue(StrictModel):
     """One reason a translation does not compile, and what it is about.
 
-    `finding` is the evidence finding a `SOURCE_UNUSABLE` issue reports, when
-    `check_evidence` found it.
+    `finding` is the evidence finding a `SOURCE_UNUSABLE` or `MEMBERS_NOT_READ`
+    issue reports, when `check_evidence` found it.
     """
 
     code: CompileIssueCode
@@ -278,6 +282,16 @@ class CompileIssue(StrictModel):
     requirement_id: str | None = None
     tool: ToolId | None = None
     finding: EvidenceIssueCode | None = None
+
+
+# The evidence findings on a name asked for member by member that its source
+# binds as one figure. The plan asked for the wrong reading, so on a requirement
+# stating its own entities they compile to `MEMBERS_NOT_READ`, a repair the
+# planner makes; on a whole, and for every other blocking finding, to
+# `SOURCE_UNUSABLE`.
+_MEMBERS_NOT_READ = frozenset(
+    {EvidenceIssueCode.GROUP_READ_AS_ENTITY, EvidenceIssueCode.GROUP_READ_AS_TOTAL}
+)
 
 
 def _unusable_findings(
@@ -775,11 +789,26 @@ class _Build:
             self._check_breakdown(operation, requirement, source)
             self._check_whole_sum(operation, requirement, source)
             findings = check_evidence(requirement, evidence_from_source(source))
+            stated = self.plan_requirements.get(requirement.id)
+            # A whole's entities are its part's (`planner.plan.whole_read`), so
+            # the planner has no entities on it to repair.
+            own_entities = not (isinstance(stated, DatasetRequirement) and stated.whole_of)
             for code, detail in _unusable_findings(errors(findings)):
+                served = f"source {source.spec_id} cannot serve requirement {requirement.id!r}"
+                if code in _MEMBERS_NOT_READ and own_entities:
+                    # The finding names the entity first, so a reader cutting the
+                    # reason keeps which name failed.
+                    self._issue(
+                        CompileIssueCode.MEMBERS_NOT_READ,
+                        f"{detail}, so {served}",
+                        operation_id=operation.id,
+                        requirement_id=requirement.id,
+                        finding=code,
+                    )
+                    continue
                 self._issue(
                     CompileIssueCode.SOURCE_UNUSABLE,
-                    f"source {source.spec_id} cannot serve requirement {requirement.id!r}: "
-                    f"{detail}",
+                    f"{served}: {detail}",
                     operation_id=operation.id,
                     requirement_id=requirement.id,
                     finding=code,

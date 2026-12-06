@@ -42,6 +42,7 @@ from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY, store_search
 from harness.tool_contracts import resolver_digest
+from planner.minimal.refusals import repair_words, translation_problems
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -106,6 +107,7 @@ from planner.shapes import PLACE_PHRASE, pooling_remedy
 from planner.workflow import (
     ArtifactKind,
     Binding,
+    BoundEntity,
     OpenEntityAxis,
     ReadingSetBy,
     ResolvedEntity,
@@ -114,6 +116,7 @@ from planner.workflow import (
 )
 from pydantic import TypeAdapter, ValidationError
 from translator.mechanical import build_translation
+from translator.referral import ReferralKind
 from translator.tool import _compile_failure_action, permitted_repair
 
 from .. import three_recipients
@@ -6457,6 +6460,153 @@ def test_a_rank_over_a_one_member_scope_is_refused(
     assert "holds 1 member on its open axis 'observationAbout'" in issue.reason
     assert "name the entities the answer needs in `entities`" in issue.reason
     assert result.workflow is None
+
+
+_WORLD_AS_TOTAL = ResolvedGroup(role="observationAbout", label="World", total="Earth")
+
+
+@pytest.mark.parametrize(
+    ("groups", "finding"),
+    [
+        ((), EvidenceIssueCode.GROUP_READ_AS_ENTITY),
+        ((_WORLD_AS_TOTAL,), EvidenceIssueCode.GROUP_READ_AS_TOTAL),
+    ],
+    ids=["no-set", "set-as-its-total"],
+)
+def test_a_share_reading_world_for_its_members_over_earth_alone_is_repaired(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    groups: tuple[ResolvedGroup, ...],
+    finding: EvidenceIssueCode,
+) -> None:
+    """Each country's share of world GDP, the numerator reading World member by
+    member: Search binds Earth alone on both sides, as one entity or as a set's
+    published total, so the share would divide World by World. The numerator's read
+    goes back to the planner to repair, and the minimal planner reads the repair
+    whole."""
+    countries = requirement(
+        id="country_gdp", measure="GDP", entities=[Entity(name="World", members=True)]
+    )
+    world = requirement(id="world_gdp", measure="GDP", entities=[Entity(name="World")])
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=RequirementSide(input_id="country_gdp"),
+        denominator=RequirementSide(input_id="world_gdp"),
+    )
+    earth = {
+        "entities": (ResolvedEntity(role="observationAbout", ref="Earth", label="World"),),
+        "bound_refs": (BoundEntity(identity="World", text="World", refs=("Earth",)),),
+        "groups": groups,
+    }
+    operations = (
+        _retrieve(id="countries", requirement_id="country_gdp"),
+        _retrieve(id="world", requirement_id="world_gdp", spec_id=SPEC_OTHER),
+        ShareOfOperation(
+            id="share",
+            requirement_id="share",
+            numerator=Side(input="countries"),
+            denominator=Side(input="world"),
+        ),
+    )
+
+    result = build(
+        _draft([decision()], [countries, world, share]),
+        _translation(*operations, terminal=["share"]),
+        discovered={
+            "country_gdp": source(**earth),
+            "world_gdp": source(spec_id=SPEC_OTHER, **earth),
+        },
+    )
+
+    assert [(i.code, i.requirement_id, i.finding) for i in result.issues] == [
+        (Code.MEMBERS_NOT_READ, "country_gdp", finding)
+    ]
+    assert result.workflow is None
+    action = _compile_failure_action(
+        result.issues, requirement_of={op.id: op.requirement_id for op in operations}
+    )
+    arguments = dict(action.arguments or {})
+    assert (arguments["kind"], arguments["constraint"]) == (
+        ReferralKind.REQUIREMENT_NEEDS_REPAIR,
+        Code.MEMBERS_NOT_READ,
+    )
+    [said] = translation_problems(
+        {"outcome": "invalid_input", **arguments}, ("countries", "world", "share")
+    )
+    assert repair_words(Code.MEMBERS_NOT_READ) in said["say"]
+    assert "'World'" in said["say"]
+
+
+def test_a_whole_binding_its_parts_set_as_its_total_keeps_the_unusable_route(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+) -> None:
+    """G7 members' aid to Kenya over its whole over every recipient, whose source
+    binds the G7's published total. The part, stating its own G7, is repaired; the
+    whole's entities are its part's, so the planner has none on it to repair, and its
+    finding stays `source_unusable`."""
+    g7 = Entity(name="G7", role="donor", members=True)
+    aid = requirement(
+        id="aid",
+        measure="official development assistance",
+        entities=[g7, Entity(name="Kenya", role="recipient")],
+    )
+    total = requirement(
+        id="total",
+        measure="official development assistance",
+        entities=[],
+        whole_of=WholeOf(part="aid", axis="recipient"),
+    )
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=RequirementSide(input_id="aid"),
+        denominator=RequirementSide(input_id="total"),
+    )
+    g7_total = ResolvedEntity(role="origin", ref="GroupOfSeven", label="G7 countries, Total")
+    developing = ResolvedEntity(
+        role="destination", ref="DACDevelopingCountries", label="developing countries (DAC)"
+    )
+    row = BoundEntity(identity="G7", text="G7", role="donor", refs=("GroupOfSeven",))
+
+    def flows(spec_id: str, recipient: ResolvedEntity) -> SelectedSource:
+        # Both bind the G7's total on the donor side, so the whole keeps its part's
+        # G7, asked member by member (`planner.plan.whole_on_source`).
+        return source(
+            spec_id=spec_id,
+            sentence="official development assistance",
+            entities=(g7_total, recipient),
+            groups=(ResolvedGroup(role="origin", label="G7", total="GroupOfSeven"),),
+            bound_refs=(row,),
+            identity={"entities": {"origin": [g7_total.ref], "destination": [recipient.ref]}},
+            open_entity_axes=(),
+        )
+
+    result = build(
+        _draft([decision()], [aid, total, share]),
+        _translation(
+            RetrieveOperation(id="fetch", requirement_id="aid", spec_id=SPEC_KENYA),
+            RetrieveOperation(id="fetch_total", requirement_id="total", spec_id=SPEC_OTHER),
+            ShareOfOperation(
+                id="share",
+                requirement_id="share",
+                numerator=Side(input="fetch"),
+                denominator=Side(input="fetch_total"),
+            ),
+            terminal=["share"],
+        ),
+        discovered={"aid": flows(SPEC_KENYA, _KENYA), "total": flows(SPEC_OTHER, developing)},
+    )
+
+    assert [(i.code, i.requirement_id, i.finding) for i in result.issues if i.finding] == [
+        (Code.MEMBERS_NOT_READ, "aid", EvidenceIssueCode.GROUP_READ_AS_TOTAL),
+        (Code.SOURCE_UNUSABLE, "total", EvidenceIssueCode.GROUP_READ_AS_TOTAL),
+    ]
 
 
 _TWO_PLACES = [
