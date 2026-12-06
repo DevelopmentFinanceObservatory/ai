@@ -19,7 +19,8 @@ import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from google.genai import errors as genai_errors
 from harness.agents.models.gemini_agent import EmptyResponseError
-from harness.agents.planner.draft.model import Readings, project
+from harness.agents.planner.draft.model import Readings
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 

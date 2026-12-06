@@ -20,8 +20,9 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner import run as agent
-from harness.agents.planner.draft.model import InexpressibleError, Readings, project
+from harness.agents.planner.draft.model import InexpressibleError, Readings
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.stated_scope import TextReading
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult

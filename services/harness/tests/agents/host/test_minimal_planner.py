@@ -32,6 +32,7 @@ from harness.agents.host.switch_outcome import picked_revision
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.call import CallSession, Step, prices_chosen, user_spoke_since_recorded
+from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.model import (
     DEFAULT_TOP_N,
     SESSION_STEPS_KEY,
@@ -39,13 +40,11 @@ from harness.agents.planner.draft.model import (
     Op,
     Picked,
     Readings,
-    drop_program,
-    load_program,
-    lower,
     note_step,
-    project,
     session_steps,
 )
+from harness.agents.planner.draft.program import drop_program, load_program
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.entry_ends import closing_refusal
 from harness.agents.planner.prompt.brief import MAX_READINGS, Brief
 from harness.agents.planner.prompt.instruction import INSTRUCTION
