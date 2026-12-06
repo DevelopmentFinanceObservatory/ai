@@ -14655,7 +14655,7 @@ def test_a_prices_choice_binds_only_the_part_it_was_asked_about(
     assert f"user_prices_{_GROSS}" not in plan.requirement("gni").decision_ids
 
 
-_CONSTANT_2015 = "spec_" + "d" * 32
+_CONSTANT_2015_USD = "spec_" + "d" * 32
 _GDP_PART = "spec_" + "9" * 32
 _GDP_CONSTANT = "spec_" + "8" * 32
 
@@ -14704,7 +14704,7 @@ def _priced_block(
         ),
         (
             _CONSTANT_GROSS,
-            (_CONSTANT_GROSS, _CONSTANT_2015),
+            (_CONSTANT_GROSS, _CONSTANT_2015_USD),
             (
                 Unit(currency="USD", prices="constant", base_year=2023),
                 Unit(currency="USD", prices="constant", base_year=2015),
@@ -14727,9 +14727,9 @@ def test_one_prices_choice_fixes_the_price_basis_alone(
     ctx = _FakeToolContext()
     _show_blocks(
         ctx,
-        _priced_block(_GROSS, "CurrencyUSD", "USD", offers=(_CONSTANT_GROSS, _CONSTANT_2015)),
+        _priced_block(_GROSS, "CurrencyUSD", "USD", offers=(_CONSTANT_GROSS, _CONSTANT_2015_USD)),
         _priced_block(_CONSTANT_GROSS, "ConstantUSD_2023", "USD"),
-        _priced_block(_CONSTANT_2015, "ConstantUSD_2015", "USD"),
+        _priced_block(_CONSTANT_2015_USD, "ConstantUSD_2015", "USD"),
     )
     save_pin_sources(
         ctx.state,
