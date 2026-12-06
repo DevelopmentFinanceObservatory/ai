@@ -24,8 +24,6 @@ from harness.plan.model.requirements import (
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
-    FilterRequirement,
-    GrowthRequirement,
     RankRequirement,
 )
 from harness.plan.shapes.rules import RoleDimension
@@ -41,6 +39,8 @@ from harness.plan.terms.records import (
     Reduction,
     StatVarReading,
 )
+
+from ...support.requirement_builders import filter_of, growth_of
 
 DecisionFactory = Callable[..., Decision]
 RequirementFactory = Callable[..., DatasetRequirement]
@@ -71,12 +71,7 @@ def test_an_aggregate_reads_a_requirement_whatever_its_reading(
 def test_a_filter_reads_a_family_read_separately(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
-    from_2020 = FilterRequirement(
-        id="from_2020",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(PeriodThreshold(op="gte", year=2020),),
-    )
+    from_2020 = filter_of("from_2020", "annual_debt_service", PeriodThreshold(op="gte", year=2020))
 
     plan = _plan([decision()], [requirement(stat_vars=StatVarReading.SEPARATE), from_2020])
 
@@ -161,13 +156,7 @@ def test_which_sectors_received_the_most_aid_in_kenya_ranks_each_sector_s_total(
     assert shapes["top_sectors"].roles == (sector,)
 
 
-_SECTOR_CHANGE = GrowthRequirement(
-    id="sector_change",
-    decision_ids=["measure"],
-    input_id="by_sector",
-    window_start=2019,
-    window_end=2024,
-)
+_SECTOR_CHANGE = growth_of("sector_change", "by_sector", 2019, 2024)
 
 
 @pytest.mark.parametrize(
@@ -217,12 +206,7 @@ def test_a_sector_ranking_sets_beside_another_year_by_a_per_period_rank_or_a_gro
             lambda: [
                 _aid_to_kenya(),
                 _by_sector(),
-                FilterRequirement(
-                    id="health",
-                    decision_ids=["measure"],
-                    input_id="by_sector",
-                    predicates=(EntityIn(names=("Health",), role="sector"),),
-                ),
+                filter_of("health", "by_sector", EntityIn(names=("Health",), role="sector")),
             ],
             "'sector' is a breakdown, whose codes are no entities a filter keeps",
         ),
