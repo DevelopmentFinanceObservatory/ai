@@ -151,6 +151,7 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition, resolving_once
 from harness.pipeline.translation.discovery.search import requirement_parties
+from harness.plan.card import plan_card
 from harness.plan.model.decisions import Decision, is_scope_choice
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import exact_codes, repinned
@@ -179,7 +180,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import ResolvedGroup
-from harness.plan_card import plan_card
 from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import ORCHESTRATOR_APPLIED_KEY, ORCHESTRATOR_SPECS_KEY, stored_mapping

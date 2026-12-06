@@ -141,9 +141,9 @@ from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
 from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
+from harness.plan.card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import Workflow
-from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
 
 type Json = dict[str, JsonValue]
 type Rewrite = Callable[[Json], Json]
@@ -173,7 +173,7 @@ _ESCAPES: Final = {
 # The keys that mark a stored `harness.plan.model.plan.Plan`; a `PlanRecord` holds no
 # `evidence_requirements`, a submission no `question`.
 _PLAN_KEYS: Final = frozenset({"question", "evidence_requirements", "decisions"})
-# The keys that mark a plan card (`harness.plan_card.plan_card`): a plan's, and
+# The keys that mark a plan card (`harness.plan.card.plan_card`): a plan's, and
 # those every card adds to it.
 _CARD_KEYS: Final = _PLAN_KEYS | PLAN_CARD_REQUIRED_KEYS
 

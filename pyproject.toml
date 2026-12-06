@@ -154,7 +154,6 @@ forbidden_modules = [
     "harness.studio.clients.executor",
     "harness.cards.charts.limits",
     "harness.cards.units.place_options",
-    "harness.plan_card",
     "harness.cards.plan_card.display",
     "harness.cards.units.price_decisions",
     "harness.turn.price_gate",

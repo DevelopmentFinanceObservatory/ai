@@ -20,9 +20,9 @@ import pytest
 from harness.db import plan_rewrite, retire_legacy_plans
 from harness.db.jsonb import to_json_param
 from harness.db.plan_rewrite import Mode
+from harness.plan.card import plan_card
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.plan_card import plan_card
 from harness.turn.ledger import store_plan_on
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine

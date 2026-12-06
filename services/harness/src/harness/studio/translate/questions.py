@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from harness.cards.units.offer import unit_words, whole_unit_options, whole_units
+from harness.plan.card import PLAN_CARD_KEYS
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan_card import PLAN_CARD_KEYS
 from harness.turn.conversation.pending import _PendingQuestion
 from harness.wire.frames import ElicitationInput, ElicitationOption, ElicitationQuestion
 from harness.wire.requests import ClientFeature

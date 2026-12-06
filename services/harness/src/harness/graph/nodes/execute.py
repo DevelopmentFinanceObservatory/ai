@@ -67,13 +67,13 @@ from harness.pipeline.surface.arguments import step_verbs
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressReport, ToolSurface
+from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.search.scope_choices import served_facts
 from harness.plan.state.plan_slots import SessionState, aligned_pins, windowed_origins
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
-from harness.plan_card import plan_card
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_KEY,

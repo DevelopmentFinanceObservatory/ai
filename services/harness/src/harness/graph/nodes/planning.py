@@ -17,6 +17,7 @@ from harness.graph.interfaces import PlannerModel
 from harness.graph.nodes import switch as switch_module
 from harness.graph.nodes.switch import SwitchFailedError
 from harness.pipeline.results import ProblemCode
+from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus, UnreadablePickError
 from harness.plan.model.plan import DecisionPick, pick_of, save_decision_pick
 from harness.plan.model.plan import Plan as PlannerPlan
@@ -28,7 +29,6 @@ from harness.plan.state.plan_slots import (
     NewQuestionSource,
     SessionState,
 )
-from harness.plan_card import plan_card
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
