@@ -261,7 +261,7 @@ async def _close_beside_a_readable_plan(engine: AsyncEngine, pk: int) -> None:
             text("SELECT id, state::text FROM turn_cursors WHERE conversation = :pk"), {"pk": pk}
         )
         for cursor, state in cursors.all():
-            legacy = plan_rewrite._object(json.loads(state)["plan"])
+            legacy = plan_rewrite.json_object(json.loads(state)["plan"])
             held = {"plan": legacy, "answer": {"text": "Use 2022 instead"}, "prior": readable}
             await conn.execute(
                 text(
@@ -511,7 +511,7 @@ async def test_a_survey_lists_each_conversation_it_failed_to_read(
     failed = await seed(pg_engine, clock, "conversation-2")
     last = await seed(pg_engine, clock, "conversation-3")
     await store_legacy(pg_engine, bound_refs_as_a_map, submission=True)
-    read_rows, select = plan_rewrite._read_rows, retire_legacy_plans.select
+    read_rows, select = plan_rewrite.read_rows, retire_legacy_plans.select
 
     async def rows_failing(conn: Any, pk: int) -> Any:
         if pk == failed.pk:
@@ -524,7 +524,7 @@ async def test_a_survey_lists_each_conversation_it_failed_to_read(
         return select(rows, principal=principal, conversation_id=conversation_id)
 
     if failing == "rows":
-        monkeypatch.setattr(plan_rewrite, "_read_rows", rows_failing)
+        monkeypatch.setattr(plan_rewrite, "read_rows", rows_failing)
     else:
         monkeypatch.setattr(retire_legacy_plans, "select", select_failing)
 

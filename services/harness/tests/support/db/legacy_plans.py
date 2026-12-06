@@ -183,7 +183,7 @@ def _legacy_conversation(
     (`legacy_digest`). `harness.db.plan_rewrite` makes these writes, with
     `legacy` as its plan target."""
     values = {
-        (row.table, row.key, column): plan_rewrite._loaded(stored)
+        (row.table, row.key, column): plan_rewrite.loaded(stored)
         for row in rows
         for column, stored in row.texts.items()
     }
@@ -191,7 +191,7 @@ def _legacy_conversation(
     for (table, _, _), value in values.items():
         if plan_rewrite._BY_NAME[table].transcript:
             continue
-        for _, plan, _ in plan_rewrite._plans(value):
+        for _, plan, _ in plan_rewrite.plans(value):
             found.revisions[legacy_revision(plan)] = legacy_revision(legacy(plan))
     checked = Analysis()
     runs = plan_rewrite._check_runs(
@@ -242,7 +242,7 @@ async def store_legacy(
             conversation,
         )
         for record in conversations:
-            rows = await plan_rewrite._read_rows(driver, record["id"])
+            rows = await plan_rewrite.read_rows(driver, record["id"])
             found = _legacy_conversation(
                 rows,
                 legacy,

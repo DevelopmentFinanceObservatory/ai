@@ -373,14 +373,14 @@ type _Values = Mapping[tuple[str, _Key, str], JsonValue]
 def _refusals(value: JsonValue, at: tuple[str, _Key, str]) -> list[dict[str, JsonValue]]:
     """What `plan_rewrite` refuses the plan `value`, stored at `at`, for."""
     found = Analysis()
-    plan_rewrite._map_plans(found, [], {at: value}, CURRENT_TARGETS)
+    plan_rewrite.map_plans(found, [], {at: value}, CURRENT_TARGETS)
     return found.details
 
 
 def _fingerprint(value: JsonValue) -> str:
     """A plan as `plan_rewrite` tells plans apart, read from a JSON string when it
     holds one."""
-    return json.dumps(plan_rewrite._object(value), sort_keys=True)
+    return json.dumps(plan_rewrite.json_object(value), sort_keys=True)
 
 
 def _retired(
@@ -396,7 +396,7 @@ def _retired(
         off = [detail for detail, cause in zip(details, causes, strict=True) if cause is None]
         selection.refuse(Left.OFF_LIST, off)
         return False
-    stored = plan_rewrite._object(value)
+    stored = plan_rewrite.json_object(value)
     if stored is None or not all(_DECLARED_BY[cause].shaped(stored) for cause in causes if cause):
         selection.refuse(Left.UNSHAPED, details)
         return False
@@ -417,7 +417,7 @@ def select(rows: Sequence[Row], *, principal: str, conversation_id: str) -> Sele
     if found.reason is None:
         return selection
     values: _Values = {
-        (row.table, row.key, column): plan_rewrite._loaded(text)
+        (row.table, row.key, column): plan_rewrite.loaded(text)
         for row in rows
         for column, text in row.texts.items()
     }
@@ -464,7 +464,7 @@ def _held_cards(
         if table == "turn_cursors"
         and column in _CARD_COLUMNS
         and (column == "pause_payload" or statuses[key] not in _CLOSED)
-        for held in plan_rewrite._plans(value)
+        for held in plan_rewrite.plans(value)
     ]
 
 
@@ -504,7 +504,7 @@ def _check_after(
     current targets or `_PROBE` (`left_over`)."""
     after = selection.after(rows)
     values: _Values = {
-        (row.table, row.key, column): plan_rewrite._loaded(text)
+        (row.table, row.key, column): plan_rewrite.loaded(text)
         for row in after
         for column, text in row.texts.items()
     }
@@ -534,7 +534,7 @@ def _retire_submission(row: Row, values: _Values, selection: Selection) -> None:
     read = Analysis()
     authorisation = record.get("authorisation")
     request = isinstance(authorisation, dict) and authorisation.get("kind") == "request"
-    plan_rewrite._read_run(read, row.key, record, submission, request=request)
+    plan_rewrite.read_run(read, row.key, record, submission, request=request)
     refused = [detail for detail in read.details if detail.get("column") == "submission"]
     if _retired(submission, refused, selection, "runs.submission"):
         selection.submissions.append(row.key)
@@ -572,7 +572,7 @@ def _retire_closed_card(
     at any depth, is retired. One the rewrite reads keeps it, and the check
     after the retire refuses the conversation for the retired plan beside it."""
     at = ("turn_cursors", row.key, "node_input")
-    plans = [found.plan for found in plan_rewrite._plans(values[at])]
+    plans = [found.plan for found in plan_rewrite.plans(values[at])]
     refusals = [_refusals(plan, at) for plan in plans]
     if not plans or not all(refusals):
         return
@@ -760,7 +760,7 @@ async def run(
             conn = raw.driver_connection
             assert conn is not None
             if not await conn.fetchval(
-                "SELECT pg_try_advisory_lock($1)", plan_rewrite._RUN_LOCK_KEY
+                "SELECT pg_try_advisory_lock($1)", plan_rewrite.RUN_LOCK_KEY
             ):
                 print("retire_legacy_plans: another run holds the lock", file=sys.stderr)
                 return 1
@@ -804,7 +804,7 @@ async def run(
                     # Closing the connection releases the session lock and
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
-    except plan_rewrite._DATABASE_ERRORS as exc:
+    except plan_rewrite.DATABASE_ERRORS as exc:
         print(
             f"retire_legacy_plans: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
             file=sys.stderr,
@@ -819,7 +819,7 @@ async def _unlock(conn: Any) -> bool:
     """Release the session lock; `False`, logged, when that fails. Whatever the
     run wrote is settled by then, so its status stands."""
     try:
-        await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite._RUN_LOCK_KEY)
+        await conn.execute("SELECT pg_advisory_unlock($1)", plan_rewrite.RUN_LOCK_KEY)
     except Exception as exc:
         _log.warning("retire_legacy_plans: the unlock failed: %r", exc)
         return False
@@ -839,10 +839,10 @@ async def _read(conn: Any, shared: _Pass, pk: int, *, lock: bool) -> _Read | Non
     """Conversation `pk` read and selected, `None` when it is gone. Raises
     `plan_rewrite._BusyError` when its lease is live or, with `lock`, its row is
     locked."""
-    row = await plan_rewrite._locked(conn, pk, lock=lock, time_sql=shared.time_sql)
+    row = await plan_rewrite.locked(conn, pk, lock=lock, time_sql=shared.time_sql)
     if row is None:
         return None
-    rows = await plan_rewrite._read_rows(conn, pk)
+    rows = await plan_rewrite.read_rows(conn, pk)
     try:
         selection = select(rows, principal=row["principal"], conversation_id=row["conversation_id"])
     except Exception as exc:
@@ -876,9 +876,9 @@ async def _survey(conn: Any, shared: _Pass, pks: Sequence[int]) -> list[tuple[in
         except plan_rewrite._BusyError:
             _left(shared, pk, Left.BUSY)
             continue
-        except plan_rewrite._DATABASE_ERRORS as exc:
+        except plan_rewrite.DATABASE_ERRORS as exc:
             _left_after(shared, pk, Left.ERROR, exc)
-            if not plan_rewrite._lost(conn, exc):
+            if not plan_rewrite.lost(conn, exc):
                 continue
             for unread in pks[index + 1 :]:
                 _left_after(shared, unread, Left.ERROR, exc)
@@ -953,7 +953,7 @@ async def _retire_all(conn: Any, shared: _Pass, pks: Sequence[int], *, time_limi
     try:
         await transaction.commit()
     except Exception as exc:
-        if isinstance(exc, asyncpg.PostgresError) and not plan_rewrite._lost(conn, exc):
+        if isinstance(exc, asyncpg.PostgresError) and not plan_rewrite.lost(conn, exc):
             # The server ended the transaction when it refused the COMMIT, and
             # asyncpg refuses a rollback after a failed commit. Closing the
             # connection releases the session lock.
@@ -1011,7 +1011,7 @@ async def _write(conn: Any, shared: _Pass, pk: int, read: _Read) -> None:
     the conversation and of each cursor whose state changes, and clears a lapsed
     lease, so a stalled holder's renewal and fenced writes fail."""
     selection = read.selection
-    await plan_rewrite._record(
+    await plan_rewrite.record(
         conn, pk=pk, revisions={}, rewrite_id=shared.rewrite_id, targets=TARGETS_NAME
     )
     changed = {

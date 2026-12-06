@@ -152,7 +152,7 @@ BACKUP_TABLE: Final = "plan_rewrite_backup"
 MAP_TABLE: Final = "plan_rewrite_maps"
 CONVERSATIONS_TABLE: Final = "plan_rewrite_conversations"
 # A fixed 64-bit number that names this tool's session lock in `pg_locks`.
-_RUN_LOCK_KEY: Final = 0x706C616E5F7277  # "plan_rw"
+RUN_LOCK_KEY: Final = 0x706C616E5F7277  # "plan_rw"
 # A revision is a SHA-256 hex digest, named in model-facing text by its first 12.
 _log = logging.getLogger(__name__)
 
@@ -379,7 +379,7 @@ class _Found(NamedTuple):
     card: Json | None
 
 
-def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
+def plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
     """Every stored plan `value` holds, at any depth and inside JSON strings, each
     with its route: the kinds of container `_is_plan` matched it through
     (`object`, `list`, `text` for a JSON string, `card` for a plan card)
@@ -392,12 +392,12 @@ def _plans(value: JsonValue, route: tuple[str, ...] = ()) -> Iterator[_Found]:
         yield _Found(">".join((*route, "plan")), value, None)
     elif isinstance(value, dict):
         for member in value.values():
-            yield from _plans(member, (*route, "object"))
+            yield from plans(member, (*route, "object"))
     elif isinstance(value, list):
         for member in value:
-            yield from _plans(member, (*route, "list"))
+            yield from plans(member, (*route, "list"))
     elif isinstance(value, str) and (inner := _nested(value)) is not None:
-        yield from _plans(inner, (*route, "text"))
+        yield from plans(inner, (*route, "text"))
 
 
 def _legacy_shapes(value: JsonValue) -> int:
@@ -791,11 +791,11 @@ _READ_ERRORS: Final = (UnreadablePlanError, pydantic.ValidationError)
 type _Values = Mapping[tuple[str, tuple[Any, ...], str], JsonValue]
 
 
-def _loaded(text: str | None) -> JsonValue:
+def loaded(text: str | None) -> JsonValue:
     return None if text is None else json.loads(text)
 
 
-def _object(value: JsonValue) -> Json | None:
+def json_object(value: JsonValue) -> Json | None:
     """`value` as an object, read from a JSON string when it holds one."""
     if isinstance(value, str):
         value = _nested(value)
@@ -817,7 +817,7 @@ def analyse(
     """
     found = Analysis()
     values = {
-        (row.table, row.key, column): _loaded(text)
+        (row.table, row.key, column): loaded(text)
         for row in rows
         for column, text in row.texts.items()
     }
@@ -825,7 +825,7 @@ def analyse(
         if shapes := _legacy_shapes(value):
             found.legacy_shapes[f"{table}.{column}"] += shapes
 
-    seen = _map_plans(found, rows, values, targets)
+    seen = map_plans(found, rows, values, targets)
     _check_injective(found, seen)
     runs = _check_runs(found, rows, values, principal=principal, conversation_id=conversation_id)
     _check_specs(found, rows)
@@ -848,7 +848,7 @@ def _move(found: Analysis, old: str, new: str, at: _Where) -> None:
         found.refuse(Reason.COLLISION, at)
 
 
-def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Targets) -> set[str]:
+def map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: Targets) -> set[str]:
     """Map each plan outside a transcript from its stored revision to its target's,
     and each request run's workflow digest likewise, and check each `run_plans`
     row is stored under one of the two. Returns every stored revision read."""
@@ -859,7 +859,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     for (table, key, column), value in values.items():
         if _BY_NAME[table].transcript:
             continue
-        for route, plan, card in _plans(value):
+        for route, plan, card in plans(value):
             fingerprint = json.dumps(plan, sort_keys=True)
             if fingerprint in read:
                 _check_card(found, card, read[fingerprint], (table, key, column), route)
@@ -900,7 +900,7 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
             continue
         revision = row.key[1]
         seen.add(revision)
-        plan = _object(values[("run_plans", row.key, "plan")])
+        plan = json_object(values[("run_plans", row.key, "plan")])
         try:
             if plan is not None and legacy_revision(plan) == revision:
                 continue
@@ -999,13 +999,13 @@ def _check_after(
     other path that moves a revision without the map, fails here."""
     after = _rewritten(found, rows)
     values = {
-        (row.table, row.key, column): _loaded(text)
+        (row.table, row.key, column): loaded(text)
         for row in after
         for column, text in row.texts.items()
     }
     again = Analysis()
     try:
-        stored = _map_plans(again, after, values, _AS_STORED)
+        stored = map_plans(again, after, values, _AS_STORED)
         _check_runs(again, after, values, principal=principal, conversation_id=conversation_id)
         _check_specs(again, after)
     except _READ_ERRORS as exc:
@@ -1091,7 +1091,7 @@ def _check_runs(
             else:
                 runs.append(_Run(row.key, record, request, submitted=False))
             continue
-        read = _read_run(found, row.key, record, submission, request=request)
+        read = read_run(found, row.key, record, submission, request=request)
         if read is None:
             continue
         digest, live, graph = read
@@ -1122,7 +1122,7 @@ def _check_runs(
     return runs
 
 
-def _read_run(
+def read_run(
     found: Analysis,
     key: tuple[Any, ...],
     record: Json,
@@ -1247,12 +1247,12 @@ def _rehash_carried(
         if row.table != "conversations":
             continue
         where = ("conversations", row.key, "turn_state")
-        carried = _object(values[where])
-        carried = _object(carried.get("carried_history")) if carried is not None else None
+        carried = json_object(values[where])
+        carried = json_object(carried.get("carried_history")) if carried is not None else None
         rewritten = texts[where]
         if carried is None or not isinstance(carried.get("history"), str) or rewritten is None:
             return
-        after = _object(json.loads(rewritten).get("carried_history"))
+        after = json_object(json.loads(rewritten).get("carried_history"))
         assert after is not None
         old, new = (
             hashlib.sha256(str(held["history"]).encode()).hexdigest() for held in (carried, after)
@@ -1264,7 +1264,7 @@ def _rehash_carried(
             inputs = ("turn_cursors", cursor.key, "inputs")
             if cursor.table != "turn_cursors" or texts[inputs] is None:
                 continue
-            held = _object(json.loads(str(texts[inputs])))
+            held = json_object(json.loads(str(texts[inputs])))
             if held is not None and held.get("carried_from") == named:
                 texts[inputs], _ = substitute(str(texts[inputs]), {old: new})
                 found.carried_rehashed += 1
@@ -1338,7 +1338,7 @@ def _redigested(
     submission_text = texts[("runs", run.key, "submission")]
     assert submission_text is not None
     submission = json.loads(submission_text)
-    read = _read_run(found, run.key, record, submission, request=run.request)
+    read = read_run(found, run.key, record, submission, request=run.request)
     if read is None:
         return False
     digest, live, graph = read
@@ -1404,7 +1404,7 @@ _CONVERSATION_ROW: Final = (
 )
 
 
-async def _read_rows(conn: Any, pk: int) -> list[Row]:
+async def read_rows(conn: Any, pk: int) -> list[Row]:
     rows: list[Row] = []
     for table in TABLES:
         selected = ", ".join(
@@ -1450,7 +1450,7 @@ async def _ensure_tables(conn: Any) -> None:
     )
 
 
-async def _record(
+async def record(
     conn: Any,
     *,
     pk: int,
@@ -1491,7 +1491,7 @@ async def _write(
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
     `targets`: its record (`_record`) and its before-images, then its rows."""
-    await _record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
+    await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     # A cursor whose own row or any of its child rows changed: the first key part
     # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
     cursors = sorted(
@@ -1731,7 +1731,7 @@ async def run(
             conn = raw.driver_connection
             assert conn is not None
             usable = True
-            if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", _RUN_LOCK_KEY):
+            if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", RUN_LOCK_KEY):
                 print("plan_rewrite: another run holds the lock", file=sys.stderr)
                 return 1
             try:
@@ -1754,7 +1754,7 @@ async def run(
             finally:
                 if usable:
                     try:
-                        await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
+                        await conn.execute("SELECT pg_advisory_unlock($1)", RUN_LOCK_KEY)
                     except Exception as exc:
                         # Every conversation is settled by now, so the sweep's
                         # status stands. On a dead connection asyncpg raises
@@ -1765,7 +1765,7 @@ async def run(
                     # Closing the connection releases the session lock and
                     # keeps the pool from handing it on.
                     await sa_conn.invalidate()
-    except _DATABASE_ERRORS as exc:
+    except DATABASE_ERRORS as exc:
         print(
             f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc!r}",
             file=sys.stderr,
@@ -1776,10 +1776,10 @@ async def run(
     return summary.status() if status is None else status
 
 
-_DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+DATABASE_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
 
-def _lost(conn: Any, exc: BaseException) -> bool:
+def lost(conn: Any, exc: BaseException) -> bool:
     """Whether `exc` left `conn` unusable: a connection error, or any error after
     which the connection is closed. A client-side timeout cancels its query and
     leaves the connection usable."""
@@ -1811,9 +1811,9 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
     for index, pk in enumerate(pks):
         try:
             await _one(conn, shared, pk, targets=targets)
-        except (*_DATABASE_ERRORS, _CommitUnknownError, _RollbackFailedError) as exc:
+        except (*DATABASE_ERRORS, _CommitUnknownError, _RollbackFailedError) as exc:
             unknown = isinstance(exc, _CommitUnknownError)
-            ended = unknown or isinstance(exc, _RollbackFailedError) or _lost(conn, exc)
+            ended = unknown or isinstance(exc, _RollbackFailedError) or lost(conn, exc)
             cause = exc.__cause__ or exc
             reason = Reason.COMMIT_UNKNOWN if unknown else Reason.ERROR
             summary.problems[reason] += 1
@@ -1847,7 +1847,7 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
     return True
 
 
-async def _locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
+async def locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
     """Conversation `pk`'s row, locked `NOWAIT` when `lock`; raises `_BusyError`
     when its lease is live or the lock is refused."""
     query = _CONVERSATION_ROW.format(now=time_sql) + (" FOR UPDATE NOWAIT" if lock else "")
@@ -1884,13 +1884,13 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     committing = False
     try:
         await bound_and_lock(conn)
-        row = await _locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
+        row = await locked(conn, pk, lock=mode is not Mode.COUNT, time_sql=shared.time_sql)
         if row is None:
             left = Reason.GONE
             line = _bare_line(pk, "skipped", left, public_id=public_id)
             return
         summary.idle += 1
-        rows = await _read_rows(conn, pk)
+        rows = await read_rows(conn, pk)
         try:
             found = analyse(
                 rows,
@@ -1936,7 +1936,7 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             except Exception as exc:
                 # Only the server's own refusal, on a live connection, says the
                 # commit did not land.
-                if isinstance(exc, asyncpg.PostgresError) and not _lost(conn, exc):
+                if isinstance(exc, asyncpg.PostgresError) and not lost(conn, exc):
                     raise
                 raise _CommitUnknownError from exc
             summary.rewritten += 1
