@@ -58,7 +58,7 @@ Identifier = Annotated[str, Field(pattern=rf"^[a-z][a-z0-9_]{{0,{MAX_IDENTIFIER_
 # most entities one field lists. A name is the entity in the question's own words
 # and a role is a short relational phrase, so both sit several times above any
 # value in the plans the translator eval set
-# (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`) records. The plan renders them
+# (`services/harness/tests/fixtures/plan/harness-translator-v1.evalset.json`) records. The plan renders them
 # in full into the planner's brief, which is what these limits bound. The entity
 # count is data-mcp's own limit. `get_data` takes 50 entity names per call
 # (`_MAX_ENTITY_NAMES` in `data_mcp/get_data/tool.py`), so a plan can state any

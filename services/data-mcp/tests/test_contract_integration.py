@@ -29,7 +29,9 @@ from data_mcp.upstream.graph_wire import (
     StatVarNode,
 )
 
-_GRAPH_SCHEMA_SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "graph_api_schema.json"
+_GRAPH_SCHEMA_SNAPSHOT = (
+    Path(__file__).resolve().parent / "fixtures" / "upstream" / "graph_api_schema.json"
+)
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DFO_APIS_URL"),

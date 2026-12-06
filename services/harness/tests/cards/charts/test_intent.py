@@ -840,7 +840,7 @@ def _recorded_view(key_prefix: str) -> dict[str, Any]:
     """The first view dev gave for the frame whose `describe` request starts with
     `key_prefix`, from the parity recordings."""
     replies = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "chart_parity_replies.json").read_text()
+        (Path(__file__).parents[2] / "fixtures" / "cards" / "chart_parity_replies.json").read_text()
     )
     [key] = [key for key in replies if key.startswith(key_prefix)]
     return replies[key][0]["json"]

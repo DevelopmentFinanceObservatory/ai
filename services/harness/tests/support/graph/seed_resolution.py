@@ -12,7 +12,7 @@ _FIXTURES = Path(__file__).parents[2] / "fixtures"
 
 # The Spec block the dev Search API served for "top 5 donors of education aid
 # to Kenya": a CRS flow with Kenya bound under `destination`.
-KENYA = json.loads((_FIXTURES / "seed_education_aid_kenya.json").read_text())["spec"]
+KENYA = json.loads((_FIXTURES / "studio" / "seed_education_aid_kenya.json").read_text())["spec"]
 
 
 QUESTION = "top 5 donors of education aid"

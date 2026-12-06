@@ -1,6 +1,6 @@
 """The frame names dfo-apis pins its own naming rule to.
 
-`fixtures/rendering_name_vectors.json` is a copy of dfo-apis'
+`fixtures/frames/rendering_name_vectors.json` is a copy of dfo-apis'
 `tests/datasets_api/rendering_name_vectors.json`, which dfo-apis' `test_rendering_names`
 asserts its `frame_name.link_name` against. Each vector lists a manifest's artifacts, the
 options `get_data` minted with, the artifact it reads and the frame pair it names. Here
@@ -41,7 +41,9 @@ from data_mcp.frames.register import (
 from data_mcp.get_data.manifest import ArtifactEntry
 
 _VECTORS: list[dict[str, Any]] = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "rendering_name_vectors.json").read_text()
+    (
+        Path(__file__).parent.parent / "fixtures" / "frames" / "rendering_name_vectors.json"
+    ).read_text()
 )["vectors"]
 
 _LOGGER = logging.getLogger("caller")
@@ -130,7 +132,9 @@ _APIS_FLOW = [
     "party_whole",
 ]
 _EVERY_PARTY = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "mint_crs_health_every_party.json").read_text()
+    (
+        Path(__file__).parent.parent / "fixtures" / "get_data" / "mint_crs_health_every_party.json"
+    ).read_text()
 )["kinds"]
 _STATISTICS_FILE = {"artifact_digest": "sha256:" + "9" * 64, "rendering": {"statistics": "series"}}
 _PLACE_TYPES_CUT = {

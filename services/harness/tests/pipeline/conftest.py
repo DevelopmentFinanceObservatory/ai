@@ -359,10 +359,10 @@ def capabilities(schemas: dict[str, ToolSchema]) -> tuple[ToolCapability, ...]:
 @pytest.fixture
 def place_scope_block() -> dict[str, Any]:
     """dev `search`'s spec block for health spending per person, its 193 countries left open."""
-    return json.loads((_FIXTURES / "search_spec_place_scope.json").read_text())["spec"]
+    return json.loads((_FIXTURES / "pipeline" / "search_spec_place_scope.json").read_text())["spec"]
 
 
 @pytest.fixture
 def role_open_block() -> dict[str, Any]:
     """dev `search`'s spec block for education aid to Kenya, its 55 donors left open on `origin`."""
-    return json.loads((_FIXTURES / "search_spec_role_open.json").read_text())["spec"]
+    return json.loads((_FIXTURES / "pipeline" / "search_spec_role_open.json").read_text())["spec"]

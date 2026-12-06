@@ -26,7 +26,9 @@ from harness.plan.search.scope_choices import (
 from harness.plan.state.plan_slots import pin_sources
 
 _RECORDED = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "prices_decision_uk_oda.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "agents" / "prices_decision_uk_oda.json"
+    ).read_text()
 )["translator"]
 
 
@@ -88,7 +90,10 @@ async def test_both_searches_mark_the_same_axes_for_the_same_part(
 # (`constant_prices`), measure_basis:net stated and applied.
 _CONSTANT_SCOPE = json.loads(
     (
-        Path(__file__).parent.parent.parent / "fixtures" / "g7_africa_constant_stated_drop.json"
+        Path(__file__).parent.parent.parent
+        / "fixtures"
+        / "agents"
+        / "g7_africa_constant_stated_drop.json"
     ).read_text()
 )["envelope"]["parts"][0]["spec"]["resolved"]["scope_choices"]
 

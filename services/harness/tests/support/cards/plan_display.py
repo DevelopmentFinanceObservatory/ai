@@ -289,7 +289,7 @@ def donor_rank_plan(decision: DecisionFactory) -> Plan:
 # Three plans a live harness proposed for US health aid, as the planner node's
 # payloads carried them: one retrieval and its total; a health share of all
 # US aid; and that share after the user switched its basis to net.
-_RECORDED_PLANS = Path(__file__).parents[2] / "fixtures" / "plan_card_recorded.json"
+_RECORDED_PLANS = Path(__file__).parents[2] / "fixtures" / "cards" / "plan_card_recorded.json"
 
 
 def recorded_payload(name: str, *, search_labels: bool = True) -> dict[str, Any]:

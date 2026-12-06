@@ -4087,7 +4087,9 @@ async def test_a_changed_sum_selects_the_family_its_new_retrieval_is_summed_unde
 
 
 _REDRAWS = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "recorded_changed_sum_redraws.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_changed_sum_redraws.json"
+    ).read_text()
 )
 
 
@@ -4289,7 +4291,7 @@ async def test_a_refused_sum_ends_as_a_plain_cards_refused_change(
 # --- recorded cards: a change of places rewrites the role's own column -------
 
 _RECORDED_CARDS = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "recorded_card_selects.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_card_selects.json").read_text()
 )
 
 

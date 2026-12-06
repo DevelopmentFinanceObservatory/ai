@@ -261,6 +261,7 @@ _FRANCE_KENYA = json.loads(
         / "data-mcp"
         / "tests"
         / "fixtures"
+        / "definitions"
         / "resolve_aid_france_kenya.json"
     ).read_text()
 )["parts"][0]["spec"]
@@ -885,7 +886,7 @@ class _CountingSurface(ScriptedSurface):
 # hold `stat_vars`, `stat_var_truncated` and `pinned`, which
 # `harness.plan.terms.workflow.SelectedSource` no longer has.
 _PLANS_WITH_MEMBER_LISTS: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "plans_with_member_lists.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "plan" / "plans_with_member_lists.json").read_text()
 )
 _UNREADABLE_PLAN = json.dumps(_PLANS_WITH_MEMBER_LISTS["aggregate"]["plan"])
 

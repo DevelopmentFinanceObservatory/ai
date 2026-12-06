@@ -1,4 +1,4 @@
-"""Record dev's replies for `cards/charts/test_intent_parity.py` into `fixtures/chart_parity_replies.json`.
+"""Record dev's replies for `cards/charts/test_intent_parity.py` into `fixtures/cards/chart_parity_replies.json`.
 
     gcloud run services proxy dfo-dev-apis --project dev-fin-observatory \\
         --region northamerica-northeast1 --port 8083
@@ -21,7 +21,7 @@ from pathlib import Path
 
 _TESTS = Path(__file__).resolve().parents[2]
 _WORKSPACE = _TESTS.parents[2]
-_FIXTURE = _TESTS / "fixtures" / "chart_parity_replies.json"
+_FIXTURE = _TESTS / "fixtures" / "cards" / "chart_parity_replies.json"
 _DEV_APIS = "http://localhost:8083"
 
 

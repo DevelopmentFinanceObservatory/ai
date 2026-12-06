@@ -23,7 +23,12 @@ from ..support.upstream_client import Handler, _client, _problem_body
 
 # The dev Search API's answer for "population of Guatemala": one definite part.
 _RECORDED = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "resolve_population_guatemala.json").read_text()
+    (
+        Path(__file__).parent.parent
+        / "fixtures"
+        / "definitions"
+        / "resolve_population_guatemala.json"
+    ).read_text()
 )
 _SPEC = _RECORDED["parts"][0]["spec"]
 
@@ -157,7 +162,9 @@ async def test_a_named_group_is_posted_beside_its_identity() -> None:
 # identity posted with its scope entries, the definite part, and the 422 for
 # an option the part does not offer.
 _SWITCH = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "resubmit_scope_switch.json").read_text()
+    (
+        Path(__file__).parent.parent / "fixtures" / "definitions" / "resubmit_scope_switch.json"
+    ).read_text()
 )
 
 

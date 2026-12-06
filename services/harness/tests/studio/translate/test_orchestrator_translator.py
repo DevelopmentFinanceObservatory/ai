@@ -1684,7 +1684,9 @@ async def test_a_chart_line_states_the_counts_of_each_card_it_cut():
 
 
 _YEAR_COUNTS_MANIFEST = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "mint_manifest_recent_years.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
+    ).read_text()
 )
 
 

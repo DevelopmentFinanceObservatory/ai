@@ -1,5 +1,5 @@
 """Record-and-replay for the artifact decode step: every table in
-`fixtures/frame_materialisation_differential.jsonl` is written as a Parquet
+`fixtures/frames/frame_materialisation_differential.jsonl` is written as a Parquet
 artifact shaped like the apis service's `get_data` output, decoded by
 `data_mcp.frames.register.frame_from_parquet_bytes`, and the outcome must equal
 the recorded one: the frame's `frame_sha256`, a `FrameError` category, or the
@@ -30,7 +30,10 @@ from data_mcp.frames.parse import frame_from_parquet_bytes
 from dfo_frame_grammar import FrameError, frame_sha256
 
 _FIXTURE_PATH = (
-    Path(__file__).parent.parent / "fixtures" / "frame_materialisation_differential.jsonl"
+    Path(__file__).parent.parent
+    / "fixtures"
+    / "frames"
+    / "frame_materialisation_differential.jsonl"
 )
 _SEED = 20260930
 

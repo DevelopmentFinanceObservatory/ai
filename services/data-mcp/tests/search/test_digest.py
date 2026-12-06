@@ -571,7 +571,9 @@ def test_a_definite_spec_names_its_elected_measure_and_each_sibling(
 
 def _scope_spec() -> dict[str, Any]:
     """A spec carrying the recorded US health aid to Africa `PartScope` as served."""
-    part_scope = json.loads((_FIXTURES / "scope_choices_us_health_africa.json").read_text())
+    part_scope = json.loads(
+        (_FIXTURES / "definitions" / "scope_choices_us_health_africa.json").read_text()
+    )
     spec = _spec()
     spec["resolved"]["scope_choices"] = part_scope
     return spec

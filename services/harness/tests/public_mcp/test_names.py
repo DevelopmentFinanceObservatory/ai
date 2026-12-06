@@ -143,8 +143,8 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
         ),
     )
     yield "describe_component_result as chart", _as_chart(written)
-    searches = sorted(_DATA_FIXTURES.glob("resolve_*.json"))
-    searches.append(_FIXTURES / "search_climate_finance_weak.json")
+    searches = sorted(_DATA_FIXTURES.glob("definitions/resolve_*.json"))
+    searches.append(_FIXTURES / "public_mcp" / "search_climate_finance_weak.json")
     for path in searches:
         digest = render_digest(json.loads(path.read_text()), sources_pointer=PUBLIC_SOURCES_POINTER)
         yield f"{path.name} as search", _text_result(digest)
@@ -159,7 +159,9 @@ def _corpus() -> Iterator[tuple[str, ToolResult]]:
             dropped_roles=[],
         )
         yield f"{name} as get_data", _text_result(digest)
-    for name, problem in _problems(_DATA_FIXTURES / "failed_operation_problems.json"):
+    for name, problem in _problems(
+        _DATA_FIXTURES / "definitions" / "failed_operation_problems.json"
+    ):
         error = _parsed(problem)
         yield (
             f"{name} as get_data",
@@ -181,17 +183,19 @@ _EXPORTED = {
 
 
 def _mint_manifests() -> Iterator[tuple[str, Any]]:
-    every_party = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())
+    every_party = json.loads(
+        (_DATA_FIXTURES / "get_data" / "mint_crs_health_every_party.json").read_text()
+    )
     payloads = {
         "mint_composite_kenya_education": json.loads(
-            (_DATA_FIXTURES / "mint_composite_kenya_education.json").read_text()
+            (_DATA_FIXTURES / "get_data" / "mint_composite_kenya_education.json").read_text()
         ),
         **{f"mint_crs_health_every_party[{k}]": v["manifest"] for k, v in every_party.items()},
         "mint_manifest_recent_years": json.loads(
-            (_FIXTURES / "mint_manifest_recent_years.json").read_text()
+            (_FIXTURES / "studio" / "mint_manifest_recent_years.json").read_text()
         ),
         "mint_manifest_donor_open_axis": json.loads(
-            (_FIXTURES / "mint_manifest_donor_open_axis.json").read_text()
+            (_FIXTURES / "public_mcp" / "mint_manifest_donor_open_axis.json").read_text()
         )["manifest"],
     }
     for name, payload in payloads.items():
@@ -205,9 +209,9 @@ def _problems(path: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:
 
 
 def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
-    switch = json.loads((_DATA_FIXTURES / "resubmit_scope_switch.json").read_text())
+    switch = json.loads((_DATA_FIXTURES / "definitions" / "resubmit_scope_switch.json").read_text())
     yield "resubmit_scope_switch", switch["refusal"]
-    wholes = json.loads((_FIXTURES / "share_wholes_through_search.json").read_text())
+    wholes = json.loads((_FIXTURES / "turn" / "share_wholes_through_search.json").read_text())
     for case, answers in wholes.items():
         if isinstance(answers, Mapping) and "refused" in answers:
             yield f"share_wholes_through_search[{case}]", answers["refused"]

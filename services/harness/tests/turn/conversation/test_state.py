@@ -1430,7 +1430,9 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
 _CURRENT_USD = {"currency": "USD", "prices": "current"}
 # dev Search's block for US total ODA in current US dollars.
 _US_TOTAL = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )["us_total"]["part"]
 
 
@@ -1488,13 +1490,13 @@ def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate(
 # discovery) in a recorded Studio session. They differ only in
 # `requested_window`.
 _GDP_ALL_YEARS, _GDP_1960_2024 = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "gdp_guatemala_definitions.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "turn" / "gdp_guatemala_definitions.json").read_text()
 )
 _GDP_STAT_VAR = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 # Recorded `search` spec blocks: Kenya's population serves one StatVar,
 # German ODA to Kenya is a family.
 _SPEC_BLOCKS = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "family_spec_blocks.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "turn" / "family_spec_blocks.json").read_text()
 )
 _ONE_STAT_VAR_BLOCK = _SPEC_BLOCKS["population_kenya"]["parts"][0]["spec"]
 _FAMILY_BLOCK = _SPEC_BLOCKS["germany_oda_to_kenya"]["parts"][0]["spec"]
@@ -4858,7 +4860,9 @@ def test_a_recorded_identity_keeps_the_set_its_places_were_asked_for_as():
     """A Spec over Africa's countries is recorded with Africa beside its identity, so
     a later turn's pin of it asks Search for the set again."""
     block = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "search_spec_region_members.json").read_text()
+        (
+            Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
+        ).read_text()
     )["spec"]
     spec_id = block["spec_id"]
     state = ConversationState(conversation_id=CONVERSATION)
@@ -4882,7 +4886,9 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
     (`PlanSource.groups`) and on the identity a later turn's pin resolves, through
     the turn's close."""
     block = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "search_spec_region_members.json").read_text()
+        (
+            Path(__file__).parents[2] / "fixtures" / "turn" / "search_spec_region_members.json"
+        ).read_text()
     )["spec"]
     spec_id = block["spec_id"]
     plan_json = _plan_json_retrieving(source_from_spec_block(block))
@@ -4905,7 +4911,8 @@ def test_a_plan_retrieving_a_sets_places_records_the_set_into_the_next_turn():
 def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bool):
     block = json.loads(
         (
-            Path(__file__).parents[4] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )["parts"][0]["spec"]
     if corrupt:
@@ -4927,7 +4934,8 @@ def test_translator_only_plan_preserves_verified_sibling_definitions(corrupt: bo
 def test_source_constraints_survive_a_saved_alternative_definition(origin):
     block = json.loads(
         (
-            Path(__file__).parents[4] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )["parts"][0]["spec"]
     block["_resolved_sources"] = [{"text": "DAC", "ref": None, "polarity": "include"}]

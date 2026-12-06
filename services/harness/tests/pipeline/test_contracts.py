@@ -57,7 +57,7 @@ def _definite(
 
 # "Population for Guatemala since 2010", every demographic slot unbound (the
 # envelope committed at
-# `services/data-mcp/tests/fixtures/resolve_population_guatemala.json`).
+# `services/data-mcp/tests/fixtures/definitions/resolve_population_guatemala.json`).
 _STANDARD_IDENTITY = {
     "shape": {"kind": "statvar_schema"},
     "entities": {"observationAbout": ["country/GTM"]},
@@ -87,7 +87,9 @@ def test_part_summary_preserves_explicit_comparison_intent(separate: bool | None
 
 def _scope_choices() -> dict[str, Any]:
     """A part's `resolved.scope_choices` as dfo-apis writes it."""
-    return json.loads((_DATA_MCP_FIXTURES / "scope_choices_us_health_africa.json").read_text())
+    return json.loads(
+        (_DATA_MCP_FIXTURES / "definitions" / "scope_choices_us_health_africa.json").read_text()
+    )
 
 
 def test_a_stored_reading_holds_the_parts_scope_choices_and_the_model_sees_none() -> None:
@@ -892,11 +894,13 @@ def test_an_envelope_with_no_parts_is_unsupported() -> None:
 
 def test_the_captured_guatemala_fixture_is_narrow() -> None:
     """The captured Guatemala resolve envelope
-    (`services/data-mcp/tests/fixtures/resolve_population_guatemala.json`):
+    (`services/data-mcp/tests/fixtures/definitions/resolve_population_guatemala.json`):
     twelve unbound slots, `observationAbout` only, and the mint serves one
     StatVar, the family's root `Count_Person`. It must not reach the planner
     and the approval gate as `wide`."""
-    envelope = json.loads((_DATA_MCP_FIXTURES / "resolve_population_guatemala.json").read_text())
+    envelope = json.loads(
+        (_DATA_MCP_FIXTURES / "definitions" / "resolve_population_guatemala.json").read_text()
+    )
 
     assert graph_envelope(envelope)["wide"] is False
 
@@ -977,13 +981,13 @@ _FIXTURES = Path(__file__).parent.parent / "fixtures"
     [
         # Education aid to Kenya: Kenya bound, every donor left open.
         (
-            "search_spec_role_open.json",
+            "pipeline/search_spec_role_open.json",
             ["destination"],
             [{"column": "origin", "members": 55}],
         ),
         # Health spending per person: no place named, every country left open.
         (
-            "search_spec_place_scope.json",
+            "pipeline/search_spec_place_scope.json",
             [],
             [{"column": "observationAbout", "members": 193}],
         ),

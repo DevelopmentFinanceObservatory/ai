@@ -42,7 +42,7 @@ MAX_ASK_CHARS = 300
 # Each rides on the JSON schema as `maxLength` or `maxItems`, so the model reads
 # it from the declaration. Each sits
 # several times above the longest value in the plans the translator eval set
-# (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`)
+# (`services/harness/tests/fixtures/plan/harness-translator-v1.evalset.json`)
 # records, and every one of those plans validates. A plan a limit refuses comes
 # back to the model as an invalid plan naming the field, without spending a
 # proposal round. The entity limits sit in `harness.plan.terms.records` beside `EntityIn`,

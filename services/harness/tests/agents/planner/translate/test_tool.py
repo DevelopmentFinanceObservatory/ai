@@ -1410,7 +1410,7 @@ async def test_translate_resolves_a_pinned_identity_on_record_once(
 # Dev Search's parts for named sets: each task's search part (`searches`) and
 # its answer to `resolve_definition` for an identity it minted (`replies`).
 _NAMED_SETS = json.loads(
-    (Path(__file__).parents[3] / "fixtures" / "search_named_sets.json").read_text()
+    (Path(__file__).parents[3] / "fixtures" / "agents" / "search_named_sets.json").read_text()
 )
 
 

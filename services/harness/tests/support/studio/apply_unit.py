@@ -241,7 +241,7 @@ def _served_identity(
 ) -> dict[str, Any]:
     """The identity data-mcp serves a `get_data` of `identity`'s spec over
     `scope` under, as a recorded mint manifest states it in
-    `definition.identity` (`fixtures/mint_manifest_recent_years.json`): the
+    `definition.identity` (`fixtures/studio/mint_manifest_recent_years.json`): the
     spec's identity with the scope's places, window and facets bound, its
     places keyed by the frame column each role is served in. With no scope
     it is the spec's own identity."""

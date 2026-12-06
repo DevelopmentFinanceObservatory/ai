@@ -137,9 +137,9 @@ _DATA_FIXTURES = _SERVICES / "data-mcp" / "tests" / "fixtures"
 def minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
     """data-mcp's recorded every-party mint and its kinds frame, stating a `rank` whose
     `rank_by` is one column where the public `rank` takes a list."""
-    manifest = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())[
-        "kinds"
-    ]["manifest"]
+    manifest = json.loads(
+        (_DATA_FIXTURES / "get_data" / "mint_crs_health_every_party.json").read_text()
+    )["kinds"]["manifest"]
     manifest["move_facts"] = {
         "version": 2,
         "rows": manifest["coverage"]["rows"],
@@ -167,5 +167,5 @@ def minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
             }
         ],
     }
-    frame = (_DATA_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
+    frame = (_DATA_FIXTURES / "get_data" / "mint_crs_health_every_party_kinds.parquet").read_bytes()
     return manifest, frame

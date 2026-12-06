@@ -6184,7 +6184,10 @@ async def test_a_typed_flow_frame_is_named_by_the_enrichment_of_its_own_roles(
 # and trace `_RegistryFlowMint`'s manifests carry.
 _REGISTRY_OPTIONS = json.loads(
     (
-        Path(__file__).parent.parent / "fixtures" / "options_dac2a_kenya_open_provider.json"
+        Path(__file__).parent.parent
+        / "fixtures"
+        / "get_data"
+        / "options_dac2a_kenya_open_provider.json"
     ).read_text()
 )
 _REGISTRY_SPEC_ID = _REGISTRY_OPTIONS["definition"]["spec_id"]
@@ -6545,10 +6548,15 @@ def _without_column(data: bytes, column: str) -> bytes:
 # `mint_crs_health_every_party_kinds.parquet` is the artifact dev served for `kinds`: 45
 # rows, every provider and recipient with both sides' party cells.
 _EVERY_PARTY_MINTS = json.loads(
-    (Path(__file__).parent.parent / "fixtures" / "mint_crs_health_every_party.json").read_text()
+    (
+        Path(__file__).parent.parent / "fixtures" / "get_data" / "mint_crs_health_every_party.json"
+    ).read_text()
 )
 _EVERY_PARTY_KINDS_ARTIFACT = (
-    Path(__file__).parent.parent / "fixtures" / "mint_crs_health_every_party_kinds.parquet"
+    Path(__file__).parent.parent
+    / "fixtures"
+    / "get_data"
+    / "mint_crs_health_every_party_kinds.parquet"
 ).read_bytes()
 
 

@@ -16,7 +16,9 @@ from data_mcp.search.digest import render_digest
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 
 
-def _load_captured_envelope(name: str = "resolve_population_guatemala.json") -> dict[str, Any]:
+def _load_captured_envelope(
+    name: str = "definitions/resolve_population_guatemala.json",
+) -> dict[str, Any]:
     return json.loads((_FIXTURES / name).read_text())
 
 
@@ -78,7 +80,7 @@ def test_captured_aid_envelope_names_the_elected_measure_and_its_sibling() -> No
     recorded). The digest names the elected measure and the sibling's own spec_id, so a
     model can offer net disbursements and fetch it.
     """
-    envelope = _load_captured_envelope("resolve_aid_france_kenya.json")
+    envelope = _load_captured_envelope("definitions/resolve_aid_france_kenya.json")
 
     assert render_digest(envelope) == (
         "\"France's gross disbursements to Kenya for official development assistance, "
@@ -107,7 +109,7 @@ def test_captured_congo_to_congo_refusal_lists_each_ambiguous_entity_by_number()
     keeps the groups apart by number and role and names each candidate's dcid, so a model
     can resend the right row with the dcid the user picks.
     """
-    envelope = _load_captured_envelope("resolve_aid_congo_to_congo.json")
+    envelope = _load_captured_envelope("definitions/resolve_aid_congo_to_congo.json")
 
     assert render_digest(envelope) == (
         "The ask could not be resolved (reason: entity_ambiguous).\n\n"

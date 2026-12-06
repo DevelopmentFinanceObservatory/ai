@@ -6,7 +6,7 @@ stub -- an author could type a spec_id that discovery never returns, or a
 `group_by` the requirement doesn't state. The translation cases run no model
 at all, so this module is the only thing that checks them.
 
-For every case in `fixtures/harness-translator-v1.evalset.json`, it loads the seeded
+For every case in `fixtures/plan/harness-translator-v1.evalset.json`, it loads the seeded
 plan and drives the real `discover_source` and
 `propose_operations`/`return_to_planner` functions
 (`translator.tool.build_translator_core`, the same three translation drives
@@ -80,7 +80,9 @@ from .support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, plann
 from .support.discovery_stub import EvalSurface
 from .support.outcome_metric import matches_subset
 
-_TRANSLATOR_CASES_FILE = Path(__file__).parent / "fixtures" / "harness-translator-v1.evalset.json"
+_TRANSLATOR_CASES_FILE = (
+    Path(__file__).parent / "fixtures" / "plan" / "harness-translator-v1.evalset.json"
+)
 
 
 def _cases(path: Path) -> dict[str, dict[str, Any]]:

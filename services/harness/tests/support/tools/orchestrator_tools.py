@@ -135,6 +135,7 @@ FRANCE_KENYA = json.loads(
         / "data-mcp"
         / "tests"
         / "fixtures"
+        / "definitions"
         / "resolve_aid_france_kenya.json"
     ).read_text()
 )
@@ -168,9 +169,11 @@ def _net_family_envelope() -> dict[str, Any]:
 
 # dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
 # current US dollars, converting into constant US dollars at a base year from
-# 1960 to 2025 that completes to 2024 (`fixtures/share_wholes_through_search.json`).
+# 1960 to 2025 that completes to 2024 (`fixtures/turn/share_wholes_through_search.json`).
 _US_TOTAL = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_wholes_through_search.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "turn" / "share_wholes_through_search.json"
+    ).read_text()
 )["us_total"]["part"]
 
 

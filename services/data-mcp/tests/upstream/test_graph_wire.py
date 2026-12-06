@@ -1,6 +1,6 @@
 """`data_mcp.upstream.graph_wire` is generated from the committed Graph API schema snapshot.
 
-`fixtures/graph_api_schema.json` is the body of apis' `GET /api/graph/json-schema`. The test
+`fixtures/upstream/graph_api_schema.json` is the body of apis' `GET /api/graph/json-schema`. The test
 renders the node and resolve models from it with datamodel-code-generator and fails when the
 committed module differs. `just graph-models` rewrites the module from the snapshot, and the
 diff of that regeneration is the review artifact. `just graph-schema` refreshes the snapshot
@@ -22,7 +22,7 @@ from datamodel_code_generator import (
 )
 
 _TESTS = Path(__file__).resolve().parent.parent
-_SNAPSHOT = _TESTS / "fixtures" / "graph_api_schema.json"
+_SNAPSHOT = _TESTS / "fixtures" / "upstream" / "graph_api_schema.json"
 _MODULE = _TESTS.parent / "src" / "data_mcp" / "upstream" / "graph_wire.py"
 _WORKSPACE_PYPROJECT = _TESTS.parents[2] / "pyproject.toml"
 
@@ -35,7 +35,7 @@ _SCHEMAS = {
 }
 
 _HEADER = (
-    "# Generated from services/data-mcp/tests/fixtures/graph_api_schema.json by\n"
+    "# Generated from services/data-mcp/tests/fixtures/upstream/graph_api_schema.json by\n"
     "# `just graph-models`. Do not edit by hand."
 )
 

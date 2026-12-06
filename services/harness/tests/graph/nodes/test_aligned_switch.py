@@ -1332,7 +1332,7 @@ async def test_a_switch_on_a_closed_share_moves_both_inputs_to_copies_over_its_p
 # latest year, and the total compiled gross (the fixture's `comment` key says where
 # the data came from).
 _KENYA = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "share_kenya_health_2024.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "graph" / "share_kenya_health_2024.json").read_text()
 )
 
 # The plan for that question as `propose_plan` receives it: health aid summed over

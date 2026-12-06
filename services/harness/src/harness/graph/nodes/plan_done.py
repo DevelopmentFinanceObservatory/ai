@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 # Characters of planner text one hand-back to the orchestrator may carry per
 # field, and characters the plan record may take. The two recorded plans in
-# `tests/fixtures/turn_records_recorded.json` render whole in 1,347 and 1,638
+# `tests/fixtures/cards/turn_records_recorded.json` render whole in 1,347 and 1,638
 # characters. A larger plan folds steps first and loses decisions last
 # (`PlanRecord.render`).
 _HAND_BACK_CAP = 800

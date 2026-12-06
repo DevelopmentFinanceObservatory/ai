@@ -88,7 +88,7 @@ def _with_elected(spec: dict[str, Any], dcids: list[str]) -> dict[str, Any]:
     `_spec()`'s own `stat_vars` parameter builds a bare list, a shape nothing
     in `digest.py` or this module reads; the real search envelope nests
     elected members under `resolved.stat_vars.items`, each item carrying its
-    dcid as `ref` (see `fixtures/resolve_population_guatemala.json`'s own
+    dcid as `ref` (see `fixtures/definitions/resolve_population_guatemala.json`'s own
     `parts[0].spec.resolved.stat_vars.items`).
     """
     resolved = {
@@ -199,7 +199,7 @@ async def test_no_data_flagged_match_definition_is_written_as_a_single_object() 
 
 async def test_a_sibling_measure_definition_is_written_beside_its_spec() -> None:
     """The recorded aid envelope's sibling, net disbursements, resolves in `get_data`."""
-    envelope = json.loads((_FIXTURES / "resolve_aid_france_kenya.json").read_text())
+    envelope = json.loads((_FIXTURES / "definitions" / "resolve_aid_france_kenya.json").read_text())
     spec = envelope["parts"][0]["spec"]
     sibling = spec["resolved"]["alternative_measures"][0]["definition"]
     store = _SpyStore()
@@ -216,9 +216,11 @@ async def test_a_specs_scope_choices_register_no_identity_of_their_own() -> None
     """The base identity a switch posts back and the options of every choice,
     an unavailable one among them, stay out of the store: only the spec and its
     sibling measure are written."""
-    envelope = json.loads((_FIXTURES / "resolve_aid_france_kenya.json").read_text())
+    envelope = json.loads((_FIXTURES / "definitions" / "resolve_aid_france_kenya.json").read_text())
     spec = envelope["parts"][0]["spec"]
-    scope = json.loads((_FIXTURES / "scope_choices_us_health_africa.json").read_text())
+    scope = json.loads(
+        (_FIXTURES / "definitions" / "scope_choices_us_health_africa.json").read_text()
+    )
     spec["resolved"]["scope_choices"] = scope
     sibling = spec["resolved"]["alternative_measures"][0]["definition"]
     statuses = {
@@ -241,7 +243,7 @@ async def test_a_specs_scope_choices_register_no_identity_of_their_own() -> None
 async def test_an_unhashable_sibling_is_skipped_and_named_nowhere_in_the_answer(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    envelope = json.loads((_FIXTURES / "resolve_aid_france_kenya.json").read_text())
+    envelope = json.loads((_FIXTURES / "definitions" / "resolve_aid_france_kenya.json").read_text())
     spec = envelope["parts"][0]["spec"]
     sibling = spec["resolved"]["alternative_measures"][0]
     tampered = {

@@ -1142,7 +1142,7 @@ _LEGACY_PLANS = {
     plan["id"]: plan["plan"]
     for plan in json.loads(
         (
-            Path(__file__).resolve().parents[2] / "fixtures" / "legacy_compiled_plans.json"
+            Path(__file__).resolve().parents[2] / "fixtures" / "plan" / "legacy_compiled_plans.json"
         ).read_text()
     )
 }
@@ -2108,11 +2108,11 @@ async def test_an_entry_opens_and_closes_around_its_run(
 # aid" in constant 2024 USD: the bilateral series, the stated provider:inclusive dropped
 # (`provider_not_offered`, why `constant_prices`).
 _CONSTANT_ENVELOPE: dict[str, Any] = json.loads(
-    (FIXTURES / "g7_africa_constant_stated_drop.json").read_text()
+    (FIXTURES / "agents" / "g7_africa_constant_stated_drop.json").read_text()
 )["envelope"]
 _CONSTANT_BLOCK: dict[str, Any] = _CONSTANT_ENVELOPE["parts"][0]["spec"]
 _G7_BLOCKS: dict[str, Any] = json.loads(
-    (FIXTURES / "g7_inclusive_share_spec_blocks.json").read_text()
+    (FIXTURES / "agents" / "g7_inclusive_share_spec_blocks.json").read_text()
 )
 _INCLUSIVE_WORDS = "net ODA including imputed multilateral aid"
 _G7_BRIEF = "G7 aid to Africa including imputed multilateral aid, constant 2024 USD"

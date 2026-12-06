@@ -35,7 +35,9 @@ VIEW = {
 # A dataset version's manifest as dfo-apis served one: the `Manifest` every materialising
 # door answers, `GET /api/datasets/{spec_id}/{content_version}` included.
 _RECORDED_MANIFEST: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "mint_manifest_recent_years.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
+    ).read_text()
 )
 
 

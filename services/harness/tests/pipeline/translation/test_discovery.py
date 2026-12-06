@@ -3302,7 +3302,7 @@ async def test_a_resolve_named_by_a_block_leaves_the_part_the_turn_holds_unstamp
     answer, which a read of the answer keeps (`outcome_from_envelope`). The
     second, named by nothing, and the part the turn holds for later callers
     state no rows: the stamp is made on a copy."""
-    fixture = Path(__file__).parent.parent.parent / "fixtures" / "search_named_sets.json"
+    fixture = Path(__file__).parent.parent.parent / "fixtures" / "agents" / "search_named_sets.json"
     searched = json.loads(fixture.read_text())["searches"]["rank-dac-humanitarian-2023"]
     origin = resolver_digest({"parts": [searched]})["spec_block"]
     surface = _AnswersSpec(searched["spec"])
@@ -3781,7 +3781,12 @@ async def test_a_spec_over_a_sets_places_resolved_again_names_the_set_only_when_
     # A recorded identity or a windowed copy of "African countries" is resolved
     # again through `resolve_definition`. Posted with its groups, Search names
     # Africa again; posted alone, Africa is gone from the answer.
-    fixture = Path(__file__).parent.parent.parent / "fixtures" / "search_spec_region_members.json"
+    fixture = (
+        Path(__file__).parent.parent.parent
+        / "fixtures"
+        / "turn"
+        / "search_spec_region_members.json"
+    )
     block = json.loads(fixture.read_text())["spec"]
     recorded = source_from_spec_block(block)
     assert recorded.identity is not None
@@ -4532,7 +4537,9 @@ def test_a_found_block_marks_the_axes_its_search_settled_as_the_planners(
     the planner makes itself. The envelope is dev Search's answer to
     translation's search for UK ODA in constant 2024 US dollars."""
     recorded = json.loads(
-        (Path(__file__).parents[2] / "fixtures" / "prices_decision_uk_oda.json").read_text()
+        (
+            Path(__file__).parents[2] / "fixtures" / "agents" / "prices_decision_uk_oda.json"
+        ).read_text()
     )
     envelope = copy.deepcopy(recorded["translator"])
     (part,) = envelope["parts"]
@@ -4549,10 +4556,14 @@ def test_a_found_block_marks_the_axes_its_search_settled_as_the_planners(
 
 
 _G7_BLOCKS: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "g7_inclusive_share_spec_blocks.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "agents" / "g7_inclusive_share_spec_blocks.json"
+    ).read_text()
 )
 _G7_CONSTANT: dict[str, Any] = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "g7_africa_constant_stated_drop.json").read_text()
+    (
+        Path(__file__).parents[2] / "fixtures" / "agents" / "g7_africa_constant_stated_drop.json"
+    ).read_text()
 )["envelope"]
 _G7_CONSTANT_SPEC = "spec_76b8287a4d5135f606200faa13ac2a7c"
 _DAC1_SPEC = _G7_BLOCKS["dac1"]["spec_id"]

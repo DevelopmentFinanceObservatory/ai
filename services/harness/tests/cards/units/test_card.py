@@ -961,6 +961,7 @@ def _france_kenya_block() -> dict[str, Any]:
             / "data-mcp"
             / "tests"
             / "fixtures"
+            / "definitions"
             / "resolve_aid_france_kenya.json"
         ).read_text()
     )
@@ -1382,7 +1383,7 @@ def test_a_scoped_card_stored_with_its_arguments_at_the_top_level_reads_back(
 
 
 _RECORDED_SUM = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "recorded_summed_manifest.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_summed_manifest.json").read_text()
 )
 
 
@@ -1425,7 +1426,7 @@ async def test_the_recorded_sum_of_health_aid_to_kenya_reads_as_one_sum_by_year(
 
 
 _PLAN_SUM_CARD = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "recorded_plan_sum_card.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_plan_sum_card.json").read_text()
 )
 
 
@@ -1561,7 +1562,7 @@ def test_a_sum_cut_to_its_largest_members_offers_nothing() -> None:
 # --- recorded cards: a select is keyed by the frame's columns ----------------
 
 _RECORDED = json.loads(
-    (Path(__file__).parents[2] / "fixtures" / "recorded_card_selects.json").read_text()
+    (Path(__file__).parents[2] / "fixtures" / "cards" / "recorded_card_selects.json").read_text()
 )
 _RECORDED_CARDS = [name for name in _RECORDED if not name.startswith("_")]
 

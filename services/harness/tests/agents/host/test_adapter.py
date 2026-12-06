@@ -1732,6 +1732,7 @@ _FRANCE_KENYA = json.loads(
         / "data-mcp"
         / "tests"
         / "fixtures"
+        / "definitions"
         / "resolve_aid_france_kenya.json"
     ).read_text()
 )

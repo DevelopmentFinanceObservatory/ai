@@ -1,6 +1,6 @@
 """How a source binding a family of StatVars is read, summed or separately.
 
-The spec blocks come from `tests/fixtures/family_spec_blocks.json`: single-part
+The spec blocks come from `tests/fixtures/turn/family_spec_blocks.json`: single-part
 `search` envelopes recorded from apis, cut to the fields a source reads
 and converted to the wire that lists no members. Each slot carries `summable`
 as apis serves it. A test that needs a slot the recordings lack edits a
@@ -77,7 +77,9 @@ from harness.plan.terms.records import (
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource
 
 _BLOCKS: dict[str, Any] = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "family_spec_blocks.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "turn" / "family_spec_blocks.json"
+    ).read_text()
 )
 
 
@@ -241,10 +243,17 @@ def test_a_source_carrying_no_identity_is_a_family_by_its_served_count() -> None
 # --- A binding `search` states one served member of -----------------------------------
 
 _PLACE_OPEN_BLOCK: dict[str, Any] = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "search_spec_place_scope.json").read_text()
+    (
+        Path(__file__).parent.parent.parent
+        / "fixtures"
+        / "pipeline"
+        / "search_spec_place_scope.json"
+    ).read_text()
 )["spec"]
 _DONOR_OPEN_BLOCK: dict[str, Any] = json.loads(
-    (Path(__file__).parent.parent.parent / "fixtures" / "search_spec_role_open.json").read_text()
+    (
+        Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "search_spec_role_open.json"
+    ).read_text()
 )["spec"]
 
 
@@ -1414,12 +1423,12 @@ def test_a_breakdown_over_a_source_that_does_not_vary_by_sector_is_unusable(
 
 # --- A family a declared composite sums ----------------------------------------------
 
-_FIXTURES = Path(__file__).parent.parent.parent / "fixtures"
+_FIXTURES = Path(__file__).parent.parent.parent / "fixtures" / "agents"
 
 
 def _composite(name: str, *, sums_components: bool = True) -> dict[str, Any]:
     """The spec block apis serves for a composite identity, recorded whole as
-    `tests/fixtures/<name>.json`; with `sums_components` false, as an apis
+    `tests/fixtures/agents/<name>.json`; with `sums_components` false, as an apis
     service that predates `resolved.stat_vars.sums_components` serves it."""
     block = json.loads((_FIXTURES / f"{name}.json").read_text())
     if not sums_components:

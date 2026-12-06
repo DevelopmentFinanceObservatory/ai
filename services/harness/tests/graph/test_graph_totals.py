@@ -8,7 +8,7 @@ under an answer frame that left keys out.
 
 The plans are compiled by `compile_plan` against the real tool schemas, over
 the spec blocks recorded from dev apis in
-`tests/fixtures/family_spec_blocks.json` where a test quotes a user question.
+`tests/fixtures/turn/family_spec_blocks.json` where a test quotes a user question.
 Each `get_data` result declares the role keys and coverage dimensions the
 live frame declares: a CRS frame keys on `financingProvider` (origin axis) and
 `financingRecipient` (destination axis), whatever roles the source resolves.
@@ -119,7 +119,7 @@ from harness.studio.translate.recording import _RecordingSurface
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
 _BLOCKS: dict[str, Any] = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "family_spec_blocks.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "turn" / "family_spec_blocks.json").read_text()
 )
 CRS = "OECD Creditor Reporting System (CRS)"
 CRS_ROLE_KEYS = ("financingProvider", "financingRecipient")
@@ -1584,7 +1584,9 @@ async def test_a_rank_states_the_period_note_of_the_retrieval_under_it(
     plan = _aid_per_head(schemas, ranked=True)
     surface, outcome = _run(plan, summed={}, role_keys={})
     coverage = json.loads(
-        (Path(__file__).parents[1] / "fixtures" / "mint_manifest_recent_years.json").read_text()
+        (
+            Path(__file__).parents[1] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
+        ).read_text()
     )["coverage"]
     assert answer_notes(surface, outcome, plan=plan) == []
     for manifest in surface.manifests.values():

@@ -64,7 +64,7 @@ from ...support.agents.planner_agent import (
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
 from ...support.agents.session_events import response_event
 
-_FIXTURE = Path(__file__).parents[2] / "fixtures" / "prices_decision_uk_oda.json"
+_FIXTURE = Path(__file__).parents[2] / "fixtures" / "agents" / "prices_decision_uk_oda.json"
 AS_SENT: dict[str, Any] = json.loads(_FIXTURE.read_text())
 
 # The recorded `share_denominator` decision names `denominator_scope` in its

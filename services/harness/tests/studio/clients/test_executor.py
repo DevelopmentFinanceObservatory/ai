@@ -243,7 +243,8 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
-            Path(__file__).parents[4] / "data-mcp/tests/fixtures/resolve_aid_france_kenya.json"
+            Path(__file__).parents[4]
+            / "data-mcp/tests/fixtures/definitions/resolve_aid_france_kenya.json"
         ).read_text()
     )
     posted: list[dict[str, Any]] = []
@@ -2477,7 +2478,9 @@ async def _no_sleep(_seconds: float) -> None:
 
 # --- the period note a get_data result carries ------------------------------
 
-_YEAR_COUNTS_MANIFEST = Path(__file__).parents[2] / "fixtures" / "mint_manifest_recent_years.json"
+_YEAR_COUNTS_MANIFEST = (
+    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_manifest_recent_years.json"
+)
 
 
 @pytest.mark.parametrize("stated", [True, False], ids=["year_counts", "no_year_counts"])
@@ -2519,7 +2522,9 @@ async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_c
 
 # --- the Activity feed's one-line get_data summary --------------------------
 
-_MINT_MANIFEST = Path(__file__).parents[2] / "fixtures" / "mint_statvar_set_guatemala.json"
+_MINT_MANIFEST = (
+    Path(__file__).parents[2] / "fixtures" / "studio" / "mint_statvar_set_guatemala.json"
+)
 
 
 def _wire_manifest() -> dict[str, Any]:
@@ -2599,7 +2604,7 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
 ) -> None:
     """The digest and the whole `spec` block the planner receives are the ones
     the envelope alone determines, whatever `structuredContent` holds."""
-    envelope = json.loads((_DATA_MCP_FIXTURES / f"{fixture}.json").read_text())
+    envelope = json.loads((_DATA_MCP_FIXTURES / "definitions" / f"{fixture}.json").read_text())
     scripted_presentation_client([_search_success(envelope)])
     resolver = McpResolver(settings=Settings())
 
@@ -2647,7 +2652,9 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     series, which `fetch` and a pin read), the envelope's `kind` passes
     through, and its `skills` map reaches the digest as `graph_envelope`'s
     `{"id", "description"}` list."""
-    first = json.loads((_DATA_MCP_FIXTURES / f"{_SEARCH_FIXTURES[0]}.json").read_text())
+    first = json.loads(
+        (_DATA_MCP_FIXTURES / "definitions" / f"{_SEARCH_FIXTURES[0]}.json").read_text()
+    )
     definite = first["parts"][0]
     candidates = {
         "variable_text": "GDP",
@@ -3217,7 +3224,7 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
     """What the scripted child answers `tool` with."""
     if tool == "search":
         envelope = json.loads(
-            (_DATA_MCP_FIXTURES / "resolve_population_guatemala.json").read_text()
+            (_DATA_MCP_FIXTURES / "definitions" / "resolve_population_guatemala.json").read_text()
         )
         return ToolResult(
             structured_content=render_answer(envelope), meta={SEARCH_ENVELOPE_META_KEY: envelope}

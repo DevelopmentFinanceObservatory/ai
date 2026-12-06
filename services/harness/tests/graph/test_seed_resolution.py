@@ -72,7 +72,14 @@ from ..support.graph.seed_resolution import (
 # (`diagnostics.timing_ms.total`).
 _RECORDED_MS = {
     name: json.loads(
-        (Path(__file__).parents[3] / "data-mcp" / "tests" / "fixtures" / f"{name}.json").read_text()
+        (
+            Path(__file__).parents[3]
+            / "data-mcp"
+            / "tests"
+            / "fixtures"
+            / "definitions"
+            / f"{name}.json"
+        ).read_text()
     )["diagnostics"]["timing_ms"]["total"]
     for name in (
         "resolve_gdp_per_capita_guatemala",
@@ -449,7 +456,7 @@ async def test_seeds_resolve_together_and_the_turn_waits_for_the_slowest(
 async def test_a_seed_carries_a_sets_published_total_and_posts_it_to_no_one() -> None:
     # Search recomputes `total` from what the role binds, and a server that
     # predates the field refuses it, so the resubmit posts the set without it.
-    fixture = Path(__file__).parents[1] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[1] / "fixtures" / "turn" / "search_spec_region_members.json"
     block = json.loads(fixture.read_text())["spec"]
     block["resolved"]["entity_groups"]["observationAbout"]["total"] = "DACAfrica"
     (taken,) = take_seeds([{"spec": block, "operations": []}], record_step=None)
@@ -518,7 +525,7 @@ async def test_a_seed_resolves_its_set_with_the_classes_its_whole_total_holds(
     # A seed without the field resolves to the group it always did, so a plan hash over
     # the source does not move. One whose field does not parse resolves its set without
     # that field.
-    fixture = Path(__file__).parents[1] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[1] / "fixtures" / "turn" / "search_spec_region_members.json"
     block = json.loads(fixture.read_text())["spec"]
     block["resolved"]["entity_groups"]["observationAbout"] |= marked
     (taken,) = take_seeds([{"spec": block, "operations": []}], record_step=None)
@@ -542,7 +549,9 @@ async def test_a_seed_resolves_its_sets_as_the_harness_reads_them_searched(
 ) -> None:
     """A recorded block's sets, seeded, post on the seed's resubmit as the same
     block's sets, searched, post on theirs (`compiler.sources.wire_groups`)."""
-    fixture = Path(__file__).parents[1] / "fixtures" / "share_whole_dac_donor_wholes.json"
+    fixture = (
+        Path(__file__).parents[1] / "fixtures" / "agents" / "share_whole_dac_donor_wholes.json"
+    )
     block = json.loads(fixture.read_text())[case]["whole"]
     (taken,) = take_seeds([{"spec": block, "operations": []}], record_step=None)
     resolved: list[Any] = []
@@ -562,7 +571,7 @@ async def test_a_seed_over_a_sets_places_keeps_the_set_when_resolved_again() -> 
     # The browser hands over "African countries" as Search served it; the seed
     # node's resubmit posts Africa beside the identity, so Search's answer, the
     # one the turn reads, names Africa again.
-    fixture = Path(__file__).parents[1] / "fixtures" / "search_spec_region_members.json"
+    fixture = Path(__file__).parents[1] / "fixtures" / "turn" / "search_spec_region_members.json"
     block = json.loads(fixture.read_text())["spec"]
     (taken,) = take_seeds([{"spec": block, "operations": []}], record_step=None)
     resolving = DataMcpDefinitions(InMemoryDefinitionStore(), search=GroupsSearchStub([block]))

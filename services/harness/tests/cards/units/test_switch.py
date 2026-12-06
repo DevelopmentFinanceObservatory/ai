@@ -17,7 +17,12 @@ from harness.plan.search.scope_choices import PartScope, ScopeDefinition
 
 _RECORDED = json.loads(
     (
-        Path(__file__).parents[4] / "data-mcp" / "tests" / "fixtures" / "unit_conversion_aid.json"
+        Path(__file__).parents[4]
+        / "data-mcp"
+        / "tests"
+        / "fixtures"
+        / "definitions"
+        / "unit_conversion_aid.json"
     ).read_text()
 )
 _UNIT = _RECORDED["unit"]

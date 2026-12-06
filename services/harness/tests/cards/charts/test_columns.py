@@ -301,7 +301,7 @@ def test_the_columnar_coordinates_place_the_recorded_bar_of_24_donors() -> None:
     summary places twelve, drawn from a frame of its points beside a second
     recipient's at the same values. Each drawn series is placed as the row
     form places it."""
-    drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((FIXTURES / "cards" / "drawn_bar_of_24_donors.json").read_text())
     component = {key: drawn[key] for key in ("type", "title", "series")}
     series = drawn_series(component, {"series": drawn["summary_series"][:12]})
     unplaced = [one for one in series if one.coordinates is None]
