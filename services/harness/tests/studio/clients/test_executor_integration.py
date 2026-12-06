@@ -73,10 +73,8 @@ from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import (
     AggregateOperation,
     FilterOperation,
-    GroupBy,
     GrowthOperation,
     RankOperation,
-    Reduction,
     RetrieveOperation,
     ShareOfOperation,
     Side,
@@ -86,6 +84,7 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.records import (
     DenominatorScope,
     EntityIn,
+    GroupBy,
     GrowthChange,
     Period,
     PeriodIn,
@@ -94,6 +93,7 @@ from harness.plan.terms.records import (
     PlaceType,
     RankAmong,
     RankDirection,
+    Reduction,
     RelativePeriod,
     RollingWindow,
 )

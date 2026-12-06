@@ -28,7 +28,6 @@ from harness.cards.charts import facts as facts_
 from harness.cards.charts import intent as chart_intent
 from harness.cards.charts import read_protocol
 from harness.cards.charts.binding import (
-    ChartLimits,
     FrameColumns,
     SeriesCount,
     chart_draws,
@@ -65,6 +64,7 @@ from harness.cards.frames.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
+from presentation_mcp.assembler.contract import ChartLimits
 
 from ...support.chart_intent_parity import (
     ROWS,

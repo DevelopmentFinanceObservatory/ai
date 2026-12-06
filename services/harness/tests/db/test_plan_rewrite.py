@@ -49,8 +49,9 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan.terms.workflow import Workflow
 from harness.studio.store.standing import ConversationStale
-from harness.studio.store.store import SegmentLost, StudioStore
+from harness.studio.store.store import StudioStore
 from harness.studio.translate.questions import _plan_from_payload
+from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.slots.asks import TurnInput

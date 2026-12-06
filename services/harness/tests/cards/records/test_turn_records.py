@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from data_mcp.search.scope import REASON_COPY, ScopeReasonCode
 from harness.cards.plan_card.steps import requirement_rows
 from harness.cards.records.chips import ScopeChip, basis_line, chip_kept, scope_chips, stored_count
 from harness.cards.records.plan import PlanAsk, PlanRecord
@@ -43,9 +44,7 @@ from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.model.text import CUT_MARKER
 from harness.plan.search.scope_choices import (
-    REASON_COPY,
     SERVED_OTHERWISE,
-    ScopeReasonCode,
     ServedComponent,
     ServedRole,
     ServedScope,

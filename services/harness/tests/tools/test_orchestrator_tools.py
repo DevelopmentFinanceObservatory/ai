@@ -60,7 +60,7 @@ from harness.agents.planner.submit import held as held_
 from harness.cards.charts import binding as chart_binding
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
-from harness.cards.charts.binding import ChartLimits, empty_select_refusal
+from harness.cards.charts.binding import empty_select_refusal
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames import rows as frame_rows
@@ -166,7 +166,7 @@ from harness.wire.units import UnitChoice, UnitPrices
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
-from presentation_mcp.assembler.contract import Refusal
+from presentation_mcp.assembler.contract import ChartLimits, Refusal
 
 from ..support import drawn_cards, row_binding
 from ..support.chart_limits import LIMITS, admit

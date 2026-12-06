@@ -55,10 +55,8 @@ from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     FilterOperation,
-    GroupBy,
     Operation,
     RankOperation,
-    Reduction,
     RetrieveOperation,
     Side,
     Translation,
@@ -66,12 +64,14 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.records import (
     Breakdown,
     BreakdownDimension,
+    GroupBy,
     Period,
     PeriodThreshold,
     PlaceLevel,
     PlaceType,
     RankAmong,
     RankDirection,
+    Reduction,
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, ReadingSetBy, SelectedSource

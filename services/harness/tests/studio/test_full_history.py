@@ -106,13 +106,12 @@ from ..support.studio_resume import (
 )
 from ..support.studio_routes import (
     CLIENT_FEATURES,
-    CONVERSATION,
-    MODEL,
     orchestrator_app,
     stream,
     studio_client,
     turn_body,
 )
+from ..support.turn_driver import CONVERSATION, MODEL
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 

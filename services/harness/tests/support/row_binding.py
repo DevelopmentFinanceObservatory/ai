@@ -21,7 +21,6 @@ from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError, shift_period
 from harness.cards.charts.binding import (
-    ChartLimits,
     MembersUnkinded,
     chart_draws,
     is_facet,
@@ -33,6 +32,7 @@ from harness.cards.frames import rows as columnar_rows
 from harness.cards.frames.reply_figures import DrawnSeries
 from harness.cards.frames.rows import Unranked, narrowed
 from harness.tools import charts
+from presentation_mcp.assembler.contract import ChartLimits
 
 from .chart_limits import LIMITS
 

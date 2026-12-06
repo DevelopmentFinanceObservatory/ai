@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, NamedTuple, get_args
 
 from common.mcp.refusal import RetryMode
+from data_mcp.search.scope import REASON_COPY
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 
 from harness.agents.host.events import StepProgress
@@ -24,7 +25,6 @@ from harness.plan.model.decisions import Decision
 from harness.plan.model.phrasing import entities_phrase
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement
-from harness.plan.search.scope_choices import REASON_COPY
 from harness.studio.translate.fatal import failure_detail
 from harness.turn.conversation.pending import _PendingChoice, _PendingOption
 from harness.wire.frames import (

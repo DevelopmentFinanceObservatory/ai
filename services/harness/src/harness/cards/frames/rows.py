@@ -50,9 +50,9 @@ from dfo_analysis_engine.place_type import TYPED_ROLES, kind_column, type_column
 from dfo_frame_grammar import FrameError, array_kernel
 from dfo_frame_grammar.grammar import UNIT_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
+from presentation_mcp.assembler.contract import ChartLimits
 
 from harness.cards.charts.binding import (
-    ChartLimits,
     FrameColumns,
     MembersUnkinded,
     SeriesCount,

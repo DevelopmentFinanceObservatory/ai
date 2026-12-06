@@ -15,7 +15,6 @@ from common.apis.errors import LiveApisError
 from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
-from harness.cards.charts.binding import ChartLimits
 from harness.cards.frames import derived as derived_frames
 from harness.cards.frames.provenance import (
     CardLineage,
@@ -43,6 +42,7 @@ from harness.wire.units import (
     UnitPrices,
     WindowOffer,
 )
+from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
 
 from ...support.chart_limits import LIMITS, admit
