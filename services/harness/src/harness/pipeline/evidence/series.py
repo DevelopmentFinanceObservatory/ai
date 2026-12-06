@@ -30,10 +30,6 @@ from harness.pipeline.evidence.units import (
 )
 from harness.plan.model.requirements import DatasetRequirement, Unit
 from harness.plan.model.text import truncate
-
-# `Severity`, `EvidenceIssueCode` and `EvidenceIssue` live in `harness.plan.terms.records`
-# so a `Workflow` can carry its findings; they are re-exported here so the
-# compiler and executor keep importing them from this module.
 from harness.plan.terms.records import (
     EvidenceIssue,
     EvidenceIssueCode,
