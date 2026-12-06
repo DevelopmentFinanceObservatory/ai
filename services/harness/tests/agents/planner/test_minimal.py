@@ -26,7 +26,9 @@ from evals.planner_entry import (
     attribution,
     entry,
     minimal_entry,
+    recordings,
     replay_drafts,
+    run_types,
     summarise,
     validate,
 )
@@ -395,9 +397,9 @@ async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> Non
 async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored() -> None:
     """The same readings, searched this turn or in an earlier one whose blocks the
     conversation holds, lower alike."""
-    base = next(t for t in entry.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
+    base = next(t for t in recordings.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
     payload = validate.task_payloads(base)[0]
-    admitted = await validate.accepted_run(base, entry.load_recording(base.id), payload)
+    admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
     now = Readings.from_state(admitted.state)
     assert any(reading.parties for reading in now.readings.values())
     blocks = dict(stored_mapping(admitted.state, ORCHESTRATOR_SPECS_KEY))
@@ -442,9 +444,9 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
 async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
     """A part that offered its source only as a candidate: once the user picks it,
     the candidate reads as the reading Search's block for it states, years and all."""
-    base = next(t for t in entry.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
+    base = next(t for t in recordings.load_tasks() if t.id == "rank-top-five-donors-ethiopia")
     payload = validate.task_payloads(base)[0]
-    admitted = await validate.accepted_run(base, entry.load_recording(base.id), payload)
+    admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
     searched = Readings.from_state(admitted.state)
     (spec_id,) = searched.readings
     offered = [{"spec_id": spec_id, "label": "ODA to Ethiopia"}]
@@ -526,7 +528,7 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
         ("refused", "declined_answered_ask")
     ]
     # The card the user changed stays on record in the session.
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
+    task = next(task for task in recordings.load_every_task() if task.id == task_id)
     assert task.amendment is not None
     assert load_plan(states[-1]) == Plan.model_validate(task.amendment.prior_plan)
 
@@ -547,7 +549,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
     program["declined"] = [{"ask": 1, "why": "unsupported_ask"}]
-    tasks = entry.load_every_task()
+    tasks = recordings.load_every_task()
     (task,) = [task for task in tasks if task.id == task_id]
     assert task.amendment is not None
     prior = copy.deepcopy(task.amendment.prior_plan)
@@ -573,7 +575,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
         update={"amendment": task.amendment.model_copy(update={"prior_plan": prior})}
     )
     monkeypatch.setattr(
-        entry, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
+        recordings, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
     )
     states: list[dict[str, Any]] = []
     planner = planner_adapter.run_minimal_planner
@@ -598,7 +600,7 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
     answers both asks and declines nothing, so the plan admitted declines nothing."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)
-    tasks = entry.load_every_task()
+    tasks = recordings.load_every_task()
     (task,) = [task for task in tasks if task.id == task_id]
     assert task.amendment is not None
     prior = copy.deepcopy(task.amendment.prior_plan)
@@ -615,7 +617,7 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
         update={"amendment": task.amendment.model_copy(update={"prior_plan": prior})}
     )
     monkeypatch.setattr(
-        entry, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
+        recordings, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
     )
 
     run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
@@ -659,7 +661,7 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     hand_back = [("plan", {"steps": [], "new_question": True})]
     run, _ = await run_minimal([*script, hand_back], task_id=task_id)
 
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
+    task = next(task for task in recordings.load_every_task() if task.id == task_id)
     assert task.amendment is not None
     assert (run.stop_reason, run.accepted, run.plan) == ("new_question", False, None)
     assert run.fields["new_question_in"] == named
@@ -682,13 +684,13 @@ async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     """Admission adds two tables of a provider's flows the plan pins with no ask of the
     user (`submission.service._combination_unasked`), as the task's reference plan
     does. A sum pinning another spec asks the user first."""
-    task = next(task for task in entry.load_tasks() if task.id == "sum-oda-oof-ethiopia")
+    task = next(task for task in recordings.load_tasks() if task.id == "sum-oda-oof-ethiopia")
     body = copy.deepcopy(task.reference_payload)
     (oof_read,) = [r for r in body["evidence_requirements"] if r["id"] == "oof"]
     oof_read["source_spec_id"] = oof
-    payload = validate.Payload("pinned", body, None, entry.PeriodReduction.NONE)
+    payload = validate.Payload("pinned", body, None, recordings.PeriodReduction.NONE)
 
-    admitted = await validate.accepted_run(task, entry.load_recording(task.id), payload)
+    admitted = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
 
     assert admitted.error is None
     answer = admitted.calls[0]["response"]
@@ -703,13 +705,13 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     reads (`planner.call.combination_picks`), and lowering reads the pick too. A
     replay of the run's record puts them back before the resumed draft."""
     task_id = "sum-oda-oof-ethiopia"
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    task = next(task for task in recordings.load_tasks() if task.id == task_id)
     (payload,) = [
         payload
         for payload in validate.task_payloads(task)
         if payload.refusal == ProblemCode.COMBINATION_UNASKED.value
     ]
-    admitted = await validate.accepted_run(task, entry.load_recording(task.id), payload)
+    admitted = await validate.accepted_run(task, recordings.load_recording(task.id), payload)
     readings = Readings.from_state(admitted.state, picks={"combine": COMBINE_OPTION})
     program = project(Proposal(**payload.body), readings).model_dump(
         mode="json", by_alias=True, exclude_defaults=True
@@ -734,7 +736,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     assert combine["resolved_by"] == "user"
     record = {
         "task": task_id,
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
         "arm": "baseline",
         "rep": 0,
         "output": run.output,
@@ -742,7 +744,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
         "tool_calls": run.fields["tool_calls"],
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
-    rows = await replay_drafts.replay([tmp_path], entry.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
     assert [(row.call, row.codes) for row in rows] == [
         (0, ("combination_unasked",)),
         (1, ("ok",)),
@@ -810,7 +812,7 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
 def _search_answering(window: bool) -> Any:
     """A tools surface over the recording's that answers `search` with the Malawi
     task's recorded envelope, whose source holds 1960 to 2024, or with a refusal."""
-    envelope = entry.load_recording(MALAWI)["searches"][0]["envelope"]
+    envelope = recordings.load_recording(MALAWI)["searches"][0]["envelope"]
 
     class Surface:
         def __init__(self, recorded: Any, recording: Mapping[str, Any]) -> None:
@@ -1297,9 +1299,9 @@ async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> 
     assert run.draft_s is not None and 0 < run.draft_s <= run.wall_s
     assert run.budget_closed is None
     surface = entry.recorded_surface(
-        entry.load_recording(MALAWI), schemas=await validate.tool_schemas()
+        recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
-    task = next(task for task in entry.load_tasks() if task.id == MALAWI)
+    task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
     again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
@@ -1355,9 +1357,9 @@ async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
     assert Plan.model_validate(run.plan).workflow is None
     assert run.plan_calls == 1 and run.fields["proposals"][0]["outcome"] == "ok"
     surface = entry.recorded_surface(
-        entry.load_recording(MALAWI), schemas=await validate.tool_schemas()
+        recordings.load_recording(MALAWI), schemas=await validate.tool_schemas()
     )
-    task = next(task for task in entry.load_tasks() if task.id == MALAWI)
+    task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
     again = await entry.translate_snapshot(run.snapshot, task=task, surface=surface.translation)
     assert again.compiled is True
 
@@ -1534,13 +1536,13 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
     dollars on the dataset requirement, and the summary counts each apart, as on a task
     whose question names no unit."""
     task_id = "comparison-uganda-health-education-aid"
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    task = next(task for task in recordings.load_tasks() if task.id == task_id)
     program = {
         "reads": [{"id": "health", "spec": "spec_c939f71122b74bcc420f57a2555dda4c"}],
         "steps": [{"id": "total", "op": "aggregate", "of": "health", "ask": [0]}],
     }
     run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
-    record = entry.entry_record(
+    record = run_types.entry_record(
         task=task,
         run=run,
         arm="baseline",
@@ -1579,9 +1581,9 @@ async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     )
     assert run.fields["first_proposal"] == {"outcome": "invalid_input", "code": "unknown_step"}
     # The record's readers take a call refused before admission.
-    task = next(task for task in entry.load_tasks() if task.id == MALAWI)
+    task = next(task for task in recordings.load_tasks() if task.id == MALAWI)
     assert not task.unit_asked
-    record = entry.entry_record(
+    record = run_types.entry_record(
         task=task,
         run=run,
         arm="baseline",

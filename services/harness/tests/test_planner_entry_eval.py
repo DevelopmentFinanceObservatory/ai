@@ -33,13 +33,16 @@ from evals.planner_entry import (
     langfuse_store,
     minimal_entry,
     refresh,
+    request_edits,
     run,
+    run_types,
     score_result,
     summarise,
     validate,
 )
 from evals.planner_entry import record as recorder
-from evals.planner_entry.entry import EVAL_DIR
+from evals.planner_entry import recordings as recordings_
+from evals.planner_entry.recordings import EVAL_DIR
 from google.genai import Client, types
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import carried
@@ -63,7 +66,7 @@ async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
     # names (`share_part_outside_whole`).
     entry.quiet_logs()
 
-    faults = await validate.check_all(entry.load_tasks())
+    faults = await validate.check_all(recordings_.load_tasks())
 
     assert faults == {}
 
@@ -76,7 +79,7 @@ async def test_each_amendment_task_hands_back_the_message_it_names(
     as one, hands back the words of the message the task names in `new_question_in`.
     A planner handing back other words is reported on every such task."""
     entry.quiet_logs()
-    tasks = [task for task in entry.load_amendment_tasks() if task.amendment.asks_new]
+    tasks = [task for task in recordings_.load_amendment_tasks() if task.amendment.asks_new]
     assert any(len(task.amendment.accepted) > 1 for task in tasks)
     if reworded:
         handed_back = carried._handed_back
@@ -125,13 +128,13 @@ def test_validate_counts_the_amendment_tasks_it_checks(
 def test_an_amendment_names_only_messages_the_task_holds(stated: Any) -> None:
     task = next(
         task
-        for task in entry.load_amendment_tasks()
+        for task in recordings_.load_amendment_tasks()
         if task.amendment.asks_new and task.amendment.answer is None
     )
     stored = task.amendment.model_dump()
 
     with pytest.raises(ValidationError):
-        entry.Amendment.model_validate({**stored, "new_question_in": stated})
+        recordings_.Amendment.model_validate({**stored, "new_question_in": stated})
 
 
 @pytest.mark.parametrize("broken", [False, True], ids=["as-stored", "answering-nothing"])
@@ -140,7 +143,7 @@ async def test_each_plan_change_task_holds_a_redraft_propose_plan_admits(broken:
     a first draft of its base task, less the asks the change removes; a re-draft that
     accounts for no ask is reported on every task."""
     entry.quiet_logs()
-    tasks = [task for task in entry.load_amendment_tasks() if not task.amendment.asks_new]
+    tasks = [task for task in recordings_.load_amendment_tasks() if not task.amendment.asks_new]
     assert len(tasks) >= 5
     if broken:
         tasks = [
@@ -202,9 +205,9 @@ def _ask_unmarked(task: Any) -> dict[str, Any]:
 )
 async def test_a_broken_task_is_reported(change: Any, fault: str) -> None:
     entry.quiet_logs()
-    task = next(task for task in entry.load_tasks() if task.id == "aggregate-total-oda-kenya")
+    task = next(task for task in recordings_.load_tasks() if task.id == "aggregate-total-oda-kenya")
 
-    broken = entry.Task.model_validate({**task.model_dump(), **change(task)})
+    broken = recordings_.Task.model_validate({**task.model_dump(), **change(task)})
 
     faults = await validate.check_task(broken)
 
@@ -212,7 +215,7 @@ async def test_a_broken_task_is_reported(change: Any, fault: str) -> None:
 
 
 def _task(task_id: str) -> Any:
-    return next(task for task in entry.load_tasks() if task.id == task_id)
+    return next(task for task in recordings_.load_tasks() if task.id == task_id)
 
 
 @pytest.mark.parametrize("own_asks", [True, False])
@@ -228,7 +231,7 @@ async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds
         for alternative in dump["alternative_payloads"]:
             alternative["asks"] = None
 
-    faults = await validate.check_task(entry.Task.model_validate(dump))
+    faults = await validate.check_task(recordings_.Task.model_validate(dump))
 
     kinds = [line for line in faults if "differ from those its plans use" in line]
     assert bool(kinds) is not own_asks, faults
@@ -247,7 +250,7 @@ async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_report
         "numerator": {"input_id": "gdp"},
         "denominator": {"input_id": "population"},
     }
-    broken = entry.Task.model_validate({**task.model_dump(), "reference_payload": payload})
+    broken = recordings_.Task.model_validate({**task.model_dump(), "reference_payload": payload})
 
     faults = await validate.check_task(broken)
 
@@ -264,7 +267,7 @@ async def test_a_translation_reads_only_the_search_recorded_under_the_arguments_
     # orchestrator's recorded search, filed under whatever arguments discovery sent.
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")
-    recording = entry.load_recording(task.id)
+    recording = recordings_.load_recording(task.id)
     reference = validate.task_payloads(task)[0]
     schemas = await validate.tool_schemas()
 
@@ -301,7 +304,7 @@ async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements
     # turn's conversation holds it; the translation then confirms the copy.
     entry.quiet_logs()
     task = _task("rank-top-donors-malawi")
-    recording = entry.load_recording(task.id)
+    recording = recordings_.load_recording(task.id)
     reference = validate.task_payloads(task)[0]
     pinned = reference.body["evidence_requirements"][0]["source_spec_id"]
     calls = entry.TranslationCalls(
@@ -322,7 +325,7 @@ async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
     # into the task in place would show in the reference's entry after it.
     entry.quiet_logs()
     task = _task("share-each-donor-of-uganda-oda")
-    recording = entry.load_recording(task.recording_id)
+    recording = recordings_.load_recording(task.recording_id)
     reference, alternative = validate.task_payloads(task)
     assert alternative.asks
     own = [ask.text for ask in alternative.asks]
@@ -347,7 +350,7 @@ async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() ->
     # over the whole and the share reads its retrieval.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
-    recording = entry.load_recording(task.id)
+    recording = recordings_.load_recording(task.id)
     reference = validate.task_payloads(task)[0]
     calls = entry.TranslationCalls(
         recording.get("translation") or {}, schemas=await validate.tool_schemas()
@@ -429,7 +432,7 @@ async def test_a_live_translation_that_cannot_be_replayed_is_not_recorded(
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")
     # The translation's own answers left out, so its search goes to the live client.
-    recording = {**entry.load_recording(task.id), "translation": {}}
+    recording = {**recordings_.load_recording(task.id), "translation": {}}
     client = _LiveClient(answer)
 
     with pytest.raises(recorder.TranslationRecordError) as raised:
@@ -444,7 +447,7 @@ async def test_a_live_translation_that_cannot_be_replayed_is_not_recorded(
 async def test_a_live_translation_records_each_call_a_replay_reads() -> None:
     entry.quiet_logs()
     task = _task("growth-gdp-kenya")
-    recording = {**entry.load_recording(task.id), "translation": {}}
+    recording = {**recordings_.load_recording(task.id), "translation": {}}
     client = _LiveClient(_searched(recording["searches"][0]["envelope"]))
 
     kept = await recorder._translation_calls(client, task, recording, wall_s=60.0)
@@ -459,7 +462,7 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
     # With that answer left out of the recording, the live client is asked for it.
     entry.quiet_logs()
     task = _task("share-g7-africa-of-g7-total-aid")
-    recording = entry.load_recording(task.id)
+    recording = recordings_.load_recording(task.id)
     proposed = {
         key: answer
         for key, answer in recording["tools"].items()
@@ -494,12 +497,12 @@ async def test_a_live_proposal_records_each_call_propose_plan_makes(refused: boo
 
 
 def test_a_task_states_its_period_reduction_in_the_closed_vocabulary() -> None:
-    task = next(task for task in entry.load_tasks() if task.id == "aggregate-total-oda-kenya")
+    task = next(task for task in recordings_.load_tasks() if task.id == "aggregate-total-oda-kenya")
 
     with pytest.raises(ValidationError) as refused:
-        entry.Task.model_validate({**task.model_dump(), "period_reduction": "one_year"})
+        recordings_.Task.model_validate({**task.model_dump(), "period_reduction": "one_year"})
     with pytest.raises(ValidationError) as missing:
-        entry.Task.model_validate(task.model_dump(exclude={"period_reduction"}))
+        recordings_.Task.model_validate(task.model_dump(exclude={"period_reduction"}))
 
     assert [error["type"] for error in refused.value.errors()] == ["enum"]
     assert [error["type"] for error in missing.value.errors()] == ["missing"]
@@ -523,26 +526,26 @@ def test_a_recording_refuses_an_answer_it_cannot_vouch_for(
     tmp_path: Path, change: Any, fault: str
 ) -> None:
     task_id = "series-gdp-ghana"
-    entry.save_recording(task_id, entry.load_recording(task_id), tmp_path)
-    name = json.loads(entry.recording_path(task_id, tmp_path).read_text())["answers"][0]
+    recordings_.save_recording(task_id, recordings_.load_recording(task_id), tmp_path)
+    name = json.loads(recordings_.recording_path(task_id, tmp_path).read_text())["answers"][0]
 
     change(tmp_path, name)
 
-    with pytest.raises(entry.RecordingMismatchError, match=fault):
-        entry.load_recording(task_id, tmp_path)
+    with pytest.raises(recordings_.RecordingMismatchError, match=fault):
+        recordings_.load_recording(task_id, tmp_path)
 
 
 def test_stray_recordings_name_files_no_task_uses(tmp_path: Path) -> None:
     task_id = "series-gdp-ghana"
-    entry.save_recording(task_id, entry.load_recording(task_id), tmp_path)
-    entry.save_recording(
-        "removed-task", entry.load_recording("aggregate-total-oda-kenya"), tmp_path
+    recordings_.save_recording(task_id, recordings_.load_recording(task_id), tmp_path)
+    recordings_.save_recording(
+        "removed-task", recordings_.load_recording("aggregate-total-oda-kenya"), tmp_path
     )
 
-    stray = entry.stray_recordings({task_id}, tmp_path)
+    stray = recordings_.stray_recordings({task_id}, tmp_path)
 
-    kept = set(json.loads(entry.recording_path(task_id, tmp_path).read_text())["answers"])
-    assert stray[0] == entry.recording_path("removed-task", tmp_path)
+    kept = set(json.loads(recordings_.recording_path(task_id, tmp_path).read_text())["answers"])
+    assert stray[0] == recordings_.recording_path("removed-task", tmp_path)
     assert stray[1:] and all(path.parent.name == "answers" for path in stray[1:])
     assert not kept & {path.stem for path in stray[1:]}
 
@@ -558,20 +561,20 @@ def test_a_translation_answer_is_stored_once_and_read_back(tmp_path: Path) -> No
     }
     task_ids = ("series-gdp-ghana", "aggregate-total-oda-kenya")
     for task_id in task_ids:
-        recorded = {**entry.load_recording(task_id), "translation": translation}
-        entry.save_recording(task_id, recorded, tmp_path)
+        recorded = {**recordings_.load_recording(task_id), "translation": translation}
+        recordings_.save_recording(task_id, recorded, tmp_path)
 
-    body = json.loads(entry.recording_path(task_ids[0], tmp_path).read_text())
+    body = json.loads(recordings_.recording_path(task_ids[0], tmp_path).read_text())
 
-    name = entry.answer_id(call, answer)
+    name = recordings_.answer_id(call, answer)
     assert body["translation"] == {
         "answers": [name],
         "resolved": {"Kenya": None},
         "nodes": {"CRSPurposeCode999": node},
     }
     assert (tmp_path / "answers" / f"{name}.json").exists()
-    assert entry.load_recording(task_ids[0], tmp_path)["translation"] == translation
-    assert entry.stray_recordings(set(task_ids), tmp_path) == []
+    assert recordings_.load_recording(task_ids[0], tmp_path)["translation"] == translation
+    assert recordings_.stray_recordings(set(task_ids), tmp_path) == []
 
 
 class _StalledModel(validate.ScriptedModel):
@@ -594,7 +597,7 @@ _UNKNOWN = (None, None, None, None)
 async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """`payload`, the task's reference payload by default, as a program of the served
     planner (`planner.draft.project`), over the readings the task's entry opens on."""
-    served = await validate.served_state(task, entry.load_recording(task.recording_id))
+    served = await validate.served_state(task, recordings_.load_recording(task.recording_id))
     proposal = Proposal(**(payload if payload is not None else task.reference_payload))
     return project(proposal, Readings.from_state(served.state)).model_dump(
         mode="json", by_alias=True, exclude_defaults=True
@@ -603,7 +606,7 @@ async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str
 
 def _entry_record(task: Any, found: Any) -> dict[str, Any]:
     """The record of the served entry's run `found` of `task`."""
-    return entry.entry_record(
+    return run_types.entry_record(
         task=task,
         run=found,
         arm="a",
@@ -626,14 +629,14 @@ async def _served(
     """The record of the served planner's entry of `task` on `script`, and the scripted
     model. Unless `translated`, the surface holds none of the recording's translation
     calls."""
-    recording = entry.load_recording(task.recording_id)
+    recording = recordings_.load_recording(task.recording_id)
     held = recording if translated else {**recording, "translation": None}
     model = model_type(script)
     found = await minimal_entry.minimal_entry(
         task,
         recording,
         entry.recorded_surface(held, schemas=await validate.tool_schemas()),
-        settings=entry.EntrySettings(client=model.client, timeout_s=timeout_s),
+        settings=run_types.EntrySettings(client=model.client, timeout_s=timeout_s),
     )
     return _entry_record(task, found), model
 
@@ -791,7 +794,7 @@ async def test_a_record_says_what_the_accepted_plan_does_with_its_years(
     assert record["first_proposal"]["code"] == first_code
     assert record["period_reductions"] == reductions
     assert record["period_reduction"] == reduction
-    assert entry.record_period_reduction(_before_the_mark(record), task) == reduction
+    assert run_types.record_period_reduction(_before_the_mark(record), task) == reduction
 
 
 async def test_a_raise_in_the_planner_ends_the_entry_with_its_own_fault(
@@ -876,7 +879,7 @@ async def test_the_served_entry_translates_its_plan_over_the_recording(
 
 
 def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
-    run = entry.EntryRun(
+    run = run_types.EntryRun(
         inputs="",
         stop_reason="accepted",
         error=None,
@@ -891,7 +894,7 @@ def test_an_arms_own_fields_may_not_reuse_a_field_every_record_holds() -> None:
     )
 
     with pytest.raises(ValueError, match="compiled"):
-        entry.entry_record(
+        run_types.entry_record(
             task=_task(_PLAIN),
             run=run,
             arm="a",
@@ -1084,12 +1087,12 @@ async def _probed(task: Any, script: list[Any], *, edits: tuple[Any, ...] = ()) 
     """The served entry's run of `task` on `script`, its requests probed, the scripted
     model beside it."""
     model = validate.ScriptedModel(script)
-    recording = entry.load_recording(task.recording_id)
+    recording = recordings_.load_recording(task.recording_id)
     found = await minimal_entry.minimal_entry(
         task,
         recording,
         entry.recorded_surface(recording, schemas=await validate.tool_schemas()),
-        settings=entry.EntrySettings(client=model.client, edits=edits, timeout_s=60.0),
+        settings=run_types.EntrySettings(client=model.client, edits=edits, timeout_s=60.0),
     )
     return found, model
 
@@ -1145,7 +1148,7 @@ async def _probed_calls(sends: list[str]) -> tuple[list[bool], int]:
     stall cut by the first-chunk bound, a call cut by a bound after one chunk, and
     `next_request` for the entry's next request. It returns whether each call's usage is known, and the
     number of requests sent."""
-    probe = entry.Probe()
+    probe = request_edits.Probe()
     client = Client(api_key="scripted")
     sent = iter(send for send in sends if send != "next_request")
 
@@ -1204,8 +1207,10 @@ def _before_the_mark(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_an_unmarked_ask_digests_as_it_did_before_asks_carried_the_mark() -> None:
-    task = next(task for task in entry.load_tasks() if task.id == "rank-donor-each-year-kenya")
-    marked = entry.Task.model_validate(
+    task = next(
+        task for task in recordings_.load_tasks() if task.id == "rank-donor-each-year-kenya"
+    )
+    marked = recordings_.Task.model_validate(
         {**task.model_dump(), "asks": [{**task.asks[0].model_dump(), "across_years": True}]}
     )
     recording = {"searches": [], "tools": {}}
@@ -1288,7 +1293,9 @@ def _record(
     ],
 )
 def test_kind_selection_needs_one_of_a_tasks_calculations(kinds: list[str], passes: bool) -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "quotient-debt-service-per-gdp-ghana")
+    task = next(
+        t for t in recordings_.load_tasks() if t.id == "quotient-debt-service-per-gdp-ghana"
+    )
 
     run = summarise.reduce_run(_record("a", task.id, 1, kinds=kinds), task)
 
@@ -1338,7 +1345,7 @@ def test_kind_selection_needs_one_of_a_tasks_calculations(kinds: list[str], pass
 def test_an_amendment_run_ends_right_by_its_tasks_kind(
     task_id: str, fields: dict[str, Any], ending: bool, named_right: bool | None
 ) -> None:
-    task = next(t for t in entry.load_amendment_tasks() if t.id == task_id)
+    task = next(t for t in recordings_.load_amendment_tasks() if t.id == task_id)
     stop = fields.pop("stop", "accepted")
     record = {**_record("a", task.id, 1, kinds=["dataset"], stop=stop), **fields}
 
@@ -1348,7 +1355,7 @@ def test_an_amendment_run_ends_right_by_its_tasks_kind(
 
 
 def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> None:
-    tasks = {task.id: task for task in entry.load_tasks()}
+    tasks = {task.id: task for task in recordings_.load_tasks()}
     total, growth, series = "aggregate-total-oda-kenya", "growth-gdp-kenya", "series-gdp-ghana"
     refusal, changed = "sum-net-flows-aid-debt-ghana", "rank-top-gdp-2022"
     refused = ("refused", "combination_unasked")
@@ -1442,10 +1449,10 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
     assert fired == {"First-proposal": False, "Kind": False, "p90": True, "More": True}
 
 
-async def _unmarked_plan(task: entry.Task, payload: dict[str, Any]) -> dict[str, Any]:
+async def _unmarked_plan(task: recordings_.Task, payload: dict[str, Any]) -> dict[str, Any]:
     """`payload` as a plan stored without ask marks, accepted with the task's one ask
     marked so that admission takes its years summed."""
-    asked = entry.Task.model_validate(
+    asked = recordings_.Task.model_validate(
         {**task.model_dump(), "asks": [{**task.asks[0].model_dump(), "across_years": True}]}
     )
     record, _ = await _served(asked, [[("plan", await _program(task, payload))]])
@@ -1455,7 +1462,7 @@ async def _unmarked_plan(task: entry.Task, payload: dict[str, Any]) -> dict[str,
 
 async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None:
     entry.quiet_logs()
-    tasks = {task.id: task for task in entry.load_tasks()}
+    tasks = {task.id: task for task in recordings_.load_tasks()}
     top, total, series = "rank-top-donors-malawi", "aggregate-total-oda-kenya", "series-gdp-ghana"
     summed, ranked = ["aggregate", "dataset"], ["dataset", "rank"]
     # The plans a baseline record keeps: the coverage brief's years summed, where its
@@ -1504,7 +1511,7 @@ async def test_the_summary_holds_each_accepted_plan_to_its_tasks_years() -> None
 
 
 def test_the_summary_leaves_out_an_unscored_run_and_counts_a_stop_with_no_fault() -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "series-gdp-ghana")
+    task = next(t for t in recordings_.load_tasks() if t.id == "series-gdp-ghana")
     unscored = {
         **_record("arm", task.id, 2, kinds=["dataset"]),
         "result_match": {"verdict": "unscored", "failure_code": "run_abandoned"},
@@ -1523,7 +1530,7 @@ def test_the_summary_leaves_out_an_unscored_run_and_counts_a_stop_with_no_fault(
 
 
 def test_the_summary_refuses_an_arm_run_under_two_experiments() -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "series-gdp-ghana")
+    task = next(t for t in recordings_.load_tasks() if t.id == "series-gdp-ghana")
     records = [
         _record("arm", task.id, 1, kinds=["dataset"]),
         _record("arm", task.id, 2, kinds=["dataset"], experiment="changed code"),
@@ -1586,10 +1593,10 @@ def test_the_run_exits_non_zero_while_a_cell_is_unscored(
 
 
 async def test_a_resume_under_another_experiment_is_refused(tmp_path: Path) -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "series-gdp-ghana")
+    task = next(t for t in recordings_.load_tasks() if t.id == "series-gdp-ghana")
     earlier = {
         **_record("baseline", task.id, 1, kinds=["dataset"], experiment="earlier"),
-        "schema": entry.RECORD_SCHEMA,
+        "schema": run_types.RECORD_SCHEMA,
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(earlier) + "\n", encoding="utf-8")
     args = argparse.Namespace(out=tmp_path, run_timeout=300.0, concurrency=1, reps=1, passes=1)
@@ -1628,8 +1635,8 @@ def _recording_set(directory: Path, task: Any, *, day: str) -> Path:
     """`task`'s committed recording and references, stamped as made on `day`, in a set
     laid out as `refresh.py` writes one."""
     stamp = f"{day}T09:00:00+00:00"
-    entry.save_recording(
-        task.id, {**entry.load_recording(task.id), "recorded_at": stamp}, directory
+    recordings_.save_recording(
+        task.id, {**recordings_.load_recording(task.id), "recorded_at": stamp}, directory
     )
     stored = score_result.ReferenceFile.load(task.id)
     assert stored is not None
@@ -1640,7 +1647,7 @@ def _recording_set(directory: Path, task: Any, *, day: str) -> Path:
 def test_a_live_run_refuses_a_recording_set_older_than_its_day(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "share-health-oda-kenya")
+    task = next(t for t in recordings_.load_tasks() if t.id == "share-health-oda-kenya")
     on = datetime.date(2026, 12, 2)
     old = run.RecordingSet.of(_recording_set(tmp_path / "old", task, day="2026-10-24"))
     fresh = run.RecordingSet.of(_recording_set(tmp_path / "fresh", task, day="2026-12-02"))
@@ -1657,8 +1664,8 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DFO_APIS_URL", "http://localhost:8083")
-    task = next(t for t in entry.load_tasks() if t.id == "share-health-oda-kenya")
-    held = entry.load_recording(task.id)
+    task = next(t for t in recordings_.load_tasks() if t.id == "share-health-oda-kenya")
+    held = recordings_.load_recording(task.id)
     envelopes = [call["envelope"] for call in held["searches"]]
 
     async def next_envelope() -> Any:
@@ -1667,15 +1674,15 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
     client = _LiveClient(next_envelope)
 
     fresh = await refresh.fresh_recording(client, task)
-    entry.save_recording(task.id, fresh, tmp_path)
-    loaded = entry.load_recording(task.id, tmp_path)
+    recordings_.save_recording(task.id, fresh, tmp_path)
+    loaded = recordings_.load_recording(task.id, tmp_path)
     resolver = entry.RecordedResolver(loaded["searches"])
     await entry.orchestrator_state(task, resolver)
 
     assert (resolver.left(), envelopes) == (0, [])
     assert [key.split(" ")[0] for key in client.asked] == ["search"] * len(held["searches"])
     assert refresh.asked(loaded) == refresh.asked(held)
-    assert not refresh.held_differs(task.id, loaded, entry.RECORDINGS_DIR)
+    assert not refresh.held_differs(task.id, loaded, recordings_.RECORDINGS_DIR)
     assert loaded["tools"] == {}
     assert loaded["engine_builds"] == refresh.engine_builds(held["searches"]) != []
 
@@ -1687,8 +1694,8 @@ _FRESH_NET = Path(__file__).parent / "planner_entry_data" / "growth-uk-oda-kenya
 
 
 async def test_a_pin_is_repinned_to_the_part_search_elects_today(tmp_path: Path) -> None:
-    task = next(t for t in entry.load_tasks() if t.id == "growth-uk-oda-kenya")
-    held = entry.load_recording(task.id)
+    task = next(t for t in recordings_.load_tasks() if t.id == "growth-uk-oda-kenya")
+    held = recordings_.load_recording(task.id)
     fresh = json.loads(_FRESH_NET.read_text(encoding="utf-8"))
     stale = refresh.pinned_specs(task.reference_payload)
     offered = {reading.spec_id for reading in refresh.readings(fresh)}
@@ -1866,7 +1873,7 @@ def _requirement_kinds(annotation: Any) -> set[str]:
 
 
 def test_the_eval_knows_every_requirement_kind_the_planner_declares() -> None:
-    assert set(entry.KINDS) == _requirement_kinds(EvidenceRequirement)
+    assert set(recordings_.KINDS) == _requirement_kinds(EvidenceRequirement)
 
 
 # --- Langfuse ------------------------------------------------------------------------
@@ -2044,7 +2051,7 @@ _TOTAL, _GROWTH, _REFUSAL = (
 
 
 def _stored(arm: str, task: str, rep: int, **fields: Any) -> dict[str, Any]:
-    return {**_record(arm, task, rep, **fields), "schema": entry.RECORD_SCHEMA}
+    return {**_record(arm, task, rep, **fields), "schema": run_types.RECORD_SCHEMA}
 
 
 def _run_directory(tmp_path: Path) -> Path:
@@ -2072,7 +2079,7 @@ def _name(directory: Path) -> str:
 
 
 def test_a_baseline_pushed_to_langfuse_pairs_as_its_records_file_does(tmp_path: Path) -> None:
-    tasks = entry.load_tasks()
+    tasks = recordings_.load_tasks()
     directory = _run_directory(tmp_path)
     fake = _FakeLangfuse()
 
@@ -2083,7 +2090,7 @@ def test_a_baseline_pushed_to_langfuse_pairs_as_its_records_file_does(tmp_path: 
     digest = langfuse_store.digest(summarise.read_records([directory / "records.jsonl"]))
     assert names == [f"{directory.name}/baseline r e {digest[:12]}"]
     assert {item.id: item.metadata["inputs_digest"] for item in fake.items.values()} == {
-        langfuse_store.item_id(t): entry.inputs_digest(by_id[t], entry.load_recording(t))
+        langfuse_store.item_id(t): entry.inputs_digest(by_id[t], recordings_.load_recording(t))
         for t in (_TOTAL, _GROWTH, _REFUSAL)
     }
     # One item run per task, the second push sending none again, scored over each
@@ -2148,7 +2155,7 @@ def test_a_baseline_pushed_to_langfuse_pairs_as_its_records_file_does(tmp_path: 
 def test_a_push_langfuse_shows_only_in_part_fails_and_pushing_again_completes_it(
     tmp_path: Path,
 ) -> None:
-    tasks = entry.load_tasks()
+    tasks = recordings_.load_tasks()
     directory = _run_directory(tmp_path)
     records = summarise.read_records([directory / "records.jsonl"])
     fake = _FakeLangfuse()
@@ -2182,13 +2189,13 @@ def test_a_failed_task_leaves_a_run_the_next_push_clears_before_it_sends_the_tas
     fake.delete_lag = 50
 
     with pytest.raises(SystemExit, match="push the run directory again"):
-        langfuse_store.push(fake, directory, tasks=entry.load_tasks(), wait_s=0)
+        langfuse_store.push(fake, directory, tasks=recordings_.load_tasks(), wait_s=0)
 
     name = langfuse_store.experiment_name(directory.name, records)
     assert [run["level"] for run in fake.runs].count("ERROR") == 1
     assert len(langfuse_store.pushed(fake, name)) == 2
 
-    assert langfuse_store.push(fake, directory, tasks=entry.load_tasks(), wait_s=5) == [name]
+    assert langfuse_store.push(fake, directory, tasks=recordings_.load_tasks(), wait_s=5) == [name]
 
     assert not [run for run in fake.runs if run["level"] == "ERROR"]
     assert len(fake.runs) == 3
@@ -2226,7 +2233,7 @@ def _in_another_project(fake: _FakeLangfuse, directory: Path, monkeypatch: Any) 
 
 
 def _pushed(fake: _FakeLangfuse, directory: Path) -> str:
-    (name,) = langfuse_store.push(fake, directory, tasks=entry.load_tasks(), wait_s=0)
+    (name,) = langfuse_store.push(fake, directory, tasks=recordings_.load_tasks(), wait_s=0)
     return name
 
 
@@ -2627,7 +2634,7 @@ def test_the_decision_names_the_tasks_scored_in_each_arm() -> None:
 
 async def test_a_record_states_its_plan_calls_and_treatment(tmp_path: Path) -> None:
     task = _task(_PLAIN)
-    run = entry.EntryRun(
+    run = run_types.EntryRun(
         inputs="",
         stop_reason="accepted",
         error=None,
@@ -2639,7 +2646,7 @@ async def test_a_record_states_its_plan_calls_and_treatment(tmp_path: Path) -> N
         first_refusal=None,
         first_outcome=None,
     )
-    record = entry.entry_record(
+    record = run_types.entry_record(
         task=task,
         run=run,
         arm="a",

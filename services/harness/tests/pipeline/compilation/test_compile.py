@@ -36,7 +36,7 @@ from data_mcp.definitions.writes import windowed_identity
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
-from evals.planner_entry.entry import RECORDINGS_DIR, TASKS_DIR
+from evals.planner_entry.recordings import RECORDINGS_DIR, TASKS_DIR
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
 from harness.pipeline.compilation.compile import compile_plan

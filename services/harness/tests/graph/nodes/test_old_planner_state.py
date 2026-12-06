@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from evals.planner_entry import entry, validate
+from evals.planner_entry import entry, recordings, validate
 from harness.agents.host import answers
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
@@ -88,8 +88,8 @@ class _Stored:
 
     async def script(self, script: Sequence[Sequence[tuple[str, dict[str, Any]]]]) -> None:
         entry.quiet_logs()
-        task = next(task for task in entry.load_every_task() if task.id == self.stored["task"])
-        recording = entry.load_recording(task.recording_id)
+        task = next(task for task in recordings.load_every_task() if task.id == self.stored["task"])
+        recording = recordings.load_recording(task.recording_id)
         surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
         translation = surface.translation
         self.model = validate.ScriptedModel(script)

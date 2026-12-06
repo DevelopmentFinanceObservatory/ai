@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from evals.planner_entry.entry import RECORDINGS_DIR
+from evals.planner_entry.recordings import RECORDINGS_DIR
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision

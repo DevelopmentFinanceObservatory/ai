@@ -41,17 +41,7 @@ from typing import Any, TypedDict
 
 from harness.plan.model.plan import load_plan, plan_revision
 
-from evals.planner_entry.entry import (
-    RECORDINGS_DIR,
-    Alternative,
-    RecordedSurface,
-    Task,
-    load_amendment_tasks,
-    load_recording,
-    load_tasks,
-    plan_change_task,
-    quiet_logs,
-)
+from evals.planner_entry.entry import RecordedSurface, quiet_logs
 from evals.planner_entry.house_policy import (
     SearchWatch,
     Texts,
@@ -65,6 +55,15 @@ from evals.planner_entry.live_surface import (
     LiveSurface,
     apis_url,
     open_live_surface,
+)
+from evals.planner_entry.recordings import (
+    RECORDINGS_DIR,
+    Alternative,
+    Task,
+    load_amendment_tasks,
+    load_recording,
+    load_tasks,
+    plan_change_task,
 )
 from evals.planner_entry.score_result import (
     REFERENCE_DIR,

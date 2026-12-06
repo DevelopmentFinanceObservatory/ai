@@ -37,7 +37,7 @@ from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from evals.planner_entry import entry as planner_entry
-from evals.planner_entry import validate
+from evals.planner_entry import recordings, validate
 from google.genai import types
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
@@ -381,8 +381,8 @@ async def _malawi(*script: Step, translate: Any = None) -> _Malawi:
     """The Malawi task's entry, its model answering with `script`, its drafts
     translated on `translate`, the recording's own translation by default."""
     planner_entry.quiet_logs()
-    task = next(task for task in planner_entry.load_every_task() if task.id == MALAWI)
-    recording = planner_entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == MALAWI)
+    recording = recordings.load_recording(task.recording_id)
     state = await planner_entry.orchestrator_state(
         task, planner_entry.RecordedResolver(recording["searches"])
     )

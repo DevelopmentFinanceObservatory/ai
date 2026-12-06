@@ -74,36 +74,40 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
+from harness.tools.asks import AskedOutput
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
 from evals.planner_entry.entry import (
-    KINDS,
-    TASKS_DIR,
-    AskedOutput,
-    EntrySettings,
-    EntrySurface,
-    ModelRequest,
-    PeriodReduction,
-    PlannerTools,
     RecordedSurface,
-    Task,
     TranslationCalls,
-    TranslationSurface,
     eval_module,
     first_year_gaps,
+    no_anchor_read,
+    quiet_logs,
+    recorded_surface,
+)
+from evals.planner_entry.recordings import (
+    KINDS,
+    TASKS_DIR,
+    PeriodReduction,
+    Task,
     load_amendment_tasks,
     load_recording,
     load_tasks,
-    no_anchor_read,
-    period_reductions,
     plan_change_task,
     plan_changes_on,
-    plan_period_reduction,
-    quiet_logs,
-    recorded_surface,
     stray_recordings,
+)
+from evals.planner_entry.request_edits import ModelRequest
+from evals.planner_entry.run_types import (
+    EntrySettings,
+    EntrySurface,
+    PlannerTools,
+    TranslationSurface,
+    period_reductions,
+    plan_period_reduction,
 )
 
 MINIMUM_TASKS = 60

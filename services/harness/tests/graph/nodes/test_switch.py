@@ -37,7 +37,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
-from evals.planner_entry import entry, validate
+from evals.planner_entry import entry, recordings, validate
 from fastmcp import Client
 from google.genai import types
 from harness.agents.host.answers import store_searched_pin_readings
@@ -2184,8 +2184,8 @@ async def test_a_switch_after_an_entry_revises_the_plan(pg_engine: AsyncEngine) 
     plan holds the switched option on the new pin, and the turn's transcript still
     holds the ask and the answer."""
     entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == _SHARE_TASK)
-    recording = entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == _SHARE_TASK)
+    recording = recordings.load_recording(task.recording_id)
     state = await entry.orchestrator_state(task, entry.RecordedResolver(recording["searches"]))
     state.pop(ORCHESTRATOR_PENDING_KEY)
     state.pop("orchestrator:calls")
@@ -2286,9 +2286,9 @@ async def _counted_entry(
     reference plan proposed over the task's recording, with the turn's state and the
     recording. For total ODA to Kenya, the default, admission wrote the row stating
     how its one pin is counted, gross disbursements, beside net disbursements."""
-    task = next(task for task in entry.load_tasks() if task.id == task_id)
+    task = next(task for task in recordings.load_tasks() if task.id == task_id)
     (payload,) = [p for p in validate.task_payloads(task) if p.label == "reference"]
-    recording = entry.load_recording(task.id)
+    recording = recordings.load_recording(task.id)
     run = await validate.accepted_run(task, recording, payload)
     assert run.error is None, run.error
     assert run.plan is not None

@@ -53,13 +53,9 @@ from langfuse.api import DatasetItem, NotFoundError
 from opentelemetry.sdk.trace import TracerProvider
 
 from evals.planner_entry.cells import latest, left_out_reason
-from evals.planner_entry.entry import (
-    RECORD_SCHEMA,
-    Task,
-    inputs_digest,
-    load_every_task,
-    load_recording,
-)
+from evals.planner_entry.entry import inputs_digest
+from evals.planner_entry.recordings import Task, load_every_task, load_recording
+from evals.planner_entry.run_types import RECORD_SCHEMA
 from evals.planner_entry.summarise import (
     check_schema,
     read_records,

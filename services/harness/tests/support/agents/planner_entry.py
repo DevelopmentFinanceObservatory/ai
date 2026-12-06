@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from evals.planner_entry import entry, live_surface, minimal_entry, validate
+from evals.planner_entry import entry, live_surface, minimal_entry, recordings, run_types, validate
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
@@ -37,19 +37,19 @@ async def run_minimal(
     `watched` serves translation through a fault watch (`live_surface.FaultWatch`),
     as a run against dev does."""
     entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    recording = entry.load_recording(task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == task_id)
+    recording = recordings.load_recording(task.recording_id)
     surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
     if tools is not None:
-        surface = entry.EntrySurface(
+        surface = run_types.EntrySurface(
             tools=tools(surface.tools, recording), translation=surface.translation
         )
     if watched:
-        surface = entry.EntrySurface(
+        surface = run_types.EntrySurface(
             tools=surface.tools, translation=live_surface.FaultWatch(surface.translation)
         )
     model = validate.ScriptedModel(script)
-    settings = entry.EntrySettings(client=model.client)
+    settings = run_types.EntrySettings(client=model.client)
     if timeout_s is not None:
         settings = dataclasses.replace(settings, timeout_s=timeout_s)
     run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
@@ -59,15 +59,15 @@ async def run_minimal(
 
 async def base_program(task_id: str) -> dict[str, Any]:
     """The program the reference payload of `task_id`'s base task projects to."""
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    base = next(t for t in entry.load_tasks() if t.id == task.recording_id)
+    task = next(task for task in recordings.load_every_task() if task.id == task_id)
+    base = next(t for t in recordings.load_tasks() if t.id == task.recording_id)
     payload = validate.task_payloads(base)[0]
-    admitted = await validate.accepted_run(base, entry.load_recording(base.id), payload)
+    admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
     draft = project(Proposal(**payload.body), Readings.from_state(admitted.state))
     return draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
 
-TASKS = entry.load_tasks()
+TASKS = recordings.load_tasks()
 
 # Stored plans with no program, one for each of the eval's payloads
 # (`legacy_compiled_plans.json`), as open conversations hold them.
@@ -81,8 +81,8 @@ _LEGACY_VIEWS = {
     for task in [
         *TASKS,
         *(
-            entry.plan_change_task(amendment)
-            for amendment in entry.load_amendment_tasks(tasks=TASKS)
+            recordings.plan_change_task(amendment)
+            for amendment in recordings.load_amendment_tasks(tasks=TASKS)
             if amendment.amendment is not None and not amendment.amendment.asks_new
         ),
     ]

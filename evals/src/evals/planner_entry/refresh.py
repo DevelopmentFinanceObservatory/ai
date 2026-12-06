@@ -54,21 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from evals.planner_entry.entry import (
-    EVAL_DIR,
-    RECORDING_SCHEMA,
-    RECORDINGS_DIR,
-    RecordingMismatchError,
-    Task,
-    load_every_task,
-    load_recording,
-    load_tasks,
-    orchestrator_state,
-    plan_change_task,
-    quiet_logs,
-    recording_path,
-    save_recording,
-)
+from evals.planner_entry.entry import orchestrator_state, quiet_logs
 from evals.planner_entry.house_policy import (
     Texts,
     claimed_options,
@@ -78,6 +64,19 @@ from evals.planner_entry.house_policy import (
 )
 from evals.planner_entry.live_surface import LiveSurface, apis_url, open_live_surface
 from evals.planner_entry.record import RecordingResolver
+from evals.planner_entry.recordings import (
+    EVAL_DIR,
+    RECORDING_SCHEMA,
+    RECORDINGS_DIR,
+    RecordingMismatchError,
+    Task,
+    load_every_task,
+    load_recording,
+    load_tasks,
+    plan_change_task,
+    recording_path,
+    save_recording,
+)
 from evals.planner_entry.reference import ALIGNED_KEY, PAYLOADS_DIR, record_on
 from evals.planner_entry.score_result import REFERENCE_SET_DIR, ReferenceFile, reference_path
 
