@@ -107,6 +107,7 @@ from harness.db.commit import (
     committing,
     run_to_completion,
     transaction_committed,
+    xact_status,
 )
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
@@ -1749,14 +1750,8 @@ class StudioStore:
         return landed
 
     async def _xact_status(self, xact: str) -> str | None:
-        """The status Postgres holds for transaction `xact`: `committed`,
-        `aborted`, `in progress`, or `None` once it is too old to tell."""
-        async with self._transaction() as conn:
-            return (
-                await conn.execute(
-                    text("SELECT pg_xact_status(CAST(CAST(:xact AS text) AS xid8))"), {"xact": xact}
-                )
-            ).scalar_one()
+        """`xact_status` of transaction `xact`, read in `_transaction`."""
+        return await xact_status(self._transaction(), xact)
 
     def evict(self, principal: str, conversation_id: str) -> None:
         """Forget this instance's live state for the conversation, so the

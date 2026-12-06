@@ -105,7 +105,7 @@ from harness.cards.frames.provenance import (
     warnings_from_json,
 )
 from harness.db.best_effort import bounded_read
-from harness.db.commit import committing, transaction_committed
+from harness.db.commit import committing, transaction_committed, xact_status
 from harness.db.jsonb import json_or_none, to_json_param
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import end_unfinished
@@ -1317,15 +1317,8 @@ class TurnStore:
         return read_back
 
     async def _xact_status(self, xact: str) -> str | None:
-        """The status Postgres holds for transaction `xact`: `committed`,
-        `aborted`, `in progress`, or `None` once it is too old to tell."""
-        async with self._engine.begin() as conn:
-            return (
-                await conn.execute(
-                    text("SELECT pg_xact_status(CAST(CAST(:xact AS text) AS xid8))"),
-                    {"xact": xact},
-                )
-            ).scalar_one()
+        """`xact_status` of transaction `xact`, read in a transaction on this store's engine."""
+        return await xact_status(self._engine.begin(), xact)
 
 
 async def finish_on(
