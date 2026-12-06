@@ -22,8 +22,8 @@ to the signed link dev gave), and a create's write token is replaced by a stand-
 
 Each test starts from empty process state: a conversation id of its own, no
 materialisation or definition store (the servers' lifespans install fresh ones), no
-series statistics held and no runner client, so the requests a test sends do not hang
-on which tests ran before it in its process.
+series statistics held, no runner client and no data-mcp client, so the requests a test
+sends do not hang on which tests ran before it in its process.
 
 To record, run `record_chart_parity.py` with dev's apis reachable at
 `http://localhost:8083` (`gcloud run services proxy`). It runs the tests serially with
@@ -51,6 +51,7 @@ from analysis_mcp import runner_client
 from analysis_mcp.runner_client import runner_holder
 from common.materialisation import set_store as set_frame_store
 from data_mcp import node_lookup, resolution
+from data_mcp.client_holder import set_client as set_data_client
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.series_statistics import clear_series_statistics_cache
 from presentation_mcp.settings import settings as presentation_settings
@@ -261,6 +262,7 @@ def session_platform() -> Platform:
 
 
 def _fresh_state() -> None:
+    set_data_client(None)
     set_frame_store(None)
     set_definition_store(None)
     clear_series_statistics_cache()
