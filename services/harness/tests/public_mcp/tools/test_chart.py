@@ -66,6 +66,7 @@ from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 from harness.cards.charts import intent as chart_intent
+from harness.cards.charts import read_protocol
 from harness.cards.charts.binding import (
     ChartLimits,
     FrameColumns,
@@ -73,7 +74,7 @@ from harness.cards.charts.binding import (
     frame_latest_shared_period,
     window_periods,
 )
-from harness.cards.charts.intent import (
+from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
@@ -5716,7 +5717,7 @@ async def test_a_decision_past_its_reads_reaches_the_caller_in_the_charts_words(
     def asks_again(*_: Any, **__: Any) -> Reads:
         return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
 
-    monkeypatch.setattr(chart_intent, "decide", asks_again)
+    monkeypatch.setattr(read_protocol, "decide", asks_again)
     executor = _Answers(describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])])
 
     result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
@@ -5726,7 +5727,7 @@ async def test_a_decision_past_its_reads_reaches_the_caller_in_the_charts_words(
         "chart_not_drawn",
         "do_not_retry",
     )
-    assert result.refusal["message"] != chart_intent.PLACEMENT_FAULT
+    assert result.refusal["message"] != read_protocol.PLACEMENT_FAULT
 
 
 async def test_a_fitting_compare_on_a_frame_with_no_one_value_column_is_drawn_whole() -> None:
@@ -5828,7 +5829,7 @@ async def test_a_fault_placing_a_chart_refuses_it_and_raises_nothing(
     def faults(*_: Any, **__: Any) -> Any:
         raise fault("placement failed")
 
-    monkeypatch.setattr(chart_intent, "decide", faults)
+    monkeypatch.setattr(read_protocol, "decide", faults)
     executor = _Answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
 
     result = await run_chart(

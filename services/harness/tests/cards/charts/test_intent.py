@@ -24,7 +24,9 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame
+from harness.cards.charts import facts as facts_
 from harness.cards.charts import intent as chart_intent
+from harness.cards.charts import read_protocol
 from harness.cards.charts.binding import (
     ChartLimits,
     FrameColumns,
@@ -37,24 +39,26 @@ from harness.cards.charts.binding import (
     series_bound,
     window_periods,
 )
-from harness.cards.charts.intent import (
-    CLEARED,
+from harness.cards.charts.facts import (
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
-    Edit,
     Order,
     Placement,
     Reads,
-    decide,
-    frame_moves_periods,
     latest_window,
+    series_unit,
+)
+from harness.cards.charts.intent import decide
+from harness.cards.charts.revise import (
+    CLEARED,
+    Edit,
+    frame_moves_periods,
     revise_patch,
     revised_change,
     revised_request,
     same_select,
-    series_unit,
 )
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.rows import HeldUnit, PlacementFacts, PlacementQuery
@@ -312,7 +316,7 @@ def test_a_ratio_unit_is_one_the_unit_registry_reads_as_a_percent(
     """A ratio unit is one the spec-kit registry reads as `Percent` or `RelativeChange`,
     a `dcid:` prefix dropped. A currency, a converted unit as the view renders it, a
     composed unit, a rate and no unit at all are not."""
-    assert chart_intent.ratio_unit(unit) is ratio
+    assert facts_.ratio_unit(unit) is ratio
 
 
 def _unit_dimension(values: list[str], **extra: Any) -> dict[str, Any]:
@@ -375,7 +379,7 @@ def test_a_zero_first_value_drops_only_a_percent_change(
     change, which divides by it, is dropped as `not_positive`."""
     values = {"2021": 0.0, "2022": 1.5}
 
-    assert chart_intent._basis_dropped(["2021", "2022"], values, derivation) == dropped
+    assert facts_._basis_dropped(["2021", "2022"], values, derivation) == dropped
 
 
 @pytest.mark.parametrize(
@@ -649,11 +653,11 @@ async def test_the_driver_runs_two_reads_then_refuses(
     def asks_again(*_: Any, **__: Any) -> Reads:
         return Reads(query=PlacementQuery(type="line_chart", select={}, view={}))
 
-    monkeypatch.setattr(chart_intent, "decide", asks_again)
+    monkeypatch.setattr(read_protocol, "decide", asks_again)
     reader = _Reader()
 
-    with caplog.at_level(logging.ERROR, logger=chart_intent.__name__):
-        decided, _ = await chart_intent.decide_with_reads(
+    with caplog.at_level(logging.ERROR, logger=read_protocol.__name__):
+        decided, _ = await read_protocol.decide_with_reads(
             ChartRequest(type="line_chart", select={}),
             {},
             ChartFacts(rolls=False),
@@ -665,7 +669,7 @@ async def test_the_driver_runs_two_reads_then_refuses(
 
     assert isinstance(decided, ChartRefusal)
     assert (decided.rule, decided.refusal["code"]) == ("reads_exhausted", "chart_not_drawn")
-    assert reader.reads == chart_intent.MOST_READS
+    assert reader.reads == read_protocol.MOST_READS
     assert ["spec_x" in record.getMessage() for record in caplog.records] == [True]
 
 
@@ -711,7 +715,7 @@ async def test_a_compare_and_its_studio_select_decide_the_same_card(type_: str) 
 
     cards = []
     for request in (studio, mcp):
-        decided, _ = await chart_intent.decide_with_reads(
+        decided, _ = await read_protocol.decide_with_reads(
             request,
             _PROVIDER_VIEW,
             ChartFacts(rolls=False),
@@ -944,10 +948,10 @@ async def test_a_decision_asking_whether_the_frame_rolls_again_is_refused(
 ) -> None:
     """Whether the frame rolls is read once. A decision that asks again after the
     answer is a fault: refused `reads_exhausted`, with one read run."""
-    monkeypatch.setattr(chart_intent, "decide", lambda *_, **__: chart_intent.ReadsRolls())
+    monkeypatch.setattr(read_protocol, "decide", lambda *_, **__: facts_.ReadsRolls())
     reader = _RollsReader()
 
-    decided, _ = await chart_intent.decide_with_reads(
+    decided, _ = await read_protocol.decide_with_reads(
         ChartRequest(type="line_chart", select={}),
         {},
         ChartFacts(),
@@ -973,17 +977,17 @@ async def test_whether_the_frame_rolls_is_kept_through_the_reads_after_it(
     def asks(request: Any, view: Any, facts: Any, placement: Placement, **_: Any) -> Any:
         seen.append(placement.rolls)
         if placement.rolls is None:
-            return chart_intent.ReadsRolls()
+            return facts_.ReadsRolls()
         if not placement.read:
             return Reads(query=query)
         if not placement.kinds_tried:
             return Reads(query=query, kinds=True)
         return ChartRefusal(refusal={"code": "x"}, rule="select_shape")
 
-    monkeypatch.setattr(chart_intent, "decide", asks)
+    monkeypatch.setattr(read_protocol, "decide", asks)
     reader = _RollsReader(rolls=True)
 
-    decided, placement = await chart_intent.decide_with_reads(
+    decided, placement = await read_protocol.decide_with_reads(
         ChartRequest(type="line_chart", select={}),
         {},
         ChartFacts(),
@@ -1023,7 +1027,7 @@ def test_a_decision_with_rolls_unread_asks_or_does_not_depend_on_them(
     on an unread value."""
     for request in _GRID_REQUESTS:
         unread = decide(request, view, ChartFacts(), placement, limits=LIMITS)
-        if isinstance(unread, chart_intent.ReadsRolls):
+        if isinstance(unread, facts_.ReadsRolls):
             continue
         rolling = decide(request, view, ChartFacts(rolls=True), placement, limits=LIMITS)
         fixed = decide(request, view, ChartFacts(rolls=False), placement, limits=LIMITS)
@@ -1079,7 +1083,7 @@ async def _decided_over(
     limits: Any = LIMITS,
 ) -> tuple[Any, _Reader]:
     reader = _Reader(held)
-    decided, _ = await chart_intent.decide_with_reads(
+    decided, _ = await read_protocol.decide_with_reads(
         request,
         view,
         ChartFacts(rolls=rolls, reads_kinds=not derived),
@@ -1483,7 +1487,7 @@ async def test_a_day_chart_reads_its_rows_only_when_held_days_could_pass_a_limit
     request_ = dataclasses.replace(request_, select={"stat_var": "dcid:aid"})
     reader = _CountingReader(held)
 
-    decided, _ = await chart_intent.decide_with_reads(
+    decided, _ = await read_protocol.decide_with_reads(
         request_,
         view,
         ChartFacts(rolls=None, reads_kinds=True),
