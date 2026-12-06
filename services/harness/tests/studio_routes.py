@@ -38,7 +38,8 @@ from harness.scripted import (
 )
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import HistorySettings, Settings
-from harness.studio.routes import StudioRunner, create_studio_router
+from harness.studio.routes import create_studio_router
+from harness.studio.runner import StudioRunner
 from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget

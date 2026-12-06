@@ -8,7 +8,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
-from harness.studio.routes import event_key
+from harness.studio.runner import event_key
 from harness.studio.stream.stream import _Events
 from harness.studio.translate.translator import (
     RecordMarks,

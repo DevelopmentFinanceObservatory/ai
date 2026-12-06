@@ -125,16 +125,12 @@ from harness.plan.texts import ASK_USER_NAME
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.settings import Settings
+from harness.studio import runner
+from harness.studio.answers import _answer_turn_lines, _switch_answer
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import change as studio_edit
 from harness.studio.edit.change import _canvas_is_behind
-from harness.studio.routes import (
-    _acquire_or_conflict,
-    _answer_turn_lines,
-    _spec_use_sink,
-    _switch_answer,
-    create_studio_router,
-)
+from harness.studio.routes import _acquire_or_conflict, _spec_use_sink, create_studio_router
 from harness.studio.store.store import (
     SEQ_BLOCK,
     ConversationStale,
@@ -1908,7 +1904,8 @@ async def _stream_failed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
-    monkeypatch.setattr(studio_module, "keep_turn_records", broken)
+    for module in (studio_module, runner):
+        monkeypatch.setattr(module, "keep_turn_records", broken)
     async with _client(app) as client:
         return await _stream(client, "/api/studio/turn", _turn_body("hi"))
 
@@ -1997,7 +1994,7 @@ async def _stream_without_its_ending_frame(
     async def no_frames(self: Any) -> list[Any]:
         return []
 
-    monkeypatch.setattr(studio_module._Translator, "finish", no_frames)
+    monkeypatch.setattr(runner._Translator, "finish", no_frames)
     async with _client(app) as client:
         return await _stream(client, "/api/studio/turn", _turn_body("hi"))
 
@@ -2231,7 +2228,8 @@ async def _work_raises(
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
-    monkeypatch.setattr(studio_module, "keep_turn_records", broken)
+    for module in (studio_module, runner):
+        monkeypatch.setattr(module, "keep_turn_records", broken)
     return await _work_ends_done(app, resolver, monkeypatch)
 
 
@@ -2329,7 +2327,8 @@ async def _plan_approved_then_raises(
 
     async with _client(app) as client:
         plan = await _paused_plan(client)
-        monkeypatch.setattr(studio_module, "keep_turn_records", broken)
+        for module in (studio_module, runner):
+            monkeypatch.setattr(module, "keep_turn_records", broken)
         return await _stream(
             client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
         )
@@ -11065,7 +11064,7 @@ async def test_a_segment_left_unclosed_on_a_taken_stop_ends_its_stream_cancelled
     async def unclosed(_store: Any, _lease: Any, cursor: Any, **_kwargs: Any) -> Any:
         return turn_loop_module.Segment(cursor=cursor, outcome=turn_loop_module.Outcome.UNCLOSED)
 
-    monkeypatch.setattr(studio_module, "run_segment", unclosed)
+    monkeypatch.setattr(runner, "run_segment", unclosed)
     async with _client(_app()) as client:
         frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
 
@@ -15669,7 +15668,7 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
     decides how it reports one this instance owes."""
     built: list[tuple[bool, bool]] = []
 
-    class _Seen(studio_module._SegmentWork):
+    class _Seen(runner._SegmentWork):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             built.append((kwargs.get("replay", False), kwargs.get("hold_removals", False)))
             super().__init__(*args, **kwargs)
