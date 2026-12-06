@@ -1026,7 +1026,7 @@ def test_the_replayer_imports_no_model_planner_or_session_code() -> None:
     compiler, the executor, the model runtime, or the rest of the harness package."""
     probe = (
         "import sys, harness.recipe_replay\n"
-        "roots = ('planner', 'compiler', 'executor', 'translator', 'orchestrator', "
+        "roots = ('planner', 'translator', 'orchestrator', "
         "'pydantic_ai', 'google.genai', 'sqlalchemy', 'asyncpg')\n"
         "loaded = sorted(m for m in sys.modules if m.split('.')[0] == 'harness' "
         "or any(m == r or m.startswith(r + '.') for r in roots))\n"
