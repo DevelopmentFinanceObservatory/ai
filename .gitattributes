@@ -1,2 +1,3 @@
 # Recorded data-mcp answers the planner entry eval replays; GitHub folds their diffs.
-evals/src/evals/planner_entry/recordings/** linguist-generated=true
+evals/src/evals/planner_entry/cases/*/*/recording.json linguist-generated=true
+evals/src/evals/planner_entry/cases/*/*/answers/** linguist-generated=true

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections.abc import Collection, Mapping, Sequence
@@ -16,10 +17,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from evals.planner_entry.house_policy import Pick
 
 EVAL_DIR = Path(__file__).resolve().parent
-TASKS_DIR = EVAL_DIR / "tasks"
-AMENDMENTS_DIR = EVAL_DIR / "amendments"
-RECORDINGS_DIR = EVAL_DIR / "recordings"
 RECORDING_SCHEMA = 2
+
+
+def cases_of(root: Path) -> Path:
+    """The case folders of a set rooted at `root`: the committed set's (`EVAL_DIR`) or
+    a dated one `refresh.py` writes."""
+    return root / "cases"
+
+
+# One folder per first-turn task, `<kind>/<task id>/`, holding `task.json`,
+# `recording.json`, the `answers/` the recording names and, where it has references,
+# `reference.json`; under it `amendments/<amendment id>/` holds each amendment of the
+# task, its `amendment.json` and any `reference.json`.
+CASES_DIR = cases_of(EVAL_DIR)
 
 
 # Every requirement kind a plan states, in the order reports list them.
@@ -232,25 +243,26 @@ class Task(_Strict):
         )
 
 
-def load_tasks(directory: Path = TASKS_DIR) -> list[Task]:
-    """Every task in `directory`, by kind in `KINDS` order and then by id."""
+def load_tasks(cases: Path = CASES_DIR) -> list[Task]:
+    """Every task in `cases`, by kind in `KINDS` order and then by id."""
     tasks = [
         Task.model_validate_json(path.read_text(encoding="utf-8"))
-        for path in sorted(directory.glob("*.json"))
+        for path in sorted(cases.glob("*/*/task.json"))
     ]
     order = {kind: index for index, kind in enumerate(KINDS)}
     return sorted(tasks, key=lambda task: (order.get(task.kind, len(KINDS)), task.id))
 
 
 def load_amendment_tasks(
-    directory: Path = AMENDMENTS_DIR, tasks: Sequence[Task] | None = None
+    cases: Path = CASES_DIR, tasks: Sequence[Task] | None = None
 ) -> list[Task]:
-    """Every amendment task in `directory`, by id. A file holds `id` and the
+    """Every amendment task in `cases`, by id. A file holds `id` and the
     `amendment`; the rest of the task is its base task's (`Amendment.base`), whose
     searches, brief and asks the turn ran before the user amended the card."""
     by_id = {task.id: task for task in (tasks if tasks is not None else load_tasks())}
     loaded = []
-    for path in sorted(directory.glob("*.json")):
+    paths = cases.glob("*/*/amendments/*/amendment.json")
+    for path in sorted(paths, key=lambda path: path.parent.name):
         raw = json.loads(path.read_text(encoding="utf-8"))
         amendment = Amendment.model_validate(raw["amendment"])
         base = by_id[amendment.base]
@@ -299,12 +311,37 @@ def load_every_task() -> list[Task]:
 # --- Recordings ----------------------------------------------------------------------
 
 
-def recording_path(task_id: str, directory: Path = RECORDINGS_DIR) -> Path:
-    return directory / f"{task_id}.json"
+@functools.cache
+def _case_paths() -> Mapping[str, Path]:
+    """Each task's and amendment's folder under `CASES_DIR`, by id, read from the
+    folder names alone.
+
+    Raises:
+        ValueError: Two folders carry one id.
+    """
+    found: dict[str, Path] = {}
+    for marker in (
+        *sorted(CASES_DIR.glob("*/*/task.json")),
+        *sorted(CASES_DIR.glob("*/*/amendments/*/amendment.json")),
+    ):
+        folder = marker.parent.relative_to(CASES_DIR)
+        if (held := found.setdefault(folder.name, folder)) != folder:
+            raise ValueError(f"{held} and {folder} both name case {folder.name}")
+    return found
 
 
-def _answers_dir(directory: Path) -> Path:
-    return directory / "answers"
+def case_dir(task_id: str, cases: Path = CASES_DIR) -> Path:
+    """The folder of task or amendment `task_id` under `cases`, at the path its
+    committed folder holds under `CASES_DIR`.
+
+    Raises:
+        KeyError: No committed folder is named `task_id`.
+    """
+    return cases / _case_paths()[task_id]
+
+
+def recording_path(task_id: str, cases: Path = CASES_DIR) -> Path:
+    return case_dir(task_id, cases) / "recording.json"
 
 
 def _canonical(value: Any) -> str:
@@ -317,16 +354,18 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 def answer_id(call: str, answer: Mapping[str, Any]) -> str:
-    """The content address of one recorded tool answer, so the same call answered the
-    same way is stored once whichever tasks recorded it."""
+    """The content address of one recorded tool answer, its file name in a case's
+    `answers/`, so the same call answered the same way is stored under one name
+    whichever tasks recorded it."""
     return hashlib.sha256(_canonical({"call": call, "answer": answer}).encode()).hexdigest()[:16]
 
 
-def _read_answers(task_id: str, names: Sequence[str], directory: Path) -> dict[str, Any]:
-    """The stored answers `names` address, by the call each answers."""
+def _read_answers(task_id: str, names: Sequence[str], case: Path) -> dict[str, Any]:
+    """The answers `names` address in the `answers/` of the case folder `case`, by the
+    call each answers."""
     answers: dict[str, Any] = {}
     for name in names:
-        path = _answers_dir(directory) / f"{name}.json"
+        path = case / "answers" / f"{name}.json"
         if not path.exists():
             raise RecordingMismatchError(f"{task_id}: answer {name} is not in answers/")
         stored = json.loads(path.read_text(encoding="utf-8"))
@@ -336,10 +375,10 @@ def _read_answers(task_id: str, names: Sequence[str], directory: Path) -> dict[s
     return answers
 
 
-def _store_answers(answers: Mapping[str, Any], directory: Path) -> list[str]:
-    """Write each of `answers`, by the call it answers, to the shared store under its
-    `answer_id`; the names, sorted."""
-    store = _answers_dir(directory)
+def _store_answers(answers: Mapping[str, Any], case: Path) -> list[str]:
+    """Write each of `answers`, by the call it answers, to the `answers/` of the case
+    folder `case` under its `answer_id`; the names, sorted."""
+    store = case / "answers"
     store.mkdir(parents=True, exist_ok=True)
     names = []
     for call, answer in answers.items():
@@ -355,59 +394,63 @@ def _named_answers(body: Mapping[str, Any]) -> list[str]:
     return [*body["answers"], *(body.get("translation") or {}).get("answers", [])]
 
 
-def load_recording(task_id: str, directory: Path = RECORDINGS_DIR) -> dict[str, Any]:
+def load_recording(task_id: str, cases: Path = CASES_DIR) -> dict[str, Any]:
     """The recording of `task_id`, its tool answers read back in under `tools`, and its
     translation's under `translation["calls"]`. A translation recorded before the node
     door was recorded holds no `nodes`, so a replay asking for one misses it.
 
-    Refuses a recording written under another schema, one naming an answer the store
-    lacks, and an answer whose content no longer matches its address.
+    Refuses a recording written under another schema, one naming an answer its case's
+    `answers/` lacks, and an answer whose content no longer matches its address.
     """
-    recording = json.loads(recording_path(task_id, directory).read_text(encoding="utf-8"))
+    case = case_dir(task_id, cases)
+    recording = json.loads((case / "recording.json").read_text(encoding="utf-8"))
     if recording.get("schema") != RECORDING_SCHEMA:
         raise RecordingMismatchError(f"{task_id}: recording schema {recording.get('schema')}")
-    tools = _read_answers(task_id, recording.pop("answers"), directory)
+    tools = _read_answers(task_id, recording.pop("answers"), case)
     if (translation := recording.get("translation")) is not None:
         recording["translation"] = {
-            "calls": _read_answers(task_id, translation["answers"], directory),
+            "calls": _read_answers(task_id, translation["answers"], case),
             "resolved": translation["resolved"],
             "nodes": translation.get("nodes") or {},
         }
     return {**recording, "tools": tools}
 
 
-def save_recording(
-    task_id: str, recording: Mapping[str, Any], directory: Path = RECORDINGS_DIR
-) -> None:
-    """Write `recording`: each tool answer, and each answer its translation read, to the
-    shared store under its `answer_id`, and the task's file naming the answers it
-    holds. A rerun that records the same answers writes the same files."""
+def save_recording(task_id: str, recording: Mapping[str, Any], cases: Path = CASES_DIR) -> None:
+    """Write `recording` into the task's case folder under `cases`: each tool answer,
+    and each answer its translation read, to its `answers/` under its `answer_id`, and
+    `recording.json` naming the answers it holds. A rerun that records the same
+    answers writes the same files."""
+    case = case_dir(task_id, cases)
     body = {key: value for key, value in recording.items() if key != "tools"}
     if (translation := recording.get("translation")) is not None:
         # A translation that read no node keeps the form it had before nodes were
         # recorded.
         nodes = translation.get("nodes") or {}
         body["translation"] = {
-            "answers": _store_answers(translation["calls"], directory),
+            "answers": _store_answers(translation["calls"], case),
             "resolved": translation["resolved"],
             **({"nodes": nodes} if nodes else {}),
         }
-    names = _store_answers(recording["tools"], directory)
-    _write_json(recording_path(task_id, directory), {**body, "answers": names})
+    names = _store_answers(recording["tools"], case)
+    _write_json(case / "recording.json", {**body, "answers": names})
 
 
-def stray_recordings(task_ids: Collection[str], directory: Path = RECORDINGS_DIR) -> list[Path]:
-    """Recording files of no task in `task_ids`, then stored answers none of those tasks'
-    recordings name, which a removed task or a re-record leaves behind."""
-    recordings = sorted(directory.glob("*.json"))
+def stray_recordings(task_ids: Collection[str], cases: Path = CASES_DIR) -> list[Path]:
+    """Recording files under `cases` of no task in `task_ids`, then the answers in each
+    case's `answers/` its own recording does not name, or all of them where the
+    recording is of no task in `task_ids`: what a removed task or a re-record leaves
+    behind."""
+    recordings = sorted(cases.glob("*/*/recording.json"))
     named = {
-        name
+        path.parent: set(_named_answers(json.loads(path.read_text(encoding="utf-8"))))
         for path in recordings
-        if path.stem in task_ids
-        for name in _named_answers(json.loads(path.read_text(encoding="utf-8")))
+        if path.parent.name in task_ids
     }
-    return [path for path in recordings if path.stem not in task_ids] + sorted(
-        path for path in _answers_dir(directory).glob("*.json") if path.stem not in named
+    return [path for path in recordings if path.parent.name not in task_ids] + sorted(
+        path
+        for path in cases.glob("*/*/answers/*.json")
+        if path.stem not in named.get(path.parent.parent, set())
     )
 
 

@@ -53,7 +53,7 @@ async def test_a_replay_skips_a_second_plan_call_the_planner_refused_unread(
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.CASES_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, "lower")]
 
@@ -83,7 +83,7 @@ async def test_a_replay_of_a_record_keeping_no_skill_call_stops_at_the_skill_rea
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR, arms=frozenset({arm}))
+    rows = await replay_drafts.replay([tmp_path], recordings.CASES_DIR, arms=frozenset({arm}))
 
     assert [(row.call, row.stage) for row in rows] == [(0, "unreplayable")]
     assert replay_drafts.UNKEPT.format(drafts=1) in replay_drafts.report(rows)
@@ -264,7 +264,7 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
     replayed = _replayed_runs(monkeypatch)
 
-    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.CASES_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, stage)]
     if stage == "admission":
@@ -451,7 +451,7 @@ async def test_an_ask_the_record_holds_no_arguments_for_stops_the_replay(
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
 
-    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.CASES_DIR)
 
     assert [(row.call, row.stage) for row in rows] == [(0, "unreplayable")]
 

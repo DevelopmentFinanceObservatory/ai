@@ -1,6 +1,6 @@
 """The draft program lowers to the plans the planner entry eval's tasks state.
 
-For every reference and alternative payload in `evals/planner_entry/tasks`, the
+For every reference and alternative payload in `evals/planner_entry/cases`, the
 payload goes through the eval's own entry (`validate.accepted_run`): admission,
 production's translation over the task's recording, and the compiler. Its
 projection, `lower(project(payload))`, goes through the same entry and has to

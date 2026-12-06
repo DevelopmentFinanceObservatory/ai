@@ -1,10 +1,10 @@
 """What a planner entry reads, from a task and its recording, and the record of a run.
 
-A task (`tasks/<id>.json`) states a user's question, the searches the orchestrator ran
-for it, and the brief and asks its `plan` tool handed over. Its recording
-(`recordings/<id>.json`) holds what data-mcp answered: each search's envelope, and the
-answers to each skill a planner may load, which `recordings/answers/` stores once
-however many tasks read them, and under `translation` every call the translation of
+A task (`task.json` in its case folder, `recordings.CASES_DIR`) states a user's
+question, the searches the orchestrator ran for it, and the brief and asks its `plan`
+tool handed over. Its recording (`recording.json` beside it) holds what data-mcp
+answered: each search's envelope, and the answers to each skill a planner may load,
+stored in the case's `answers/`, and under `translation` every call the translation of
 each of the task's payloads makes. An entry replays them through production code:
 
 - the orchestrator's own `search` tool (`harness.orchestrator_tools`) reads each

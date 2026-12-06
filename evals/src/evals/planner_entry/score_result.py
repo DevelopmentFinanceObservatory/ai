@@ -1,6 +1,6 @@
 """Score a planner on what its compiled plan computes, against stored reference results.
 
-A task's references (`reference_results/<id>.json`, written by `reference.py`) hold
+A task's references (`reference.json` in its case folder, written by `reference.py`) hold
 what each of the task's correct plans computes on dev: its reference payload's and
 each alternative's. `score_plan` takes the plan a run compiled and answers a
 `ResultMatch`:
@@ -84,15 +84,13 @@ from evals.planner_entry.attribution import (
     stop_key,
 )
 from evals.planner_entry.live_surface import FaultWatch
+from evals.planner_entry.recordings import CASES_DIR, case_dir
 
 if TYPE_CHECKING:
     from evals.planner_entry.live_surface import LiveSurface
     from evals.planner_entry.recordings import Task
     from evals.planner_entry.run_types import EntryRun, ResultScorer
 
-REFERENCE_DIR = Path(__file__).resolve().parent / "reference_results"
-# Where a dated recording set (`refresh.py`) keeps the references it recorded.
-REFERENCE_SET_DIR = "reference_results"
 REFERENCE_SCHEMA = 1
 
 # Columns a row is not told apart by.
@@ -209,22 +207,26 @@ class ReferenceFile(_Strict):
     references: tuple[Reference, ...]
 
     @classmethod
-    def load(cls, task_id: str, directory: Path = REFERENCE_DIR) -> Self | None:
-        """`task_id`'s references, or `None` when none are stored."""
-        path = reference_path(task_id, directory)
+    def load(cls, task_id: str, cases: Path = CASES_DIR) -> Self | None:
+        """`task_id`'s references, or `None` when none are stored, as for an id no
+        case folder is named for."""
+        try:
+            path = reference_path(task_id, cases)
+        except KeyError:
+            return None
         if not path.exists():
             return None
         return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
-    def save(self, directory: Path = REFERENCE_DIR) -> Path:
-        path = reference_path(self.task_id, directory)
+    def save(self, cases: Path = CASES_DIR) -> Path:
+        path = reference_path(self.task_id, cases)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(self.model_dump_json(indent=2) + "\n", encoding="utf-8")
         return path
 
 
-def reference_path(task_id: str, directory: Path = REFERENCE_DIR) -> Path:
-    return directory / f"{task_id}.json"
+def reference_path(task_id: str, cases: Path = CASES_DIR) -> Path:
+    return case_dir(task_id, cases) / "reference.json"
 
 
 def now_text() -> str:
@@ -632,12 +634,12 @@ EXECUTE_RUNS_MAX = 2 * STAGE_ATTEMPTS
 type VerdictKey = tuple[str, str, str]
 
 
-def references_digest(task_ids: Iterable[str], directory: Path = REFERENCE_DIR) -> str:
-    """A digest of the stored reference files of `task_ids` in `directory`, so a run
+def references_digest(task_ids: Iterable[str], cases: Path = CASES_DIR) -> str:
+    """A digest of the stored reference files of `task_ids` under `cases`, so a run
     states which references it scored on."""
     digest = hashlib.sha256()
     for task_id in sorted(task_ids):
-        path = reference_path(task_id, directory)
+        path = reference_path(task_id, cases)
         digest.update(task_id.encode())
         digest.update(path.read_bytes() if path.exists() else b"")
     return digest.hexdigest()[:16]
@@ -698,7 +700,7 @@ async def score_plan(
     *,
     task_id: str,
     live: LiveSurface,
-    directory: Path = REFERENCE_DIR,
+    cases: Path = CASES_DIR,
     verdicts: VerdictStore | None = None,
 ) -> ResultMatch:
     """How the result of `plan`, a run's translated plan awaiting approval, compares
@@ -714,7 +716,7 @@ async def score_plan(
         live_surface.DevApisUnavailableError: Dev stopped answering, so no verdict
             can be given.
     """
-    references = ReferenceFile.load(task_id, directory)
+    references = ReferenceFile.load(task_id, cases)
     if references is None:
         return ResultMatch(Verdict.NO_REFERENCE, failure=f"no references stored for {task_id}")
     if plan.workflow is None:
@@ -724,7 +726,7 @@ async def score_plan(
     revision = workflow_revision(plan.workflow)
     if verdicts is None:
         return await _score_runs(plan, references, live=live, revision=revision)
-    key = (task_id, revision, references_digest([task_id], directory))
+    key = (task_id, revision, references_digest([task_id], cases))
     async with verdicts.lock(key):
         if (held := verdicts.get(key)) is not None:
             return held
@@ -839,7 +841,7 @@ def expected_ending(task: Task, run: EntryRun) -> ResultMatch:
 def result_scorer(
     live: LiveSurface,
     *,
-    directory: Path = REFERENCE_DIR,
+    cases: Path = CASES_DIR,
     verdicts: VerdictStore | None = None,
 ) -> ResultScorer:
     """The `entry.ResultScorer` that scores a run with `score_plan` through `live`.
@@ -859,7 +861,7 @@ def result_scorer(
     async def score(task: Task, run: EntryRun) -> ResultMatch:
         if task.first_proposal_refusal is not None:
             return expected_ending(task, run)
-        if ReferenceFile.load(task.id, directory) is None:
+        if ReferenceFile.load(task.id, cases) is None:
             return ResultMatch(Verdict.NO_REFERENCE, failure=f"no references stored for {task.id}")
         if run.plan is None:
             return ResultMatch(
@@ -883,7 +885,7 @@ def result_scorer(
             plan,
             task_id=task.id,
             live=live,
-            directory=directory,
+            cases=cases,
             verdicts=verdicts,
         )
 

@@ -19,6 +19,7 @@ import copy
 import dataclasses
 import datetime
 import json
+import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +43,7 @@ from evals.planner_entry import (
 )
 from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
-from evals.planner_entry.recordings import EVAL_DIR
+from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
 from google.genai import Client, types
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import carried
@@ -508,14 +509,14 @@ def test_a_task_states_its_period_reduction_in_the_closed_vocabulary() -> None:
     assert [error["type"] for error in missing.value.errors()] == ["missing"]
 
 
-def _tamper_answer(directory: Path, name: str) -> None:
-    path = directory / "answers" / f"{name}.json"
+def _tamper_answer(case: Path, name: str) -> None:
+    path = case / "answers" / f"{name}.json"
     stored = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**stored, "answer": {"edited": True}}), encoding="utf-8")
 
 
-def _drop_answer(directory: Path, name: str) -> None:
-    (directory / "answers" / f"{name}.json").unlink()
+def _drop_answer(case: Path, name: str) -> None:
+    (case / "answers" / f"{name}.json").unlink()
 
 
 @pytest.mark.parametrize(
@@ -529,7 +530,7 @@ def test_a_recording_refuses_an_answer_it_cannot_vouch_for(
     recordings_.save_recording(task_id, recordings_.load_recording(task_id), tmp_path)
     name = json.loads(recordings_.recording_path(task_id, tmp_path).read_text())["answers"][0]
 
-    change(tmp_path, name)
+    change(recordings_.case_dir(task_id, tmp_path), name)
 
     with pytest.raises(recordings_.RecordingMismatchError, match=fault):
         recordings_.load_recording(task_id, tmp_path)
@@ -538,19 +539,27 @@ def test_a_recording_refuses_an_answer_it_cannot_vouch_for(
 def test_stray_recordings_name_files_no_task_uses(tmp_path: Path) -> None:
     task_id = "series-gdp-ghana"
     recordings_.save_recording(task_id, recordings_.load_recording(task_id), tmp_path)
-    recordings_.save_recording(
-        "removed-task", recordings_.load_recording("aggregate-total-oda-kenya"), tmp_path
-    )
+    kept = recordings_.case_dir(task_id, tmp_path)
+    # A removed task's case: its recording and answers, with no task to read them.
+    source = recordings_.case_dir("aggregate-total-oda-kenya")
+    removed = tmp_path / source.parent.name / "removed-task"
+    removed.mkdir(parents=True)
+    shutil.copy(source / "recording.json", removed)
+    shutil.copytree(source / "answers", removed / "answers")
+    # What a re-record leaves: an answer the kept recording no longer names.
+    leftover = kept / "answers" / "0000000000000000.json"
+    leftover.write_text("{}", encoding="utf-8")
+    named = set(json.loads((kept / "recording.json").read_text())["answers"])
+    removed_answers = sorted((removed / "answers").glob("*.json"))
+    assert named & {path.stem for path in removed_answers}
 
     stray = recordings_.stray_recordings({task_id}, tmp_path)
 
-    kept = set(json.loads(recordings_.recording_path(task_id, tmp_path).read_text())["answers"])
-    assert stray[0] == recordings_.recording_path("removed-task", tmp_path)
-    assert stray[1:] and all(path.parent.name == "answers" for path in stray[1:])
-    assert not kept & {path.stem for path in stray[1:]}
+    assert stray == [removed / "recording.json", *sorted([*removed_answers, leftover])]
+    assert not {kept / "answers" / f"{name}.json" for name in named} & set(stray)
 
 
-def test_a_translation_answer_is_stored_once_and_read_back(tmp_path: Path) -> None:
+def test_a_translation_answer_is_stored_in_each_case_and_read_back(tmp_path: Path) -> None:
     call = 'search {"parts":[{"variable":"GDP"}]}'
     answer = {"is_error": False, "structured_content": {}, "text": "", "meta": {"envelope": 1}}
     node = {"ref": "CRSPurposeCode999", "status": "not_held"}
@@ -572,9 +581,91 @@ def test_a_translation_answer_is_stored_once_and_read_back(tmp_path: Path) -> No
         "resolved": {"Kenya": None},
         "nodes": {"CRSPurposeCode999": node},
     }
-    assert (tmp_path / "answers" / f"{name}.json").exists()
-    assert recordings_.load_recording(task_ids[0], tmp_path)["translation"] == translation
+    for task_id in task_ids:
+        assert (recordings_.case_dir(task_id, tmp_path) / "answers" / f"{name}.json").exists()
+        assert recordings_.load_recording(task_id, tmp_path)["translation"] == translation
     assert recordings_.stray_recordings(set(task_ids), tmp_path) == []
+
+
+def _rewrite(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    body = json.loads(path.read_text(encoding="utf-8"))
+    change(body)
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+
+_HEALTH = "share_of/share-health-oda-kenya"
+_HEALTH_AMENDMENT = f"{_HEALTH}/amendments/amend-new-question-share-health-kenya"
+
+
+@pytest.mark.parametrize(
+    ("plant", "faulted"),
+    [
+        (
+            lambda cases: _rewrite(
+                cases / _HEALTH / "task.json", lambda body: body.update(id="other")
+            ),
+            f"{_HEALTH}/task.json",
+        ),
+        (
+            lambda cases: (cases / _HEALTH).rename(cases / "rank" / "share-health-oda-kenya"),
+            "rank/share-health-oda-kenya/task.json",
+        ),
+        (
+            lambda cases: _rewrite(
+                cases / _HEALTH / "recording.json", lambda body: body.update(task="other")
+            ),
+            f"{_HEALTH}/recording.json",
+        ),
+        (
+            lambda cases: _rewrite(
+                cases / _HEALTH / "reference.json", lambda body: body.update(task_id="other")
+            ),
+            f"{_HEALTH}/reference.json",
+        ),
+        (
+            lambda cases: _rewrite(
+                cases / _HEALTH_AMENDMENT / "amendment.json",
+                lambda body: body["amendment"].update(base="other"),
+            ),
+            f"{_HEALTH_AMENDMENT}/amendment.json",
+        ),
+        (
+            lambda cases: _rewrite(
+                cases / _HEALTH_AMENDMENT / "amendment.json", lambda body: body.update(id="other")
+            ),
+            f"{_HEALTH_AMENDMENT}/amendment.json",
+        ),
+        (
+            lambda cases: (cases / _HEALTH / "answers" / "extra.json").rename(
+                cases / _HEALTH / "extra.json"
+            ),
+            f"{_HEALTH}/extra.json",
+        ),
+    ],
+    ids=[
+        "task-id",
+        "task-kind",
+        "recording-task",
+        "reference-task",
+        "amendment-base",
+        "amendment-id",
+        "file-outside-the-layout",
+    ],
+)
+def test_the_case_layout_refuses_a_misfiled_case(
+    tmp_path: Path, plant: Callable[[Path], None], faulted: str
+) -> None:
+    shutil.copytree(CASES_DIR / _HEALTH, tmp_path / _HEALTH)
+    (tmp_path / "rank").mkdir()
+    (tmp_path / _HEALTH / "answers" / "extra.json").write_text("{}", encoding="utf-8")
+    # A file browser's litter, which the layout leaves alone.
+    (tmp_path / _HEALTH / ".DS_Store").write_bytes(b"")
+    assert validate.layout_faults(tmp_path) == []
+
+    plant(tmp_path)
+
+    (fault,) = validate.layout_faults(tmp_path)
+    assert fault.startswith(f"{faulted} ")
 
 
 class _StalledModel(validate.ScriptedModel):
@@ -1636,11 +1727,13 @@ def _recording_set(directory: Path, task: Any, *, day: str) -> Path:
     laid out as `refresh.py` writes one."""
     stamp = f"{day}T09:00:00+00:00"
     recordings_.save_recording(
-        task.id, {**recordings_.load_recording(task.id), "recorded_at": stamp}, directory
+        task.id,
+        {**recordings_.load_recording(task.id), "recorded_at": stamp},
+        recordings_.cases_of(directory),
     )
     stored = score_result.ReferenceFile.load(task.id)
     assert stored is not None
-    stored.model_copy(update={"recorded_at": stamp}).save(directory / "reference_results")
+    stored.model_copy(update={"recorded_at": stamp}).save(recordings_.cases_of(directory))
     return directory
 
 
@@ -1682,7 +1775,7 @@ async def test_a_refreshed_recording_replays_the_tasks_searches(
     assert (resolver.left(), envelopes) == (0, [])
     assert [key.split(" ")[0] for key in client.asked] == ["search"] * len(held["searches"])
     assert refresh.asked(loaded) == refresh.asked(held)
-    assert not refresh.held_differs(task.id, loaded, recordings_.RECORDINGS_DIR)
+    assert not refresh.held_differs(task.id, loaded, CASES_DIR)
     assert loaded["tools"] == {}
     assert loaded["engine_builds"] == refresh.engine_builds(held["searches"]) != []
 
@@ -1783,8 +1876,8 @@ def test_departures_admit_search_defaults_and_stated_options_only(
 
 
 _US_BILATERAL = json.loads(
-    (
-        EVAL_DIR / "recordings/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative.json"
+    recordings_.recording_path(
+        "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative"
     ).read_text(encoding="utf-8")
 )["searches"][0]["envelope"]["parts"]
 

@@ -744,7 +744,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
         "tool_calls": run.fields["tool_calls"],
     }
     (tmp_path / "records.jsonl").write_text(json.dumps(record) + "\n")
-    rows = await replay_drafts.replay([tmp_path], recordings.RECORDINGS_DIR)
+    rows = await replay_drafts.replay([tmp_path], recordings.CASES_DIR)
     assert [(row.call, row.codes) for row in rows] == [
         (0, ("combination_unasked",)),
         (1, ("ok",)),

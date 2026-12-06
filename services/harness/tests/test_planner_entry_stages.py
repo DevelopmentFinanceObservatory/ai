@@ -701,21 +701,19 @@ def test_a_verdict_is_read_only_against_the_references_it_was_reached_on(
         return stored.references[0].result, []
 
     changed = tmp_path / "changed"
-    changed.mkdir()
-    source = score.reference_path(TASK)
-    (changed / source.name).write_text(source.read_text("utf-8") + "\n", encoding="utf-8")
+    target = score.reference_path(TASK, changed)
+    target.parent.mkdir(parents=True)
+    target.write_text(score.reference_path(TASK).read_text("utf-8") + "\n", encoding="utf-8")
     monkeypatch.setattr(score, "workflow_revision", lambda workflow: "not a reference's")
     monkeypatch.setattr(score, "_execute", execute)
     verdicts = score.VerdictStore()
     plan = SimpleNamespace(workflow=object())
 
-    async def scored(directory: Path) -> Any:
-        return await score.score_plan(
-            plan, task_id=TASK, live=None, directory=directory, verdicts=verdicts
-        )
+    async def scored(cases: Path) -> Any:
+        return await score.score_plan(plan, task_id=TASK, live=None, cases=cases, verdicts=verdicts)
 
-    asyncio.run(scored(score.REFERENCE_DIR))
-    asyncio.run(scored(score.REFERENCE_DIR))
+    asyncio.run(scored(recordings.CASES_DIR))
+    asyncio.run(scored(recordings.CASES_DIR))
     asyncio.run(scored(changed))
 
     assert len(made) == 2

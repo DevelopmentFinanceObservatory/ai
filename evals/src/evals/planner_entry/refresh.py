@@ -10,8 +10,9 @@ come from dev on one day:
    own `search` tool (`entry.orchestrator_state`, `record.RecordingResolver`), the
    calls a replay makes. A task whose searches now differ from the ones its held
    recording made is named, since the task, which the replay checks against, wins.
-2. Each recording is written to `<set>/<task>.json` with its answers under
-   `<set>/answers/` (`entry.save_recording`), stamped with the time and with the
+2. Each recording is written to its case folder under `<set>/cases/`, as
+   `recording.json` beside the `answers/` it names (`recordings.save_recording`),
+   stamped with the time and with the
    search engine build each search envelope names (`engine_builds`). It holds no
    tool answers and no translation: a live run makes those calls on dev.
 3. Each first-turn task's reference payload and alternatives, and each plan-change
@@ -22,12 +23,13 @@ come from dev on one day:
    spec, or Search's compile of the option the task's words state where they state
    one the part's default does not hold (`pinned`). Nothing the held spec id
    encodes, such as a netting basis or a dataset, carries over. The re-pinned
-   payloads go to `<set>/payloads/` (`tasks/` is left alone), and
+   payloads go to `<set>/payloads/` (the committed tasks are left alone), and
    `<set>/moved.json` lists every pin: where it went, a row per scope axis with the
    option the held and fresh parts hold and both rule versions, or why it failed.
    A payload holding a pin that failed is stored as failed.
 4. Each such task's references are recorded on dev from the re-pinned payloads over
-   the fresh searches (`reference.record_on`) into `<set>/reference_results/`. A
+   the fresh searches (`reference.record_on`) into each case folder under
+   `<set>/cases/`, as `reference.json`. A
    reference whose plan reads a choice that departs from Search's default with no
    licence in the task's words (`house_policy.departures`) is stored as failed.
 
@@ -65,11 +67,12 @@ from evals.planner_entry.house_policy import (
 from evals.planner_entry.live_surface import LiveSurface, apis_url, open_live_surface
 from evals.planner_entry.record import RecordingResolver
 from evals.planner_entry.recordings import (
+    CASES_DIR,
     EVAL_DIR,
     RECORDING_SCHEMA,
-    RECORDINGS_DIR,
     RecordingMismatchError,
     Task,
+    cases_of,
     load_every_task,
     load_recording,
     load_tasks,
@@ -78,7 +81,7 @@ from evals.planner_entry.recordings import (
     save_recording,
 )
 from evals.planner_entry.reference import ALIGNED_KEY, PAYLOADS_DIR, record_on
-from evals.planner_entry.score_result import REFERENCE_SET_DIR, ReferenceFile, reference_path
+from evals.planner_entry.score_result import ReferenceFile, reference_path
 
 SETS_DIR = EVAL_DIR / ".results" / "recordings"
 # Where a set lists every pin that moved or found no fresh reading.
@@ -142,13 +145,14 @@ async def fresh_recording(client: Any, task: Task) -> dict[str, Any]:
     }
 
 
-def held_differs(task_id: str, fresh: Mapping[str, Any], held_dir: Path) -> bool:
-    """Whether the recording held in `held_dir` made other searches than `fresh`."""
+def held_differs(task_id: str, fresh: Mapping[str, Any], held: Path) -> bool:
+    """Whether the recording held under the case folders `held` made other searches
+    than `fresh`."""
     try:
-        held = load_recording(task_id, held_dir)
+        recording = load_recording(task_id, held)
     except (FileNotFoundError, RecordingMismatchError):
         return False
-    return asked(held) != asked(fresh)
+    return asked(recording) != asked(fresh)
 
 
 # --- Re-pinning ----------------------------------------------------------------------
@@ -357,18 +361,16 @@ def recorded_day(text: str) -> datetime.date:
     return datetime.datetime.fromisoformat(text).astimezone(datetime.UTC).date()
 
 
-def oldest_day(
-    tasks: Collection[Task], *, recordings: Path, references: Path
-) -> datetime.date | None:
-    """The UTC day of the oldest recording or reference file `tasks` read from
-    `recordings` and `references`, or `None` when they read none."""
+def oldest_day(tasks: Collection[Task], *, cases: Path) -> datetime.date | None:
+    """The UTC day of the oldest recording or reference file `tasks` read from the case
+    folders `cases`, or `None` when they read none."""
     days = []
     for task in tasks:
-        path = recording_path(task.recording_id, recordings)
+        path = recording_path(task.recording_id, cases)
         if path.exists():
             days.append(recorded_day(json.loads(path.read_text(encoding="utf-8"))["recorded_at"]))
-        if reference_path(task.id, references).exists():
-            stored = ReferenceFile.load(task.id, references)
+        if reference_path(task.id, cases).exists():
+            stored = ReferenceFile.load(task.id, cases)
             assert stored is not None
             days.append(recorded_day(stored.recorded_at))
     return min(days, default=None)
@@ -380,9 +382,10 @@ async def refresh(
     out: Path,
     live: LiveSurface,
     concurrency: int,
-    held_dir: Path = RECORDINGS_DIR,
+    held: Path = CASES_DIR,
 ) -> tuple[int, int]:
-    """Record `tasks`' searches and then their references on dev into `out`. Answers
+    """Record `tasks`' searches and then their references on dev into the set `out`,
+    comparing each recording with the one held under the case folders `held`. Answers
     how many recordings failed, and how many tasks hold a reference that failed to
     translate or run, such as one pinning a definition today's search no longer
     offers."""
@@ -391,6 +394,7 @@ async def refresh(
     recording_tasks = {task.recording_id: task for task in tasks}
     by_id = {task.id: task for task in load_every_task()}
     written: set[str] = set()
+    cases = cases_of(out)
 
     async def one(client: Any, task_id: str) -> None:
         nonlocal failed
@@ -404,11 +408,11 @@ async def refresh(
                 print(f"FAIL {task_id}: {type(exc).__name__}: {exc}", file=sys.stderr)
                 return
         live.watchdog.raise_if_down()
-        save_recording(task_id, recording, out)
+        save_recording(task_id, recording, cases)
         written.add(task_id)
         moved = (
             " (its searches differ from the held recording's)"
-            if held_differs(task_id, recording, held_dir)
+            if held_differs(task_id, recording, held)
             else ""
         )
         print(
@@ -430,14 +434,14 @@ async def refresh(
         task = _with_reference(listed, first_turn)
         if task is None or task.recording_id not in written:
             continue
-        fresh = load_recording(task.recording_id, out)
+        fresh = load_recording(task.recording_id, cases)
         try:
-            held = load_recording(task.recording_id, held_dir)
+            held_recording = load_recording(task.recording_id, held)
         except (FileNotFoundError, RecordingMismatchError):
-            held = {"searches": []}
+            held_recording = {"searches": []}
         texts[task.id] = await read_texts(words_of(listed), base_url=apis_url())
         repinned, found[task.id] = await repin(
-            task, held, fresh, texts=texts[task.id], surface=live
+            task, held_recording, fresh, texts=texts[task.id], surface=live
         )
         live.watchdog.raise_if_down()
         refused[task.id] = failed_payloads(found[task.id])
@@ -450,15 +454,14 @@ async def refresh(
     await record_on(
         referenced,
         live=live,
-        recordings=out,
-        directory=out / REFERENCE_SET_DIR,
+        root=out,
         concurrency=concurrency,
         words={task.id: words_of(task) for task in tasks},
         refused=refused,
     )
     unmatched = 0
     for task in referenced:
-        stored = ReferenceFile.load(task.id, out / REFERENCE_SET_DIR)
+        stored = ReferenceFile.load(task.id, cases)
         unmatched += stored is not None and any(r.result is None for r in stored.references)
     return failed, unmatched
 
