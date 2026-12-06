@@ -29,6 +29,7 @@ from harness.agents.host.switch_outcome import (
     switch_context,
 )
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step, prices_answers
+from harness.agents.planner.carried import proposal_arguments
 from harness.agents.planner.draft import model as draft_module
 from harness.agents.planner.draft.lower import lower
 from harness.agents.planner.draft.lower import lowered as lowered_draft
@@ -51,7 +52,7 @@ from harness.agents.planner.draft.program import (
 )
 from harness.agents.planner.draft.project import _same_plan
 from harness.agents.planner.prompt.brief import Brief
-from harness.agents.planner.run import DraftCall, MinimalRun, proposal_arguments
+from harness.agents.planner.run import DraftCall, MinimalRun
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import statement
 from harness.agents.planner.tools import load_pending_ask

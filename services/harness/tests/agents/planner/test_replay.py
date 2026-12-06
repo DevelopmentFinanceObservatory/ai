@@ -19,6 +19,7 @@ from common.apis.errors import LiveApisError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.planner import carried
 from harness.agents.planner import run as agent
 from harness.agents.planner.draft.model import InexpressibleError, Readings
 from harness.agents.planner.draft.model import Step as DraftStep
@@ -237,7 +238,7 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     draft = {
         "steps": [_OPEN_READ, {"id": "top", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]}]
     }
-    part = agent.search_part(DraftStep.model_validate(_OPEN_READ))
+    part = carried.search_part(DraftStep.model_validate(_OPEN_READ))
     key = entry.surface_key("search", {"parts": [part]})
 
     def tools(surface: Any, recording: Mapping[str, Any]) -> Any:
