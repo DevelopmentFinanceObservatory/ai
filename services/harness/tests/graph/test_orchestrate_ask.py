@@ -21,7 +21,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness.agents.orchestrator.run import ToolsAnswered
 from harness.agents.planner.call import _picks
-from harness.cards.records.plan import CandidateReading, SearchReading, WindowReading
+from harness.cards.records.text import CandidateReading, SearchReading, WindowReading
 from harness.cards.units.offer import unit_offer
 from harness.graph.nodes.approve import offer
 from harness.graph.nodes.orchestrate import answer_replies, ask_node, orchestrate_node

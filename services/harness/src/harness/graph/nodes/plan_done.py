@@ -22,7 +22,8 @@ from harness.agents.host.events import GraphEvent
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import DECLINE_REASONS, failure_cause, failure_sentence
-from harness.cards.records.plan import AlignedBasis, PlanAsk, PlanRecord, aligned_basis
+from harness.cards.records.plan import PlanAsk, PlanRecord
+from harness.cards.records.text import AlignedBasis, aligned_basis
 from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.nodes.orchestrate import AgentHandBack
 from harness.pipeline.execution.classify import ExecutorCode

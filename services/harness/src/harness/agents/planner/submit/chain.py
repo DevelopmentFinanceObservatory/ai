@@ -103,7 +103,8 @@ from harness.agents.planner.submit.pins import (
 from harness.agents.planner.translate.tool import authored_answer
 from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.sentences import PlanWords
-from harness.cards.records.plan import SearchReading, refusals_in_force, settled_by_readings
+from harness.cards.records.search import refusals_in_force, settled_by_readings
+from harness.cards.records.text import SearchReading
 from harness.pipeline.prices import (
     Parts,
     absorbed,

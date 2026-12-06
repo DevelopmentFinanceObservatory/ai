@@ -38,7 +38,8 @@ from harness.cards.charts.binding import (
 )
 from harness.cards.plan_card.display import decision_option_id
 from harness.cards.plan_card.sentences import FAILURE_SENTENCES, FailureClass, failure_cause
-from harness.cards.records.plan import SearchReading, basis_line
+from harness.cards.records.chips import basis_line
+from harness.cards.records.text import SearchReading
 from harness.graph import answer as answer_module
 from harness.graph.nodes import approve as approve_module
 from harness.graph.nodes.execute import (

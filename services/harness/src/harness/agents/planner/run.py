@@ -149,7 +149,8 @@ from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.agents.planner.translate.tool import Translate
 from harness.cards.plan_card.sentences import StopCode
-from harness.cards.records.plan import named_spec_ids, newest_per_spec_id
+from harness.cards.records.chips import named_spec_ids
+from harness.cards.records.search import newest_per_spec_id
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.stated_scope import StatedScopeReader

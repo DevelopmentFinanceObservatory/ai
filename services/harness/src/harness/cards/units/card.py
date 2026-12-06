@@ -75,7 +75,7 @@ from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts.binding import chart_draws, window_period_bound
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput, data_artifact
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer, unit_words
 from harness.cards.units.place_options import (
     PlaceOptionsReader,

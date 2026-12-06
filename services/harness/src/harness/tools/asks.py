@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 from data_mcp.refusals.codes import ToolErrorCode
 from pydantic import BaseModel, Field, model_validator
 
-from harness.cards.records.plan import SETTLED_STATUSES, SearchReading
+from harness.cards.records.search import SETTLED_STATUSES
+from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import HarnessCode, measure_choice
 from harness.pipeline.prices import measure_key
 from harness.plan.model.requirements import MAX_PLAN_ASKS

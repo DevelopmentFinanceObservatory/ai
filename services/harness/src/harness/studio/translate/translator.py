@@ -73,14 +73,8 @@ from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import DROPPED_REASON
-from harness.cards.records.plan import (
-    basis_line,
-    chip_kept,
-    held_back_line,
-    loose_match_notes,
-    projection_chip,
-    scope_chips,
-)
+from harness.cards.records.chips import basis_line, chip_kept, scope_chips
+from harness.cards.records.text import held_back_line, loose_match_notes, projection_chip
 from harness.cards.units.card import (
     ConversationBlocks,
     SummedFrame,

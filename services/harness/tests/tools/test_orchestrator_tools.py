@@ -66,13 +66,9 @@ from harness.cards.frames import derived as derived_frames
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.derived import DerivedFile
 from harness.cards.frames.reply_figures import card_result, drawn_series
-from harness.cards.records.plan import (
-    SearchReading,
-    basis_line,
-    loose_match_notes,
-    newest_per_spec_id,
-    render_readings,
-)
+from harness.cards.records.chips import basis_line
+from harness.cards.records.search import newest_per_spec_id
+from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
 from harness.cards.rolling.cards import CardWithheld, RollingCards
 from harness.cards.units import card as card_unit
 from harness.cards.units.offer import unit_offer

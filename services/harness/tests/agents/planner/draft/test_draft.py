@@ -51,12 +51,9 @@ from harness.agents.planner.draft.program import edited, load_program, store_pro
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
-from harness.cards.records.plan import (
-    SETTLED_STATUSES,
-    SearchReading,
-    named_spec_ids,
-    newest_per_spec_id,
-)
+from harness.cards.records.chips import named_spec_ids
+from harness.cards.records.search import SETTLED_STATUSES, newest_per_spec_id
+from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption

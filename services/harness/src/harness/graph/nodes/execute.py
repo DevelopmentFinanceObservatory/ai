@@ -16,7 +16,7 @@ from typing import Any, cast
 from harness.agents.host.events import GraphEvent, StepProgress
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import worded_fix
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.graph.answer import (
     answer_frames,
     answer_notes,

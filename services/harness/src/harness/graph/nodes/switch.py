@@ -120,13 +120,13 @@ from harness.cards.plan_card.display import (
 )
 from harness.cards.plan_card.display import choice_id as row_choice_id
 from harness.cards.plan_card.sentences import StopCode
-from harness.cards.records.plan import (
+from harness.cards.records.chips import (
     CHIP_STALE_NOTE,
-    SearchReading,
     is_count_choice,
     stored_choice,
     stored_count,
 )
+from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import (
     offered_unit_refusal,
     row_units,

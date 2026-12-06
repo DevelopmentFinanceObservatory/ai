@@ -33,14 +33,10 @@ from common.telemetry.tracing import end_turn_segment, start_turn_segment
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from harness.cards.records.plan import (
-    PlanRecord,
-    RecordedIdentity,
-    SearchReading,
-    named_spec_ids,
-    newest_per_spec_id,
-    render_readings,
-)
+from harness.cards.records.chips import named_spec_ids
+from harness.cards.records.plan import PlanRecord, RecordedIdentity
+from harness.cards.records.search import newest_per_spec_id
+from harness.cards.records.text import SearchReading, render_readings
 from harness.cards.units.card import CARD_UNIT_KEY
 from harness.cards.units.price_decisions import (
     PRICES_BEFORE_DECISIONS,

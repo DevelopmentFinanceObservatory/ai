@@ -17,7 +17,7 @@ from data_mcp.search.tool import SearchPart
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 
-from harness.cards.records.plan import SearchReading, SiblingReading
+from harness.cards.records.text import SearchReading, SiblingReading
 from harness.pipeline.contracts import HarnessCode, chosen_part
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError

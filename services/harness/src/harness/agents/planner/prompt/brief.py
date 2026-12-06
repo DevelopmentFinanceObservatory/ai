@@ -36,7 +36,9 @@ from typing import Any
 
 from harness.agents.planner.draft.model import Draft, Reading, Readings, wire_form
 from harness.agents.planner.reads.reading_pins import HeldReadings
-from harness.cards.records.plan import SearchReading, named_spec_ids, newest_per_spec_id
+from harness.cards.records.chips import named_spec_ids
+from harness.cards.records.search import newest_per_spec_id
+from harness.cards.records.text import SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY

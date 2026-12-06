@@ -57,7 +57,7 @@ from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS, COMBINE_OPTION
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card.sentences import StopCode
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult

@@ -22,7 +22,9 @@ from data_mcp.server import mcp as data_mcp
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner.reads import reading_pins
 from harness.agents.planner.translate.tool import Translate, build_translate
-from harness.cards.records.plan import PlanRecord, SearchReading, basis_line, loose_match_notes
+from harness.cards.records.chips import basis_line
+from harness.cards.records.plan import PlanRecord
+from harness.cards.records.text import SearchReading, loose_match_notes
 from harness.graph.nodes.execute import record_served_scopes
 from harness.graph.nodes.plan_done import record_plan
 from harness.pipeline.compilation.compile import compile_plan

@@ -29,7 +29,7 @@ from typing import Any
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import unit_identity
 
-from harness.cards.records.plan import SearchReading
+from harness.cards.records.text import SearchReading
 from harness.cards.units.card import years_held
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
