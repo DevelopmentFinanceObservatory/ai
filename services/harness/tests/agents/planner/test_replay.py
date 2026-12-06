@@ -31,14 +31,14 @@ from harness.plan.model.plan import load_plan
 from harness.settings import Settings
 from harness.wiring import build_planner
 
-from .test_minimal import (
+from ...support.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
-    _base_program,
-    _run,
+    base_program,
     entry,
     minimal_entry,
     replay_drafts,
+    run_minimal,
     validate,
 )
 
@@ -136,7 +136,7 @@ async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_pl
     """As the minimal planner sends it (`planner.minimal.agent.on_record`)."""
     entry.quiet_logs()
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     program["removed_asks"] = [1]
     task = next(task for task in entry.load_every_task() if task.id == task_id)
     recording = entry.load_recording(task.recording_id)
@@ -244,7 +244,7 @@ async def test_a_replay_serves_each_tool_call_the_run_recorded_verbatim(
     def tools(surface: Any, recording: Mapping[str, Any]) -> Any:
         return entry.RecordedSurface({**recording["tools"], key: _OPEN_READ_WINDOW})
 
-    run, _ = await _run([[("plan", draft)]], tools=tools)
+    run, _ = await run_minimal([[("plan", draft)]], tools=tools)
     (searched,) = [c for c in run.fields["tool_calls"] if c["tool"] == "search"]
     assert (searched["generation"], searched["arguments"]) == (1, {"parts": [part]})
     assert searched["answer"] == ToolCallResult.model_validate(_OPEN_READ_WINDOW).model_dump(
@@ -408,7 +408,7 @@ async def test_an_amendment_records_its_prior_plan_projected_as_the_served_run_p
     monkeypatch.setattr(switch_outcome, "program_of", inexpressible)
     task_id = "amend-plan-comparison-uganda-health-education-aid"
 
-    run, _ = await _run([[("plan", await _base_program(task_id))]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", await base_program(task_id))]], task_id=task_id)
 
     assert (run.fields["prior_projected"], run.fields["replanned"]) == (False, True)
 

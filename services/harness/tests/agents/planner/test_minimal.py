@@ -11,14 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import dataclasses
-import importlib.util
 import json
-import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import httpx
@@ -82,77 +78,19 @@ from harness.turn_budget import current_turn_budget
 from harness.turn_records import SearchReading
 from pydantic import ValidationError
 
-EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "planner_entry"
-
-
-def _load(name: str) -> ModuleType:
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-# `entry` imports these by name, and `validate`, `minimal_entry` and `replay_drafts`
-# import `entry`.
-_load("attribution")
-_load("cells")
-_load("live_surface")
-_load("score_result")
-_load("house_policy")
-entry = _load("entry")
-validate = _load("validate")
-minimal_entry = _load("minimal_entry")
-replay_drafts = _load("replay_drafts")
-summarise = _load("summarise")
-attribution = sys.modules["attribution"]
-live_surface = sys.modules["live_surface"]
-
-MALAWI = "rank-top-donors-malawi"
-MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
-# The program the task's reference payload projects to (`harness.agents.planner.draft.model.project`).
-MALAWI_PROGRAM = {
-    "steps": [
-        {"id": "oda", "op": "read", "spec": MALAWI_SPEC, "to": "2024"},
-        {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
-    ]
-}
-
-
-async def _run(
-    script: Sequence[Sequence[tuple[str, dict[str, Any]]]],
-    *,
-    task_id: str = MALAWI,
-    tools: Any = None,
-    watched: bool = False,
-    timeout_s: float | None = None,
-) -> tuple[Any, Any]:
-    """The `minimal` entry's run of `task_id` on `script`, and the scripted model.
-    `watched` serves translation through a fault watch (`live_surface.FaultWatch`),
-    as a run against dev does."""
-    entry.quiet_logs()
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    recording = entry.load_recording(task.recording_id)
-    surface = entry.recorded_surface(recording, schemas=await validate.tool_schemas())
-    if tools is not None:
-        surface = entry.EntrySurface(
-            tools=tools(surface.tools, recording), translation=surface.translation
-        )
-    if watched:
-        surface = entry.EntrySurface(
-            tools=surface.tools, translation=live_surface.FaultWatch(surface.translation)
-        )
-    model = validate.ScriptedModel(script)
-    settings = entry.EntrySettings(client=model.client)
-    if timeout_s is not None:
-        settings = dataclasses.replace(settings, timeout_s=timeout_s)
-    run = await minimal_entry.minimal_entry(task, recording, surface, settings=settings)
-    assert run.error is None, run.error
-    return run, model
-
+from ...support.planner_entry import (
+    MALAWI,
+    MALAWI_PROGRAM,
+    MALAWI_SPEC,
+    attribution,
+    base_program,
+    entry,
+    minimal_entry,
+    replay_drafts,
+    run_minimal,
+    summarise,
+    validate,
+)
 
 # One translation of a scripted run: given production's translation and the call,
 # what the entry's translation answers.
@@ -218,7 +156,7 @@ async def test_a_program_with_three_faults_gets_three_problems_in_one_answer() -
             {"id": "gap", "op": "compare", "of": "oda", "with": "total", "how": "ratio"},
         ]
     }
-    run, model = await _run([[("plan", faulty)]])
+    run, model = await run_minimal([[("plan", faulty)]])
 
     (answer,) = _answers(model.requests[1])
     assert sorted(p["code"] for p in answer["problems"]) == [
@@ -241,7 +179,7 @@ async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> Non
             ),
         ]
     }
-    run, model = await _run([[("plan", faulty)]])
+    run, model = await run_minimal([[("plan", faulty)]])
 
     (answer,) = _answers(model.requests[1])
     assert len(answer["problems"]) == MAX_PROBLEMS
@@ -250,7 +188,7 @@ async def test_the_problems_counted_by_code_are_those_the_answer_listed() -> Non
 
 async def test_a_second_plan_call_in_one_generation_is_a_plan_call_refused() -> None:
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
-    run, model = await _run([[("plan", unlowered), ("plan", MALAWI_PROGRAM)], []])
+    run, model = await run_minimal([[("plan", unlowered), ("plan", MALAWI_PROGRAM)], []])
 
     _, second = _answers(model.requests[1])
     assert [p["code"] for p in second["problems"]] == ["one_plan_a_turn"]
@@ -265,7 +203,7 @@ async def test_a_second_plan_call_in_one_generation_is_a_plan_call_refused() -> 
 
 
 async def test_a_generation_that_calls_no_tool_is_told_once_to_call_plan() -> None:
-    run, model = await _run([[], [("plan", MALAWI_PROGRAM)]])
+    run, model = await run_minimal([[], [("plan", MALAWI_PROGRAM)]])
 
     assert run.stop_reason == "accepted"
     (nudge,) = model.requests[1].contents[-1].parts
@@ -273,7 +211,7 @@ async def test_a_generation_that_calls_no_tool_is_told_once_to_call_plan() -> No
 
 
 async def test_two_generations_that_call_no_tool_end_the_run() -> None:
-    run, model = await _run([[], []])
+    run, model = await run_minimal([[], []])
 
     assert run.stop_reason == "no_call"
     assert len(model.requests) == 2
@@ -347,7 +285,7 @@ async def test_a_second_plan_call_in_a_generation_counts_toward_no_limit(
 ) -> None:
     ends = _ends(monkeypatch)
     faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
-    run, model = await _run([[("plan", faulty), ("plan", faulty)]] * 4)
+    run, model = await run_minimal([[("plan", faulty), ("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert len(model.requests) == 3
@@ -367,7 +305,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
     _scripted_translation(monkeypatch, [_refused, _refused])
     unknown = {"steps": [{"id": "x", "op": "read", "spec": "spec_" + "0" * 32, "ask": [0]}]}
 
-    run, _ = await _run(
+    run, _ = await run_minimal(
         [[("plan", unknown)], [("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]]
     )
 
@@ -379,7 +317,7 @@ async def test_a_run_whose_plan_calls_are_spent_names_the_last_ones_refusal(
 
 async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> None:
     faulty = {"steps": [{"id": "gap", "op": "compare", "of": "a", "with": "b"}]}
-    run, model = await _run([[("plan", faulty)]] * 4)
+    run, model = await run_minimal([[("plan", faulty)]] * 4)
 
     assert run.stop_reason == "plan_not_compiled"
     assert run.plan_calls == 3
@@ -387,7 +325,7 @@ async def test_three_plan_calls_that_do_not_compile_end_on_a_typed_refusal() -> 
 
 
 async def test_a_compiled_program_ends_the_run_and_a_skill_read_records_its_generation() -> None:
-    run, model = await _run(
+    run, model = await run_minimal(
         [[("get_skill", {"skill_id": "oda-dac2a"})], [("plan", MALAWI_PROGRAM)]]
     )
 
@@ -418,7 +356,7 @@ async def test_a_skill_read_sends_data_mcp_the_arguments_as_validated(
 
     monkeypatch.setattr(agent, "read_skill_page", reading)
 
-    await _run([[("get_skill", {"skill_id": "oda-dac2a", "offset": 2000.0})], []])
+    await run_minimal([[("get_skill", {"skill_id": "oda-dac2a", "offset": 2000.0})], []])
 
     assert sent == [{"skill_id": "oda-dac2a", "offset": 2000}]
     assert type(sent[0]["offset"]) is int
@@ -432,7 +370,7 @@ async def test_a_skill_read_sends_data_mcp_the_arguments_as_validated(
 async def test_a_skill_read_data_mcp_would_refuse_is_a_bad_field(
     stated: dict[str, Any], field: str
 ) -> None:
-    run, model = await _run([[("get_skill", {"skill_id": "oda-dac2a", **stated})], []])
+    run, model = await run_minimal([[("get_skill", {"skill_id": "oda-dac2a", **stated})], []])
 
     (answer,) = _answers(model.requests[1])
     assert [(p["field"], p["code"]) for p in answer["problems"]] == [(field, "bad_field")]
@@ -440,23 +378,13 @@ async def test_a_skill_read_data_mcp_would_refuse_is_a_bad_field(
 
 
 async def test_the_model_sees_the_instruction_three_tools_and_the_brief() -> None:
-    run, model = await _run([[("plan", MALAWI_PROGRAM)]])
+    run, model = await run_minimal([[("plan", MALAWI_PROGRAM)]])
 
     (request,) = model.requests
     assert request.system_text == INSTRUCTION
     assert sorted(request.declarations) == ["ask_user", "get_skill", "plan"]
     (message,) = request.contents
     assert message.parts[0].text == run.output["brief"]
-
-
-async def _base_program(task_id: str) -> dict[str, Any]:
-    """The program the reference payload of `task_id`'s base task projects to."""
-    task = next(task for task in entry.load_every_task() if task.id == task_id)
-    base = next(t for t in entry.load_tasks() if t.id == task.recording_id)
-    payload = validate.task_payloads(base)[0]
-    admitted = await validate.accepted_run(base, entry.load_recording(base.id), payload)
-    draft = project(Proposal(**payload.body), Readings.from_state(admitted.state))
-    return draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
 
 
 async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored() -> None:
@@ -500,7 +428,7 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
         return await planner(state, **kwargs)
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", planning)
-    await _run([[("plan", MALAWI_PROGRAM)]])
+    await run_minimal([[("plan", MALAWI_PROGRAM)]])
 
     assert len(seen) == 1
     assert seen[0] is not None
@@ -545,7 +473,7 @@ async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
 
 async def test_an_amendment_drafts_the_whole_program_again_from_the_prior_one() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    run, model = await _run([[("plan", await _base_program(task_id))]], task_id=task_id)
+    run, model = await run_minimal([[("plan", await base_program(task_id))]], task_id=task_id)
 
     assert (run.stop_reason, run.compiled) == ("accepted", True)
     assert run.fields["prior_projected"] is True
@@ -557,7 +485,7 @@ async def test_an_amendment_drafts_the_whole_program_again_from_the_prior_one() 
 
 async def test_a_prior_plan_the_draft_cannot_state_is_rebuilt_from_its_card_steps() -> None:
     task_id = "amend-new-question-after-a-change-malawi"
-    run, model = await _run([[("plan", MALAWI_PROGRAM)]], task_id=task_id)
+    run, model = await run_minimal([[("plan", MALAWI_PROGRAM)]], task_id=task_id)
 
     assert (run.stop_reason, run.compiled) == ("accepted", True)
     assert (run.fields["prior_projected"], run.fields["replanned"]) == (False, True)
@@ -571,7 +499,7 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     answering = [step for step in program["steps"] if 1 in step.get("ask", ())]
     for step in answering:
         step["ask"] = [ask for ask in step["ask"] if ask != 1] or [0]
@@ -585,7 +513,7 @@ async def test_a_redraft_declining_an_ask_the_prior_plan_answered_is_not_offered
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", noting)
 
-    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
 
     assert (run.stop_reason, run.accepted, run.plan) == ("declined_answered_ask", False, None)
     assert run.output["refusal"]
@@ -611,7 +539,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
     the same code, the redraft's decline is new and nothing in the entry earned it,
     and the plan the user changed, declines naming no ask and all, stays on record."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     program["steps"] = [step for step in program["steps"] if 1 not in step.get("ask", ())]
     program["declined"] = [{"ask": 1, "why": "unsupported_ask"}]
     tasks = entry.load_every_task()
@@ -651,7 +579,7 @@ async def test_a_redraft_carrying_a_decline_of_the_prior_plan_is_admitted(
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", noting)
 
-    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
 
     assert [(p["outcome"], p["code"]) for p in run.fields["proposals"]][:1] == [outcome]
     if outcome[1] is not None:
@@ -664,7 +592,7 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
     """The prior plan declined ask 1 and, naming no ask, an operation; the redraft
     answers both asks and declines nothing, so the plan admitted declines nothing."""
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     tasks = entry.load_every_task()
     (task,) = [task for task in tasks if task.id == task_id]
     assert task.amendment is not None
@@ -685,7 +613,7 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
         entry, "load_every_task", lambda: [declining if t.id == task_id else t for t in tasks]
     )
 
-    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
 
     assert run.stop_reason == "accepted"
     plan = Plan.model_validate(run.plan)
@@ -694,10 +622,10 @@ async def test_a_redrafted_amendment_states_only_the_programs_account_of_the_ask
 
 async def test_a_removed_ask_patches_the_prior_plan_and_shows_as_removed_by_the_user() -> None:
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     program["removed_asks"] = [1]
 
-    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
 
     assert (run.stop_reason, run.compiled) == ("accepted", True)
     plan = Plan.model_validate(run.plan)
@@ -724,7 +652,7 @@ async def test_a_new_question_hands_back_the_words_of_the_message_the_entry_read
     task_id: str, script: list[Any], named: str
 ) -> None:
     hand_back = [("plan", {"steps": [], "new_question": True})]
-    run, _ = await _run([*script, hand_back], task_id=task_id)
+    run, _ = await run_minimal([*script, hand_back], task_id=task_id)
 
     task = next(task for task in entry.load_every_task() if task.id == task_id)
     assert task.amendment is not None
@@ -791,7 +719,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
 
     monkeypatch.setattr(minimal_entry, "_scripted_reply", reply)
 
-    run, _ = await _run(
+    run, _ = await run_minimal(
         [[("plan", program)], [("ask_user", ask)], [("plan", program)]], task_id=task_id
     )
 
@@ -819,7 +747,9 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
 async def test_an_ask_resumes_once_on_the_answer_the_task_scripts() -> None:
     task_id = "amend-new-question-by-answer-malawi"
     question = {"questions": [{"question": "Which question do you want answered?"}]}
-    run, model = await _run([[("ask_user", question)], [("plan", MALAWI_PROGRAM)]], task_id=task_id)
+    run, model = await run_minimal(
+        [[("ask_user", question)], [("plan", MALAWI_PROGRAM)]], task_id=task_id
+    )
 
     assert run.fields["runs"] == 2
     assert run.fields["prior_projected"] is False
@@ -863,7 +793,7 @@ async def test_each_run_has_a_turn_budget_of_its_own_and_the_last_closed_is_repo
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", spied)
     question = {"questions": [{"question": "Which question do you want answered?"}]}
 
-    run, _ = await _run(
+    run, _ = await run_minimal(
         [[("ask_user", question)], [("plan", MALAWI_PROGRAM)]],
         task_id="amend-new-question-by-answer-malawi",
     )
@@ -926,7 +856,7 @@ async def test_an_unpinned_read_stating_no_years_takes_them_from_search(
             {"id": "top_donors", "op": "top_n", "of": "oda", "by": "donor", "ask": [0]},
         ]
     }
-    run, model = await _run([[("plan", program)]], tools=_search_answering(window))
+    run, model = await run_minimal([[("plan", program)]], tools=_search_answering(window))
 
     if window:
         (read, *_) = run.fields["proposals"][0]["args"]["evidence_requirements"]
@@ -1026,7 +956,7 @@ async def test_an_unpinned_read_no_requirement_states_is_a_bad_field_not_missing
             }
         ]
     }
-    _, model = await _run([[("plan", program)], []], tools=_search_answering(True))
+    _, model = await run_minimal([[("plan", program)], []], tools=_search_answering(True))
 
     (answer,) = _answers(model.requests[1])
     assert [(p["step"], p["code"]) for p in answer["problems"]] == [("oda", "bad_field")]
@@ -1138,7 +1068,7 @@ def test_a_candidate_is_offered_for_ask_user_and_a_read_of_one_is_told_to_ask() 
 
 
 async def test_the_brief_lists_sector_among_a_crs_readings_open_sides() -> None:
-    run, _ = await _run([], task_id="series-oda-by-sector-kenya")
+    run, _ = await run_minimal([], task_id="series-oda-by-sector-kenya")
 
     assert "open donor, sector |" in run.output["brief"]
 
@@ -1351,7 +1281,7 @@ async def test_a_run_states_how_its_first_plan_landed_and_translates_again() -> 
             {"id": "top", "op": "top_n", "of": "itself", "by": "donor", "ask": [0]},
         ]
     }
-    run, _ = await _run([[("plan", refused)], [("plan", MALAWI_PROGRAM)]])
+    run, _ = await run_minimal([[("plan", refused)], [("plan", MALAWI_PROGRAM)]])
 
     first = run.fields["proposals"][0]
     assert (run.stop_reason, run.compiled, run.plan_calls) == ("accepted", True, 2), first
@@ -1408,7 +1338,7 @@ async def test_a_translation_that_raises_leaves_its_plan_to_the_translate_stage(
     (`translation_faulted`); an entry error is the arm's loss instead."""
     _scripted_translation(monkeypatch, [step])
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)]], timeout_s=3.0)
+    run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]], timeout_s=3.0)
 
     assert (run.error, run.exception, run.stop_reason) == (None, None, "accepted")
     assert run.accepted and run.compiled is None and run.translation is None
@@ -1473,7 +1403,9 @@ async def test_a_fault_in_a_translation_before_the_last_is_the_drafts(
     _scripted_translation(monkeypatch, [first, _real])
     _watch(monkeypatch)
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]], watched=True)
+    run, _ = await run_minimal(
+        [[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]], watched=True
+    )
 
     assert (run.stop_reason, run.plan_calls, run.compiled) == ("accepted", 2, True)
     faults = attribution.stage_faults(
@@ -1488,7 +1420,9 @@ async def test_a_run_cut_off_by_the_time_limit_keeps_its_plan_calls(
 ) -> None:
     _scripted_translation(monkeypatch, [_refused, _hang])
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]], timeout_s=3.0)
+    run, _ = await run_minimal(
+        [[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]], timeout_s=3.0
+    )
 
     assert run.plan_calls == 2
     assert [p["outcome"] for p in run.fields["proposals"]] == ["ok", "ok"]
@@ -1507,7 +1441,7 @@ async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(minimal_entry, "plan_start", Slow())
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)]])
+    run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]])
 
     assert run.draft_s >= 0.3 and run.wall_s >= 0.3
 
@@ -1539,7 +1473,7 @@ async def test_draft_and_translation_seconds_add_up_to_the_final_translations_en
         [slow(_refused, seconds=0.25), slow(_refused, seconds=0.5), slow(_real, seconds=1.0)],
     )
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)]] * 3)
+    run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]] * 3)
 
     assert (run.stop_reason, run.plan_calls, len(taken)) == ("accepted", 3, 3)
     # The last translation alone is the translate stage's; the two before it are the
@@ -1558,7 +1492,7 @@ async def test_a_run_ending_on_a_failed_plan_call_holds_no_earlier_program(
     _watch(monkeypatch)
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
 
-    run, _ = await _run(
+    run, _ = await run_minimal(
         [[("plan", MALAWI_PROGRAM)], [("plan", unlowered)], [("plan", unlowered)]], watched=True
     )
 
@@ -1584,7 +1518,7 @@ async def test_a_translation_before_the_last_leaves_its_misses_out_of_the_record
     _scripted_translation(monkeypatch, [_missing_then_refused, _real])
     _watch(monkeypatch)
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
+    run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
 
     assert (run.stop_reason, run.translation_misses, run.compiled) == ("accepted", [], True)
 
@@ -1599,7 +1533,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
         "reads": [{"id": "health", "spec": "spec_c939f71122b74bcc420f57a2555dda4c"}],
         "steps": [{"id": "total", "op": "aggregate", "of": "health", "ask": [0]}],
     }
-    run, _ = await _run([[("plan", program)]], task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]], task_id=task_id)
     record = entry.entry_record(
         task=task,
         run=run,
@@ -1620,7 +1554,7 @@ async def test_unasked_units_count_the_models_reads_apart_from_the_plan() -> Non
 async def test_each_plan_call_has_its_entry_among_the_proposals() -> None:
     unlowered = {"steps": [{"id": "top", "op": "top_n", "of": "nowhere", "by": "donor"}]}
 
-    run, _ = await _run([[("plan", unlowered)], [("plan", MALAWI_PROGRAM)]])
+    run, _ = await run_minimal([[("plan", unlowered)], [("plan", MALAWI_PROGRAM)]])
 
     # A call lowering refused stands as admission's refusal of its arguments would.
     first, second = run.fields["proposals"]
@@ -1668,10 +1602,10 @@ async def test_a_refused_change_removing_an_ask_records_no_plan(
     while it is translated; a run whose patches all refuse records no plan."""
     _scripted_translation(monkeypatch, [_refused] * 3)
     task_id = "amend-plan-comparison-uganda-health-education-aid"
-    program = await _base_program(task_id)
+    program = await base_program(task_id)
     program["removed_asks"] = [1]
 
-    run, _ = await _run([[("plan", program)]] * 3, task_id=task_id)
+    run, _ = await run_minimal([[("plan", program)]] * 3, task_id=task_id)
 
     assert (run.stop_reason, run.plan_calls) == ("plan_not_compiled", 3)
     assert (run.accepted, run.plan, run.snapshot, run.translation) == (False, None, None, None)
@@ -1691,7 +1625,7 @@ async def test_a_session_state_the_store_refuses_leaves_the_plan_untranslated(
 
     monkeypatch.setattr(planner_tools, "propose_and_translate", unstorable)
 
-    run, _ = await _run([[("plan", MALAWI_PROGRAM)]])
+    run, _ = await run_minimal([[("plan", MALAWI_PROGRAM)]])
 
     assert (run.stop_reason, run.accepted, run.compiled) == ("accepted", True, None)
     assert run.translation_error.startswith("the session state is not storable: ")
@@ -1716,7 +1650,7 @@ async def test_a_compiled_plan_the_execution_gate_holds_says_the_gates_code(
 
     monkeypatch.setattr(planner_tools, "propose_and_translate", gated)
 
-    _, model = await _run([[("plan", MALAWI_PROGRAM)], []])
+    _, model = await run_minimal([[("plan", MALAWI_PROGRAM)], []])
 
     (answer,) = _answers(model.requests[1])
     assert [p["code"] for p in answer["problems"]] == ["referral_pending"]

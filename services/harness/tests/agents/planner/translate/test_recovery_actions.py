@@ -84,6 +84,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import _envelope, _spec
 from ....split_plan import stored_split_plan
+from ....support.planner_translation import GOOD_TRANSLATION, SPEC_KENYA, SPEC_OTHER, SPEC_THIRD
 from ....support.requirement_builders import aggregate_of, share_of
 
 # The translation tests' fixtures these tests take, found by name.
@@ -100,32 +101,6 @@ RequirementFactory = Callable[..., DatasetRequirement]
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 SourceFactory = Callable[..., SelectedSource]
 ContextHolding = Callable[[Plan], Any]
-
-SPEC_KENYA = "spec_" + "a" * 32
-SPEC_OTHER = "spec_" + "b" * 32
-SPEC_THIRD = "spec_" + "c" * 32
-
-# Mirrors the shared `requirements` pair: retrieve the dataset requirement,
-# total it per period for the aggregate that reads it.
-GOOD_TRANSLATION: dict[str, Any] = {
-    "operations": [
-        {
-            "kind": "retrieve",
-            "id": "debt",
-            "requirement_id": "annual_debt_service",
-            "spec_id": SPEC_KENYA,
-        },
-        {
-            "kind": "aggregate",
-            "id": "totals",
-            "requirement_id": "annual_totals",
-            "input": "debt",
-            "reduction": "sum",
-            "group_by": ["period"],
-        },
-    ],
-    "terminal": ["totals"],
-}
 
 
 def _core(surface: Any) -> TranslatorCore:
