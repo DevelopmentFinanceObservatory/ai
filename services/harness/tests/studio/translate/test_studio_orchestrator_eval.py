@@ -19,7 +19,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from evals.studio import checks, orchestrator_scripted, run
+from evals.studio import case_checks, checks, orchestrator_scripted, reply_check, run
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.frames.reply_figures import card_result
@@ -345,14 +345,14 @@ TURN_ONE = [{"kind": "turn", "index": 1}, _request("orchestrator", "first")]
 def test_a_request_check_fails_exactly_when_its_property_is_broken(
     name: str, turn_frames: list[list[dict]], log: list[dict], violated: bool
 ) -> None:
-    evidence = checks.Evidence(turn_frames=turn_frames, log=log)
+    evidence = case_checks.Evidence(turn_frames=turn_frames, log=log)
 
-    assert bool(checks.CASE_CHECKS[name](evidence)) is violated
+    assert bool(case_checks.CASE_CHECKS[name](evidence)) is violated
 
 
 def test_a_request_check_without_the_request_log_is_a_violation_not_a_pass() -> None:
-    for name in sorted(checks.REQUEST_CHECKS):
-        violations = checks.CASE_CHECKS[name](checks.Evidence(turn_frames=[]))
+    for name in sorted(case_checks.REQUEST_CHECKS):
+        violations = case_checks.CASE_CHECKS[name](case_checks.Evidence(turn_frames=[]))
 
         assert len(violations) == 1, name
         assert "request log" in violations[0]
@@ -372,9 +372,9 @@ def test_a_failed_step_that_fails_again_with_the_same_outcome_is_a_repeat() -> N
     failed = _step_frame("failed", "refused")
 
     def evidence(*turns: list[dict]) -> Any:
-        return checks.Evidence(turn_frames=list(turns))
+        return case_checks.Evidence(turn_frames=list(turns))
 
-    check = checks.CASE_CHECKS["no_repeated_failed_step"]
+    check = case_checks.CASE_CHECKS["no_repeated_failed_step"]
     assert check(evidence([failed], [failed])) != []
     assert check(evidence([failed, _step_frame("failed", "refused differently")])) == []
     assert check(evidence([_step_frame("complete", "ok"), _step_frame("complete", "ok")])) == []
@@ -393,7 +393,7 @@ def test_every_case_can_fail() -> None:
         label = case["id"]
         assert len(case.get("xfail", "x" * 21)) > 20, f"{label}: xfail without a reason"
         if "checks" in case:
-            assert not checks.check_names(case["checks"], label=label)
+            assert not case_checks.check_names(case["checks"], label=label)
         assert (
             case.get("rubrics") or case.get("checks") or any(t.get("expect") for t in case["turns"])
         )
@@ -407,7 +407,7 @@ def test_every_case_can_fail() -> None:
             assert scenario in suite["scenarios"] or isinstance(scenario, dict), label
         else:
             assert case["modes"] == ["live"], label
-            assert not set(case.get("checks", [])) & checks.REQUEST_CHECKS, (
+            assert not set(case.get("checks", [])) & case_checks.REQUEST_CHECKS, (
                 f"{label}: a live run records no model requests to check"
             )
 
@@ -1331,11 +1331,11 @@ def _card_frame(
 
 def _returned(frame: dict[str, Any], **named: Any) -> dict[str, Any]:
     """The frame's card as `make_charts` returns it for the arguments `named`."""
-    return card_result(checks.reply_card(frame).series, **named)
+    return card_result(reply_check.reply_card(frame).series, **named)
 
 
 def _rules(text: str, cards: list[Any], **given: Any) -> set[str]:
-    return {fault.rule for fault in checks.check_reply(text, cards, **given)}
+    return {fault.rule for fault in reply_check.check_reply(text, cards, **given)}
 
 
 def test_the_recorded_ranking_replies_fail_where_they_list_the_ranking() -> None:
@@ -1357,7 +1357,7 @@ def test_the_recorded_ranking_replies_fail_where_they_list_the_ranking() -> None
             _rules(
                 reply["text"],
                 [
-                    checks.reply_card(
+                    reply_check.reply_card(
                         frame, returned=_returned(frame, state_values_for=reply["asked"])
                     )
                 ],
@@ -1373,7 +1373,9 @@ def test_the_recorded_ranking_replies_fail_where_they_list_the_ranking() -> None
     }
     assert all(
         reply["verdict"]
-        == checks.reply_verdict(checks.ReplyFault(rule, "") for rule in verdicts[reply["id"]])
+        == reply_check.reply_verdict(
+            reply_check.ReplyFault(rule, "") for rule in verdicts[reply["id"]]
+        )
         for reply in recorded["replies"]
     )
     listing = [rules for rules in verdicts.values() if "series_outside_reply_figures" in rules]
@@ -1432,7 +1434,7 @@ SPAN = _card_frame(
 def test_a_reply_states_each_required_figure_beside_its_series_and_its_year(
     text: str, rules: set[str]
 ) -> None:
-    assert _rules(text, [checks.reply_card(PAIR)], states=BOTH) == rules
+    assert _rules(text, [reply_check.reply_card(PAIR)], states=BOTH) == rules
 
 
 @pytest.mark.parametrize(
@@ -1500,7 +1502,7 @@ def test_a_reply_states_each_required_figure_beside_its_series_and_its_year(
 def test_a_reply_states_only_the_figures_its_card_returned(text: str, rules: set[str]) -> None:
     returned = _returned(SPAN, state_values_for=["Kenya", "South Sudan"], state_span=True)
 
-    assert _rules(text, [checks.reply_card(SPAN, returned=returned)]) == rules
+    assert _rules(text, [reply_check.reply_card(SPAN, returned=returned)]) == rules
 
 
 NAMED = {
@@ -1623,7 +1625,7 @@ def test_values_exchanged_between_series_or_years_fail_and_pass_the_right_way_ro
     returned = _returned(
         frame, state_values_for=NAMED[card], state_span=card in ("SPAN", "AMOUNTS")
     )
-    cards = [checks.reply_card(frame, returned=returned)]
+    cards = [reply_check.reply_card(frame, returned=returned)]
 
     assert _rules(right, cards, states=states) == right_rules
     assert _rules(wrong, cards, states=states) == rules
@@ -1645,9 +1647,9 @@ def test_a_reply_passes_fails_or_is_undecided(text: str, verdict: str) -> None:
     """A fault fails the reply whatever else it holds. With no fault, a
     statement the check cannot decide makes it undecided, and a required
     figure that statement writes is not reported missing."""
-    findings = checks.check_reply(text, [checks.reply_card(PAIR)], states=BOTH)
+    findings = reply_check.check_reply(text, [reply_check.reply_card(PAIR)], states=BOTH)
 
-    assert checks.reply_verdict(findings) == verdict
+    assert reply_check.reply_verdict(findings) == verdict
 
 
 def test_an_undecided_reply_fails_no_case_and_the_run_exits_clean(
@@ -1659,7 +1661,7 @@ def test_an_undecided_reply_fails_no_case_and_the_run_exits_clean(
         if "live" in case["modes"] and not case.get("xfail")
     )
     undecided = "In 2024, life expectancy was 68.5 years in Uganda and 63.8 years in Kenya."
-    found = checks.check_reply(undecided, [checks.reply_card(PAIR)], states=BOTH)
+    found = reply_check.check_reply(undecided, [reply_check.reply_card(PAIR)], states=BOTH)
 
     async def outcome(client: Any, case: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -1694,7 +1696,7 @@ def test_a_figure_a_card_lists_and_a_case_requires_draws_one_fault() -> None:
     case requires both."""
     undated = "Uganda stood at 68.5 years. Kenya stood at 63.8 years."
 
-    faults = checks.check_reply(undated, [checks.reply_card(PAIR)], states=BOTH)
+    faults = reply_check.check_reply(undated, [reply_check.reply_card(PAIR)], states=BOTH)
 
     assert [fault.rule for fault in faults] == ["figure_without_period"] * 2
 
@@ -1703,17 +1705,17 @@ def test_a_redraw_gives_its_reply_no_value_to_state() -> None:
     kenya = _card_frame({"Kenya": {"1960": 48.5, "2024": 63.8}})
     recap = "The table replaces the line chart. In 2024, life expectancy stood at 63.8 years."
 
-    redrawn = [checks.reply_card(kenya, on_canvas={"s_kenya"})]
+    redrawn = [reply_check.reply_card(kenya, on_canvas={"s_kenya"})]
 
     assert _rules("The table replaces the line chart.", redrawn) == set()
     assert _rules(recap, redrawn) == {"value_outside_reply_figures"}
-    assert _rules(recap, [checks.reply_card(kenya)]) == set()
+    assert _rules(recap, [reply_check.reply_card(kenya)]) == set()
 
 
 def test_a_number_no_frame_holds_is_a_fault_and_a_figure_the_card_gave_is_not() -> None:
     """The fact summary lists no value here, as for a series past its twelfth,
     so the card's own figure is all that grounds 63.8."""
-    card = checks.reply_card(PAIR)
+    card = reply_check.reply_card(PAIR)
 
     def rules(text: str) -> set[str]:
         turns = [[PAIR, {"event": "message.complete", "text": text}]]
@@ -1732,8 +1734,8 @@ def test_a_figure_at_a_named_past_year_grounds_once_the_case_lists_it() -> None:
     turns = [[SPAN, {"event": "message.complete", "text": text}]]
     listed = [{"series": "Kenya", "which": "at", "period": "2012"}]
 
-    assert _rules(text, [checks.reply_card(SPAN)], states=listed, turns=turns) == set()
-    assert _rules(text, [checks.reply_card(SPAN)], turns=turns) == {
+    assert _rules(text, [reply_check.reply_card(SPAN)], states=listed, turns=turns) == set()
+    assert _rules(text, [reply_check.reply_card(SPAN)], turns=turns) == {
         "value_outside_reply_figures",
         "number_in_no_frame",
     }
@@ -1756,9 +1758,9 @@ def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() 
 
     def faults(text: str) -> set[str]:
         turns = [[frame, {"event": "message.complete", "text": text}]]
-        return _rules(text, [checks.reply_card(frame)], states=states, turns=turns)
+        return _rules(text, [reply_check.reply_card(frame)], states=states, turns=turns)
 
-    assert len(checks.reply_card(frame).series) == 24
+    assert len(reply_check.reply_card(frame).series) == 24
     assert faults(asked) == set()
     assert faults(asked.replace("11.9", "11.4")) == {
         "figure_missing",
@@ -1844,7 +1846,7 @@ def test_a_value_of_a_series_called_by_another_name_is_undecided() -> None:
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},
         "fact_summary": {"series": drawn["summary_series"]},
     }
-    card = checks.reply_card(frame, any_point=True)
+    card = reply_check.reply_card(frame, any_point=True)
     trailed = "In 2024 Germany trailed the United States ($399 million)."
 
     assert _rules(trailed, [card]) == {"pairing_undecided"}
@@ -1854,14 +1856,14 @@ def test_a_value_of_a_series_called_by_another_name_is_undecided() -> None:
 
 
 def test_a_case_that_lists_no_figure_allows_any_point_beside_its_own_series_and_year() -> None:
-    card = checks.reply_card(SPAN, any_point=True)
+    card = reply_check.reply_card(SPAN, any_point=True)
 
     assert _rules("Kenya stood at 60.9 years in 2012.", [card]) == set()
     assert _rules("Kenya rose. South Sudan stood at 60.9 years in 2012.", [card]) == {
         "value_outside_reply_figures"
     }
     assert _rules("Kenya stood at 60.9 years in 2023.", [card]) == {"figure_without_period"}
-    assert checks.stated_values([card]) == set()
+    assert reply_check.stated_values([card]) == set()
 
 
 @pytest.mark.parametrize(

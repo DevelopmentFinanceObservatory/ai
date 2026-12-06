@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
-from evals.studio import checks
+from evals.studio import case_checks, checks, reply_check
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -341,7 +341,7 @@ def _reply_faults(
     turns: list[list[dict[str, Any]]],
     *,
     before: Sequence[dict[str, Any]] = (),
-) -> tuple[list[checks.ReplyFault], list[checks.ReplyCard], set[float]]:
+) -> tuple[list[reply_check.ReplyFault], list[reply_check.ReplyCard], set[float]]:
     """The faults of the closing message of the last of `turns` against the
     cards that turn drew or revised (`_turn_cards`) and the cards on the
     canvas as it began (`checks.check_reply`), those cards, and the values
@@ -359,25 +359,26 @@ def _reply_faults(
     states nothing unasked.
     """
     expect = turn.get("expect", {}).get("reply")
-    if expect is not None and checks.reply_expect_problems(expect):
+    if expect is not None and reply_check.reply_expect_problems(expect):
         expect = None
     held = _canvas_cards(before)
     on_canvas = {
-        one.id for frame in held.values() for one in checks.reply_card(frame).series if one.id
+        one.id for frame in held.values() for one in reply_check.reply_card(frame).series if one.id
     }
     drawn = _turn_cards(turns[-1])
     ids = {frame.get("component_id") for frame in drawn}
     cards = [
-        checks.reply_card(frame, on_canvas=on_canvas, any_point=expect is None) for frame in drawn
+        reply_check.reply_card(frame, on_canvas=on_canvas, any_point=expect is None)
+        for frame in drawn
     ] + [
-        checks.reply_card(frame, on_canvas=on_canvas, any_point=expect is None, held=True)
+        reply_check.reply_card(frame, on_canvas=on_canvas, any_point=expect is None, held=True)
         for component_id, frame in held.items()
         if component_id not in ids
     ]
     message = "\n".join(f["text"] for f in turns[-1] if f["event"] == "message.complete")
     states = expect["states"] if expect else []
-    faults = checks.check_reply(message, cards, states=states, turns=turns)
-    return faults, cards, checks.stated_values(cards, states, message=message)
+    faults = reply_check.check_reply(message, cards, states=states, turns=turns)
+    return faults, cards, reply_check.stated_values(cards, states, message=message)
 
 
 async def run_case(
@@ -402,7 +403,7 @@ async def run_case(
     turn_stated: list[set[float]] = []
     # Every frame of the turns so far, and the canvas each mutation left.
     canvas_log: list[dict[str, Any]] = []
-    findings: list[tuple[int, checks.ReplyFault]] = []
+    findings: list[tuple[int, reply_check.ReplyFault]] = []
     produced: list[dict[str, Any]] = []  # newest component per message turn
     contract: list[str] = []
     expectation: list[str] = []
@@ -457,7 +458,7 @@ async def run_case(
     }
 
 
-def _reply_misses(index: int, findings: list[checks.ReplyFault]) -> list[str]:
+def _reply_misses(index: int, findings: list[reply_check.ReplyFault]) -> list[str]:
     """The findings of turn `index` that are missed expectations. An
     undecided statement is no fault, and the transcript check reports an
     ungrounded number as a contract violation, which no xfail marker excuses."""
@@ -468,11 +469,11 @@ def _reply_misses(index: int, findings: list[checks.ReplyFault]) -> list[str]:
     ]
 
 
-def _reply_record(findings: list[tuple[int, checks.ReplyFault]]) -> dict[str, Any]:
+def _reply_record(findings: list[tuple[int, reply_check.ReplyFault]]) -> dict[str, Any]:
     """The reply check's part of a case's record, from each finding and the
     turn it is of."""
     return {
-        "reply_verdict": checks.reply_verdict(finding for _, finding in findings),
+        "reply_verdict": reply_check.reply_verdict(finding for _, finding in findings),
         "reply_rules": sorted({finding.rule for _, finding in findings if not finding.undecided}),
         "reply_undecided": [
             f"turn {index}: {finding.detail}" for index, finding in findings if finding.undecided
@@ -544,7 +545,7 @@ def check_expect_keys(turn: dict[str, Any], *, label: str) -> list[str]:
     expect = turn.get("expect", {})
     if "reply" in expect:
         violations += [
-            f"{label}: {problem}" for problem in checks.reply_expect_problems(expect["reply"])
+            f"{label}: {problem}" for problem in reply_check.reply_expect_problems(expect["reply"])
         ]
     lists = {key: expect[key] for key in _STRING_LIST_EXPECT_KEYS if key in expect}
     if isinstance(expect.get("plan"), dict) and "operations_contain" in expect["plan"]:
@@ -604,7 +605,7 @@ def _check_turn_expectations(
                 if field not in revised[-1]["changed"]
             )
     if "card_title_contains" in expect:
-        titles = [checks.card_title(f) for f in created]
+        titles = [reply_check.card_title(f) for f in created]
         violations.extend(
             f"{label}: no created card's title mentions {needle!r}; the titles are {titles}"
             for needle in _text_needles(expect, "card_title_contains")
@@ -614,7 +615,7 @@ def _check_turn_expectations(
         violations.extend(
             f"{label}: {card.title!r} draws {len(card.series)} series, "
             f"expected <= {expect['max_card_series']}"
-            for card in map(checks.reply_card, created)
+            for card in map(reply_check.reply_card, created)
             if len(card.series) > expect["max_card_series"]
         )
     if "fact_summary_contains" in expect:
@@ -1070,8 +1071,8 @@ async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> di
         f"the {agent} model's script ran out: the case drove fewer model calls than it needs"
         for agent in sorted(set(log.exhausted))
     ]
-    evidence = checks.Evidence(turn_frames=outcome["turn_frames"], log=log.entries)
-    outcome["expectation"] += checks.run_case_checks(case.get("checks", []), evidence)
+    evidence = case_checks.Evidence(turn_frames=outcome["turn_frames"], log=log.entries)
+    outcome["expectation"] += case_checks.run_case_checks(case.get("checks", []), evidence)
     return outcome
 
 
@@ -1221,8 +1222,8 @@ async def run_suite(
 def _frame_checks(case: dict[str, Any], outcome: dict[str, Any]) -> list[str]:
     """The case's `checks` that read frames only, for a run with no request log."""
     wanted = case.get("checks", [])
-    evidence = checks.Evidence(turn_frames=outcome["turn_frames"])
-    return checks.run_case_checks(wanted, evidence)
+    evidence = case_checks.Evidence(turn_frames=outcome["turn_frames"])
+    return case_checks.run_case_checks(wanted, evidence)
 
 
 def _print_record(record: dict[str, Any]) -> None:
@@ -1322,7 +1323,9 @@ def main() -> int:
     verdicts = [record["reply_verdict"] for record in results if "reply_verdict" in record]
     print(
         "reply check: "
-        + ", ".join(f"{verdicts.count(verdict)} {verdict}" for verdict in checks.REPLY_VERDICTS)
+        + ", ".join(
+            f"{verdicts.count(verdict)} {verdict}" for verdict in reply_check.REPLY_VERDICTS
+        )
     )
 
     _RESULTS_DIR.mkdir(exist_ok=True)
