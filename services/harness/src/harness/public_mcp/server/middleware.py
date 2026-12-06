@@ -32,7 +32,7 @@ from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from pydantic import ValidationError as PydanticValidationError
 
-from harness.public_mcp.server.admission import _refusal
+from harness.public_mcp.server.admission import refusal
 
 # The public parent logs under the logger name `/mcp`'s request lines have always
 # carried, so a reader that selects them by logger keeps finding them.
@@ -144,7 +144,7 @@ async def register_bare_specs(name: str, arguments: Mapping[str, Any]) -> ToolRe
     return next((outcome for outcome in outcomes if outcome is not None), None)
 
 
-class _ShapeResults(Middleware):
+class ShapeResults(Middleware):
     """Answers each call with `shape_result`, and drops `outputSchema` from
     `tools/list`.
 
@@ -179,7 +179,7 @@ class _ShapeResults(Middleware):
         return shape_result(result, tool=await self._server.get_tool(context.message.name))
 
 
-class _PublicArguments(Middleware):
+class PublicArguments(Middleware):
     """Lists each tool as `public_tool` declares it, and calls it with
     `public_arguments`.
 
@@ -232,7 +232,7 @@ def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
     )
 
 
-class _RegisterBareSpecs(Middleware):
+class RegisterBareSpecs(Middleware):
     """Runs `register_bare_specs` before each call to one of `tools`, mounted child tools
     the parent lists. A registration dfo-apis refuses with a 4xx answers the call. A name
     outside them, disabled or misspelt, never reaches dfo-apis. The parent's own tools,
@@ -283,7 +283,7 @@ def _declares_app_view(tool: Tool | None) -> bool:
     return isinstance(ui, dict) and bool(ui.get("resourceUri"))
 
 
-class _RefuseRaisedErrors(Middleware):
+class RefuseRaisedErrors(Middleware):
     """Answers a tool call that raised with a refusal in the envelope a model reads.
 
     fastmcp reports a raised call to the client as bare text with no code or
@@ -341,7 +341,7 @@ class _RefuseRaisedErrors(Middleware):
             tools = sorted(
                 tool.name for tool in await self._server.list_tools(run_middleware=False)
             )
-            return _refusal(
+            return refusal(
                 code="tool_not_found",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
@@ -353,7 +353,7 @@ class _RefuseRaisedErrors(Middleware):
             tool = await self._server.get_tool(name)
             parameters = public_tool(tool).parameters if tool is not None else {}
             problems = _problems(exc, parameters)
-            return _refusal(
+            return refusal(
                 code="request_invalid",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
@@ -368,7 +368,7 @@ class _RefuseRaisedErrors(Middleware):
             )
         except Exception:
             log_unexpected_error(logger, f"combined mcp: tool {name}")
-            return _refusal(
+            return refusal(
                 code="internal_error",
                 retry_mode=RetryMode.DO_NOT_RETRY,
                 message=internal_error_message(subject=name),
@@ -409,7 +409,7 @@ class MergedName:
 def _merged_name_refusal(name: str, merged: MergedName) -> ToolResult:
     """`tool_not_found` for `name`, naming `merged`, the listed call that does its
     work."""
-    return _refusal(
+    return refusal(
         code="tool_not_found",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
         message=f"No tool is named {name!r}. {merged.call}",

@@ -16,17 +16,17 @@ from harness.cards.rolling.cards import CardWithheld, ClosedWindow
 from harness.pipeline.contracts import HarnessCode
 from harness.public_mcp.ops.ops import OpExecutor, OpResult
 from harness.public_mcp.ops.refusals import narrowed
-from harness.public_mcp.tools.chart.words import _READS_RETRY_S, ChartRefusalError
+from harness.public_mcp.tools.chart.words import READS_RETRY_S, ChartRefusalError
 
 logger = logging.getLogger(__name__)
 
-_WRITE = "write_component"
-_DESCRIBE_COMPONENT = "describe_component"
+WRITE = "write_component"
+DESCRIBE_COMPONENT = "describe_component"
 # Seconds of the call's deadline kept for the write that follows the card's rules.
-_WRITE_RESERVE_S = 10.0
+WRITE_RESERVE_S = 10.0
 
 
-class _ReadOnce:
+class ReadOnce:
     """An executor that answers a second `describe_frame` of a frame, or a second
     `describe_component` of a component, from the first read. A frame the public profile
     rebuilt as it was read is not rebuilt again by the read a rolling card's rules make,
@@ -38,7 +38,7 @@ class _ReadOnce:
         self._read: dict[str, OpResult] = {}
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
-        if tool not in {"describe_frame", _DESCRIBE_COMPONENT}:
+        if tool not in {"describe_frame", DESCRIBE_COMPONENT}:
             return await self._inner.call(tool, arguments)
         key = tool + json.dumps(arguments, sort_keys=True)
         if key not in self._read:
@@ -70,7 +70,7 @@ _WITHHELD_ARGUMENT = {
 }
 
 
-def _withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None) -> OpResult:
+def withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None) -> OpResult:
     """`withheld`, a refusal of `RollingCards.admit`, as `write_component`'s refusal,
     which `public_refusal` words for `/mcp`: with the retry mode `/mcp` states
     (`_WITHHELD_RETRY`), the wait a pending latest period is held for as `retry_after_s`,
@@ -92,11 +92,11 @@ def _withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None
     }
     if code == HarnessCode.ROLLING_REPLAY_PENDING:
         envelope["retry_after_s"] = withheld.held_for_s
-    child = narrowed(_WRITE, envelope, upstream_code=None)
-    return OpResult(op=_WRITE, content=[], child=child)
+    child = narrowed(WRITE, envelope, upstream_code=None)
+    return OpResult(op=WRITE, content=[], child=child)
 
 
-# The reads `_in_time` started, held until they end, whether the chart waited on
+# The reads `in_time` started, held until they end, whether the chart waited on
 # them to the end, ran out of time, or was cancelled.
 _READS_LEFT_RUNNING: set[asyncio.Task[Any]] = set()
 
@@ -107,7 +107,7 @@ def _read_ended(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
-async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None = None) -> T:
+async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None = None) -> T:
     """`read`'s answer, waited on no later than the call's deadline less
     `_WRITE_RESERVE_S`, so every read before the write leaves the write its time.
 
@@ -120,7 +120,7 @@ async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | Non
             a read still running then, unless `late` gives the read's own refusal.
     """
     current = current_call_deadline()
-    left = None if current is None else current.reserving(_WRITE_RESERVE_S).remaining()
+    left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
     task = asyncio.ensure_future(read)
     _READS_LEFT_RUNNING.add(task)
     task.add_done_callback(_read_ended)
@@ -131,10 +131,10 @@ async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | Non
         logger.warning("chart: a read before the write ran past the call's deadline")
         if late is not None:
             raise late() from None
-        raise _reads_out_of_time() from None
+        raise reads_out_of_time() from None
 
 
-def _reads_out_of_time(retry_after_s: float = _READS_RETRY_S) -> ChartRefusalError:
+def reads_out_of_time(retry_after_s: float = READS_RETRY_S) -> ChartRefusalError:
     """The refusal of a chart whose reads did not end before the write, to repeat
     after `retry_after_s`."""
     return ChartRefusalError(
@@ -147,7 +147,7 @@ def _reads_out_of_time(retry_after_s: float = _READS_RETRY_S) -> ChartRefusalErr
     )
 
 
-def _retry_after(read: OpResult) -> float | None:
+def retry_after(read: OpResult) -> float | None:
     """The seconds after which a child call refused for now may be repeated: its
     `retry_after_s`, else `_READS_RETRY_S`. None for a call that answered or was
     refused for good."""
@@ -159,14 +159,14 @@ def _retry_after(read: OpResult) -> float | None:
         return None
     if mode != RetryMode.RETRY_AFTER_DELAY.value:
         return None
-    return float(after) if isinstance(after, int | float) else _READS_RETRY_S
+    return float(after) if isinstance(after, int | float) else READS_RETRY_S
 
 
-async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
+async def within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
     """`read`'s answer, None for a frame left unread or a read still running at the
     call's deadline less `_WRITE_RESERVE_S`."""
     current = current_call_deadline()
-    left = None if current is None else current.reserving(_WRITE_RESERVE_S).remaining()
+    left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
     try:
         async with asyncio.timeout(left):
             done = await read

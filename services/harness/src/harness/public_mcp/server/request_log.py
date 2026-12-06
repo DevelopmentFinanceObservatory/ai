@@ -25,7 +25,7 @@ from presentation_mcp.tools import view_support
 logger = logging.getLogger("harness.combined_mcp")
 
 
-class _RequestLog(Middleware):
+class RequestLog(Middleware):
     """Runs each tool call, resource read and resource listing in a recorded span,
     and logs one line for it: the tool, the outcome, the protocol revision, the
     caller, the trace id, the user agent, and the host fields. Logs one line for

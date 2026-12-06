@@ -127,9 +127,9 @@ from harness.public_mcp.ops.ops import (
 from harness.public_mcp.ops.refusals import stamped
 from harness.public_mcp.server.admission import AdmissionCost, ToolCost
 from harness.public_mcp.tools.steps.validate import (
-    _PROBLEM_CHARS,
     GOAL,
     MAX_STEPS,
+    PROBLEM_CHARS,
     RUN_STEPS,
     FrameArgument,
     Plan,
@@ -730,7 +730,7 @@ def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returne
             line += f" · caveats: {shown}" + (f" (+{more} more)" if more > 0 else "")
         return line
     if result.state == "refused" and outcome is not None:
-        message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
+        message = str((refusal or {}).get("message") or "")[:PROBLEM_CHARS]
         return f"- {result.id} {result.op} refused ({outcome.code}): {message}"
     return f"- {result.id} {result.op} {result.state}: {result.reason}"
 
@@ -859,7 +859,7 @@ def _summary(
             }
         )
         if refusal.get("message"):
-            out["message"] = str(refusal["message"])[:_PROBLEM_CHARS]
+            out["message"] = str(refusal["message"])[:PROBLEM_CHARS]
     if result.reason:
         out["reason"] = result.reason
     if result.may_have_written:

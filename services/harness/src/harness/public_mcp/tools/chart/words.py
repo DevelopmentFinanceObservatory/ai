@@ -114,7 +114,7 @@ class FrameView:
 # Binding and compiling
 
 
-def _unbound_fix(dimensions: Iterable[Dimension]) -> dict[str, Any]:
+def unbound_fix(dimensions: Iterable[Dimension]) -> dict[str, Any]:
     """The `fix` of `chart_dimension_unbound`: each dimension's name mapped to the first
     values the frame lists of it."""
     return {"dimensions": {d.name: d.values[:10] for d in dimensions}}
@@ -157,7 +157,7 @@ _SPAN_RECIPES = {
 }
 
 
-def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     """A chart a frame of one span cannot draw, in the chart's arguments: a type
     refusal names `recipe` and the recipes that draw the frame; a window refusal
     keeps decide's own words, which name `window`."""
@@ -182,12 +182,12 @@ def _one_span_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Char
     )
 
 
-def _listed_words(
+def listed_words(
     decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
 ) -> ChartRefusalError:
     if recipe == "headline":
         # A headline's list over its one series is a headline naming no one value.
-        return _unshown_words(decided, recipe, view)
+        return unshown_words(decided, recipe, view)
     fix = decided.refusal.get("fix") or {}
     return _shown_over_cap(
         recipe=recipe,
@@ -199,7 +199,7 @@ def _listed_words(
     )
 
 
-def _unshown_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def unshown_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     compare = str((decided.refusal.get("fix") or {}).get("dimension"))
     return ChartRefusalError(
         "headline_needs_one_series",
@@ -208,7 +208,7 @@ def _unshown_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Chart
     )
 
 
-def _unbindable_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def unbindable_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     fix = decided.refusal.get("fix") or {}
     compare, cap = str(fix.get("dimension")), int(fix.get("cap") or 0)
     count = view.dimensions[compare].total_count if compare in view.dimensions else 0
@@ -221,7 +221,7 @@ def _unbindable_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Ch
     )
 
 
-def _moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     cap = int((decided.refusal.get("fix") or {}).get("cap") or 0)
     return ChartRefusalError(
         "show_over_cap",
@@ -231,7 +231,7 @@ def _moving_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartR
     )
 
 
-def _uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     plural = view.plural_dims()
     return ChartRefusalError(
         "chart_dimension_unbound",
@@ -239,32 +239,32 @@ def _uncovered_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Cha
         "none by itself. Name one as compare: "
         + ", ".join(f"{d.name} holds {d.total_count} values" for d in plural)
         + ".",
-        _unbound_fix(plural),
+        unbound_fix(plural),
     )
 
 
-def _unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
         "service_unavailable",
         "The frame's rows could not be read just now to find the series to draw. Repeat "
         "the call after retry_after_s, or name compare.",
         {},
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=_READS_RETRY_S,
+        retry_after_s=READS_RETRY_S,
     )
 
 
-def _transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
         "service_unavailable",
         "The chart could not read its frame just now. Repeat the call after retry_after_s.",
         {},
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=_READS_RETRY_S,
+        retry_after_s=READS_RETRY_S,
     )
 
 
-def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
         HarnessCode.CHART_NOT_DRAWN,
         "DFO could not place this chart on its frame. This is a fault inside DFO, not in "
@@ -274,4 +274,4 @@ def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Cha
 
 
 # How long a caller waits before repeating a call whose reads ran out of time.
-_READS_RETRY_S = 5.0
+READS_RETRY_S = 5.0

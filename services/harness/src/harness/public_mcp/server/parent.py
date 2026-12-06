@@ -118,25 +118,25 @@ from starlette.routing import BaseRoute
 from starlette.types import Lifespan, StatelessLifespan
 
 from harness.public_mcp.server.admission import (
+    CallLimit,
+    ExternalCallBudget,
+    InFlightLimit,
     PublicLimits,
+    ToolCallRateLimit,
     ToolCost,
-    _CallLimit,
-    _check_costs_fit,
-    _ExternalCallBudget,
-    _guard_extension_method,
-    _InFlightLimit,
-    _ToolCallRateLimit,
+    check_costs_fit,
     external_deadline_s,
+    guard_extension_method,
 )
 from harness.public_mcp.server.middleware import (
     MergedName,
-    _PublicArguments,
-    _RefuseRaisedErrors,
-    _RegisterBareSpecs,
-    _ShapeResults,
+    PublicArguments,
+    RefuseRaisedErrors,
+    RegisterBareSpecs,
+    ShapeResults,
 )
 from harness.public_mcp.server.next_line import NextLine
-from harness.public_mcp.server.request_log import _RequestLog
+from harness.public_mcp.server.request_log import RequestLog
 
 # Each mounted child with its own `/healthz` handler, which the parent's `/healthz`
 # calls in process. An outside client reaches `write_component` only through `chart`,
@@ -218,7 +218,7 @@ def build_public_parent(
     it started without the platform's tools, which it does only with
     `PRESENTATION_RELEASE_REQUIRED` false; otherwise it fails startup.
     """
-    _check_costs_fit(costs, limits)
+    check_costs_fit(costs, limits)
     parent = _PublicParent(
         name=name,
         instructions=instructions,
@@ -229,23 +229,23 @@ def build_public_parent(
     for child, _ in _CHILDREN:
         parent.mount(child)
     for middleware in (
-        _ExternalCallBudget(deadline_s=external_deadline_s(call_limit_s)),
+        ExternalCallBudget(deadline_s=external_deadline_s(call_limit_s)),
         _RecordReads(),
         _PublicSurface(),
-        _RequestLog(),
-        _InFlightLimit(slots=limits.in_flight, costs=costs),
-        _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
-        _CallLimit(limit_s=call_limit_s),
+        RequestLog(),
+        InFlightLimit(slots=limits.in_flight, costs=costs),
+        ToolCallRateLimit(bucket=limits.bucket, costs=costs),
+        CallLimit(limit_s=call_limit_s),
         next_line,
-        _ShapeResults(server=parent),
-        _RefuseRaisedErrors(server=parent, merged_names=merged_names),
-        _PublicArguments(),
-        _RegisterBareSpecs(tools=registered_tools),
+        ShapeResults(server=parent),
+        RefuseRaisedErrors(server=parent, merged_names=merged_names),
+        PublicArguments(),
+        RegisterBareSpecs(tools=registered_tools),
     ):
         parent.add_middleware(middleware)
     parent.add_extension(
         skills_extension(
-            lambda method, handler: _guard_extension_method(
+            lambda method, handler: guard_extension_method(
                 handler, method=method, in_flight=limits.in_flight
             )
         )
