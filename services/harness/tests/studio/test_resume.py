@@ -32,16 +32,16 @@ from harness.studio.routes import (
     _read_status,
     _resume_refusal,
 )
-from harness.studio.store.store import (
+from harness.studio.store.standing import (
     SegmentClose,
     Standing,
     StoredConversation,
-    StudioStore,
     TurnMoved,
     TurnStanding,
     record_status,
     turn_standing,
 )
+from harness.studio.store.store import StudioStore
 from harness.turn.conversation.pending import _PendingInterrupt
 from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.conversation.state import ConversationState

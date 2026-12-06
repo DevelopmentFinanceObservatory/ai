@@ -303,7 +303,7 @@ def quiescence(
 ) -> Iterator[Quiescence]:
     # `set_level` also sets the capture handler's level, so the lowest goes last.
     caplog.set_level(logging.WARNING, logger="opentelemetry.sdk.trace")
-    caplog.set_level(logging.INFO, logger="harness.studio.store.store")
+    caplog.set_level(logging.INFO, logger="harness.studio.store")
     telemetry.init_telemetry(service_name="harness")
     provider = trace.get_tracer_provider()
     assert isinstance(provider, sdk_trace.TracerProvider)

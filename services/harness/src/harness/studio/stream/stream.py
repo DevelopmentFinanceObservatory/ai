@@ -95,7 +95,7 @@ from common.telemetry.tracing import (
 from pydantic import BaseModel
 
 from harness.cards.plan_card.sentences import failure_sentence
-from harness.studio.store.store import SegmentClose
+from harness.studio.store.standing import SegmentClose
 from harness.studio.stream.relay import Channel, StudioStream
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S
 from harness.studio.translate.recording import SEGMENT_LOST_DETAIL

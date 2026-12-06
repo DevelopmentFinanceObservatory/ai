@@ -97,7 +97,7 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.studio.store.store import keep_turn_records
+from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.details import (
     _CHART_TYPES,
     _LINE_DETAIL_CAP,

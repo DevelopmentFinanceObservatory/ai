@@ -30,7 +30,7 @@ from harness.pipeline.execution.ledger import (
     new_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store import store as studio_store
+from harness.studio.store import writes
 from harness.studio.store.store import DATABASE_NOW, StudioStore
 from harness.turn.conversation import segment
 from harness.turn.conversation.segment import SegmentLost
@@ -185,7 +185,7 @@ async def test_run_items_stay_out_of_conversation_state_and_survive_its_saves(
         stored_keys = (
             await conn.execute(text("SELECT turn_state FROM conversations"))
         ).scalar_one()
-    assert set(stored_keys) <= studio_store._SCALAR_KEYS
+    assert set(stored_keys) <= writes._SCALAR_KEYS
     assert await ledger.get(run.run_id) == run
 
 
@@ -413,7 +413,7 @@ def test_the_studio_store_refuses_a_non_finite_float_before_building_a_statement
     delta: Callable[[float], dict[str, Any]], bad: float
 ) -> None:
     with pytest.raises(NonFiniteJsonError):
-        studio_store._delta_write(delta(bad))
+        writes._delta_write(delta(bad))
 
 
 async def test_a_run_another_release_stored_with_more_keys_is_read_and_carried_on(

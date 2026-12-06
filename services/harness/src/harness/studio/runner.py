@@ -27,7 +27,9 @@ from harness.studio.edit.change import (
     EditFailed,
     edit_event_frames,
 )
-from harness.studio.store.store import StudioStore, set_aside_question, write_pause_line
+from harness.studio.store.store import StudioStore
+from harness.studio.store.turn_lines import write_pause_line
+from harness.studio.store.writes import set_aside_question
 from harness.studio.stream.stream import Emit, LiveOwners
 from harness.studio.translate.fatal import _stream_fatal, closed_on_reply, recorded_fatal
 from harness.studio.translate.recording import (

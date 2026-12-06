@@ -23,13 +23,9 @@ from harness.pipeline.execution.ledger import (
     new_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store.store import (
-    ConversationStale,
-    Renewal,
-    StudioStore,
-    _assign_changed,
-    _shallow_copy,
-)
+from harness.studio.store.serialize import _assign_changed, _shallow_copy
+from harness.studio.store.standing import ConversationStale, Renewal
+from harness.studio.store.store import StudioStore
 from harness.turn.conversation.state import ConversationState, _next_manifest
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import StudioRunLedger
