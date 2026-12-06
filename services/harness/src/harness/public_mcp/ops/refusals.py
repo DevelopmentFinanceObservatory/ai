@@ -48,6 +48,7 @@ from typing import Any, Literal
 
 from common.mcp.refusal import RetryMode
 
+from harness.chart_intent import pointer_root
 from harness.public_mcp.catalogue import (
     DATA_TOOLS,
     MACROS,
@@ -999,15 +1000,6 @@ def public_envelope(
         fix["argument"] = argument
     envelope["fix"] = fix
     return envelope
-
-
-def pointer_root(pointer: str | None) -> str | None:
-    """The first segment of the RFC 6901 JSON Pointer `pointer`, unescaped; `None` for no
-    pointer, for `""`, which names the whole document, and for `"/"`, which names the
-    member `""` no payload's top level holds."""
-    if not pointer or not pointer.startswith("/") or pointer == "/":
-        return None
-    return pointer[1:].split("/", 1)[0].replace("~1", "/").replace("~0", "~")
 
 
 def _listed_sentence(listed: tuple[str, str, str], data: Mapping[str, Any]) -> str:

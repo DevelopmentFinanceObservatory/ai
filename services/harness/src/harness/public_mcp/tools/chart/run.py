@@ -218,6 +218,7 @@ from harness.chart_intent import (
     frame_moves_periods,
     members_order,
     new_headline_change,
+    pointer_root,
     revise_patch,
     revised_change,
     revised_request,
@@ -260,7 +261,6 @@ from harness.public_mcp.ops.refusals import (
     WINDOW_UNREAD_CODES,
     ChildRefusal,
     narrowed,
-    pointer_root,
 )
 from harness.public_mcp.tools.chart.readers import (
     _DESCRIBE_COMPONENT,
