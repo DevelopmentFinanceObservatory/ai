@@ -84,12 +84,10 @@ from harness.plan.state.plan_slots import SessionState, current_recorded_identit
 from harness.scripted import instruction_text
 from harness.settings import Settings
 from harness.studio_state import ConversationState
-from harness.tools.build import (
-    AskedOutput,
-    Resolver,
-    build_orchestrator_tools,
-)
+from harness.tools.asks import AskedOutput
+from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.tools.search import Resolver
 from harness.turn_budget import TurnBudget, current_turn_budget
 from house_policy import Pick, plan_sources, workflow_spec_ids
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator

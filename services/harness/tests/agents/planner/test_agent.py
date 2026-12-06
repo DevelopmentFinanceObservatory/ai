@@ -277,7 +277,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.sentences import PlanWords, refusal_reason, refusal_sentence
 from harness.studio_state import ConversationState, _turn_identities, _wire_id
 from harness.studio_translate import _RecordingExecutor, _Translator
-from harness.tools.build import _search_context
+from harness.tools.search import _search_context
 from harness.turn import transcript
 from harness.turn.events import Paused
 from harness.turn.store import AgentRecord

@@ -100,7 +100,7 @@ def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclarati
     """`declaration` with `harness.orchestrator_tools`' Hydrogen texts in
     place of the parameter descriptions they name; everything else stays as
     built."""
-    tools = importlib.import_module("harness.tools.build")
+    tools = importlib.import_module("harness.tools.texts")
     name = declaration.name or ""
     schema = declaration.parameters_json_schema
     texts = tools.HYDROGEN_PARAM_DESCRIPTIONS.get(name)
