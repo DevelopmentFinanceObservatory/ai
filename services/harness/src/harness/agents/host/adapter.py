@@ -58,9 +58,10 @@ Each model response of the run, and the answers of its calls, go to the turn's
 transcript as records and to the node's events (`planner.pydantic_agent.PlannerResponse`,
 `PlannerAnswers`), so Studio shows status lines for them (`harness.studio_translate`).
 The run's spans carry the messages where `content_on_spans` says so. The run's model
-calls go through `harness.gemini_wire.GeminiStream` (`planner.model.planner_model`),
-so each is kept to the turn's budget, sent against the shared prefix cache and logged
-under the planner's role (`role="minimal_planner"`) and agent name
+calls go through `harness.gemini_wire.GeminiStream`
+(`harness.agents.models.gemini_model.gemini_model`), so each is kept to the turn's
+budget, sent against the shared prefix cache and logged under the planner's role
+(`role="minimal_planner"`) and agent name
 (`planner.minimal.agent.MINIMAL_AGENT_NAME`). A stream google-genai resumed over
 output no continuation token covers fails the entry with `StreamResumedError`.
 
@@ -135,7 +136,6 @@ from harness.agents.host.switch_outcome import (
     note_switch,
     switch_context,
 )
-from harness.agents.models.gemini_model import refuse_vertex_ai
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
@@ -149,7 +149,7 @@ from harness.agents.planner.entry_ends import (
     referral_of,
 )
 from harness.agents.planner.reads.source_reads import with_source_reads
-from harness.agents.planner.run import MinimalRun, run_minimal_planner
+from harness.agents.planner.run import MinimalRun, refuse_vertex_ai, run_minimal_planner
 from harness.agents.planner.session import SessionCall
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from harness.agents.planner.submit.chain import Proposal, submit
@@ -250,7 +250,7 @@ class PlannerAdapter:
         # from the environment on the first run. A planner whose client uses Vertex
         # AI, the given one or the one the environment selects, or whose model's
         # name is a Vertex AI resource path, is refused
-        # (`harness.agents.models.gemini_model.refuse_vertex_ai`). The planner's model sets its retries
+        # (`harness.agents.planner.run.refuse_vertex_ai`). The planner's model sets its retries
         # on each request (`harness.agents.models.gemini_wire`).
         #
         # `stated_scope` is Search's reader of the provider scope the user's

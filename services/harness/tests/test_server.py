@@ -606,7 +606,7 @@ def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name
     monkeypatch.setattr(server_module, "studio_graph", lambda **kwargs: graph.update(kwargs))
     monkeypatch.setattr(
         server_module,
-        "orchestrator_model",
+        "gemini_model",
         lambda model_name, **kwargs: orchestrated.append(model_name),
     )
 
