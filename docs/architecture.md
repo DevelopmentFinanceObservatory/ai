@@ -79,10 +79,8 @@ each derived result published with its replay recipe, or `FAILED` on a
 planner, or a run whose publication failed. An `Accepted` run whose
 publication is still unfinished leaves the plan `EXECUTING` until a later turn
 completes it.
-See `services/harness/src/planner/README.md`,
-`services/harness/src/translator/README.md`,
-`services/harness/src/harness/pipeline/README.md` and
-`services/harness/src/executor/README.md`.
+See `services/harness/src/planner/README.md` and
+`services/harness/src/harness/pipeline/README.md`.
 
 **`services/data-mcp`** is a FastMCP server over the Data API of the
 `apis` repo: the Search API (served at `/api/search/*`) today, the
