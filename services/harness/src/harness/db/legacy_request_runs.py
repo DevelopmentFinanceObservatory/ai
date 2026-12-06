@@ -18,7 +18,7 @@ from pydantic import JsonValue
 
 # The frozen walk of `harness.db.legacy_steps`, shared so a request run's
 # digest reads a stored workflow as a plan's revision reads it.
-from harness.db.legacy_steps import _walked
+from harness.db.legacy_steps import walked
 
 
 def legacy_graph_digest(workflow: JsonValue) -> str:
@@ -31,5 +31,5 @@ def legacy_graph_digest(workflow: JsonValue) -> str:
             encode or nests too deeply.
     """
     return canonical_digest(
-        _walked(workflow, "Workflow", "workflow", 0, drop_unset=True, canonical=True)
+        walked(workflow, "Workflow", "workflow", 0, drop_unset=True, canonical=True)
     )

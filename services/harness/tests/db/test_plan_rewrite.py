@@ -625,7 +625,7 @@ async def test_a_failed_rollback_lists_its_conversation_once(
 ) -> None:
     first = await seed(pg_engine, clock, "conversation-1")
     second = await seed(pg_engine, clock, "conversation-2")
-    read = plan_rewrite._read_rows
+    read = plan_rewrite.read_rows
 
     async def then_dropped(conn: Any, pk: int) -> list[plan_rewrite.Row]:
         rows = await read(conn, pk)
@@ -635,7 +635,7 @@ async def test_a_failed_rollback_lists_its_conversation_once(
     def broken(record: Json) -> Json:
         return {**record, "missing": record["no such field"]}
 
-    monkeypatch.setattr(plan_rewrite, "_read_rows", then_dropped)
+    monkeypatch.setattr(plan_rewrite, "read_rows", then_dropped)
     status, summary, _ = await run_rewrite(
         pg_engine, Mode.APPLY, targets=Targets(name="test-broken", record=broken)
     )
@@ -1016,7 +1016,7 @@ def test_a_plan_problem_names_the_containers_its_plan_was_found_through(
     bad = _plan_with()
     found = plan_rewrite.Analysis()
 
-    plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "node_input"): nest(bad)}, MOVED)
+    plan_rewrite.map_plans(found, [], {("turn_cursors", (1,), "node_input"): nest(bad)}, MOVED)
 
     assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
         ("unreadable", route, "<undeclared>")
@@ -1033,9 +1033,9 @@ def test_a_plan_is_found_on_its_own_and_through_its_card() -> None:
     plan, card = _sum_of_card()
     found = plan_rewrite.Analysis()
 
-    assert list(plan_rewrite._plans(plan)) == [("plan", plan, None)]
-    assert list(plan_rewrite._plans({"held": card})) == [("object>card>plan", plan, card)]
-    plan_rewrite._map_plans(found, [], {("turn_cursors", (1,), "node_input"): card}, MOVED)
+    assert list(plan_rewrite.plans(plan)) == [("plan", plan, None)]
+    assert list(plan_rewrite.plans({"held": card})) == [("object>card>plan", plan, card)]
+    plan_rewrite.map_plans(found, [], {("turn_cursors", (1,), "node_input"): card}, MOVED)
     assert (found.details, found.plans_read, len(found.revisions)) == ([], 1, 1)
 
 
@@ -1074,7 +1074,7 @@ def test_a_dict_holding_a_plans_keys_beside_foreign_ones_is_unreadable(
     found = plan_rewrite.Analysis()
 
     values = {("turn_cursors", (1,), "node_input"): {**plan, **extra}}
-    plan_rewrite._map_plans(found, [], values, MOVED)
+    plan_rewrite.map_plans(found, [], values, MOVED)
 
     assert [(d["reason"], d["found_at"], d["offending_key"]) for d in found.details] == [
         ("unreadable", route, offending)
@@ -1090,7 +1090,7 @@ def test_a_card_naming_another_revision_than_its_plans_fails_verification(
 
     values: dict[Any, Any] = {("turn_cursors", (1,), "state"): plan} if plan_first else {}
     values[("turn_cursors", (1,), "node_input")] = {**card, "revision": "0" * 64}
-    plan_rewrite._map_plans(found, [], values, MOVED)
+    plan_rewrite.map_plans(found, [], values, MOVED)
 
     assert [(d["reason"], d["found_at"]) for d in found.details] == [("verify_failed", "card>plan")]
 
@@ -1129,7 +1129,7 @@ def test_an_unreadable_run_names_the_column_it_failed_on(
     held = {"record": run.model_dump(mode="json"), "submission": submission, **spoil}
     found = plan_rewrite.Analysis()
 
-    read = plan_rewrite._read_run(
+    read = plan_rewrite.read_run(
         found, (1, "run_1"), held["record"], held["submission"], request=False
     )
 

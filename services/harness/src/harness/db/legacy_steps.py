@@ -639,7 +639,7 @@ def legacy_revision_content(raw_plan: JsonValue) -> JsonValue:
     default dropped. Raises what `legacy_revision` raises."""
     stored = _loaded(raw_plan)
     revised = {key: value for key, value in stored.items() if key not in _UNREVISED}
-    return _walked(revised, "Plan", "", 0, drop_unset=True, canonical=True)
+    return walked(revised, "Plan", "", 0, drop_unset=True, canonical=True)
 
 
 def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
@@ -660,8 +660,8 @@ def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
     policy = _member(authorisation, "source_policy", "authorisation")
     stored = _loaded(submission)
     content = {
-        "submission": _walked(stored, "Submission", "", 0, drop_unset=True, canonical=True),
-        "source_policy": _walked(
+        "submission": walked(stored, "Submission", "", 0, drop_unset=True, canonical=True),
+        "source_policy": walked(
             policy, None, "authorisation.source_policy", 0, drop_unset=False, canonical=True
         ),
     }
@@ -839,10 +839,10 @@ def _check(value: JsonValue, shape: str | None, path: str, *, canonical: bool) -
     """Refuse `value` where it nests more than `_MAX_DEPTH` levels and, with
     `canonical`, where it holds a value canonical JSON cannot encode, at the path
     `_walked` names."""
-    _walked(value, shape, path, 0, drop_unset=False, canonical=canonical)
+    walked(value, shape, path, 0, drop_unset=False, canonical=canonical)
 
 
-def _walked(
+def walked(
     value: JsonValue,
     shape: str | None,
     path: str,
@@ -874,18 +874,18 @@ def _walked(
                 value, model, path, depth, drop_unset=drop_unset, canonical=canonical
             )
         item = _inner(shape, "{}")
-        walked: dict[str, JsonValue] = {}
+        out: dict[str, JsonValue] = {}
         for key, member in value.items():
             if canonical:
                 _require_utf8(key, f"{path}[key]")
-            walked[key] = _walked(
+            out[key] = walked(
                 member, item, f"{path}[key]", depth + 1, drop_unset=drop_unset, canonical=canonical
             )
-        return walked
+        return out
     if isinstance(value, list):
         item = _inner(shape, "[]")
         return [
-            _walked(
+            walked(
                 member,
                 item,
                 f"{path}[{index}]",
@@ -910,12 +910,12 @@ def _walked_model(
     canonical: bool,
 ) -> dict[str, JsonValue]:
     fields = _SHAPES[model]
-    walked: dict[str, JsonValue] = {}
+    out: dict[str, JsonValue] = {}
     for key, member in value.items():
         if drop_unset and _at_a_default(model, key, member):
             continue
         if key in fields:
-            walked[key] = _walked(
+            out[key] = walked(
                 member,
                 fields[key],
                 _at(path, key),
@@ -928,14 +928,14 @@ def _walked_model(
         try:
             if canonical:
                 _require_utf8(key, path)
-            walked[key] = _walked(
+            out[key] = walked(
                 member, None, path, depth + 1, drop_unset=drop_unset, canonical=canonical
             )
         except UnreadablePlanError as exc:
             raise UnreadablePlanError(
                 path, exc.code, f"holds an undeclared key that {exc.reason}"
             ) from None
-    return walked
+    return out
 
 
 def _require_canonical(value: JsonValue, path: str) -> None:
