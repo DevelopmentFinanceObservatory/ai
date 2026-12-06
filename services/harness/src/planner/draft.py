@@ -599,13 +599,35 @@ def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading
         window=window,
         open_end=requested.get("kind") == "range" and requested.get("end_year") is None,
         parties=_block_parties(resolved, words),
-        across=tuple(words[axis.column] for axis in reading.open_axes if axis.column in words),
+        across=_open_sides(reading, words),
         unit=_block_unit(resolved),
         providers=_provider_choice(str(reading.spec_id), block),
         sector=_sector_open(resolved),
         sectors=_sector_labels(resolved),
         source=readable_source(block),
         words=words,
+    )
+
+
+# The column of the place a measure is about, and the `across` word that reads it
+# member by member: a read across it reads countries only, through the place-level
+# filter lowering puts after it (`_finish_read`).
+_PLACE_COLUMN = "observationAbout"
+_PLACE_WORD = "country"
+
+
+def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, ...]:
+    """The party word of each axis `reading` holds open: a flow side by `words`, and the
+    place axis, where the reading names no place, as `country`. A place axis holding one
+    place, such as the one member `Earth` for a worldwide total, is that place alone and
+    open on no side. One Search did not count stays `country`, which the compiler
+    refuses by name, since it cannot show the axis holds every country
+    (`compiler.evidence.open_axes_for`)."""
+    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
+    return tuple(
+        sides[axis.column]
+        for axis in reading.open_axes
+        if axis.column in sides and (axis.column != _PLACE_COLUMN or axis.members != 1)
     )
 
 
@@ -1240,7 +1262,7 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
         state.problems.append(_fields_not_taken(state, step, stated))
         return
     reading = state.readings.readings.get(str(step.spec))
-    if reading is None or reading.window is None:
+    if reading is None:
         say = (
             f"{step.spec} is a candidate the user picks; ask them with ask_user, the "
             "part's candidates as its options"
@@ -1249,8 +1271,15 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
         )
         state.problems.append(Problem(step.id, "spec", "unknown_spec", say))
         return
-    latest = reading.window[1]
-    start, end = reading.window
+    window = reading.window or _stated_years(step)
+    if window is None:
+        # Search settled no years for the reading (`harness.tool_contracts.settled_window`),
+        # such as a `latest` whose places hold different newest years: the read states its own.
+        say = f"{step.spec} holds no settled years; state from and to as years"
+        state.problems.append(Problem(step.id, "from", "window_unknown", say))
+        return
+    latest = window[1]
+    start, end = window
     open_end = reading.open_end
     if step.from_ is not None:
         start = state.year(step.from_, step, "from", latest=latest)
@@ -1282,6 +1311,14 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
     state.latest[step.id] = latest
     if open_end:
         state.open_reads.add(step.id)
+
+
+def _stated_years(step: Step) -> tuple[int, int] | None:
+    """The years a read states as whole years in both `from` and `to`, else `None`."""
+    if step.from_ is None or step.to is None:
+        return None
+    start, end = year_of(step.from_, latest=None), year_of(step.to, latest=None)
+    return (start, end) if start is not None and end is not None else None
 
 
 def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Problem:
@@ -1596,7 +1633,9 @@ def _lower_top_n(state: _Lowering, step: Step) -> None:
     if step.by is not None:
         body["axis"] = _rank_axis(state, step.of, step.by)
     if step.by is not None or source.op is Op.AGGREGATE or marked:
-        body["reduction"] = "sum"
+        # Per-unit figures add up to no figure in their unit: a ranking of a quotient
+        # takes each member's mean (`planner.shapes._rejects_summed_rate`).
+        body["reduction"] = "mean" if _per_unit(state, body["input_id"]) else "sum"
     slot = f"{step.id}_n"
     if step.n is None:
         # A count the program leaves out is the server's default, or the user's pick on
@@ -1757,7 +1796,11 @@ def _lower_compare(state: _Lowering, step: Step) -> None:
     left_id, right_id = _same_years(
         state, step, _input_id(state, step.of), _input_id(state, step.with_)
     )
-    _sides_read_whole(state, step, {"of": left_id, "with_": right_id})
+    left_sides, right_sides = _member_sides(state, left_id), _member_sides(state, right_id)
+    # Two sides holding the same places member by member cannot be paired member by
+    # member, and their totals answer another question (`_member_sides`).
+    matched = left_sides == right_sides and _spans_places(left_sides)
+    _sides_read_whole(state, step, {"of": left_id, "with_": right_id}, pool=not matched)
     left = {"input_id": left_id}
     right = {"input_id": right_id}
     if step.how != "sum":
@@ -1785,13 +1828,23 @@ def _lower_compare(state: _Lowering, step: Step) -> None:
     _one_span_when_collapsed(state, step)
 
 
-def _sides_read_whole(state: _Lowering, step: Step, inputs: Mapping[str, str]) -> None:
+def _sides_read_whole(
+    state: _Lowering,
+    step: Step,
+    inputs: Mapping[str, str],
+    *,
+    pool: bool = True,
+    ratio: bool = False,
+) -> None:
     """A `side_read_whole` problem for a step over two results that takes a read holding
     every member of a side nobody named as one of them, `inputs` each side's field and
     the requirement it reads as lowered: the read itself, or its years totalled per
     party (`_same_years`). The side cannot say which member it takes, so admission
-    refuses it (`planner.shapes.open_on_whole_side`). The fix totals each such read per
-    period, once however many sides take it, and points the step at the total."""
+    refuses it (`planner.shapes.open_on_whole_side`). With `pool`, the fix totals each
+    such read per period, once however many sides take it, and points the step at the
+    total. Without it, a total answers another question than the step asks, so the
+    problem names the members to read instead and offers no fix, and with `ratio`, a
+    share of another side that a ratio answers member by member, it names that ratio."""
     lowered = {r["id"]: r for r in state.requirements}
     whole: dict[str, str] = {}
     for name, lowered_id in inputs.items():
@@ -1807,6 +1860,23 @@ def _sides_read_whole(state: _Lowering, step: Step, inputs: Mapping[str, str]) -
         ):
             whole[name] = ref
     if not whole:
+        return
+    if not pool:
+        said = "; ".join(
+            f"{ref} reads every {', '.join(state.across[ref])} and names none"
+            for ref in dict.fromkeys(whole.values())
+        )
+        state.problems.append(
+            Problem(
+                step.id,
+                next(iter(whole)).rstrip("_"),
+                "side_read_whole",
+                f"{said}, so {step.id} cannot pair their members; "
+                + ("write how=ratio to divide member by member, " if ratio else "")
+                + "name the members the answer needs in each read, or keep one side open "
+                "on one read only",
+            )
+        )
         return
     totals: dict[str, str] = {}
     for ref in dict.fromkeys(whole.values()):
@@ -2016,20 +2086,153 @@ def _lower_share_of(state: _Lowering, step: Step) -> None:
             axis=_SECTOR,
         )
         return
-    _scope_not_taken(state, step)
     numerator, denominator = _same_years(
         state, step, _input_id(state, step.of), _input_id(state, step.per)
     )
-    _sides_read_whole(state, step, {"of": numerator, "per": denominator})
+    top, bottom = _member_sides(state, numerator), _member_sides(state, denominator)
+    # A share of a read in itself, or of a result resting on that read, is each member's
+    # share of the read's one total.
+    whole = step.how == "share" and _rests_on(state, numerator, denominator)
+    key = _member_key(step, top, () if whole else bottom)
+    if key is not None and key.get("denominator_scope") == "pooled":
+        if whole and numerator != denominator:
+            # A result resting on the read, such as its ranking, over that read: each
+            # member's share of the read's total in each period.
+            denominator = _period_total(state, step, denominator)
+        # Each member's share of one total: the card states that total as a choice.
+        _add_pooled_share(state, step, numerator, denominator, axis=key["axis"])
+        _one_span_when_collapsed(state, step)
+        return
+    _scope_not_taken(state, step)
+    if key is None:
+        # A numerator holding places member by member is answered per member or not at
+        # all: a total of it answers another question.
+        pool = not top or not _spans_places(top, bottom)
+        as_ratio = _member_key(step.model_copy(update={"how": "ratio"}), top, bottom)
+        _sides_read_whole(
+            state,
+            step,
+            {"of": numerator, "per": denominator},
+            pool=pool,
+            ratio=as_ratio is not None,
+        )
     body: dict[str, Any] = {
         "kind": "quotient_of" if step.how == "ratio" else "share_of",
         "numerator": {"input_id": numerator},
         "denominator": {"input_id": denominator},
+        **(key or {}),
     }
-    if step.how == "ratio" and (keys := _quotient_keys(state, step)) is not None:
+    if key is None and step.how == "ratio" and (keys := _quotient_keys(state, step)) is not None:
         body["axis"], body["denominator_axis"] = keys
     _add(state, step, body)
     _one_span_when_collapsed(state, step)
+
+
+def _member_sides(state: _Lowering, requirement_id: str) -> tuple[str, ...]:
+    """The sides the rows of lowered requirement `requirement_id` hold member by member:
+    a read's `across`, kept through a filter, a rank and a growth, and the `axis` a keyed
+    share or quotient answers per member. An aggregate sums every open side away, even
+    grouping by `entity`, which keeps only the parties a read names
+    (`planner.shapes.aggregated`), and any other step holds none.
+
+    A share or quotient answers per member only where one of these sides is the place
+    (`_member_key`). The kind of axis stands in for whether the question enumerates the
+    side: a flow side is open whenever Search binds no party on it, so a question that
+    never mentions donors reads every donor and means their total, while the place axis
+    is open only when the question spans places. The draft holds no better signal, and
+    a two-sided step over an open place axis is a shape admission refuses unkeyed, so
+    keying it changes no plan admission takes. A question about each donor's own share
+    is the case the rule reads as a total."""
+    requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
+    if requirement is None:
+        return ()
+    match requirement["kind"]:
+        case "dataset":
+            return tuple(requirement.get("across") or ())
+        case "filter" | "rank" | "growth":
+            return _member_sides(state, requirement["input_id"])
+        case "quotient_of" | "share_of" if requirement.get("axis") is not None:
+            return (requirement["axis"],)
+    return ()
+
+
+def _per_unit(state: _Lowering, requirement_id: str) -> bool:
+    """Whether lowered requirement `requirement_id` holds a quotient's per-unit figures,
+    kept through each step that keeps their unit (`planner.shapes`' `composed_unit`): a
+    filter, an aggregate, an absolute growth, and a rank that collapses its years or
+    keeps a limited number of members."""
+    requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
+    if requirement is None:
+        return False
+    match requirement["kind"]:
+        case "quotient_of":
+            return True
+        case "filter" | "aggregate":
+            return _per_unit(state, requirement["input_id"])
+        case "growth" if requirement.get("change") == "absolute":
+            return _per_unit(state, requirement["input_id"])
+        case "rank" if requirement.get("limit") is not None or not requirement.get("per_period"):
+            return _per_unit(state, requirement["input_id"])
+    return False
+
+
+def _period_total(state: _Lowering, step: Step, requirement_id: str) -> str:
+    """Add the total of lowered requirement `requirement_id` across its members in each
+    period, as `aggregate(of=...)` lowers it, for share `step`; its id."""
+    total = _free_id(state, f"{requirement_id}_total")
+    _add(
+        state,
+        step,
+        {
+            "kind": "aggregate",
+            "input_id": requirement_id,
+            "reduction": "sum",
+            "group_by": ["period"],
+        },
+        id_=total,
+    )
+    if requirement_id in state.periods:
+        state.periods[total] = state.periods[requirement_id]
+        state.latest[total] = state.latest[requirement_id]
+    return total
+
+
+def _rests_on(state: _Lowering, requirement_id: str, read_id: str) -> bool:
+    """Whether lowered requirement `requirement_id` is `read_id` or rests on it through
+    steps that keep its rows' source: a filter, a rank and a growth."""
+    if requirement_id == read_id:
+        return True
+    requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
+    if requirement is None or requirement["kind"] not in ("filter", "rank", "growth"):
+        return False
+    return _rests_on(state, requirement["input_id"], read_id)
+
+
+def _spans_places(*sides: tuple[str, ...]) -> bool:
+    """Whether any of `sides` (`_member_sides`) holds the place axis open."""
+    return any(_PLACE_WORD in held for held in sides)
+
+
+def _member_key(step: Step, top: tuple[str, ...], bottom: tuple[str, ...]) -> dict[str, str] | None:
+    """The key a share or quotient answers per member on, from the sides its numerator
+    (`top`) and denominator (`bottom`) hold member by member (`_member_sides`), where
+    one of them is the place (`_spans_places`): the numerator's one side matched to the
+    denominator's one side, or, over a denominator holding none, each member over its
+    one figure. A quotient matches any numerator side to a denominator read across
+    `country` (`recipient`, `donor` or `country` over each country's figure); a share,
+    being part of its whole, only the same side. `None` where no side is the place, the
+    numerator holds no side or several, the denominator several, or a quotient's
+    denominator side is a flow side."""
+    if not _spans_places(top, bottom) or len(top) != 1 or len(bottom) > 1:
+        return None
+    (axis,) = top
+    if step.how == "ratio":
+        if not bottom:
+            return {"axis": axis}
+        return {"axis": axis, "denominator_axis": _PLACE_WORD} if bottom == (_PLACE_WORD,) else None
+    if not bottom:
+        return {"axis": axis, "denominator_scope": "pooled"}
+    return {"axis": axis, "denominator_scope": "per_axis"} if bottom == top else None
 
 
 def _quotient_keys(state: _Lowering, step: Step) -> tuple[str, str] | None:
@@ -2581,7 +2784,8 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
     (`_resolved_parties`); grouped sides sorted; each requirement renamed by its
     position; the answered asks sorted;
     and the results that answer under its answer mode, or the mode admission takes
-    for one left unstated."""
+    for one left unstated. The place-level filter after a read over every country
+    stays a requirement: a step reading the read past it reads other rows."""
     requirements = _REQUIREMENTS.validate_python([dict(r) for r in proposal.evidence_requirements])
     dumped = [r.model_dump(mode="json", exclude_defaults=True) for r in requirements]
     names = {r["id"]: f"r{index}" for index, r in enumerate(dumped)}
@@ -2645,13 +2849,15 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
 
 
 def _resolved_parties(
-    requirement: DatasetRequirement, source: SelectedSource, words: Mapping[str, str]
+    requirement: DatasetRequirement,
+    source: SelectedSource,
+    words: Mapping[str, str],
 ) -> list[list[Any]]:
     """What a pinned read holds on each side, by the graph refs its pinned source
     resolves its parties to (`compiler.evidence.named_members`), so "G7" and "Group of
     Seven" hold the same party. A side the source covers in full
-    (`SelectedSource.open_entity_axes`) is held open where the read states it in
-    `across`; any other side holds the parties the read names on it, else every party
+    (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
+    its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
     name."""
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
@@ -2663,12 +2869,13 @@ def _resolved_parties(
         if not members:
             named.setdefault(f"name:{entity.role}", set()).add(entity.name.casefold())
     across = set(requirement.across)
+    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
     columns = {entity.role for entity in source.entities} | open_columns | set(named)
     held: list[list[Any]] = []
     for column in sorted(columns):
         refs = named.get(column, set())
         if column in open_columns:
-            how = "open" if words.get(column, column) in across else "named"
+            how = "open" if sides.get(column, column) in across else "named"
         else:
             how = "bound"
             refs = refs or {one.ref for one in source.entities if one.role == column}
@@ -2916,15 +3123,12 @@ def _full_steps(
     return steps
 
 
-def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
-    """The requirements lowering writes itself, told by their shape alone: a
-    place-level filter alone after a read over every country, and a whole that a share
-    divides the whole's part by."""
-    folded: set[str] = set()
-    readers: dict[str, list[dict[str, Any]]] = {}
-    for requirement in requirements:
-        for ref in _requirement_inputs(requirement):
-            readers.setdefault(ref, []).append(requirement)
+def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The read each place-level filter lowering writes follows, by the filter's id:
+    a filter to countries alone (`_is_place_level`) whose input is a read over every
+    country (`_finish_read`)."""
+    by_id = {r["id"]: r for r in requirements}
+    found: dict[str, str] = {}
     for requirement in requirements:
         predicates = requirement.get("predicates") or ()
         if (
@@ -2934,7 +3138,19 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
         ):
             source = by_id.get(requirement["input_id"], {})
             if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
-                folded.add(requirement["id"])
+                found[requirement["id"]] = requirement["input_id"]
+    return found
+
+
+def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
+    """The requirements lowering writes itself, told by their shape alone: a
+    place-level filter alone after a read over every country, and a whole that a share
+    divides the whole's part by."""
+    folded = set(_place_filters(requirements))
+    readers: dict[str, list[dict[str, Any]]] = {}
+    for requirement in requirements:
+        for ref in _requirement_inputs(requirement):
+            readers.setdefault(ref, []).append(requirement)
 
     def through(ref: str) -> str:
         return by_id[ref]["input_id"] if ref in folded else ref
@@ -3176,14 +3392,9 @@ def _share_step(
         if requirement.get("denominator_scope") is None or requirement.get("axis") is None:
             raise InexpressibleError(f"{step_id}: a share of itself over no side")
         return Step(id=step_id, op=Op.SHARE_OF_TOTAL, of=ref(numerator), over=requirement["axis"])
-    if requirement.get("axis") == _SECTOR and requirement.get("denominator_scope") is not None:
-        # Each sector's share of a total of the same reads (`_lower_share_of`), which
-        # states the totals a share of each sector in the whole adds as steps.
-        return Step(
-            id=step_id, op=Op.SHARE_OF, of=ref(numerator), per=ref(denominator), how="share"
-        )
-    if requirement.get("axis") is not None or requirement.get("denominator_scope") is not None:
-        raise InexpressibleError(f"{step_id}: a keyed or scoped share of another result")
+    # A keyed share is the share step: lowering keys it by the sides its inputs hold
+    # member by member, or by sector (`_lower_share_of`), and `_same_plan` judges
+    # whether that is the key the plan states, as for a keyed quotient.
     return Step(id=step_id, op=Op.SHARE_OF, of=ref(numerator), per=ref(denominator), how="share")
 
 

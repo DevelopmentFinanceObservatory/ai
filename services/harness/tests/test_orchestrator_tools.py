@@ -984,15 +984,21 @@ async def test_a_text_search_is_offered_once_per_part_and_never_on_its_own_resul
 
 
 async def test_a_part_with_its_entities_in_another_order_is_the_part_already_searched():
+    # Flash offers a `text` search for this reason; Hydrogen names a next search.
+    set_studio_surface(FLASH_SURFACE)
     unbound = {"variable": "aid", "status": "no_data", "reason": "qualifier_not_bound"}
-    tools, ctx = _tools(_resolver(_digest(unbound)))
+    resolver = _resolver(_digest(unbound))
+    tools, ctx = _tools(resolver)
     france, kenya = {"text": "France", "role": "from"}, {"text": "Kenya", "role": "to"}
+    offered = await tools["search"](ctx, [{"variable": "aid", "entities": [france, kenya]}])
     await tools["search"](
         ctx, [{"variable": "aid", "entities": [france, kenya]}], text="aid from France to Kenya"
     )
 
     found = await tools["search"](ctx, [{"variable": "aid", "entities": [kenya, france]}])
 
+    assert "retry_with_text" in offered["parts"][0]
+    assert resolver.calls[1]["raw_text"] is True
     assert "retry_with_text" not in found["parts"][0]
 
 
@@ -1017,22 +1023,29 @@ async def test_a_part_refused_for_a_place_or_a_role_is_offered_a_text_search_sec
 @pytest.mark.parametrize(
     ("earlier", "offered"),
     [
-        (None, [True, True]),
-        ({"parts": [_RETRY_PART], "text": "climate finance to Kenya"}, [False, False]),
-        ({"text": "climate finance to Kenya"}, [False, False]),
+        ((), [True, True]),
+        (
+            (
+                {"parts": [_RETRY_PART]},
+                {"parts": [_RETRY_PART], "text": "climate finance to Kenya"},
+            ),
+            [False, False],
+        ),
+        (({"text": "climate finance to Kenya"},), [False, False]),
     ],
     ids=["no-text-search-yet", "after-a-text-search-of-a-part", "after-a-text-search-alone"],
 )
 async def test_readings_not_tied_to_the_parts_sent_are_offered_a_text_search_until_one_runs(
-    earlier: dict[str, Any] | None, offered: list[bool]
+    earlier: tuple[dict[str, Any], ...], offered: list[bool]
 ):
     """Two readings for one part sent tie no reading to a part, so none can
-    be told apart from a part a `text` search already ran for."""
+    be told apart from a part a `text` search already ran for. A `text` search
+    of a part is the retry its offer made."""
     # Flash offers a `text` search for these reasons; Hydrogen names a next search.
     set_studio_surface(FLASH_SURFACE)
     tools, ctx = _tools(_resolver(_digest(_UNBOUND, _UNBOUND)))
-    if earlier is not None:
-        await tools["search"](ctx, **earlier)
+    for call in earlier:
+        await tools["search"](ctx, **call)
 
     found = await tools["search"](ctx, [_RETRY_PART])
 
@@ -1127,11 +1140,18 @@ async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conve
     try:
         await tools["search"](ctx, [{"variable": "health aid"}])
         await tools["search"](ctx, [{"variable": "health aid"}], text="health aid to Ghana")
+        await tools["search"](ctx, text="health aid to Ghana")
     finally:
         current_user_message.reset(token)
 
     base = earlier["scope"]["id"]
-    parsed, raw = resolver.calls
+    parsed, worded, raw = resolver.calls
+    # Words sent beside a part no retry was offered for ride with the parsed search.
+    assert (worded["question"], worded["parts"], worded["context"]) == (
+        "health aid to Ghana",
+        [{"variable": "health aid"}],
+        parsed["context"],
+    )
     assert parsed["context"] == SearchContext(
         user_message="health aid to Africa\n(then: now Ghana)",
         carried_entries=[
@@ -1257,24 +1277,86 @@ async def test_a_raw_text_search_keeps_its_reading_and_relays_its_warnings():
 
 
 async def test_a_text_search_keeps_the_parties_its_part_asked_for():
-    resolver = _resolver(
-        _digest(
-            {"variable": "climate finance", "status": "definite", "spec_id": SPEC_LIFE},
-            kind="resolution",
-        )
-    )
+    """The retry a refused part was offered goes through Search's raw-text door
+    with the user's words alone, and its reading keeps the parties the part
+    asked for."""
+    # Flash offers a `text` search for this reason; Hydrogen names a next search.
+    set_studio_surface(FLASH_SURFACE)
+    calls: list[dict[str, Any]] = []
+
+    async def resolver(**call: Any) -> dict[str, Any]:
+        calls.append(call)
+        if call.get("raw_text"):
+            return _digest(
+                {"variable": "climate finance", "status": "definite", "spec_id": SPEC_LIFE},
+                kind="resolution",
+            )
+        return _digest({**_UNBOUND, "variable": "climate finance"})
+
     tools, ctx = _tools(resolver)
     part = {
         "variable": "climate finance",
         "entities": [{"text": "France", "role": "from"}, {"text": "Kenya", "role": "to"}],
     }
 
+    await tools["search"](ctx, [part])
     await tools["search"](ctx, [part], text="France's climate finance to Kenya")
 
-    assert resolver.calls == [
-        {"question": "France's climate finance to Kenya", "parts": [], "raw_text": True}
-    ]
-    assert ctx.state["orchestrator:searches"][0]["asked_roles"] == ["donor", "recipient"]
+    assert calls[1] == {
+        "question": "France's climate finance to Kenya",
+        "parts": [],
+        "raw_text": True,
+    }
+    assert ctx.state["orchestrator:searches"][-1]["asked_roles"] == ["donor", "recipient"]
+
+
+async def test_a_part_not_offered_a_text_search_is_searched_with_its_unit_beside_the_words():
+    """A turn offered Ghana's GDP a `text` search and ran it. Nigeria's GDP,
+    the same measure for another place, sent later with the user's words and a
+    unit, was offered none, so it is searched as sent, its unit kept."""
+    # Flash offers a `text` search for this reason; Hydrogen names a next search.
+    set_studio_surface(FLASH_SURFACE)
+    resolver = _resolver(
+        _digest({"variable": "GDP", "status": "no_data", "reason": "qualifier_not_bound"})
+    )
+    tools, ctx = _tools(resolver)
+    ghana = {"variable": "GDP", "entities": [{"text": "Ghana"}]}
+    nigeria = {
+        "variable": "GDP",
+        "entities": [{"text": "Nigeria"}],
+        "unit": "constant 2015 US dollars",
+    }
+    question = "What were Ghana's and Nigeria's GDP in constant 2015 dollars?"
+
+    offered = await tools["search"](ctx, [ghana])
+    await tools["search"](ctx, [ghana], text=question)
+    await tools["search"](ctx, [nigeria], text=question)
+
+    assert "retry_with_text" in offered["parts"][0]
+    assert [call.get("raw_text", False) for call in resolver.calls] == [False, True, False]
+    assert resolver.calls[2]["question"] == question
+    assert [part.get("unit") for part in resolver.calls[2]["parts"]] == ["constant 2015 US dollars"]
+
+
+async def test_a_first_search_with_text_keeps_its_parts_unit():
+    """Studio's Ghana GDP search: the first search of the turn sends the
+    question as `text` beside its one part, which states the unit. No retry
+    was offered, so the part is searched as sent, its unit kept, with the
+    words beside it; Search's raw-text door would drop the unit."""
+    resolver = _resolver(_digest({"variable": "GDP", "status": "definite", "spec_id": SPEC_LIFE}))
+    tools, ctx = _tools(resolver)
+    part = {
+        "variable": "GDP",
+        "entities": [{"text": "Ghana"}],
+        "unit": "constant 2015 US dollars",
+    }
+
+    await tools["search"](ctx, [part], text="What was Ghana's GDP in constant 2015 dollars?")
+
+    (call,) = resolver.calls
+    assert "raw_text" not in call
+    assert call["question"] == "What was Ghana's GDP in constant 2015 dollars?"
+    assert [p.get("unit") for p in call["parts"]] == ["constant 2015 US dollars"]
 
 
 async def test_search_reports_a_result_with_no_parts_by_its_status():

@@ -86,8 +86,12 @@ class RecordingResolver:
         raw_text: bool = False,
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
-        # A raw-text search sends its words alone, and a parsed search sends its parts alone.
+        # A raw-text search sends its words alone. A parsed search sends its parts, with
+        # the question beside them as `raw_query`, which Search echoes and does not read
+        # (`harness.mcp_client.McpResolver`).
         arguments: dict[str, Any] = {"raw_query": question} if raw_text else {"parts": parts}
+        if not raw_text and question is not None:
+            arguments["raw_query"] = question
         meta = search_context_meta(context)
         result = await self._client.call_tool(
             "search",

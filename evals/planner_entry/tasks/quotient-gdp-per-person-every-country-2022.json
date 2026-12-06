@@ -1,0 +1,113 @@
+{
+  "id": "quotient-gdp-per-person-every-country-2022",
+  "kind": "quotient_of",
+  "origin": "authored",
+  "question": "What was GDP per person in every country in 2022?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "GDP",
+          "time": "2022",
+          "separate": true
+        },
+        {
+          "variable": "population",
+          "time": "2022",
+          "separate": true
+        }
+      ]
+    }
+  ],
+  "brief": "What was GDP per person in every country in 2022?",
+  "asks": [
+    "GDP per person in every country in 2022"
+  ],
+  "required_kinds": [
+    "dataset",
+    "quotient_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "quotient_of"
+  ],
+  "period_reduction": "none",
+  "reference_payload": {
+    "question": "What was GDP per person in every country in 2022?",
+    "answer_mode": "computed",
+    "decisions": [],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "gdp",
+        "measure": "GDP",
+        "entities": [],
+        "period": {
+          "start": 2022,
+          "end": 2022
+        },
+        "source_spec_id": "spec_ac6bd09630143829a98233b29828bb76",
+        "across": [
+          "country"
+        ]
+      },
+      {
+        "kind": "filter",
+        "id": "gdp_countries",
+        "input_id": "gdp",
+        "predicates": [
+          {
+            "kind": "place_level",
+            "level": "Country"
+          }
+        ]
+      },
+      {
+        "kind": "dataset",
+        "id": "pop",
+        "measure": "population",
+        "entities": [],
+        "period": {
+          "start": 2022,
+          "end": 2022
+        },
+        "source_spec_id": "spec_cf3d94802336fb49541709c191cd3eb5",
+        "across": [
+          "country"
+        ]
+      },
+      {
+        "kind": "filter",
+        "id": "pop_countries",
+        "input_id": "pop",
+        "predicates": [
+          {
+            "kind": "place_level",
+            "level": "Country"
+          }
+        ]
+      },
+      {
+        "kind": "quotient_of",
+        "id": "per_person",
+        "numerator": {
+          "input_id": "gdp_countries"
+        },
+        "denominator": {
+          "input_id": "pop_countries"
+        },
+        "axis": "country",
+        "denominator_axis": "country"
+      }
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "per_person"
+        ]
+      }
+    ]
+  }
+}

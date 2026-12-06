@@ -1106,6 +1106,47 @@ def test_a_latest_window_is_the_year_the_headline_states(
     assert digest.get("window") == window
 
 
+@pytest.mark.parametrize(
+    ("headline", "download", "window"),
+    [
+        pytest.param(
+            None,
+            {"start_year": 2025, "end_year": 2025},
+            {"start": 2025, "end": 2025, "source": "elected"},
+            id="one-year",
+        ),
+        pytest.param(
+            {"year": None, "series": 85},
+            {"start_year": 2025, "end_year": 2025},
+            {"start": 2025, "end": 2025, "source": "elected"},
+            id="headline-without-a-year",
+        ),
+        pytest.param(None, {"start_year": 2023, "end_year": 2025}, None, id="several-years"),
+        pytest.param(
+            {"year": "2025-03", "series": 85},
+            {"start_year": 2025, "end_year": 2025},
+            None,
+            id="sub-annual-headline",
+        ),
+    ],
+)
+def test_a_latest_window_with_no_headline_year_is_the_one_year_the_mint_writes(
+    headline: dict | None, download: dict, window: dict | None
+) -> None:
+    """A `latest` answer whose headline states no year, such as one country's
+    GDP, states its year as the download window: one year at both ends is the
+    year served, and a window over several years, whose places hold different
+    newest years, is none. A headline stating a period shorter than a year
+    settles no year, whatever the download names."""
+    identity = {**_STANDARD_IDENTITY, "requested_window": {"kind": "latest"}}
+    part = _definite("spec_1", identity=identity, data_date_range=_SERVED_1960_2023)
+    if headline is not None:
+        part["spec"]["resolved"]["headline"] = headline
+    part["spec"]["resolved"]["download"] = {"window": download}
+    digest = graph_envelope({"status": "definite", "parts": [part]})
+    assert digest.get("window") == window
+
+
 def test_an_open_ended_range_is_completed_from_the_served_coverage() -> None:
     """ "Since 1990" is a `range` with a `start_year` and no `end_year`,
     the question's own lower bound. `graph_envelope` completes it with

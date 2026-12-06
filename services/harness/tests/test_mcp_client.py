@@ -185,8 +185,12 @@ async def test_empty_parts_list_refuses_before_the_search_call(
             {"question": None, "parts": [{"variable": "ODA"}]},
             {"parts": [{"variable": "ODA"}]},
         ),
+        (
+            {"question": "ODA to Kenya", "parts": [{"variable": "ODA"}]},
+            {"parts": [{"variable": "ODA"}], "raw_query": "ODA to Kenya"},
+        ),
     ],
-    ids=["raw-text", "parsed"],
+    ids=["raw-text", "parsed", "parsed-with-its-words"],
 )
 async def test_a_search_sends_its_words_or_its_parts_alone(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
@@ -195,7 +199,8 @@ async def test_a_search_sends_its_words_or_its_parts_alone(
 ) -> None:
     """`raw_text` sends `search` the question alone, so data-mcp reads it
     through Search's raw-text door instead of refusing for missing parts; a
-    parsed search with no question sends its parts and no raw query."""
+    parsed search sends its parts, with its question beside them as the raw
+    query when it has one."""
     client = scripted_presentation_client(
         [SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)]
     )

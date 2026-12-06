@@ -375,8 +375,8 @@ class McpResolver:
         """Call data-mcp `search` and digest the envelope it returns.
 
         A raw-text search (`raw_text`) sends `question` alone, for Search to
-        read itself. A parsed search sends `parts` alone and no raw query;
-        `question` is None for it.
+        read itself. A parsed search sends `parts`, and `question`, when set,
+        beside them as `raw_query`, which Search echoes and does not read.
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
@@ -400,6 +400,8 @@ class McpResolver:
             )
         else:
             arguments = {"parts": parts}
+            if question is not None:
+                arguments["raw_query"] = question
         meta = (
             {SEARCH_CONTEXT_META_KEY: context.model_dump(mode="json", exclude_none=True)}
             if context is not None

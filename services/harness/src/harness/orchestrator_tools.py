@@ -1199,6 +1199,11 @@ _TEXT_TOO_LONG = f"text: String should have at most {MAX_RAW_QUERY_CHARS} charac
 # and `_TEXT_SEARCH_RAN` once any `text` search has run.
 _TEXT_SEARCHED_KEY = "orchestrator:text_searched"
 _TEXT_SEARCH_RAN = "*"
+# The parts this turn offered a `text` search (`retry_with_text`), each as
+# `_part_key` reads it: a `text` search with one of these parts goes through
+# Search's raw-text door (`_text_offered`), written only by
+# `_offer_text_retries`.
+_TEXT_OFFERED_KEY = "orchestrator:text_offered"
 # A parsed search's part reading that a search with the user's words may
 # answer carries this sentence as `retry_with_text`: every part Search found
 # no data for or could not support (`_RETRY_STATUSES`), except, on the
@@ -1317,6 +1322,11 @@ def _record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> N
     state[_TEXT_SEARCHED_KEY] = [*searched, *added]
 
 
+def _text_offered(state: SessionState, part: SearchPart) -> bool:
+    """Whether this turn offered `part` a `text` search (`_TEXT_OFFERED_KEY`)."""
+    return _part_key(part) in (state.get(_TEXT_OFFERED_KEY) or ())
+
+
 def _offer_text_retries(
     state: SessionState,
     parts: Sequence[SearchPart],
@@ -1332,13 +1342,16 @@ def _offer_text_retries(
     When they are not, no reading is offered one once any `text` search has
     run this turn. A reading refused for a reason in `_repaired_first` is
     offered one only when a part with its measure was already refused for
-    that reason this turn, so the parsed repair comes first."""
+    that reason this turn, so the parsed repair comes first. The parts offered
+    one are recorded (`_TEXT_OFFERED_KEY`): the reading's own part when tied,
+    else every part the search sent, since none is known to be its part."""
     searched = set(state.get(_TEXT_SEARCHED_KEY) or ())
     untied_and_searched = not tied and _TEXT_SEARCH_RAN in searched
     keys = [_part_key(part) for part in parts] if tied else None
     due = list(state.get(_REFUSED_ONCE_KEY) or [])
     repaired_first = _repaired_first()
     refused: list[str] = []
+    offered: list[str] = []
     for index, reading in enumerate(readings):
         if reading.get("status") not in _RETRY_STATUSES or _next_step(reading):
             continue
@@ -1351,8 +1364,15 @@ def _offer_text_retries(
         if untied_and_searched or (keys is not None and keys[index] in searched):
             continue
         reading["retry_with_text"] = RETRY_WITH_TEXT
+        offered.extend([keys[index]] if keys is not None else map(_part_key, parts))
     if refused:
         state[_REFUSED_ONCE_KEY] = [*due, *(repair for repair in refused if repair not in due)]
+    if offered:
+        held = list(state.get(_TEXT_OFFERED_KEY) or [])
+        state[_TEXT_OFFERED_KEY] = [
+            *held,
+            *(key for key in dict.fromkeys(offered) if key not in held),
+        ]
 
 
 def _validated_arguments(
@@ -2023,8 +2043,9 @@ class Resolver(Protocol):
     """Stands in for data-mcp `search`: the question and its search parts ->
     the search digest (`harness.tool_contracts.resolver_digest`).
 
-    A parsed search sends its parts and `question=None`. A raw-text search
-    (`raw_text=True`) sends the words Search reads as `question` and no
+    A parsed search sends its parts, with `question` the user's words sent
+    beside them, which Search echoes and does not read, or `None`. A raw-text
+    search (`raw_text=True`) sends the words Search reads as `question` and no
     parts. `context` is the conversation a parsed search is made in
     (`_search_context`); a raw-text search is sent none.
     """
@@ -2269,8 +2290,10 @@ def build_orchestrator_tools(
         `text` has Search read words itself, as written. Send it alone for a
         question with no measure to parse, such as "what can you tell me about
         Kenya?". Send it with one part in `parts` to search that part once
-        more, when the part's result carries `retry_with_text`. Search reads
-        `text` and nothing in the part, so the part stays as it was sent. Send
+        more, when the part's result carries `retry_with_text`: Search reads
+        `text` and nothing in the part, so the part stays as it was sent.
+        Beside a part whose result carried no `retry_with_text`, Search reads
+        the part alone. Send
         one part's question at a time this way: Search gives every part of the
         text the places and years it reads, and the sources it names or
         excludes, so `text` keeps the user's words for the part's sources.
@@ -2337,12 +2360,16 @@ def build_orchestrator_tools(
         if spent:
             return spent
         parts = parts or []
+        # The user's words go through Search's raw-text door alone, or as the retry
+        # this turn offered the part's measure; beside any other part, the part is
+        # searched as sent, with the words beside it.
+        raw_text = text is not None and (not parts or _text_offered(call.state, parts[0]))
         try:
-            if text is not None:
+            if raw_text:
                 digest = await resolver(question=text, parts=[], raw_text=True)
             else:
                 digest = await resolver(
-                    question=None,
+                    question=text,
                     parts=[part.model_dump(exclude_none=True) for part in parts],
                     context=_search_context(call.state),
                 )
@@ -2362,7 +2389,7 @@ def build_orchestrator_tools(
             held_open=[_open_roles(part) for part in parts] if tied else [],
             share_sides=[_share_sides(part) for part in parts] if tied else [],
         )
-        if text is not None:
+        if raw_text:
             _record_text_searched(call.state, parts)
         else:
             _offer_text_retries(call.state, parts, readings, tied=tied)
