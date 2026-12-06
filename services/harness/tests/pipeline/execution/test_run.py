@@ -1188,7 +1188,9 @@ async def test_a_run_refuses_world_read_member_by_member_over_earth_alone(
         identity={"stat_var": "DebtServicePaid", "entities": {"observationAbout": ["Earth"]}},
     )
     with monkeypatch.context() as admitted:
-        admitted.setattr("harness.pipeline.compilation.compile.check_evidence", lambda *_, **__: [])
+        admitted.setattr(
+            "harness.pipeline.compilation.checks.coverage.check_evidence", lambda *_, **__: []
+        )
         plan = approved_plan(
             requirement=requirement(entities=[Entity(name="World", members=members)]),
             source=world,

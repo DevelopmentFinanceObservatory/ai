@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.checks.references import AnswerMode

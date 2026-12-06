@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.translation.referral import USER_DECIDES, ReferralKind
 from harness.shared_tools import ASK_USER_NAME

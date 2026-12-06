@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome
 from harness.pipeline.translation.referral import (
     ENTITY_CHOICE_REPAIR,

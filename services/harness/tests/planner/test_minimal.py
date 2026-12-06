@@ -37,7 +37,7 @@ from harness.graph.state import (
     stored_sequence,
 )
 from harness.orchestrator_tools import build_orchestrator_tools
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind

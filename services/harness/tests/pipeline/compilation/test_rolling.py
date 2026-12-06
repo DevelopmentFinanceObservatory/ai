@@ -29,7 +29,8 @@ from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
 from harness.pipeline.compilation import compile as compiler_compile
 from harness.pipeline.compilation import rolling as compiler_rolling
-from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult, compile_plan
+from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.compilation.issues import CompileIssueCode, CompileResult
 from harness.pipeline.compilation.rolling import (
     ANCHOR_KEY_PARAMETER,
     AnchorGroup,

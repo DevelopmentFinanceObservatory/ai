@@ -211,7 +211,6 @@ from dfo_frame_grammar import shift_period
 from fastmcp.exceptions import ResourceError
 from pydantic import JsonValue, ValidationError
 
-from harness.pipeline.compilation.compile import sources_named_by_parts, wholes_on_their_sources
 from harness.pipeline.compilation.rolling import (
     AnchorGroup,
     RollingBound,
@@ -220,6 +219,7 @@ from harness.pipeline.compilation.rolling import (
     resolved_arguments,
     rolling_bounds,
 )
+from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
 from harness.pipeline.evidence.check import (
     EvidenceIssue,
     Severity,

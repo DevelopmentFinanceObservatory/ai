@@ -16,7 +16,7 @@ from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from harness.orchestrator_tools import TOOL_NAMES
-from harness.pipeline.compilation.compile import CompileIssueCode
+from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.execution.classify import (
     COMPILER_PROVABLE_CODES,
