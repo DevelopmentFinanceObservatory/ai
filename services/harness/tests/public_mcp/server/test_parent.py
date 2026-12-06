@@ -41,9 +41,9 @@ from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
 from harness.public_mcp.server.admission import (
     AdmissionCost,
+    ExternalCallBudget,
     PublicLimits,
     ToolCost,
-    _ExternalCallBudget,
     external_deadline_s,
 )
 from harness.public_mcp.server.combined import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
@@ -507,7 +507,7 @@ def test_a_call_budget_never_outlasts_the_servers_call_limit(limit_s: float) -> 
     """The budget a call runs under ends before the limit that cancels the call, however
     short the limit, and still shares its time out: pre-mint work leaves room for a mint,
     which leaves the post-mint share."""
-    budget = _ExternalCallBudget(deadline_s=external_deadline_s(limit_s))._budget
+    budget = ExternalCallBudget(deadline_s=external_deadline_s(limit_s))._budget
 
     assert budget.deadline_s is not None
     assert budget.deadline_s <= limit_s

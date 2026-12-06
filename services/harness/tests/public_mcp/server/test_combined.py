@@ -1946,7 +1946,7 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
             fix=fix,
         )
     )
-    combined = admission._refusal(
+    combined = admission.refusal(
         code="frame_integrity_failed",
         retry_mode=RetryMode.DO_NOT_RETRY,
         message=message,
@@ -2147,7 +2147,7 @@ def test_the_combined_server_stops_calls_at_the_external_call_limit_by_default()
     """`get_data`'s own deadline is sized to end inside this limit
     (`common.service.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    [limit] = [m for m in combined.middleware if isinstance(m, admission._CallLimit)]
+    [limit] = [m for m in combined.middleware if isinstance(m, admission.CallLimit)]
 
     assert limit._limit_s == EXTERNAL_CALL_LIMIT_S
     assert EXTERNAL_CALL_BUDGET.deadline_s is not None
@@ -4211,7 +4211,7 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
 def _guarded(
     handler: Callable[..., Awaitable[Any]], in_flight: admission.InFlightSlots
 ) -> Callable[..., Awaitable[Any]]:
-    return admission._guard_extension_method(handler, method="skills/list", in_flight=in_flight)
+    return admission.guard_extension_method(handler, method="skills/list", in_flight=in_flight)
 
 
 async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slot(

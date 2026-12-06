@@ -27,16 +27,16 @@ from harness.public_mcp.tools.chart.words import (
     MEMBER,
     ChartRefusalError,
     FrameView,
-    _exhausted_words,
-    _listed_words,
-    _moving_words,
-    _one_span_words,
-    _transient_words,
-    _unbindable_words,
-    _unbound_fix,
-    _uncovered_words,
-    _unread_words,
-    _unshown_words,
+    exhausted_words,
+    listed_words,
+    moving_words,
+    one_span_words,
+    transient_words,
+    unbindable_words,
+    unbound_fix,
+    uncovered_words,
+    unread_words,
+    unshown_words,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,18 +44,18 @@ logger = logging.getLogger(__name__)
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
 # The most values of a dimension a refusal lists.
-_LISTED_VALUES = 10
+LISTED_VALUES = 10
 # The longest value a chart's select names, the write grammar's bound on a select value
 # (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
 # check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
 _SELECT_VALUE_CHARS = 200
-_RECREATED = {
+RECREATED = {
     "frame": "a revise cannot change a chart's frame_ref",
     "type": "a revise cannot change a chart's type",
 }
 
 
-class _ChildRefusedError(Exception):
+class ChildRefusedError(Exception):
     """A child call the chart sent refused: `result` is its answer, and `argument` the
     chart's argument the call read, `None` for none."""
 
@@ -77,7 +77,7 @@ async def frame_view(
     """
     read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
     if not read.ok:
-        raise _ChildRefusedError(read, argument=argument)
+        raise ChildRefusedError(read, argument=argument)
     try:
         return FrameView.parse(frame, read.text)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
@@ -140,19 +140,19 @@ def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
             "A chart draws one dimension as its series; "
             + ", ".join(f"{d.name} holds {d.total_count} values" for d in unbound)
             + ". Narrow it with filter, or chart it as compare.",
-            _unbound_fix(unbound),
+            unbound_fix(unbound),
         )
     return compare
 
 
-def _one_series(view: FrameView) -> dict[str, Any]:
+def one_series(view: FrameView) -> dict[str, Any]:
     """The select of a chart naming no compare: the frame's one StatVar, else `{}`,
     which asks `harness.chart_intent.decide` for every series."""
     stat_var = view.dimensions.get("stat_var")
     return {"stat_var": stat_var.values[0]} if stat_var and stat_var.values else {}
 
 
-def _check_window(window: Mapping[str, Any] | None) -> None:
+def check_window(window: Mapping[str, Any] | None) -> None:
     """Refuse a window end counted from the latest whose offset is no whole number.
 
     Raises:
@@ -172,7 +172,7 @@ def _check_window(window: Mapping[str, Any] | None) -> None:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Drawn:
+class Drawn:
     """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
     `note` on how its values were chosen, and the change it asked for, in the
     derivation the series' unit states it in (`asked_change`,
@@ -190,7 +190,7 @@ class _Drawn:
     span: str | None = None
 
 
-def _intent_of(
+def intent_of(
     request: ChartRequest, view: FrameView, decided: ChartIntent, *, title: str | None
 ) -> dict[str, Any]:
     """The `write_component` intent of the card `decide` gave."""
@@ -212,7 +212,7 @@ def _intent_of(
 _TRANSIENT = (pa.ArrowMemoryError, MemoryError, ConnectionError, TimeoutError)
 
 
-async def _placed_or_fault(
+async def placed_or_fault(
     deciding: Awaitable[ChartIntent | ChartRefusal | None], *, view: FrameView
 ) -> ChartIntent | ChartRefusal | None:
     """What `deciding` gives, or for a fault raised placing the chart, logged with its
@@ -222,7 +222,7 @@ async def _placed_or_fault(
     `placement_transient`, worded `service_unavailable`, to repeat after a wait."""
     try:
         return await deciding
-    except (ChartRefusalError, _ChildRefusedError):
+    except (ChartRefusalError, ChildRefusedError):
         # A read's own refusal, such as a recipe not yet worked out or a read past
         # the reserve, reaches the caller as it is.
         raise
@@ -236,7 +236,7 @@ async def _placed_or_fault(
         return ChartRefusal(refusal=refusal, rule="placement_fault")
 
 
-def _note(
+def note(
     request: ChartRequest,
     decided: ChartIntent,
     *,
@@ -279,7 +279,7 @@ def _note(
     return f"{lead} {left_out}".strip()
 
 
-def _named_by_select(values: list[str], compare: str) -> list[str]:
+def named_by_select(values: list[str], compare: str) -> list[str]:
     """`values`, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select names a value.
 
     Raises:
@@ -298,7 +298,7 @@ def _named_by_select(values: list[str], compare: str) -> list[str]:
     return values
 
 
-def _decide_refused(
+def decide_refused(
     decided: ChartRefusal, *, recipe: str, view: FrameView, kept: bool | None = None
 ) -> ChartRefusalError:
     """`decide`'s refusal in the chart's words, by the rule that refused it
@@ -306,7 +306,7 @@ def _decide_refused(
     code, message, fix and retry mode. A list over the cap on an in-place revise
     (`kept` not None) is worded as a revise (`_shown_over_cap`)."""
     if decided.rule == "listed_over_cap" and kept is not None and recipe != "headline":
-        return _listed_words(decided, recipe, view, kept=kept)
+        return listed_words(decided, recipe, view, kept=kept)
     words = _REFUSAL_WORDS.get(decided.rule)
     if words is not None:
         return words(decided, recipe, view)
@@ -333,20 +333,20 @@ def _decide_refused(
 # the platform refuses (`select_shape`) keeps decide's own words, as does a window a
 # frame of one span holds nothing of, which names `window`.
 _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
-    "headline_unshown": _unshown_words,
-    "compare_unbindable": _unbindable_words,
-    "reads_exhausted": _exhausted_words,
-    "placement_fault": _exhausted_words,
-    "placement_transient": _transient_words,
-    "listed_over_cap": _listed_words,
-    "moving_over_cap": _moving_words,
-    "no_covering_select": _uncovered_words,
-    "rows_unread": _unread_words,
-    "one_span": _one_span_words,
+    "headline_unshown": unshown_words,
+    "compare_unbindable": unbindable_words,
+    "reads_exhausted": exhausted_words,
+    "placement_fault": exhausted_words,
+    "placement_transient": transient_words,
+    "listed_over_cap": listed_words,
+    "moving_over_cap": moving_words,
+    "no_covering_select": uncovered_words,
+    "rows_unread": unread_words,
+    "one_span": one_span_words,
 }
 
 
-def _edit_of(
+def edit_of(
     arguments: Mapping[str, Any], stored: Mapping[str, Any], *, recipe: str, new_frame: bool
 ) -> Edit:
     """The `harness.chart_intent.Edit` a revise's `arguments` name of the `stored` intent,
@@ -373,7 +373,7 @@ def _window_edit(window: Any) -> Named[dict[str, Any]]:
     return window_of(window) or CLEARED
 
 
-def _stored_revision(read: OpResult) -> int | None:
+def stored_revision(read: OpResult) -> int | None:
     """The revision a `describe_component` reply's JSON block names."""
     for block in read.content:
         if not isinstance(block, TextContent):
@@ -387,7 +387,7 @@ def _stored_revision(read: OpResult) -> int | None:
     return None
 
 
-def _stored_body(read: OpResult) -> dict[str, Any] | None:
+def stored_body(read: OpResult) -> dict[str, Any] | None:
     """The JSON body a `describe_component` reply carries, the block holding the stored
     intent."""
     for block in read.content:
@@ -402,13 +402,13 @@ def _stored_body(read: OpResult) -> dict[str, Any] | None:
     return None
 
 
-def _stored_intent(read: OpResult) -> dict[str, Any] | None:
+def stored_intent(read: OpResult) -> dict[str, Any] | None:
     """The stored intent a `describe_component` reply carries in its JSON block."""
-    body = _stored_body(read)
+    body = stored_body(read)
     return body["stored_intent"] if body is not None else None
 
 
-def _stored_pair(value: Any) -> dict[str, str] | None:
+def stored_pair(value: Any) -> dict[str, str] | None:
     """The `{spec_id, content_version}` pair a stored intent's `frame_ref` names, `None`
     when it names none."""
     if not isinstance(value, Mapping):
@@ -416,7 +416,7 @@ def _stored_pair(value: Any) -> dict[str, str] | None:
     return frame_pair({key: value.get(key) for key in ("spec_id", "content_version")})
 
 
-def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
+def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     if (pair := frame_pair(value)) is None:
         raise ChartRefusalError(
             "frame_invalid",
@@ -427,7 +427,7 @@ def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     return pair
 
 
-def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
+def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
     """Withhold a reply that stored a card but carries no resolved revision to draw it from,
     as Studio does (`McpExecutor._write`).
 
@@ -444,7 +444,7 @@ def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
         isinstance(envelope, dict) and isinstance(envelope.get("component"), dict)
     ):
         return
-    handle = dict(_component_of(written) or {})
+    handle = dict(component_of(written) or {})
     for key in ("component_id", "write_token"):
         if key not in handle and arguments.get(key):
             handle[key] = str(arguments[key])
@@ -464,7 +464,7 @@ def _require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
     raise ChartRefusalError(HarnessCode.RESOLVED_REVISION_UNAVAILABLE, message, handle)
 
 
-def _component_of(written: OpResult) -> dict[str, str] | None:
+def component_of(written: OpResult) -> dict[str, str] | None:
     """The `{component_id, write_token}` a `write_component` reply names, with the keys it
     names, `None` for a refusal or a reply naming neither. Each is read from the place
     presentation-mcp writes it (`presentation_mcp.tools._write_result`): the top level
@@ -497,9 +497,9 @@ def _component_of(written: OpResult) -> dict[str, str] | None:
     return handle or None
 
 
-def _handles(written: OpResult) -> str:
+def handles(written: OpResult) -> str:
     """The component_id and write_token a `write_component` reply names."""
     if not written.ok:
         return "the write refused"
-    handle = _component_of(written) or {}
+    handle = component_of(written) or {}
     return ", ".join(f"{key}={value}" for key, value in handle.items()) or "written"

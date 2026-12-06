@@ -276,43 +276,43 @@ from harness.public_mcp.ops.refusals import (
     narrowed,
 )
 from harness.public_mcp.tools.chart.readers import (
-    _DESCRIBE_COMPONENT,
-    _WRITE,
-    _WRITE_RESERVE_S,
-    _in_time,
-    _ReadOnce,
-    _reads_out_of_time,
-    _retry_after,
-    _withheld,
-    _within_reserve,
+    DESCRIBE_COMPONENT,
+    WRITE,
+    WRITE_RESERVE_S,
+    ReadOnce,
+    in_time,
+    reads_out_of_time,
+    retry_after,
+    withheld,
+    within_reserve,
 )
 from harness.public_mcp.tools.chart.revise import (
-    _LISTED_VALUES,
-    _RECREATED,
-    _check_window,
-    _checked_pair,
-    _ChildRefusedError,
-    _component_of,
-    _decide_refused,
-    _Drawn,
-    _edit_of,
-    _handles,
-    _intent_of,
-    _named_by_select,
-    _note,
-    _one_series,
-    _placed_or_fault,
-    _require_resolved,
-    _stored_body,
-    _stored_intent,
-    _stored_pair,
-    _stored_revision,
+    LISTED_VALUES,
+    RECREATED,
+    ChildRefusedError,
+    Drawn,
     bind,
+    check_window,
+    checked_pair,
+    component_of,
+    decide_refused,
+    edit_of,
     frame_view,
+    handles,
+    intent_of,
+    named_by_select,
+    note,
+    one_series,
+    placed_or_fault,
+    require_resolved,
+    stored_body,
+    stored_intent,
+    stored_pair,
+    stored_revision,
 )
 from harness.public_mcp.tools.chart.words import (
-    _READS_RETRY_S,
     MEMBER,
+    READS_RETRY_S,
     RECIPE_OF,
     ChartRefusalError,
     FrameView,
@@ -332,7 +332,7 @@ DEFAULT_RECIPE = "trend"
 _SET_BY: dict[str, tuple[str, Callable[[Any, Any], bool]]] = {
     "type": ("recipe", lambda sent, given: MEMBER.get(given) == sent),
     # A card on a rolling frame may be written on its replay, a frame DFO picked.
-    "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == _stored_pair(sent)),
+    "frame_ref": ("frame_ref", lambda sent, given: frame_pair(given) == stored_pair(sent)),
     "select": ("show", lambda sent, given: True),
     "window": ("window", lambda sent, given: True),
     "title": ("title", lambda sent, given: sent == given),
@@ -397,7 +397,7 @@ class _Run:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
-        if tool == _WRITE:
+        if tool == WRITE:
             self.sent = _sent(arguments.get("intent") or {}, self.arguments)
             if self.projection is not None:
                 arguments = {**arguments, "include_projection": self.projection}
@@ -420,7 +420,7 @@ class _Run:
                 refuses, as the chart refuses a record it reads before the write.
         """
         written = await self._written(arguments)
-        _require_resolved(written, arguments)
+        require_resolved(written, arguments)
         return written
 
     async def _written(self, arguments: Mapping[str, Any]) -> OpResult:
@@ -428,13 +428,13 @@ class _Run:
         card whose period follows the latest data when `rolling` is set."""
         rolling = self.rolling
         if rolling is None:
-            return await self.call(_WRITE, arguments)
+            return await self.call(WRITE, arguments)
         current = current_call_deadline()
-        deadline = None if current is None else current.reserving(_WRITE_RESERVE_S)
+        deadline = None if current is None else current.reserving(WRITE_RESERVE_S)
         sent: list[OpResult] = []
 
         async def send(admitted: AdmittedWrite) -> OpResult:
-            sent.append(await self.call(_WRITE, admitted.args))
+            sent.append(await self.call(WRITE, admitted.args))
             return sent[-1]
 
         try:
@@ -448,28 +448,28 @@ class _Run:
             )
         except WindowUnread as unread:
             raise _window_unread(unread) from unread
-        except CardWithheld as withheld:
+        except CardWithheld as card_withheld:
             # A card refused after its write is stored. Its handle is handed back, so the
             # caller can patch the title of the card it now holds. Each key is the reply's,
             # else the call's own.
             stored: dict[str, str] = {}
             if sent:
-                stored = dict(_component_of(sent[-1]) or {})
+                stored = dict(component_of(sent[-1]) or {})
                 for key in ("component_id", "write_token"):
                     if key not in stored and arguments.get(key):
                         stored[key] = str(arguments[key])
-            refused = _withheld(withheld, stored=stored)
+            refused = withheld(card_withheld, stored=stored)
             assert refused.child is not None
-            raise _ChildRefusedError(refused, argument=refused.child.argument) from withheld
+            raise ChildRefusedError(refused, argument=refused.child.argument) from card_withheld
 
     async def _stored_of(self, component_id: str) -> dict[str, Any] | None:
         """The head revision of `component_id` as `RollingCards.admit` reads it: the
         `describe_component` body, with the revision's resolved payload under
         `resolved_payload`. `None` for a read the platform refuses."""
         read = await self.executor.call(
-            _DESCRIBE_COMPONENT, {"component_id": component_id, "include_projection": "none"}
+            DESCRIBE_COMPONENT, {"component_id": component_id, "include_projection": "none"}
         )
-        body = _stored_body(read) if read.ok else None
+        body = stored_body(read) if read.ok else None
         if body is None:
             return None
         envelope = (read.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
@@ -483,7 +483,7 @@ class _Run:
         """
         read = await self.executor.call("describe_frame", {"frame_ref": dict(frame)})
         if not read.ok:
-            raise _ChildRefusedError(read, argument="frame_ref")
+            raise ChildRefusedError(read, argument="frame_ref")
         try:
             view = json.loads(read.text)
         except json.JSONDecodeError:
@@ -519,7 +519,7 @@ class _Run:
         `argument` when one is named. A write's refusal is read against the intent it
         sent (`sent`), so one pointing into that intent names the argument that set it."""
         child = result.child
-        sent = self.sent if child is not None and child.tool == _WRITE else None
+        sent = self.sent if child is not None and child.tool == WRITE else None
         refused = public_refusal(result, name=CHART, argument=argument, sent=sent)
         return dataclasses.replace(refused, expansion=tuple(self.expansion))
 
@@ -566,8 +566,8 @@ def _window_unread(unread: WindowUnread) -> Exception:
             "retry_after_s": WINDOW_RETRY_S,
             "fix": {},
         }
-        child = narrowed(_WRITE, envelope, upstream_code=None)
-        return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child))
+        child = narrowed(WRITE, envelope, upstream_code=None)
+        return ChildRefusedError(OpResult(op=WRITE, content=[], child=child))
     if (verdict := _RECORD_REFUSALS.get(code)) is not None and frame is not None:
         return _RecordRefusedError(record_refusal(CHART, frame, RecordVerdict(verdict=verdict)))
     if code not in WINDOW_UNREAD_CODES | {
@@ -577,14 +577,14 @@ def _window_unread(unread: WindowUnread) -> Exception:
     }:
         logger.error("dfo-apis did not serve %s: unknown code %r", frame, code)
         child = narrowed(
-            _WRITE,
+            WRITE,
             {"code": "internal_error", "retry_mode": RetryMode.DO_NOT_RETRY.value, "fix": {}},
             upstream_code=None,
         )
-        return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child))
+        return ChildRefusedError(OpResult(op=WRITE, content=[], child=child))
     envelope = {"code": code, "retry_mode": RetryMode.CORRECT_AND_RETRY.value, "fix": {}}
     child = narrowed(CHART_WINDOW, envelope, upstream_code=None)
-    return _ChildRefusedError(OpResult(op=_WRITE, content=[], child=child), argument="window")
+    return ChildRefusedError(OpResult(op=WRITE, content=[], child=child), argument="window")
 
 
 def _drawn_periods(written: OpResult) -> DrawnPeriods | None:
@@ -634,7 +634,7 @@ async def run_chart(
     whose period follows the latest data. A call with no deadline runs under `deadline_s`.
     """
     run = _Run(
-        executor=executor if rolling is None else _ReadOnce(executor),
+        executor=executor if rolling is None else ReadOnce(executor),
         projection=projection,
         rolling=rolling,
         arguments=arguments,
@@ -653,10 +653,10 @@ async def run_chart(
             if arguments.get("component_id"):
                 result = await _revise(arguments, run)
             else:
-                result = await _create(arguments, _checked_pair(arguments.get("frame_ref")), run)
+                result = await _create(arguments, checked_pair(arguments.get("frame_ref")), run)
         except ChartRefusalError as refusal:
             result = run.refused(refusal)
-        except _ChildRefusedError as refused:
+        except ChildRefusedError as refused:
             result = run.child_refused(refused.result, argument=refused.argument)
         except _RecordRefusedError as refused:
             result = dataclasses.replace(refused.result, expansion=tuple(run.expansion))
@@ -675,9 +675,9 @@ def _check_ids(arguments: Mapping[str, Any]) -> None:
     """
     component_id = arguments.get("component_id")
     if arguments.get("frame_ref") is not None or not component_id:
-        _checked_pair(arguments.get("frame_ref"))
+        checked_pair(arguments.get("frame_ref"))
     if isinstance(arguments.get("show"), Mapping):
-        _checked_pair(arguments["show"], argument="show")
+        checked_pair(arguments["show"], argument="show")
     if not component_id:
         return
     if not COMPONENT_ID_PATTERN.fullmatch(component_id):
@@ -772,7 +772,7 @@ async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
     Raises:
         ChartRefusalError: `frame_empty`.
     """
-    view = await _in_time(frame_view(frame, run.executor, argument="frame_ref"))
+    view = await in_time(frame_view(frame, run.executor, argument="frame_ref"))
     if view.series_count == 0:
         raise ChartRefusalError(
             "frame_empty",
@@ -783,7 +783,7 @@ async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
     return view
 
 
-async def _write_new(drawn: _Drawn, *, recipe: str, run: _Run) -> OpResult:
+async def _write_new(drawn: Drawn, *, recipe: str, run: _Run) -> OpResult:
     """Write `drawn` as a new component and answer with its handles and note. A
     headline whose change the platform refuses (`harness.chart_intent.change_refused`)
     is written once more without it (`_Drawn.unchanged_intent`), as Studio's
@@ -791,7 +791,7 @@ async def _write_new(drawn: _Drawn, *, recipe: str, run: _Run) -> OpResult:
     try:
         written = await run.write({"intent": drawn.intent})
         refusal = written.child
-    except _ChildRefusedError as refused:
+    except ChildRefusedError as refused:
         written, refusal = None, refused.result.child
         if not _refuses_change(drawn, refusal):
             raise
@@ -804,8 +804,8 @@ async def _write_new(drawn: _Drawn, *, recipe: str, run: _Run) -> OpResult:
         )
         written = await run.write({"intent": drawn.unchanged_intent})
     bound = f"compare={drawn.compare}" if drawn.compare else "one series"
-    lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
-    return run.answer(f"{lead} {drawn.note}".strip(), written, component=_component_of(written))
+    lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {handles(written)}."
+    return run.answer(f"{lead} {drawn.note}".strip(), written, component=component_of(written))
 
 
 async def _drawn(
@@ -817,7 +817,7 @@ async def _drawn(
     show: Any,
     title: str | None,
     run: _Run,
-) -> _Drawn:
+) -> Drawn:
     """The intent a create of `recipe` draws of the frame `view` describes (`_Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
@@ -828,7 +828,7 @@ async def _drawn(
     listed = None if bound is None else await _shown(view, bound, show=show, run=run)
     request = ChartRequest(
         type=MEMBER[recipe],
-        select=_one_series(view) if bound is None else {},
+        select=one_series(view) if bound is None else {},
         compare=bound,
         show=None if listed is None else tuple(listed),
         window=None if window is None else dict(window),
@@ -849,7 +849,7 @@ async def _drawn_of(
     change: Mapping[str, Any] | None,
     kept: bool | None = None,
     window_named: bool = True,
-) -> _Drawn:
+) -> Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
     frame's rows (`_decided`), a headline asking for `change`: on a create or a revise
     to the headline recipe the default (`harness.chart_intent.new_headline_change`), and
@@ -862,7 +862,7 @@ async def _drawn_of(
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create. `window_named` says the call named a window, which a revise's request
     carries from the stored chart otherwise (`_note`)."""
-    _check_window(request.window)
+    check_window(request.window)
     if recipe == "headline":
         request = dataclasses.replace(request, change=None if change is None else dict(change))
     facts = ChartFacts(
@@ -870,9 +870,9 @@ async def _drawn_of(
         # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
         reads_kinds=kinds_known(view.frame, view.raw),
     )
-    decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
+    decided = await placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
-        raise _decide_refused(decided, recipe=recipe, view=view, kept=kept)
+        raise decide_refused(decided, recipe=recipe, view=view, kept=kept)
     assert decided is not None  # decide gives every request a card or a refusal
     # A chart whose select leaves its series unbound is cut by the dimension its
     # written select lists.
@@ -880,13 +880,13 @@ async def _drawn_of(
         {"type": request.type, "select": decided.select}, view.raw
     )
     unchanged = dataclasses.replace(decided, change=None, window=decided.unchanged_window)
-    return _Drawn(
-        intent=_intent_of(request, view, decided, title=title),
+    return Drawn(
+        intent=intent_of(request, view, decided, title=title),
         unchanged_intent=(
-            None if decided.change is None else _intent_of(request, view, unchanged, title=title)
+            None if decided.change is None else intent_of(request, view, unchanged, title=title)
         ),
         compare=request.compare,
-        note=_note(
+        note=note(
             request,
             decided,
             compare=named,
@@ -899,12 +899,12 @@ async def _drawn_of(
     )
 
 
-def _refuses_change(drawn: _Drawn, refusal: ChildRefusal | None) -> bool:
+def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
     """Whether `refusal`, of the write of `drawn`, refuses the change `drawn` asked
     for, so it is written once more without it (`harness.chart_intent.change_refused`)."""
     return (
         refusal is not None
-        and refusal.tool == _WRITE
+        and refusal.tool == WRITE
         and drawn.unchanged_intent is not None
         and change_refused(
             code=refusal.code,
@@ -932,7 +932,7 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 f"show names no value of {compare}. Name at least one, or leave show out.",
                 {"argument": "show"},
             )
-        values = _named_by_select([str(v) for v in show], compare)
+        values = named_by_select([str(v) for v in show], compare)
         missing = [value for value in values if value not in dim.values]
         if missing and not dim.truncated:
             named = ", ".join(truncate_value(value) for value in missing[:3])
@@ -940,12 +940,12 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 "show_not_in_frame",
                 f"The frame holds no {compare} {named}. show names values of {compare} the "
                 "frame holds; fix lists the first of them.",
-                {"argument": "show", "values": dim.values[:_LISTED_VALUES]},
+                {"argument": "show", "values": dim.values[:LISTED_VALUES]},
             )
         return values
     if isinstance(show, dict):
-        ranked = await _in_time(
-            frame_view(_checked_pair(show, argument="show"), run.executor, argument="show")
+        ranked = await in_time(
+            frame_view(checked_pair(show, argument="show"), run.executor, argument="show")
         )
         if compare not in ranked.dimensions:
             raise ChartRefusalError(
@@ -960,7 +960,7 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 "or leave show out.",
                 {"argument": "show"},
             )
-        return _named_by_select(members, compare)
+        return named_by_select(members, compare)
     if show is not None:
         raise ChartRefusalError(
             "show_invalid",
@@ -1016,7 +1016,7 @@ class _McpReader:
             ChartRefusalError: `service_unavailable`, to repeat, for a read still
                 running then.
         """
-        return await _in_time(reads_kinds(self.view.frame, self.view.raw))
+        return await in_time(reads_kinds(self.view.frame, self.view.raw))
 
     async def rolls(self) -> bool:
         """Whether the frame rolls: its view says so, or `RollingCards.frame` finds
@@ -1034,18 +1034,18 @@ class _McpReader:
         frame = dict(self.view.frame)
         try:
             late = functools.partial(recipe_pending, frame)
-            return (await _in_time(rolling.frame(frame), late=late)) is not None
-        except CardWithheld as withheld:
-            refused = _withheld(withheld)
+            return (await in_time(rolling.frame(frame), late=late)) is not None
+        except CardWithheld as card_withheld:
+            refused = withheld(card_withheld)
             assert refused.child is not None
-            raise _ChildRefusedError(refused, argument=refused.child.argument) from withheld
+            raise ChildRefusedError(refused, argument=refused.child.argument) from card_withheld
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
-        return (ChartRefusalError, _ChildRefusedError)
+        return (ChartRefusalError, ChildRefusedError)
 
     async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
-        return await _within_reserve(placement_facts(self.frame, query))
+        return await within_reserve(placement_facts(self.frame, query))
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
         """The members' kinds of a dataset frame whose rows carry none, its own
@@ -1063,10 +1063,10 @@ class _McpReader:
         """
         read = functools.partial(_served_pairs, self.run)
         try:
-            return await _in_time(member_kinds(self.frame, read))
+            return await in_time(member_kinds(self.frame, read))
         except KindsUnread as unread:
             logger.warning("chart: the kinds of %s were not read: %s", self.frame, unread)
-            raise _reads_out_of_time(unread.retry_after_s or _READS_RETRY_S) from None
+            raise reads_out_of_time(unread.retry_after_s or READS_RETRY_S) from None
 
 
 async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -1078,7 +1078,7 @@ async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, 
             mint slot free, with the wait it states (`_retry_after`).
     """
     read = await run.executor.call("get_data", arguments)
-    if (retry_after_s := _retry_after(read)) is not None:
+    if (retry_after_s := retry_after(read)) is not None:
         raise KindsUnread(
             f"get_data refused the kinds read {arguments} for now", retry_after_s=retry_after_s
         )
@@ -1099,7 +1099,7 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
         return None
     pair = (frame["spec_id"], frame["content_version"])
     if pair not in run.verdicts:
-        run.verdicts[pair] = await _in_time(frame_verdict(*pair, logger=logger))
+        run.verdicts[pair] = await in_time(frame_verdict(*pair, logger=logger))
     read = run.verdicts[pair]
     if read.verdict not in REFUSING_VERDICTS:
         return None
@@ -1116,14 +1116,14 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     component_id = str(arguments["component_id"])
     write_token = arguments["write_token"]
     handle = {"component_id": component_id, "write_token": str(write_token)}
-    read = await _in_time(
+    read = await in_time(
         run.call("describe_component", {"component_id": component_id, "include_projection": "none"})
     )
     if not read.ok:
         return run.answer("", read)
-    stored = _stored_intent(read)
+    stored = stored_intent(read)
     stored_recipe = RECIPE_OF.get(str(stored.get("type"))) if stored else None
-    stored_frame = _stored_pair(stored.get("frame_ref")) if stored else None
+    stored_frame = stored_pair(stored.get("frame_ref")) if stored else None
     if stored is None or stored_recipe is None or stored_frame is None:
         raise ChartRefusalError(
             "component_not_a_chart",
@@ -1133,7 +1133,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     frame = frame_pair(arguments.get("frame_ref")) or stored_frame
     recipe = arguments.get("recipe") or stored_recipe
     title = arguments.get("title", stored.get("title"))
-    edit = _edit_of(arguments, stored, recipe=recipe, new_frame=frame != stored_frame)
+    edit = edit_of(arguments, stored, recipe=recipe, new_frame=frame != stored_frame)
     creates = edit.type is not None or edit.new_frame
     drawn = None
     if edit.draws:
@@ -1142,7 +1142,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         if creates:
             view = await _held_view(frame, run)
         else:
-            view = await _in_time(frame_view(frame, run.executor, argument="frame_ref"))
+            view = await in_time(frame_view(frame, run.executor, argument="frame_ref"))
         edit = await _bound_edit(edit, arguments, stored, view=view, recipe=recipe, run=run)
         request = revised_request(stored, edit, dict(view.raw))
         if request is not None:
@@ -1175,7 +1175,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         if not created.ok:
             return created
         lead = (
-            f"Created a new component, since {_RECREATED[why]}; {component_id} is unchanged. "
+            f"Created a new component, since {RECREATED[why]}; {component_id} is unchanged. "
             "Use the new component_id and write_token from here on."
         )
         return dataclasses.replace(
@@ -1184,7 +1184,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     if drawn is None:
         # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
-        summary = (_stored_body(read) or {}).get("fact_summary")
+        summary = (stored_body(read) or {}).get("fact_summary")
         if patch and (change := stored_stated_change(stored, summary)) is not None:
             patch["change"] = change
     else:
@@ -1201,12 +1201,12 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         # asks for, and its payload, view layout and bound values, so a view draws it and
         # can read it again by its component_id and revision.
         projection = {} if run.projection is None else {"include_projection": run.projection}
-        revision = _stored_revision(read)
+        revision = stored_revision(read)
         pinned = {} if revision is None else {"revision": revision}
         stored_chart = await run.call(
             "describe_component", {"component_id": component_id, **pinned, **projection}
         )
-        _require_resolved(stored_chart, {**handle})
+        require_resolved(stored_chart, {**handle})
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
         return run.answer(lead, stored_chart, component=handle)
     note = "" if drawn is None else drawn.note
@@ -1254,7 +1254,7 @@ async def _bound_edit(
             # A show of a chart drawing one series binds nothing, as on a create.
             return dataclasses.replace(edit, compare=None, show=None)
         return dataclasses.replace(
-            edit, select=_one_series(view), compare=None, show=None, order=CLEARED
+            edit, select=one_series(view), compare=None, show=None, order=CLEARED
         )
     listed = await _shown(view, compare, show=arguments.get("show"), run=run)
     show = None if listed is None else tuple(listed)

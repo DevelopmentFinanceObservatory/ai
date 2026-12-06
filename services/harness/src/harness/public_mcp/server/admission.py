@@ -113,7 +113,7 @@ class PublicLimits:
         )
 
 
-def _check_costs_fit(costs: Mapping[str, ToolCost], limits: PublicLimits) -> None:
+def check_costs_fit(costs: Mapping[str, ToolCost], limits: PublicLimits) -> None:
     """Raise `ValueError` naming the first tool in `costs` whose most takes more
     in-flight slots than `limits` holds or more tokens than its bucket holds."""
     max_in_flight = limits.in_flight.max_in_flight
@@ -138,7 +138,7 @@ def _cost_of(
     return costs.get(context.message.name, UNIT_TOOL_COST)(context.message.arguments or {})
 
 
-def _refusal(
+def refusal(
     *,
     code: str,
     retry_mode: RetryMode,
@@ -165,7 +165,7 @@ def external_deadline_s(call_limit_s: float) -> float:
     return max(call_limit_s - EXTERNAL_CALL_MARGIN_S, call_limit_s / 2)
 
 
-class _ExternalCallBudget(Middleware):
+class ExternalCallBudget(Middleware):
     """Runs each tool call under `EXTERNAL_CALL_BUDGET` with the deadline `deadline_s`,
     which `get_data` reads to size its own. Studio's in-process call keeps the
     direct budget.
@@ -244,7 +244,7 @@ class InFlightSlots:
             self.count -= slots
 
 
-class _InFlightLimit(Middleware):
+class InFlightLimit(Middleware):
     """Refuses a tool call whose slots do not fit in `slots`, and a resource read or
     resource listing while it is full.
 
@@ -270,7 +270,7 @@ class _InFlightLimit(Middleware):
     ) -> ToolResult:
         slots = _cost_of(self._costs, context).slots
         if not self._slots.fits(slots):
-            return _refusal(
+            return refusal(
                 code="rate_limited",
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=f"{self._slots.full_prose()} Repeat the call unchanged after "
@@ -308,7 +308,7 @@ class _InFlightLimit(Middleware):
             return await call_next(context)
 
 
-def _guard_extension_method(
+def guard_extension_method(
     handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots
 ) -> ExtensionRequestHandler:
     """`handler` run as middleware runs a resource read: in a request span, in a slot of
@@ -355,7 +355,7 @@ def _extension_method_stopped(method: str) -> MCPError:
     )
 
 
-class _ToolCallRateLimit(Middleware):
+class ToolCallRateLimit(Middleware):
     """Draws each tool call's tokens from `bucket`, and refuses a call whose tokens
     the bucket does not hold `rate_limited`. The call draws all of them or none.
 
@@ -377,7 +377,7 @@ class _ToolCallRateLimit(Middleware):
     ) -> ToolResult:
         if not await self._bucket.consume(_cost_of(self._costs, context).tokens):
             retry_after_s = max(1.0, 1 / self._bucket.refill_rate)
-            return _refusal(
+            return refusal(
                 code="rate_limited",
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=(
@@ -390,7 +390,7 @@ class _ToolCallRateLimit(Middleware):
         return await call_next(context)
 
 
-class _CallLimit(Middleware):
+class CallLimit(Middleware):
     """Cancels a tool call or resource read still running after `limit_s` seconds,
     and a resource listing after `_SKILLS_READ_LIMIT_S`.
 
@@ -425,7 +425,7 @@ class _CallLimit(Middleware):
             return result
         name = context.message.name
         logger.warning("combined mcp: tool %s stopped at the %gs call limit", name, self._limit_s)
-        return _refusal(
+        return refusal(
             code="service_unavailable",
             retry_mode=RetryMode.RETRY_AFTER_DELAY,
             message=(

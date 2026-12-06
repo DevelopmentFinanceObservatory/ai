@@ -42,7 +42,7 @@ _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 
 # The longest problem text and refusal message an answer carries. A step line's lead is
 # the first `LEAD_CHARS` of its digest's first line, within which a digest header names
 # what must reach it.
-_PROBLEM_CHARS = 300
+PROBLEM_CHARS = 300
 # How many failing ops' schemas a `steps_invalid` refusal shows.
 _SCHEMAS_SHOWN = 2
 
@@ -356,7 +356,7 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
             missing = [k for k in error.validator_value if k not in error.instance]
             if missing:
                 path += f".{missing[0]}"
-        problems.append(_problem(path.removeprefix("."), message[:_PROBLEM_CHARS]))
+        problems.append(_problem(path.removeprefix("."), message[:PROBLEM_CHARS]))
     return problems
 
 
