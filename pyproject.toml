@@ -21,7 +21,7 @@ required-version = ">=0.9.17"
 exclude-newer = "3 days"
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/*", "services/*", "evals"]
 
 [tool.uv.sources]
 testkit = { workspace = true }
@@ -68,11 +68,12 @@ root_packages = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
+    "evals",
 ]
 exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
-name = "common imports no service or test kit"
+name = "common imports no service, test kit or eval"
 type = "forbidden"
 source_modules = ["common"]
 forbidden_modules = [
@@ -81,6 +82,7 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
+    "evals",
 ]
 
 [[tool.importlinter.contracts]]
@@ -89,16 +91,17 @@ type = "independence"
 modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 
 [[tool.importlinter.contracts]]
-name = "MCP services import no harness or test kit"
+name = "MCP services import no harness, test kit or eval"
 type = "forbidden"
 source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
 forbidden_modules = [
     "harness",
     "testkit",
+    "evals",
 ]
 
 [[tool.importlinter.contracts]]
-name = "testkit imports no service"
+name = "testkit imports no service or eval"
 type = "forbidden"
 source_modules = ["testkit"]
 forbidden_modules = [
@@ -106,13 +109,14 @@ forbidden_modules = [
     "analysis_mcp",
     "presentation_mcp",
     "harness",
+    "evals",
 ]
 
 [[tool.importlinter.contracts]]
-name = "harness imports no test kit"
+name = "harness imports no test kit or eval"
 type = "forbidden"
 source_modules = ["harness"]
-forbidden_modules = ["testkit"]
+forbidden_modules = ["testkit", "evals"]
 
 [[tool.importlinter.contracts]]
 name = "harness layers"

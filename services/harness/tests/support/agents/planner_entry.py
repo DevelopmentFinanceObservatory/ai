@@ -1,49 +1,18 @@
-"""The planner-entry eval's modules (`evals/planner_entry`), loaded from their
-files, and the scripted `minimal` entry runs the planner tests drive through them."""
+"""The scripted `minimal` entry runs the planner tests drive through the planner-entry
+eval (`evals.planner_entry`), and the task, plan and program constants they share."""
 
 from __future__ import annotations
 
 import dataclasses
-import importlib.util
 import json
-import sys
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
+from evals.planner_entry import entry, live_surface, minimal_entry, validate
 from harness.agents.planner.draft.model import Readings
 from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
-
-EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "planner_entry"
-
-
-def load(name: str) -> ModuleType:
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-# `entry` imports these by name, and `validate`, `minimal_entry` and `replay_drafts`
-# import `entry`.
-load("attribution")
-load("cells")
-load("live_surface")
-load("score_result")
-load("house_policy")
-entry = load("entry")
-validate = load("validate")
-minimal_entry = load("minimal_entry")
-replay_drafts = load("replay_drafts")
-summarise = load("summarise")
-attribution = sys.modules["attribution"]
-live_surface = sys.modules["live_surface"]
 
 MALAWI = "rank-top-donors-malawi"
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"

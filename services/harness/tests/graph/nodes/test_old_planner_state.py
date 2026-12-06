@@ -16,15 +16,13 @@ scripted. No network.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import json
-import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
+from evals.planner_entry import entry, validate
 from harness.agents.host import answers
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
@@ -50,7 +48,6 @@ from harness.turn.transcript import Transcript
 
 from ...support.agents.planner_host import KEY
 
-EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "planner_entry"
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "old_planner_state"
 
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
@@ -69,23 +66,6 @@ OLD_PLAN_PROGRAM = {
 }
 # The line of the served planner's brief before the program an entry changes.
 PROGRAM_TO_CHANGE = "Program to change:"
-
-
-def _load(name: str) -> ModuleType:
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-for _name in ("attribution", "cells", "live_surface", "score_result", "house_policy"):
-    _load(_name)
-entry = _load("entry")
-validate = _load("validate")
 
 
 class _Stored:

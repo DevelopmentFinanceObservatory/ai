@@ -33,12 +33,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from arms import BASELINE, REPLICA
-from attribution import STAGE_ATTEMPTS
-from cells import ERRORED, MISSED, UNSCORED, scored_cells, unscored_record
-from entry import load_every_task
-from score_result import EXECUTE_RUNS_MAX, REPRODUCED_STOPS
-from summarise import percentile, read_records
+from evals.planner_entry.arms import BASELINE, REPLICA
+from evals.planner_entry.attribution import STAGE_ATTEMPTS
+from evals.planner_entry.cells import ERRORED, MISSED, UNSCORED, scored_cells, unscored_record
+from evals.planner_entry.entry import load_every_task
+from evals.planner_entry.score_result import EXECUTE_RUNS_MAX, REPRODUCED_STOPS
+from evals.planner_entry.summarise import percentile, read_records
 
 NET_LOST_MAX = 2
 MIN_SCORED_TASKS = 30

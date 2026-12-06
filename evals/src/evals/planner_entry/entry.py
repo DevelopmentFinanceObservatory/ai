@@ -31,10 +31,9 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import hashlib
-import importlib.util
+import importlib
 import json
 import logging
-import sys
 import time
 from collections.abc import (
     AsyncGenerator,
@@ -89,9 +88,10 @@ from harness.tools.search import Resolver
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
-from house_policy import Pick, plan_sources, workflow_spec_ids
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from score_result import TRANSLATE_STAGE, ResultMatch, Verdict
+
+from evals.planner_entry.house_policy import Pick, plan_sources, workflow_spec_ids
+from evals.planner_entry.score_result import TRANSLATE_STAGE, ResultMatch, Verdict
 
 EVAL_DIR = Path(__file__).resolve().parent
 TASKS_DIR = EVAL_DIR / "tasks"
@@ -101,18 +101,9 @@ RECORDING_SCHEMA = 2
 
 
 def eval_module(name: str) -> ModuleType:
-    """The eval's module `name`, as registered, else loaded from this directory and
-    registered under `name`. A module that imports another only when it runs, such as
-    an arm's entry, reads it here, so a loader that registers each eval module by its
-    path need not have registered that one."""
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
+    """The eval's module `name` (`evals.planner_entry.<name>`). A module that imports
+    another only when it runs, such as an arm's entry, reads it here."""
+    return importlib.import_module(f"evals.planner_entry.{name}")
 
 
 # Every requirement kind a plan states, in the order reports list them.
@@ -1718,7 +1709,6 @@ __all__ = [
     "RecordedSurface",
     "RecordingMismatchError",
     "RequestEdit",
-    "ResultMatch",
     "ResultScorer",
     "Task",
     "TaskStateError",

@@ -25,6 +25,7 @@ from typing import Any, cast
 
 import pytest
 import rfc8785
+from evals.planner_entry import entry, validate
 from harness.agents.host.switch_outcome import _user_picks, program_of
 from harness.agents.planner import run as minimal_agent
 from harness.agents.planner.carried import lower_settling
@@ -75,13 +76,7 @@ from harness.turn.slots.keys import (
 from harness.turn.slots.searches import conversation_readings, store_search
 from pydantic import TypeAdapter
 
-from ....support.agents.planner_entry import (
-    _LEGACY_VIEWS,
-    LEGACY_PLANS,
-    TASKS,
-    entry,
-    validate,
-)
+from ....support.agents.planner_entry import _LEGACY_VIEWS, LEGACY_PLANS, TASKS
 
 # The payloads that do not round-trip, each pinned with its cause: every other
 # payload projects to a draft that lowers to the workflow it compiles to itself.
@@ -1786,7 +1781,7 @@ def test_each_sector_is_a_share_of_the_total_of_every_sector(
     assert by_id["oda"]["breakdown"] == {"dimension": "sector", "level": 0}
 
 
-# The lowering faults the replay of the S6 drafts found (`evals/planner_entry/replay_drafts.py`),
+# The lowering faults the replay of the S6 drafts found (`evals/src/evals/planner_entry/replay_drafts.py`),
 # each a program admission refused as `invalid_plan`.
 
 

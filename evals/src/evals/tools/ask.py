@@ -778,7 +778,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--token",
         # Same `or` fallback, and for the same reason `settings.py`'s
-        # `_blank_token_is_unset` validator and evals/studio/run.py's
+        # `_blank_token_is_unset` validator and evals/src/evals/studio/run.py's
         # `_AUTH` both treat a blank `STUDIO_API_TOKEN` as unset: a bare
         # `STUDIO_API_TOKEN=` line in .env must not become a literal empty
         # bearer token, which httpx2 rejects before any request leaves the

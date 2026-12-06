@@ -51,12 +51,6 @@ from urllib.parse import urlsplit
 import httpx2
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.server import mcp as analysis_mcp
-from attribution import (
-    DEGRADED_FETCH,
-    TRANSIENT_ANSWER,
-    TRANSPORT_FAILURE,
-    tool_refusal_is_dev_fault,
-)
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.stores.holder import get_store as get_frame_store
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
@@ -72,6 +66,13 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
+
+from evals.planner_entry.attribution import (
+    DEGRADED_FETCH,
+    TRANSIENT_ANSWER,
+    TRANSPORT_FAILURE,
+    tool_refusal_is_dev_fault,
+)
 
 # The data-mcp op that registers a definition in the server's store.
 RESOLVE_DEFINITION = "resolve_definition"

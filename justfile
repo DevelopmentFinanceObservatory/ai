@@ -358,9 +358,9 @@ ask *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -f "{{ENV_FILE}}" ]; then
-        uv run --package harness --env-file {{ENV_FILE}} python scripts/ask.py "$@"
+        uv run --package evals --env-file {{ENV_FILE}} python -m evals.tools.ask "$@"
     else
-        uv run --package harness python scripts/ask.py "$@"
+        uv run --package evals python -m evals.tools.ask "$@"
     fi
 
 # Ask the deployed dev harness ({{STUDIO_DEV_URL}}) instead of a local one --
@@ -376,7 +376,7 @@ ask-dev *ARGS: _check-env
         echo "ERROR: STUDIO_API_TOKEN is blank in {{ENV_FILE}} -- run 'just env' to fill it; the deployed dev harness enforces it and rejects the CLI's placeholder token." >&2
         exit 1
     fi
-    uv run --package harness --env-file {{ENV_FILE}} python scripts/ask.py --url {{STUDIO_DEV_URL}} "$@"
+    uv run --package evals --env-file {{ENV_FILE}} python -m evals.tools.ask --url {{STUDIO_DEV_URL}} "$@"
 
 # Plain `uv sync` only syncs the (virtual) workspace root -- use this instead.
 #
@@ -391,41 +391,41 @@ sync:
 #
 # The real workflow and the served planner run with scripted models, and every model
 # request is recorded and checked. Cases marked xfail hold a known gap (see
-# evals/studio/README.md). CI runs the same battery via
+# evals/src/evals/studio/README.md). CI runs the same battery via
 # services/harness/tests/studio/translate/test_studio_orchestrator_eval.py.
 # The studio's model-free contract: deterministic, in-process, no key.
 eval-studio-contract: pg-up
-    uv run --package harness python evals/studio/run.py --mode scripted
+    uv run --package evals python -m evals.studio.run --mode scripted
 
 # Start the harness with `just studio-live` first; needs the model key. See
-# evals/studio/README.md.
+# evals/src/evals/studio/README.md.
 # The studio's live cases with the rubric judge.
 eval-studio: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/studio/run.py \
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.studio.run \
         --mode live --url http://localhost:{{PORT}} --judge
 
-# Calls the live planner model; see evals/planner_entry/README.md. `arm` names
-# one in evals/planner_entry/arms.py.
+# Calls the live planner model; see evals/src/evals/planner_entry/README.md. `arm` names
+# one in evals/src/evals/planner_entry/arms.py.
 # Run a planner arm against the baseline on every task and write a summary
 eval-planner-entry arm *args: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/planner_entry/run.py "$@"
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.run "$@"
 
 # No model and no network. CI runs the same check via
 # services/harness/tests/test_planner_entry_eval.py.
 # Check every planner-entry task's plans and the set's coverage
 eval-planner-entry-validate *args:
-    uv run --package harness python evals/planner_entry/validate.py "$@"
+    uv run --package evals python -m evals.planner_entry.validate "$@"
 
 # Needs apis at DFO_APIS_URL (`just apis-proxy`).
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis
-    DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package harness \
-        python evals/planner_entry/record.py "$@"
+    DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
+        python -m evals.planner_entry.record "$@"
 
-# Needs the LANGFUSE_* keys in .env; see evals/planner_entry/README.md.
+# Needs the LANGFUSE_* keys in .env; see evals/src/evals/planner_entry/README.md.
 # Push a planner-entry run directory's records to Langfuse
 eval-planner-entry-push run: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/planner_entry/langfuse_store.py push "$@"
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.langfuse_store push "$@"
 
 # ── Quality ──────────────────────────────────────────
 
@@ -453,7 +453,7 @@ typecheck:
     uv run ty check services/data-mcp/src
     uv run ty check services/analysis-mcp/src
     uv run ty check services/presentation-mcp/src
-    uv run ty check evals
+    uv run ty check evals/src
 
 # Root pyproject.toml's [tool.pytest.ini_options] lists each member's testpaths
 # and sets --import-mode=importlib so same-named test modules across

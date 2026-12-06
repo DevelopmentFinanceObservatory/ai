@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from evals.planner_entry.entry import RECORDINGS_DIR
 from harness.agents.host.decision_pick import decision_pick
 from harness.agents.planner.submit.alignment.bases import SourceReadings
 from harness.agents.planner.submit.chain import _card_names
@@ -5241,15 +5242,14 @@ def test_a_count_row_offers_only_the_counts_every_source_of_it_offers() -> None:
     net disbursements and commitments, so the two pins still share one row,
     which lists Germany's decision. That row offers gross and net only, the
     counts both sources have, under one id that names both decisions."""
-    root = Path(__file__).parents[5]
     recorded = json.loads(
         (
             Path(__file__).parents[2] / "fixtures/recorded_plans/share-germany-of-oda-ethiopia.json"
         ).read_text()
     )
-    (search,) = json.loads(
-        (root / "evals/planner_entry/recordings/share-health-oda-kenya.json").read_text()
-    )["searches"][:1]
+    (search,) = json.loads((RECORDINGS_DIR / "share-health-oda-kenya.json").read_text())[
+        "searches"
+    ][:1]
     elected = source_from_spec_block(search["envelope"]["parts"][0]["spec"]).elected_measure
     assert elected is not None
     offered = (elected.label, *(other.label for other in elected.other_counts()))

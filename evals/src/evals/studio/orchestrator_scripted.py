@@ -400,14 +400,14 @@ class CannedDataSurface(ScriptedSurface):
 
 # Search's answers to the stated-scope route for the texts the cases put to it.
 _STATED_SCOPE_READINGS = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[4]
     / "services/harness/tests/fixtures/stated_scope_readings.json"
 )
 
 
 # The release document presentation-mcp recorded from dfo-apis.
 _RECORDED_RELEASE = (
-    Path(__file__).resolve().parents[2] / "services/presentation-mcp/tests/fixtures/release.json"
+    Path(__file__).resolve().parents[4] / "services/presentation-mcp/tests/fixtures/release.json"
 )
 
 

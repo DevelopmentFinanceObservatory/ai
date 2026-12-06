@@ -5,16 +5,12 @@ the turn loop, with every model scripted, and check what each model was shown.
 Three things are held here: the cases report as marked (a pass, or an expected
 failure that still fails), each check and each stream invariant fails when the
 property it states is broken, and the case file can fail.
-
-`evals/` sits outside the workspace, so its modules are loaded by file path.
 """
 
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
-import sys
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +19,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from evals.studio import checks, orchestrator_scripted, run
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.frames.reply_figures import card_result
@@ -50,21 +47,8 @@ from ...support.studio.studio_routes import (
 from ...support.studio.translating import translated
 from ...support.turn.turn_driver import unconnected_store
 
-STUDIO_EVAL_DIR = Path(__file__).resolve().parents[5] / "evals" / "studio"
 FIXTURES = Path(__file__).parents[2] / "fixtures"
-CASES_PATH = STUDIO_EVAL_DIR / "harness-studio-orchestrator-v1.cases.json"
-
-
-def _load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, STUDIO_EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-checks = _load("checks")
+CASES_PATH = Path(run.__file__).parent / "harness-studio-orchestrator-v1.cases.json"
 
 
 def _suite() -> dict[str, Any]:
@@ -74,21 +58,13 @@ def _suite() -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def stated_scope(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The one canned reader every studio the eval builds reads the stated scope
-    through, shared so a test reads its `calls`.
-
-    Patched on the module `run.py` imports, the one `sys.modules` holds: `_load`
-    executes a fresh copy on every call and registers only the first."""
-    module = _load("orchestrator_scripted")
-    canned = module.CannedStatedScope()
-    monkeypatch.setattr(
-        sys.modules["orchestrator_scripted"], "build_stated_scope_reader", lambda settings: canned
-    )
+    through, shared so a test reads its `calls`."""
+    canned = orchestrator_scripted.CannedStatedScope()
+    monkeypatch.setattr(orchestrator_scripted, "build_stated_scope_reader", lambda settings: canned)
     return canned
 
 
 async def test_scripted_cases_report_as_marked(pg_engine: AsyncEngine, stated_scope: Any) -> None:
-    _load("orchestrator_scripted")
-    run = _load("run")
 
     results, passed = await run.run_suite(mode="scripted", url="", judge=False, engine=pg_engine)
 
@@ -405,7 +381,6 @@ def test_a_failed_step_that_fails_again_with_the_same_outcome_is_a_repeat() -> N
 
 
 def test_every_case_can_fail() -> None:
-    run = _load("run")
     suite = _suite()
     cases = suite["cases"]
 
@@ -444,7 +419,6 @@ def _judged_cases(count: int) -> list[str]:
 async def test_a_judge_that_stays_unavailable_marks_the_case_and_the_run_goes_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run = _load("run")
     first, second = _judged_cases(2)
 
     async def outcome(client: Any, case: dict[str, Any]) -> dict[str, Any]:
@@ -556,7 +530,6 @@ class _ScriptedStudio:
 async def test_every_question_of_a_pause_is_answered_and_shown_to_the_judge(
     scripted: list[dict[str, Any]], sent: dict[str, Any], shown: list[str]
 ) -> None:
-    run = _load("run")
     studio = _ScriptedStudio()
     turn = {"message": "How much aid did France give?", "elicitation_answers": scripted}
 
@@ -582,7 +555,6 @@ async def test_every_question_of_a_pause_is_answered_and_shown_to_the_judge(
 def test_the_judge_digest_orders_entries_across_lists() -> None:
     """A figure drawn before the question reads as drawn before it, though
     components and questions sit in separate lists."""
-    run = _load("run")
     frames = [
         {"event": "component.created", "type": "line_chart", "fact_summary": {}},
         {
@@ -608,7 +580,6 @@ def _failing_judge(
     `http_options` each client was built with, and a judged case to score."""
     from google import genai  # noqa: PLC0415
 
-    run = _load("run")
     built: list[Any] = []
 
     class Models:
@@ -1115,7 +1086,6 @@ def test_a_catalogue_search_detail_states_each_named_source_once() -> None:
 
 
 def test_an_unknown_expect_key_is_reported_as_a_violation() -> None:
-    run = _load("run")
 
     unknown = "terminl"  # codespell:ignore terminl
     typo = {"message": "hi", "expect": {unknown: "done", "plan": {"min_step": 2}}}
@@ -1128,7 +1098,6 @@ def test_an_unknown_expect_key_is_reported_as_a_violation() -> None:
 
 
 def test_a_plan_past_max_version_fails_the_expectation() -> None:
-    run = _load("run")
     turn = {"message": "q", "plan_decision": "approve", "expect": {"plan": {"max_version": 1}}}
     frames = [
         {"event": "plan.proposed", "seq": 0, "version": 1, "steps": [{}]},
@@ -1143,7 +1112,6 @@ def test_a_plan_past_max_version_fails_the_expectation() -> None:
 
 
 def test_a_proposed_plan_fails_a_no_plan_expectation() -> None:
-    run = _load("run")
     turn = {"message": "q", "expect": {"no_plan": True}}
     frames = [
         {"event": "plan.proposed", "seq": 0, "version": 1, "steps": [{}]},
@@ -1159,7 +1127,6 @@ def test_a_proposed_plan_fails_a_no_plan_expectation() -> None:
 async def test_a_question_with_no_options_and_no_answer_text_is_a_miss(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run = _load("run")
     question = {
         "event": "elicitation.request",
         "seq": 0,
@@ -1208,7 +1175,6 @@ async def test_a_question_with_no_options_and_no_answer_text_is_a_miss(
 def test_an_elicitation_expectation_reads_every_question(
     rules: dict[str, Any], violations: list[str]
 ) -> None:
-    run = _load("run")
     option = {"id": "o", "label": "x"}
     pause = {
         "event": "elicitation.request",
@@ -1265,7 +1231,6 @@ _UNIT_OFFER = {
 def test_a_unit_question_is_answered_with_its_start_changed_by_the_script(
     scripted: list[dict[str, Any]], sent: dict[str, Any]
 ) -> None:
-    run = _load("run")
     pause = {
         "questions": [
             {"id": "q1", "question": "In which prices?", "input": "unit", "unit": _UNIT_OFFER}
@@ -1293,7 +1258,6 @@ def test_a_figure_in_a_later_question_grounds_the_answer() -> None:
 
 
 def test_message_expectations_match_the_closing_text_case_insensitively() -> None:
-    run = _load("run")
     turn = {
         "message": "q",
         "expect": {"message_contains": ["Withheld"], "message_excludes": ["declined"]},
@@ -1309,7 +1273,6 @@ def test_message_expectations_match_the_closing_text_case_insensitively() -> Non
 
 
 def test_a_message_expectation_with_no_message_frame_fails() -> None:
-    run = _load("run")
     turn = {"message": "q", "expect": {"message_excludes": ["declined"]}}
 
     violations = run._check_turn_expectations(turn, [{"event": "done", "seq": 0}], label="t")
@@ -1320,7 +1283,6 @@ def test_a_message_expectation_with_no_message_frame_fails() -> None:
 @pytest.mark.parametrize("value", ["withheld", [], [""], [3], None])
 @pytest.mark.parametrize("key", ["message_contains", "plan.operations_contain"])
 def test_a_malformed_text_list_expectation_is_reported(value: object, key: str) -> None:
-    run = _load("run")
     expect: dict[str, Any] = {"message_contains": value}
     if key == "plan.operations_contain":
         expect = {"plan": {"operations_contain": value}}
@@ -1333,7 +1295,6 @@ def test_a_malformed_text_list_expectation_is_reported(value: object, key: str) 
 def test_a_mutate_that_returns_no_manifest_fails_a_block_expectation() -> None:
     # A refused mutate has no manifest to count, so the expectation counts
     # as missed.
-    run = _load("run")
     turn = {"operations": [], "expect": {"status": 200, "blocks": 1}}
     refused = {"status": 500, "manifest": None, "error_body": {"error": "boom"}}
 
@@ -1692,7 +1653,6 @@ def test_a_reply_passes_fails_or_is_undecided(text: str, verdict: str) -> None:
 def test_an_undecided_reply_fails_no_case_and_the_run_exits_clean(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run = _load("run")
     case = next(
         case["id"]
         for case in _suite()["cases"]
@@ -1856,7 +1816,6 @@ def test_a_reply_listing_a_ranking_under_the_period_note_is_held_value_by_value(
     """The case lists no figure and the card's own figures are its largest
     and smallest, so each listed value is held to the point drawn for its
     series in 2024. Iceland is past the twelve series the summary lists."""
-    run = _load("run")
     drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
@@ -1927,7 +1886,6 @@ def test_a_point_between_a_series_ends_grounds_beside_its_own_series_and_year(
 ) -> None:
     """A value between a series' first and last is in no fact summary, and
     the case lists no figure, so the card's figures are every point."""
-    run = _load("run")
     turns = [[SPAN, {"event": "message.complete", "text": text}]]
 
     faults, _, stated = run._reply_faults({"message": "q", "expect": {}}, turns)
@@ -1956,7 +1914,6 @@ def test_a_point_between_a_series_ends_grounds_beside_its_own_series_and_year(
     ],
 )
 def test_a_malformed_reply_expectation_is_reported(expect: object) -> None:
-    run = _load("run")
 
     assert run.check_expect_keys({"message": "q", "expect": {"reply": expect}}, label="t") != []
 
@@ -1980,7 +1937,6 @@ def test_the_runner_holds_a_turn_to_its_cards_as_the_case_lists_figures() -> Non
     lists, and naming a series of a held card is no fault. A card revised
     in the turn is read at its new revision. A card removed in between is
     off the canvas, so drawing its series again is a new card."""
-    run = _load("run")
     kenya = _card_frame({"Kenya": {"1960": 48.5, "2024": 63.8}})
     again = kenya | {"component_id": "cmp_kenya_again"}
     said = {"event": "message.complete", "text": "Kenya rose from 48.5 years in 1960."}
@@ -2027,7 +1983,6 @@ def test_the_runner_holds_a_turn_to_its_cards_as_the_case_lists_figures() -> Non
 
 
 def test_a_cut_card_is_held_to_its_title_and_its_series_count() -> None:
-    run = _load("run")
     cut = _card_frame(
         {name: {"2024": 9.0 - place} for place, name in enumerate("ABC")},
         title="Aid to Malawi by donor (3 largest of 70 in 2024)",
@@ -2044,7 +1999,6 @@ def test_a_cut_card_is_held_to_its_title_and_its_series_count() -> None:
 
 
 def test_the_donor_routing_case_fails_a_card_drawn_without_a_cut() -> None:
-    run = _load("run")
     case = next(
         case
         for case in json.loads(CASES_PATH.read_text())["cases"]
@@ -2175,7 +2129,6 @@ def _creditor_plan_frame(
 def test_a_plan_whose_answer_never_names_the_creditors_fails_the_expectation(
     frames: list[dict[str, Any]], kept: bool
 ) -> None:
-    run = _load("run")
     turn = {"message": "q", "expect": {"plan": {"operations_contain": ["creditor"]}}}
 
     violations = run._check_turn_expectations(turn, frames, label="t")
@@ -2189,7 +2142,6 @@ async def test_a_scripted_catalogue_answer_renders_its_named_sources_as_served()
     """A canned result with an `envelope` and `documents` reaches the orchestrator as
     production's `search` digest does: the named source carries its documentation,
     and a refused one its code."""
-    scripted = _load("orchestrator_scripted")
     envelope = {
         "schema_version": 1,
         "kind": "catalogue",
@@ -2207,12 +2159,12 @@ async def test_a_scripted_catalogue_answer_renders_its_named_sources_as_served()
         "refused": {"dc/d/Gone": "node_not_held"},
     }
 
-    digest = await scripted.CannedResolver([result])()
+    digest = await orchestrator_scripted.CannedResolver([result])()
 
     named = {source["ref"]: source for source in digest["sources"]}
     assert named["dc/d/Census"]["documentation"].startswith("# Kenya Census")
     assert named["dc/d/Gone"]["refused"] == "node_not_held"
-    assert scripted.search_reads(result) == {
+    assert orchestrator_scripted.search_reads(result) == {
         "org.one.dfo/search_documents": result["documents"],
         "org.one.dfo/search_refused": result["refused"],
     }

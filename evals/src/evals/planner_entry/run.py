@@ -62,11 +62,22 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import langfuse_store
-from arms import ARMS, REPLICA
-from attribution import ENTRY_RAISED, STAGE_ATTEMPTS, observed_fault, stage_faults
-from cells import UNSCORED, latest, scored_cells, unscored_record
-from entry import (
+from harness.agents.models.settings import AGENT_THINKING_CONFIG, AgentSettings
+from harness.agents.models.surface import check_studio_models
+from harness.settings import Settings
+from harness.wiring import build_stated_scope_reader
+from langfuse import Langfuse
+
+from evals.planner_entry import langfuse_store
+from evals.planner_entry.arms import ARMS, REPLICA
+from evals.planner_entry.attribution import (
+    ENTRY_RAISED,
+    STAGE_ATTEMPTS,
+    observed_fault,
+    stage_faults,
+)
+from evals.planner_entry.cells import UNSCORED, latest, scored_cells, unscored_record
+from evals.planner_entry.entry import (
     EVAL_DIR,
     PLANNER_RUNNER,
     RECORDINGS_DIR,
@@ -86,13 +97,8 @@ from entry import (
     translate_snapshot,
     with_translation,
 )
-from harness.agents.models.settings import AGENT_THINKING_CONFIG, AgentSettings
-from harness.agents.models.surface import check_studio_models
-from harness.settings import Settings
-from harness.wiring import build_stated_scope_reader
-from house_policy import SearchWatch, departures, read_texts, words_of
-from langfuse import Langfuse
-from live_surface import (
+from evals.planner_entry.house_policy import SearchWatch, departures, read_texts, words_of
+from evals.planner_entry.live_surface import (
     RESOLVE_DEFINITION,
     DevApisUnavailableError,
     FaultWatch,
@@ -100,8 +106,8 @@ from live_surface import (
     apis_url,
     open_live_surface,
 )
-from refresh import oldest_day, today
-from score_result import (
+from evals.planner_entry.refresh import oldest_day, today
+from evals.planner_entry.score_result import (
     REFERENCE_DIR,
     REFERENCE_SET_DIR,
     TRANSLATE_STAGE,
@@ -111,8 +117,8 @@ from score_result import (
     references_digest,
     result_scorer,
 )
-from summarise import read_records, write_records, write_summary
-from validate import tool_schemas
+from evals.planner_entry.summarise import read_records, write_records, write_summary
+from evals.planner_entry.validate import tool_schemas
 
 RESULTS_DIR = EVAL_DIR / ".results"
 
@@ -129,7 +135,7 @@ def revision() -> str:
     """The checkout's commit, marked `+dirty.<digest>` when the code a run executes
     differs from it: the harness and the planner, the shared packages, and this eval.
     The digest covers the differences, so two uncommitted states read apart."""
-    root = EVAL_DIR.parents[1]
+    root = EVAL_DIR.parents[3]
 
     def git(*args: str) -> str:
         return subprocess.run(

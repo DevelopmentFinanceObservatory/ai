@@ -1,41 +1,21 @@
-"""Regression coverage for `scripts/ask.py`'s env-var defaults, its
+"""Regression coverage for `evals.tools.ask`'s env-var defaults, its
 segment reader and its answers to a paused question.
-
-`scripts/ask.py` sits outside the uv workspace (`pyproject.toml`'s
-`[tool.uv.workspace]` lists only `packages/*` and `services/*`), so it can't
-be imported as a package. It's loaded by file path instead, the same way
-`test_studio_orchestrator_eval.py` loads `evals/studio/checks.py`.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
-from types import ModuleType
 
 import httpx2
 import pytest
+from evals.tools import ask
 from harness.wire.frames import ActivityStep, ElicitationRequest, StepStatus
 from harness.wire.requests import InterruptDecision
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-ASK_PATH = REPO_ROOT / "scripts" / "ask.py"
 WIRE_FIXTURES = REPO_ROOT / "services" / "harness" / "tests" / "wire_fixtures" / "studio"
-
-
-def _load_ask() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("ask", ASK_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("ask", module)
-    spec.loader.exec_module(module)
-    return module
-
-
-ask = _load_ask()
 
 
 def test_blank_studio_api_token_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:

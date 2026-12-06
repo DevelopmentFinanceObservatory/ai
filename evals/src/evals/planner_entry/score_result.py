@@ -47,7 +47,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 from analysis_mcp.runner.derived import DerivedUnread
-from attribution import (
+from common.canonical import canonical_digest
+from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import (
+    STAT_VAR_COLUMN,
+    STATUS_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+)
+from harness.graph.answer import answer_frames
+from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
+from harness.pipeline.execution.outcomes import Accepted, StopCause, stop_cause
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.terms.workflow import SelectedSource, Workflow
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from evals.planner_entry.attribution import (
     ANSWER_NOT_HELD,
     DERIVED_UNREAD,
     ENDING_DIFFERS,
@@ -67,26 +83,11 @@ from attribution import (
     observed_fault,
     stop_key,
 )
-from common.canonical import canonical_digest
-from dfo_frame_grammar import Frame
-from dfo_frame_grammar.grammar import (
-    STAT_VAR_COLUMN,
-    STATUS_COLUMN,
-    TIME_PERIOD_COLUMN,
-    VALUE_COLUMN,
-)
-from harness.graph.answer import answer_frames
-from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
-from harness.pipeline.execution.outcomes import Accepted, StopCause, stop_cause
-from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan
-from harness.plan.terms.workflow import SelectedSource, Workflow
-from live_surface import FaultWatch
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from evals.planner_entry.live_surface import FaultWatch
 
 if TYPE_CHECKING:
-    from entry import EntryRun, ResultScorer, Task
-    from live_surface import LiveSurface
+    from evals.planner_entry.entry import EntryRun, ResultScorer, Task
+    from evals.planner_entry.live_surface import LiveSurface
 
 REFERENCE_DIR = Path(__file__).resolve().parent / "reference_results"
 # Where a dated recording set (`refresh.py`) keeps the references it recorded.

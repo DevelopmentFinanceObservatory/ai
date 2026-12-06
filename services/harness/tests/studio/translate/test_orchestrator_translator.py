@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import logging
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -16,6 +14,7 @@ from analysis_mcp.summary.result import VerbResult
 from common.reading.period_note import period_note
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation
+from evals.studio import checks
 from google.genai import types
 from harness.agents.host.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
@@ -64,20 +63,6 @@ from ...support.turn.turn_driver import unconnected_store
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")
-
-
-def _studio_eval_checks() -> Any:
-    """The Studio eval's checks (`evals/studio/checks.py`), loaded as the eval loads them."""
-    path = Path(__file__).resolve().parents[5] / "evals" / "studio" / "checks.py"
-    spec = importlib.util.spec_from_file_location("checks", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("checks", module)
-    spec.loader.exec_module(module)
-    return module
-
-
-checks = _studio_eval_checks()
 
 
 async def _no_executor(*, tool: str, args: dict[str, object]) -> dict[str, object]:

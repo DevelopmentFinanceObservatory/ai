@@ -156,7 +156,7 @@ async def test_a_basis_compile_whose_sets_cannot_be_read_is_refused_unposted(
 
 
 # A recipient region choice as Search states it on a DAC2a part naming Africa
-# (`evals/planner_entry/recordings/answers/c6468b49689420a2.json`).
+# (`evals/src/evals/planner_entry/recordings/answers/c6468b49689420a2.json`).
 _REGION_OPTIONS = [
     {
         "option_id": "region:members_and_residuals",

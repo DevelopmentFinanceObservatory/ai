@@ -37,6 +37,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
+from evals.planner_entry import entry, validate
 from fastmcp import Client
 from google.genai import types
 from harness.agents.host.answers import store_searched_pin_readings
@@ -169,10 +170,6 @@ from ...support.graph.scope_scenarios import (
     _AFRICA_UNPOSTABLE,
     _hashed_scope,
     _switched_answer,
-)
-from ...support.planner_entry_eval import (
-    entry,
-    validate,
 )
 from ...support.scripted_genai import ScriptedGenai, call_part, reply, text_part
 from ...support.scripted_tools import plan_call, scripted_orchestrator

@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib.util
 import json
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from evals.planner_entry import attribution, cells, decide, entry, minimal_entry, run, validate
+from evals.planner_entry import live_surface as live
+from evals.planner_entry import score_result as score
 from google.genai import errors as genai_errors
 from harness.agents.models.gemini_agent import EmptyResponseError
 from harness.agents.planner.draft.model import Readings
@@ -24,41 +25,11 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 
-EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 TASK = "share-health-oda-kenya"
 # Its draft reads a skill, and its translation makes a call, so each stage reads dev.
 PLAIN = "aggregate-total-aid-kenya-all-years"
 # The spec id the fake dev registers, which no recording holds.
 DEFINED = "spec_" + "1" * 8
-
-
-def _load(name: str) -> ModuleType:
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-attribution = _load("attribution")
-_load("cells")
-live = _load("live_surface")
-score = _load("score_result")
-_load("house_policy")
-entry = _load("entry")
-validate = _load("validate")
-minimal_entry = _load("minimal_entry")
-_load("summarise")
-_load("arms")
-_load("langfuse_store")
-_load("record")
-_load("reference")
-_load("refresh")
-decide = _load("decide")
-run = _load("run")
 
 
 class _Dev:
@@ -449,7 +420,6 @@ def test_decide_refuses_an_unscored_cell_unless_its_task_is_left_out_by_name(
 
 
 def test_one_function_names_the_cells_that_count_and_why_each_other_does_not() -> None:
-    cells = _load("cells")
     records = [
         _cell_record("a", "t0", 1),
         _cell_record("a", "t1", 1, "unscored"),

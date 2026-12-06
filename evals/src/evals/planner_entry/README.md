@@ -1,4 +1,4 @@
-# evals/planner_entry: harness-planner-entry-v1
+# evals/src/evals/planner_entry: harness-planner-entry-v1
 
 A paired eval of the planner, one entry at a time. It measures how often the planner's first plan is accepted, whether its plans use the right requirement kinds, and what an entry costs in model calls, tokens and time. Use it to judge a change to what the planner is shown, such as its `plan` declaration or a new requirement kind, against the planner as served.
 
@@ -10,7 +10,7 @@ It calls the live planner model, so it never runs in CI. CI runs `validate.py`, 
 just eval-planner-entry baseline-replica
 ```
 
-That runs the arm, the baseline and the baseline-replica on every task, three times each, interleaved in one invocation, and writes `evals/planner_entry/.results/<time>-<arm>/records.jsonl` and `summary.md`. A run of the three arms is 918 entries (102 tasks, amendments included, three arms, three repetitions), four in flight at a time by default. `--only` takes task ids, `--reps` and `--concurrency` what they say. `--break` runs the arm as a control whose output is thrown away before it is translated (`run.broken`), so its summary has to show it compiling nothing and fire the `Compiled` trigger.
+That runs the arm, the baseline and the baseline-replica on every task, three times each, interleaved in one invocation, and writes `evals/src/evals/planner_entry/.results/<time>-<arm>/records.jsonl` and `summary.md`. A run of the three arms is 918 entries (102 tasks, amendments included, three arms, three repetitions), four in flight at a time by default. `--only` takes task ids, `--reps` and `--concurrency` what they say. `--break` runs the arm as a control whose output is thrown away before it is translated (`run.broken`), so its summary has to show it compiling nothing and fire the `Compiled` trigger.
 
 Pass `--out` with an earlier run's directory to resume it: finished runs are skipped and errors retried. Each record carries a `planner_runner` field, always `pydantic_ai`, and a fingerprint of its arm's treatment (`run.experiment`: the arm, the model, the code, the turn budget, `planner_runner`, `--run-timeout`, the translation every entry runs, the digest of the reference files, and `--break`), and a resume is refused when the directory holds runs of the same arm under another one, so one arm's runs never mix two experiments. The code is the commit, marked `+dirty.<digest>` when `services/harness/src`, `packages` or this eval differs from it, the digest covering the difference.
 
@@ -23,7 +23,7 @@ The served planner is the minimal planner (`planner.minimal`), and its entry, `m
 `--baseline-records` and `--baseline-langfuse` (below) set an arm against stored baseline records in the summary only, which a decision never reads. `run.py` refuses them with the arm `baseline`, whose stored runs would replace the new ones.
 
 ```bash
-just eval-planner-entry baseline-replica --baseline-records evals/planner_entry/.results/<base run>/records.jsonl
+just eval-planner-entry baseline-replica --baseline-records evals/src/evals/planner_entry/.results/<base run>/records.jsonl
 ```
 
 The two runs then meet the model at different times, so read their wall-time difference with that in mind. Each record also carries a digest of what the planner was shown (`entry.inputs_digest`: the question, searches, brief, asks, and the recorded searches and answers), and the summary leaves out and lists any task whose runs were shown different inputs, such as a task edited or recorded again between the two runs. An ask marked `across_years` changes its task's digest and an unmarked ask leaves it as it was, so a baseline stored before asks carried the mark pairs on the tasks that mark none. A baseline stored before a task's `searches` took `parts` and `text` pairs with no task, because the digest covers them, and must be run again.
@@ -37,8 +37,8 @@ A run needs a model key and, to translate and score plans, deployed dev. The eva
 1. Refresh the searches and references on dev, then run against that set:
 
 ```bash
-uv run --package harness python evals/planner_entry/refresh.py
-just eval-planner-entry baseline --live --recordings evals/planner_entry/.results/recordings/<day>
+uv run --package harness python evals/src/evals/planner_entry/refresh.py
+just eval-planner-entry baseline --live --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 ```
 
 A live run replays the orchestrator's searches from the set, serves the planner's tool calls and the translation from dev, and scores each plan by running it on dev against the task's references. The eval has no `--base-url` and sends no bearer token, since it runs the planner in process and calls dev's apis through the proxy rather than the deployed harness.
@@ -50,7 +50,7 @@ A run that decides an arm is one `run.py` invocation: it runs the arm, `baseline
 A run's records stay in its directory as the source of truth, and a copy in Langfuse lets a baseline run on one machine pair against an arm run on another. Pass `--push` to `run.py` to push a run once it ends, or push a run directory already on disk:
 
 ```bash
-just eval-planner-entry-push evals/planner_entry/.results/<run>
+just eval-planner-entry-push evals/src/evals/planner_entry/.results/<run>
 ```
 
 A push writes to the Langfuse project the `LANGFUSE_*` keys in `.env` name, and refuses keys that are missing or name any project but "DFO website" (`langfuse_store.PROJECT_ID`), where the apis service's search evals keep their experiments. The dataset `harness-planner-entry-v1` holds one item per task: its question, brief and asks, and its input digest. Each arm in the run directory becomes one experiment, named `<run directory>/<arm> <revision> <experiment> <records>` and printed by the push, where `<records>` begins a digest of the arm's records. Langfuse shows one item run per dataset item in an experiment, so each task gets one item run, whose output holds all the task's records: every repetition, and every attempt that errored and was retried. Its scores are the task's, over its runs as the summary counts them, one per repetition: `runs_scored` and `runs_left_out`, the shares `first_proposal_accepted` and `kind_pass` (or `expected_ending` on a refusal task), and the means `model_calls`, `wall_s`, and the four token counts over the runs whose usage is known. The push then reads Langfuse back and fails unless every task and score shows within 180 s. Pushing a directory again sends only what Langfuse lacks, and a directory changed since its push, as by a resume, goes up as a new experiment.
@@ -61,7 +61,7 @@ A run pairs against a pushed baseline by its experiment's name, exactly as again
 just eval-planner-entry baseline-replica --baseline-langfuse '<base run>/baseline <revision> <experiment> <records>'
 ```
 
-`uv run --env-file .env --package harness python evals/planner_entry/langfuse_store.py pull '<name>' --out <file>` writes a pushed experiment's records to a file.
+`uv run --env-file .env --package harness python evals/src/evals/planner_entry/langfuse_store.py pull '<name>' --out <file>` writes a pushed experiment's records to a file.
 
 An item run's trace holds the task's records and no planner spans. The eval sets up no telemetry, so no entry trace exists to link to, and the push sends on a tracer provider of its own, so `--push` exports none either.
 
@@ -104,7 +104,7 @@ Per arm: the runs scored and the attempts made, retries included; the runs that 
 - The triggers are the conditions for adding a refusal-driven extension tier to the planner's declaration: first-proposal acceptance down 5 points or more with the interval below zero, kind pass down two or more tasks, p90 wall time up 10 s or more, or more than two more runs closed by the turn budget than the baseline, all compared over the tasks both arms scored. Compiled and result match each have a trigger where both arms know them: more than five tasks lost net, or the sign test over the tasks that differ favouring the baseline at p below 0.1, a task passing on more than half its runs. Any run the budget closed in either arm is reported apart, as a budget alarm naming the bounds that closed them, since a single model call that stalls fires it in identical arms.
 - The trigger section names the tasks whose runs errored or missed their recording.
 
-`summarise.py` rebuilds a summary from any records: `uv run --package harness python evals/planner_entry/summarise.py --records <files> --arm <arm> --out <dir>`. It refuses an arm whose records come from more than one experiment.
+`summarise.py` rebuilds a summary from any records: `uv run --package harness python evals/src/evals/planner_entry/summarise.py --records <files> --arm <arm> --out <dir>`. It refuses an arm whose records come from more than one experiment.
 
 ## Tasks
 
@@ -152,8 +152,8 @@ records every task with no recording or a stale one, running data-mcp in process
 Dev's search answers move with apis releases, and a spec id moves whenever a definition's identity does, a netting basis or a provenance facet included. A live run that replayed a weeks-old recording would pin definitions dev no longer offers, and its correct plans would be refused (`stat_var_family_moved`, `choice_required`). So a live run reads a set made on dev on the day it runs:
 
 ```bash
-uv run --package harness python evals/planner_entry/refresh.py --all
-just eval-planner-entry baseline --live --recordings evals/planner_entry/.results/recordings/<day>
+uv run --package harness python evals/src/evals/planner_entry/refresh.py --all
+just eval-planner-entry baseline --live --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 ```
 
 `refresh.py` needs `just apis-proxy`. It writes `.results/recordings/<YYYY-MM-DD>/` (UTC); `--only` takes task ids and `--out` another directory, and a second refresh on the same day adds to the set or replaces the tasks it names. For each task it runs the orchestrator's searches on dev, the calls a replay makes, and writes `<task>.json` and `answers/`, stamped with the time and the search engine build (`engine_builds`). The recording holds no tool answers, since a live run makes those calls on dev, so a set serves `--live` alone.
@@ -233,5 +233,5 @@ of its attempts than the baseline by more than the replica's gap from the baseli
 ```
 
 ```bash
-uv run --package harness python evals/planner_entry/decide.py --run <run> --arm ARM
+uv run --package harness python evals/src/evals/planner_entry/decide.py --run <run> --arm ARM
 ```

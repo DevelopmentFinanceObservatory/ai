@@ -1,4 +1,4 @@
-# evals/studio — harness-studio-orchestrator-v1
+# evals/src/evals/studio — harness-studio-orchestrator-v1
 
 The eval set for the studio surface. It scores two things at once:
 
