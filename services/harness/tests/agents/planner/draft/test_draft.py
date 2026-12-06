@@ -30,6 +30,7 @@ import pytest
 import rfc8785
 from harness.agents.host.switch_outcome import _user_picks, program_of
 from harness.agents.planner import run as minimal_agent
+from harness.agents.planner.carried import lower_settling
 from harness.agents.planner.draft import model as draft_module
 from harness.agents.planner.draft.lower import Lowered, lower, lowered
 from harness.agents.planner.draft.lower_ops import Site
@@ -51,7 +52,6 @@ from harness.agents.planner.draft.model import (
 )
 from harness.agents.planner.draft.program import edited, load_program, store_program
 from harness.agents.planner.draft.project import project
-from harness.agents.planner.run import lower_settling
 from harness.agents.planner.submit.chain import Proposal, refused_in_force
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.graph.state import (
