@@ -74,16 +74,11 @@ from harness.turn.store import AgentRecord, TurnStore
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ...planner_host import node_ctx
-from ...test_turn_store import CONVERSATION, PRINCIPAL, SEGMENT, _conversation
-from ..planner.draft.test_draft import _LEGACY_VIEWS, LEGACY_PLANS, entry, validate
-from .test_minimal_planner import (
+from ...support.minimal_planner import (
     _ASK,
     FRANCE,
     FRANCE_SECTOR_SHARES,
     FRANCE_SHARES,
-    MALAWI,
-    MALAWI_PROGRAM,
-    MALAWI_SPEC,
     ZAMBIA,
     ZAMBIA_DEBT,
     _drafted_malawi,
@@ -92,6 +87,9 @@ from .test_minimal_planner import (
     _text_answer,
     _Turn,
 )
+from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC
+from ...test_turn_store import CONVERSATION, PRINCIPAL, SEGMENT, _conversation
+from ..planner.draft.test_draft import _LEGACY_VIEWS, LEGACY_PLANS, entry, validate
 
 # France's bilateral and imputed multilateral aid to Guatemala, added into one total
 # whose years the ask puts to one figure.

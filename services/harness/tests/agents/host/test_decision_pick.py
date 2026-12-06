@@ -84,6 +84,15 @@ EVERY_DONOR = "spec_" + "e" * 32
 YEAR = Period(start=2023, end=2023)
 USD = Unit(currency="USD", prices="current")
 
+MEASURE = Decision(
+    slot="measure",
+    description="What to measure.",
+    options=["a", "b"],
+    chosen="a",
+    resolved_by=ResolvedBy.PLANNER_DEFAULT,
+    rationale="r",
+)
+SHARE_MEASURE = MEASURE.model_copy(update={"description": "What the share measures."})
 DONOR_SCOPE = Decision(
     slot="donor_scope",
     description="Whether to count the DAC total or rank the donors.",
@@ -887,14 +896,6 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     replacing the numerator, under its own id, with the US total leaves the
     share as the planner wrote it, and is admitted though admission drops
     the caveat it derived."""
-    measure = Decision(
-        slot="measure",
-        description="What the share measures.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     first = _dac_countries("first", _US_MULTILATERAL)
     part = Decision(
         slot="part",
@@ -911,7 +912,7 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([measure, part]),
+        decisions=drafts([SHARE_MEASURE, part]),
         evidence_requirements=[
             first.model_copy(update={"decision_ids": ("measure", "part")}),
             _dac_countries("second", _US_TOTAL),
@@ -999,14 +1000,6 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     citing the year. The user picks 2018, and the replan rewrites both inputs, pinning
     each on the US total. The pick moved only the year; the planner put the two sides
     on one series, so the share is refused."""
-    measure = Decision(
-        slot="measure",
-        description="What the share measures.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     year = Decision(
         slot="year",
         description="Which year the share reads.",
@@ -1023,7 +1016,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([measure, year]),
+        decisions=drafts([SHARE_MEASURE, year]),
         evidence_requirements=[
             _dac_countries("first", _US_MULTILATERAL).model_copy(update=cited),
             _dac_countries("second", _US_TOTAL).model_copy(update=cited),
@@ -1072,14 +1065,6 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
     itself admitted as theirs. A second pick, of the year a second share's inputs
     cite, keeps the first share as the card holds it, which the planner may not
     change, so the replan is admitted."""
-    measure = Decision(
-        slot="measure",
-        description="What the share measures.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     first = _dac_countries("first", _US_MULTILATERAL)
     part = Decision(
         slot="part",
@@ -1108,7 +1093,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([measure, part, year]),
+        decisions=drafts([SHARE_MEASURE, part, year]),
         evidence_requirements=[
             first.model_copy(update={"decision_ids": ("measure", "part")}),
             _dac_countries("second", _US_TOTAL),
@@ -1190,14 +1175,6 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     numerator's step. Read from the total, both sides are the total's mean, a share of
     itself the pick did not make, and it is refused; read from its own input, the
     share is admitted."""
-    measure = Decision(
-        slot="measure",
-        description="What the share measures.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     how = Decision(
         slot="how",
         description="How the numerator folds its years.",
@@ -1220,7 +1197,7 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([measure, how]),
+        decisions=drafts([SHARE_MEASURE, how]),
         evidence_requirements=[
             _dac_countries("first", _US_MULTILATERAL),
             _dac_countries("second", _US_TOTAL),
@@ -1455,14 +1432,6 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
     later years moves it to 2020-2024 on its own pin or on the US total's,
     citing only what the planner writes: admission carries or drops the
     scope choices with the pin, so the replan is admitted."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     years = Decision(
         slot="part",
         description="Which years.",
@@ -1493,7 +1462,7 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure, years]),
+        decisions=drafts([MEASURE, years]),
         evidence_requirements=[us_aid("health", HEALTH, 2015)],
         tool_context=ctx,
     )
@@ -1892,14 +1861,6 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     drafts under the user's prices slot, and one stating no unit is refused
     as dropping it. The earlier years the pick leaves alone are kept as the
     card stated them, their citation of the user's decision included."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     years = Decision(
         slot="years",
         description="Which years.",
@@ -1929,7 +1890,7 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure, years]),
+        decisions=drafts([MEASURE, years]),
         evidence_requirements=[aid("all", 2015), earlier],
         tool_context=ctx,
     )
@@ -2034,14 +1995,6 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
     row. The switch is a new answer for the part: the replan in the picked
     prices lands citing it, and constant prices with no constant series shown
     hand the turn back for a search."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
 
     def aid(requirement_id: str, **update: Any) -> DatasetRequirement:
         return DatasetRequirement(
@@ -2076,7 +2029,7 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure]),
+        decisions=drafts([MEASURE]),
         evidence_requirements=[first],
         tool_context=ctx,
     )
@@ -2120,14 +2073,6 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
     The switch holds both windows: a replan leaving the later window in
     current prices is refused, and one stating both in constant prices lands
     with both citing the row."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     recent_period = Period(start=2020, end=2024)
 
     def window(block: dict[str, Any], spec_id: str) -> dict[str, Any]:
@@ -2170,7 +2115,7 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure]),
+        decisions=drafts([MEASURE]),
         evidence_requirements=[
             aid("all", _GROSS, current),
             aid("recent", _GROSS_2020, current, period=recent_period),
@@ -2285,14 +2230,6 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
     switched the card's prices row to constant: that replan ends on
     `prices_unserved`, and the card keeps current prices. A later switch of
     the years row is held to the card's current prices, so it lands."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     years = Decision(
         slot="years",
         description="Which years.",
@@ -2321,7 +2258,7 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure, years]),
+        decisions=drafts([MEASURE, years]),
         evidence_requirements=[aid("all", 2015)],
         tool_context=ctx,
     )
@@ -2384,14 +2321,6 @@ def test_a_whole_unit_prices_row_is_one_row_the_card_cannot_switch() -> None:
     series Search re-read in them records that choice in words as one
     decision on the part. The card offers that row no other prices: a switch
     naming it makes no pick."""
-    measure = Decision(
-        slot="measure",
-        description="What to measure.",
-        options=["a", "b"],
-        chosen="a",
-        resolved_by=ResolvedBy.PLANNER_DEFAULT,
-        rationale="r",
-    )
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_EUR_READ, _EUR))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
@@ -2399,7 +2328,7 @@ def test_a_whole_unit_prices_row_is_one_row_the_card_cannot_switch() -> None:
         planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([measure]),
+        decisions=drafts([MEASURE]),
         evidence_requirements=[
             DatasetRequirement(
                 id="first",

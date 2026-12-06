@@ -205,16 +205,13 @@ from ...scripted_genai import (
 )
 from ...search_results import search_result_parts
 from ...session_events import model_response, one_answer, tool_answers, tool_call, user_answer
-from ...test_turn_records import _switchable_scope
-from .test_minimal_planner import (
-    MALAWI,
-    MALAWI_PROGRAM,
-    MALAWI_SPEC,
+from ...support.minimal_planner import (
     UNKNOWN_READ,
     _priced,
-    validate,
 )
-from .test_minimal_planner import entry as planner_entry
+from ...support.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, validate
+from ...support.planner_entry import entry as planner_entry
+from ...test_turn_records import _switchable_scope
 
 SPEC = "spec_" + "a" * 32
 SPEC_B = "spec_" + "b" * 32

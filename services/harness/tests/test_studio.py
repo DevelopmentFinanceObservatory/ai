@@ -231,8 +231,8 @@ from .studio_routes import (
     studio_client,
     turn_body,
 )
+from .support.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
 from .test_turn_records import _top_donors
-from .tools.test_orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
 from .turn_driver import CONVERSATION
 
 SPEC_A = "spec_" + "a" * 32

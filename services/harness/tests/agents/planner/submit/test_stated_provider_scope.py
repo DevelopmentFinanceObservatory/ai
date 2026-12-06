@@ -111,7 +111,8 @@ from ....basis_alignment import (
 from ....planner_host import node_ctx, served_planner
 from ....planner_tools import call_planner_tool, planner_tools
 from ....scripted_genai import ScriptedGenai
-from ...host.test_minimal_planner import MALAWI, MALAWI_PROGRAM, _Turn
+from ....support.minimal_planner import _Turn
+from ....support.planner_entry import MALAWI, MALAWI_PROGRAM
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(

@@ -90,6 +90,7 @@ from .scope_scenarios import _hashed_scope, _switched_answer
 from .scripted_genai import call_part, text_part
 from .scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
 from .studio_routes import AUTH
+from .support.orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
 from .test_studio import (
     _VIEW,
     COMPONENT,
@@ -110,7 +111,6 @@ from .test_studio import (
     _turn_endpoint,
     _view_with,
 )
-from .tools.test_orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
 from .turn_driver import CONVERSATION
 
 _ENVELOPE = _france_kenya_converted()
