@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,20 @@ async def run_to_completion[T](
             )
         raise caught
     return task.result()
+
+
+async def xact_status(
+    transaction: AbstractAsyncContextManager[AsyncConnection], xact: str
+) -> str | None:
+    """The status Postgres holds for transaction `xact`, read in
+    `transaction`: `committed`, `aborted`, `in progress`, or `None` once it
+    is too old to tell."""
+    async with transaction as conn:
+        return (
+            await conn.execute(
+                text("SELECT pg_xact_status(CAST(CAST(:xact AS text) AS xid8))"), {"xact": xact}
+            )
+        ).scalar_one()
 
 
 async def transaction_committed(
