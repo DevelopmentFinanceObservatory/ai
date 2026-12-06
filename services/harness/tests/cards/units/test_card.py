@@ -27,8 +27,8 @@ from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import frame_arguments, unit_card
 from harness.cards.units.moves import retitled
 from harness.studio.routes import _read_card_change
-from harness.studio.translate.recording import _RecordingExecutor
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.recording import RecordingExecutor
+from harness.studio.translate.translator import Translator
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import component_created
 from harness.wire.units import (
@@ -1457,9 +1457,9 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     block = recorded["search_block"]
     conversation = ConversationState(conversation_id="c1")
     conversation.turn_specs = {block["spec_id"]: block}
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_no_call, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_call, store=unconnected_store()),
         places=True,
     )
     created = component_created(component, step_id="s1")

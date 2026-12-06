@@ -50,7 +50,7 @@ from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_id
 from harness.studio import runner as runner_
 from harness.studio.fatal_codes import wire_error
-from harness.studio.runner import _SegmentWork, event_key
+from harness.studio.runner import SegmentWork, event_key
 from harness.studio.store.standing import SegmentClose, closed_turn_error
 from harness.studio.stream import stream as studio_stream
 from harness.studio.stream.relay import Channel, StudioStream
@@ -64,7 +64,7 @@ from harness.studio.stream.stream import (
     own_segment,
 )
 from harness.studio.translate.fatal import recorded_fatal
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.pending import _PendingInterrupt
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import ConversationState, land_component, remove_cards
@@ -995,7 +995,7 @@ async def _owned(
     return frames
 
 
-class _RemovingSegment(_SegmentWork):
+class _RemovingSegment(SegmentWork):
     """The Studio's own segment work, its translation, `owed`, `end` and
     `fatal` as served, over a conversation whose agent removes `cmp_01` of
     two cards. Its drive stands in for the turn loop: it emits the
@@ -1018,7 +1018,7 @@ class _RemovingSegment(_SegmentWork):
         hold: bool | None = None,
     ) -> None:
         runner = SimpleNamespace(
-            recorder=_RecordingExecutor(_never_called, store=unconnected_store()),
+            recorder=RecordingExecutor(_never_called, store=unconnected_store()),
             surface_recorder=None,
             place_options=None,
         )
@@ -1161,7 +1161,7 @@ async def test_an_owner_that_fails_still_sends_the_removal_before_its_transient_
         def broken(conversation: ConversationState, error: Exception) -> ErrorFrame:
             raise RuntimeError("the fatal frame could not be built")
 
-        monkeypatch.setattr(runner_, "_stream_fatal", broken)
+        monkeypatch.setattr(runner_, "stream_fatal", broken)
     else:
         work = _RemovingSegment(conversation, ends=Outcome.ABANDONED, hold=True)
         translator = work._translator

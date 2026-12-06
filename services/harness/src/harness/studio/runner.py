@@ -31,17 +31,17 @@ from harness.studio.store.store import StudioStore
 from harness.studio.store.turn_lines import write_pause_line
 from harness.studio.store.writes import keep_turn_records, set_aside_question
 from harness.studio.stream.stream import Emit, LiveOwners
-from harness.studio.translate.fatal import _stream_fatal, closed_on_reply, recorded_fatal
+from harness.studio.translate.fatal import closed_on_reply, recorded_fatal, stream_fatal
 from harness.studio.translate.recording import (
-    _RecordingExecutor,
-    _RecordingSurface,
+    RecordingExecutor,
+    RecordingSurface,
     current_segment,
 )
 from harness.studio.translate.translator import (
+    EventRecords,
     RecordMarks,
     SegmentEvent,
-    _EventRecords,
-    _Translator,
+    Translator,
 )
 from harness.turn.conversation.segment import HEARTBEAT_INTERVAL_S
 from harness.turn.conversation.state import ConversationState
@@ -91,7 +91,7 @@ class StudioRunner:
     def __init__(
         self,
         *,
-        create_graph: Callable[[_RecordingExecutor, _RecordingSurface | None], Graph[GraphEvent]],
+        create_graph: Callable[[RecordingExecutor, RecordingSurface | None], Graph[GraphEvent]],
         executor: Executor,
         store: StudioStore,
         turns: TurnStore,
@@ -123,12 +123,12 @@ class StudioRunner:
         self.turns = turns
         self.heartbeat_seconds = heartbeat_seconds
         self.owners = LiveOwners()
-        # `_RecordingExecutor` binds the store, to keep a create's write
+        # `RecordingExecutor` binds the store, to keep a create's write
         # token (`harness.studio.translate.translator`) on the same conversations the
         # rest of this runner reads and writes.
-        self.recorder = _RecordingExecutor(executor, store=self.store)
+        self.recorder = RecordingExecutor(executor, store=self.store)
         self.surface_recorder = (
-            _RecordingSurface(tool_surface, provenance=provenance)
+            RecordingSurface(tool_surface, provenance=provenance)
             if tool_surface is not None
             else None
         )
@@ -186,7 +186,7 @@ def event_key(event: SegmentEvent) -> tuple[str, str] | None:
     return ("progress", event.step_id) if isinstance(event, StepProgress) else None
 
 
-class _SegmentWork:
+class SegmentWork:
     """The work of a claimed segment that runs the turn loop, for its owner
     (`harness.studio_stream.Work`): one segment of the turn at `cursor`
     (`harness.turn.loop.run_segment`) under `segment_id`, whose events the
@@ -241,7 +241,7 @@ class _SegmentWork:
         self._answer = answer
         self._replay = replay
         self._restored = tuple(restored)
-        self._translator = _Translator(
+        self._translator = Translator(
             conversation=conversation,
             recorder=runner.recorder,
             surface_recorder=runner.surface_recorder,
@@ -252,7 +252,7 @@ class _SegmentWork:
         )
         # The drive's half of the translation: it marks each event with the
         # calls recorded before it, and reads nothing else.
-        self._marks = _EventRecords(runner.recorder, runner.surface_recorder)
+        self._marks = EventRecords(runner.recorder, runner.surface_recorder)
         self._renew_now = asyncio.Event()
         # Whether a `TurnFailed` event was translated.
         self._failed = False
@@ -359,14 +359,14 @@ class _SegmentWork:
         fault of the segment's frames."""
         if not isinstance(error, Exception):
             error = RuntimeError("the segment's frames were cancelled")
-        return _stream_fatal(self._conversation, error)
+        return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
         """Let go of `renew_now` and empty the recorders."""
         _close_work(self._conversation, self._renew_now, self._runner)
 
 
-class _RejectWork:
+class RejectWork:
     """The work of an `/interrupt` that declines the plan, for its owner
     (`harness.studio_stream.Work`). The route closed the turn's cursor
     before the stream (`harness.turn.loop.reject`); `begin`, which the owner
@@ -402,13 +402,13 @@ class _RejectWork:
         """The stream-fatal frame for `error` (`_stream_fatal`)."""
         if not isinstance(error, Exception):
             error = RuntimeError("the rejection's frames were cancelled")
-        return _stream_fatal(self._conversation, error)
+        return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
         return None
 
 
-class _EditWork:
+class EditWork:
     """The work of an Edit Card stream, for its owner
     (`harness.studio_stream.Work`): the card edit's calls
     (`harness.studio_edit.edit_events`) under `segment_id`, which runs no
@@ -510,7 +510,7 @@ class _EditWork:
         records the turn failed on it."""
         if not isinstance(error, Exception):
             error = RuntimeError("the edit's frames were cancelled")
-        return _stream_fatal(self._conversation, error)
+        return stream_fatal(self._conversation, error)
 
     def close(self) -> None:
         """Let go of `renew_now` and empty the recorders."""

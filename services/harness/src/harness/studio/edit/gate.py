@@ -15,10 +15,10 @@ from harness.cards.units.price_decisions import decided, decision_keys, merged_d
 from harness.cards.units.series import default_entry, facet_ref
 from harness.cards.units.switch import UnitRefused, resubmit_unit
 from harness.pipeline.surface.tool_surface import ToolSurface
-from harness.studio.edit.reads import _default_of, _DefaultedPart, _Read, _read_again
-from harness.studio.edit.titles import _changed_meta, _changed_title, _shown_labels, _unit_said
+from harness.studio.edit.reads import DefaultedPart, Read, default_of, read_again
+from harness.studio.edit.titles import changed_meta, changed_title, shown_labels, unit_said
 from harness.studio.translate.fatal import failure_detail
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import PartRead, part_unit, serve_part
 from harness.turn.slots.keys import (
@@ -32,27 +32,27 @@ from harness.wire.units import PlacesChange, UnitChoice, WindowChange
 logger = logging.getLogger(__name__)
 
 # What a closing message says before the reason for a change that did not land.
-_UNIT_UNCHANGED = "The card is unchanged."
+UNIT_UNCHANGED = "The card is unchanged."
 # The closing sentence of a redraw whose data counts another source, method or
 # unit than the card did, which binding the card's facets rules out.
-_OTHER_BASIS = "The data for that choice is counted another way."
+OTHER_BASIS = "The data for that choice is counted another way."
 # The step and closing sentence of a sum whose new retrieval holds two units,
 # sources or methods, which the sum would add together.
-_MIXED_BASIS = "The data for that choice is counted more than one way, so it cannot be totalled."
+MIXED_BASIS = "The data for that choice is counted more than one way, so it cannot be totalled."
 # The step and closing sentence of a card whose stored chart names no chart type,
 # which its redraw is decided as.
-_UNTYPED_CARD = "The card's stored chart names no type it can be drawn again as."
+UNTYPED_CARD = "The card's stored chart names no type it can be drawn again as."
 
 
-async def _read_change(
+async def read_change(
     surface: ToolSurface, move: UnitMove | ChangeMove, conversation: ConversationState
-) -> _Read | UnitRefused:
+) -> Read | UnitRefused:
     """What `move` fetches, each read through the price gate (`_gated_fetch`):
     a unit change resubmits the card's spec in the new unit and keeps the
     card's scope; a change of years or places reads the card's spec over its
     new scope."""
     if isinstance(move, ChangeMove):
-        return _Read(
+        return Read(
             spec_id=move.card.spec_id,
             scope=move.scope,
             specs={},
@@ -70,11 +70,11 @@ async def _read_change(
     )
     if isinstance(resubmitted, UnitRefused):
         return resubmitted
-    return _Read(
+    return Read(
         spec_id=resubmitted.spec_id,
         scope=move.card.scope,
         specs={resubmitted.spec_id: dict(resubmitted.spec)},
-        readings=_read_again(move, resubmitted),
+        readings=read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
     )
 
@@ -91,15 +91,15 @@ def _price_view(conversation: ConversationState) -> dict[str, Any]:
     }
 
 
-async def _gated_fetch(
+async def gated_fetch(
     surface: ToolSurface,
-    recorder: _RecordingExecutor,
+    recorder: RecordingExecutor,
     conversation: ConversationState,
     move: UnitMove | ChangeMove,
     card: Any,
-    read: _Read,
+    read: Read,
     facets: Mapping[str, Any] | None,
-) -> tuple[dict[str, Any], _Read] | str:
+) -> tuple[dict[str, Any], Read] | str:
     """The `get_data` answer for `move`, a change of `card`, read through the
     price gate (`harness.price_gate.serve_part`), which follows the decision
     on the prices of the part the card is drawn on.
@@ -127,7 +127,7 @@ async def _gated_fetch(
             view[ORCHESTRATOR_PRICE_DECISIONS_KEY],
             {key: decided(move.unit, source="user") for key in keys},
         )
-    elif (held := _default_of(conversation, move.card.spec_id)) is not None:
+    elif (held := default_of(conversation, move.card.spec_id)) is not None:
         link, part_block, _ = held
         part = str(link["part"])
         linked = link.get("facets")
@@ -174,7 +174,7 @@ async def _gated_fetch(
         spec_id=gated.served.spec_id,
         scope=gated.served.scope,
         specs=specs,
-        part=_DefaultedPart(part, entry, part_facets),
+        part=DefaultedPart(part, entry, part_facets),
         served=gated.served,
     )
 
@@ -202,7 +202,7 @@ def _decision_unit_facets(
     return {axis: facet for axis, facet in facets.items() if axis != "unit"} or None
 
 
-def _gated_card(card: UnitCard, read: _Read, block_of: Callable[[str], Any]) -> UnitCard:
+def gated_card(card: UnitCard, read: Read, block_of: Callable[[str], Any]) -> UnitCard:
     """`card` redrawn on `read`, what the price gate read for the change: its
     spec and scope, the unit facet it was drawn in dropped when the unit
     read is another (the series' link's, else the unit `read`'s block is
@@ -220,14 +220,14 @@ def _gated_card(card: UnitCard, read: _Read, block_of: Callable[[str], Any]) -> 
     return replace(card, spec_id=read.spec_id, scope=read.scope, facets=facets)
 
 
-def _served_words(unit_served: Mapping[str, Any]) -> str:
+def served_words(unit_served: Mapping[str, Any]) -> str:
     """A `unit_served` entry in words for a change's record: "served in
     constant 2024 US dollars"."""
     label = str(unit_served.get("label") or "")
     return f"served in {label[:1].lower()}{label[1:]}"
 
 
-def _redrawn_intent(
+def redrawn_intent(
     stored: Mapping[str, Any],
     frame_ref: Any,
     move: UnitMove | ChangeMove,
@@ -275,11 +275,11 @@ def _redrawn_intent(
                 return retitle(text)
 
         case ChangeMove(change=WindowChange()):
-            intent["title"] = _changed_title(title, move)
+            intent["title"] = changed_title(title, move)
             rewrite = functools.partial(
-                _changed_meta,
-                shown=_shown_labels(move),
-                unit=_unit_said(move),
+                changed_meta,
+                shown=shown_labels(move),
+                unit=unit_said(move),
                 summed=move.card.total is not None,
             )
         case ChangeMove(change=PlacesChange() as change):
@@ -294,11 +294,11 @@ def _redrawn_intent(
                     key: _reselected(value, old, change.entities) if key == entry else value
                     for key, value in select.items()
                 }
-            intent["title"] = _changed_title(title, move)
+            intent["title"] = changed_title(title, move)
             rewrite = functools.partial(
-                _changed_meta,
-                shown=_shown_labels(move),
-                unit=_unit_said(move),
+                changed_meta,
+                shown=shown_labels(move),
+                unit=unit_said(move),
                 summed=move.card.total is not None,
             )
     return intent, rewrite
@@ -316,7 +316,7 @@ def _reselected(value: Any, old: set[str], new: list[str]) -> Any:
     return named if isinstance(value, list) or len(named) > 1 else named[0]
 
 
-def _changed_card(move: UnitMove | ChangeMove, read: _Read) -> UnitCard:
+def changed_card(move: UnitMove | ChangeMove, read: Read) -> UnitCard:
     """The card `move` redraws, reading `read`'s spec over its scope. A unit
     change drops the unit the card was drawn in from its bound facets, which
     the new card's own drawn facets replace (`encoded`)."""

@@ -162,15 +162,15 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     )
     search = Search()
     changer = Changer(search=search)
-    read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
-    assert isinstance(read, reads_._Read)
+    read = await gate.read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+    assert isinstance(read, reads_.Read)
 
-    gated = await gate._gated_fetch(
+    gated = await gate.gated_fetch(
         search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
         changer,  # ty: ignore[invalid-argument-type] -- the one tool a change calls
         conversation,
         move,
-        gate._changed_card(move, read),
+        gate.changed_card(move, read),
         read,
         {"unit": {"ref": "CurrencyUSD"}},
     )

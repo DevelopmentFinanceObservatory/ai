@@ -9,18 +9,18 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from harness.studio.runner import event_key
-from harness.studio.stream.stream import _Events
+from harness.studio.stream.stream import Events
 from harness.studio.translate.translator import (
+    EventRecords,
     RecordMarks,
     SegmentEvent,
-    _EventRecords,
-    _Translator,
+    Translator,
 )
 
 
-async def translated(translator: _Translator, event: SegmentEvent) -> list[Any]:
+async def translated(translator: Translator, event: SegmentEvent) -> list[Any]:
     """The frames of `event`, after those of every call recorded so far."""
-    marks = _EventRecords(translator._recorder, translator._surface_recorder)
+    marks = EventRecords(translator._recorder, translator._surface_recorder)
     return await translator.translate_recorded(*marks.recorded(event))
 
 
@@ -28,10 +28,10 @@ class Relay:
     """`translator`'s events, queued by `emit` as a drive emits them and
     translated by `frames` as an owner takes them."""
 
-    def __init__(self, translator: _Translator) -> None:
+    def __init__(self, translator: Translator) -> None:
         self._translator = translator
-        self._marks = _EventRecords(translator._recorder, translator._surface_recorder)
-        self._events: _Events[tuple[SegmentEvent, RecordMarks]] = _Events()
+        self._marks = EventRecords(translator._recorder, translator._surface_recorder)
+        self._events: Events[tuple[SegmentEvent, RecordMarks]] = Events()
 
     def emit(self, event: SegmentEvent) -> None:
         self._events.put(self._marks.recorded(event), key=event_key(event))

@@ -279,8 +279,8 @@ from harness.plan.terms.workflow import (
 )
 from harness.plan.texts import PLANNER_ASK
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio.translate.recording import _RecordingExecutor
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.recording import RecordingExecutor
+from harness.studio.translate.translator import Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
 from harness.turn.conversation.digest import _turn_identities
@@ -480,11 +480,11 @@ async def _no_executor(*, tool: str, args: dict[str, object]) -> dict[str, objec
     raise AssertionError(f"no executor call expected: {tool}({args})")
 
 
-def _studio_translator() -> _Translator:
+def _studio_translator() -> Translator:
     """Studio's translator of one conversation, which runs no plan step."""
-    return _Translator(
+    return Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
 
 

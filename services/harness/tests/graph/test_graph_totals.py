@@ -114,7 +114,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
@@ -2020,7 +2020,7 @@ def _linked_count(
     )
 
     link_evidence_to_terminal_frames(
-        _RecordingSurface(cast("ToolSurface", None), provenance=store), outcome, workflow=workflow
+        RecordingSurface(cast("ToolSurface", None), provenance=store), outcome, workflow=workflow
     )
 
     return store.stat_var_count(

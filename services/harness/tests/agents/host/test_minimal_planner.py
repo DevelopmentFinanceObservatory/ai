@@ -95,9 +95,9 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.studio.store.writes import keep_turn_records
-from harness.studio.translate.questions import _planner_question
-from harness.studio.translate.recording import _RecordingExecutor
-from harness.studio.translate.translator import _Translator
+from harness.studio.translate.questions import planner_question
+from harness.studio.translate.recording import RecordingExecutor
+from harness.studio.translate.translator import Translator
 from harness.turn import transcript
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
@@ -1464,9 +1464,9 @@ async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner
     # The second `plan` call of a response is refused unread and changes no line.
     refused = events[4]
     assert [answer.name for answer in refused.answers] == ["plan", "plan"]
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     frames = [
         frame
@@ -1512,9 +1512,9 @@ async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(endin
     assert answers.ended
     if ending == "after-an-ask":
         assert [a.response for a in answers.answers if a.name == "plan"] == [{"outcome": "not_run"}]
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     opened = [
         frame
@@ -1692,9 +1692,9 @@ async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_plan
     for span in calls:
         (output,) = json.loads(span.attributes["gen_ai.output.messages"])
         assert output["parts"][0] == {"type": "thinking", "content": "Weighing the donors."}
-    translator = _Translator(
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     labels = [
         frame.label
@@ -2301,7 +2301,7 @@ async def test_a_read_search_answered_without_its_stated_choice_asks_the_user_in
     assert pending is not None
     assert pending.args["message"] == message
     assert [option["label"] for option in pending.args["options"]] == labels
-    question = _planner_question(pending.args)
+    question = planner_question(pending.args)
     assert question.allow_free_text is False
     assert [option.label for option in question.options or ()] == labels
     assert len(scripted.requests) == 1

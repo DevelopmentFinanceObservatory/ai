@@ -35,7 +35,7 @@ from harness.pipeline.execution.classify import (
     parse_tool_failure,
     retry_delay,
 )
-from harness.studio.clients.summaries import _presentation_refusal_outcome
+from harness.studio.clients.summaries import presentation_refusal_outcome
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 
@@ -364,7 +364,7 @@ def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
         ceiling=ceiling,
     )
     result = _refusal_result(refusal, tool="describe_frame")
-    outcome = _presentation_refusal_outcome(
+    outcome = presentation_refusal_outcome(
         result.structured_content, result.meta, fallback_text=""
     )["refusal"]
     disposition = Disposition.STOP if expected is None else Disposition.METHOD_CHOICE

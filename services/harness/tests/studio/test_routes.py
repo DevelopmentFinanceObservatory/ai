@@ -124,7 +124,7 @@ from harness.plan.texts import ASK_USER_NAME
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 from harness.studio import runner
-from harness.studio.answers import _answer_turn_lines, _switch_answer
+from harness.studio.answers import answer_turn_lines, switch_answer
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide, swap
 from harness.studio.edit.swap import _canvas_is_behind
@@ -134,8 +134,8 @@ from harness.studio.store.standing import ConversationStale, Renewal, SegmentClo
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.studio.store.writes import keep_turn_records
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
-from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, _stream_fatal, failure_detail
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail, stream_fatal
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation import segment, usage
 from harness.turn.conversation.pending import (
     _PendingChoice,
@@ -1749,7 +1749,7 @@ async def _stream_without_its_ending_frame(
     async def no_frames(self: Any) -> list[Any]:
         return []
 
-    monkeypatch.setattr(runner._Translator, "finish", no_frames)
+    monkeypatch.setattr(runner.Translator, "finish", no_frames)
     async with app_client(app) as client:
         return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
@@ -3913,7 +3913,7 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
 
             # The answer's turn lines are built before the save; the answer
             # the graph reads, after it.
-            patch.setattr("harness.studio.routes._resume_answer", _boom)
+            patch.setattr("harness.studio.routes.resume_answer", _boom)
             with pytest.raises(RuntimeError, match="resume answer failed"):
                 await stream_frames(client, "/api/studio/interrupt", body)
 
@@ -5708,7 +5708,7 @@ def _fatal(conversation: ConversationState, exc: Exception) -> dict[str, Any]:
     """The wire `error` of the stream-fatal frame `exc` ends a fresh turn of
     `conversation` with."""
     conversation.begin_turn()
-    frame = _stream_fatal(conversation, exc)
+    frame = stream_fatal(conversation, exc)
     return frame.model_dump(mode="json", exclude_none=True)["error"]
 
 
@@ -6181,25 +6181,25 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     platform = _TokenIssuingPlatform()
     serve_children(monkeypatch, lambda: platform)
     records: list[Any] = []
-    drain = _RecordingExecutor.drain
+    drain = RecordingExecutor.drain
 
     def _drain_and_keep(
-        self: _RecordingExecutor, conversation: str, upto: int | None = None
+        self: RecordingExecutor, conversation: str, upto: int | None = None
     ) -> list[Any]:
         drained = drain(self, conversation, upto)
         records.extend(drained)
         return drained
 
-    release = _RecordingExecutor.release
+    release = RecordingExecutor.release
 
-    def _keep_and_release(self: _RecordingExecutor, conversation: str) -> None:
+    def _keep_and_release(self: RecordingExecutor, conversation: str) -> None:
         # The records the stream did not translate, which its owner's end
         # drops, taken through the unpatched drain so none is kept twice.
         records.extend(drain(self, conversation))
         release(self, conversation)
 
-    monkeypatch.setattr(_RecordingExecutor, "drain", _drain_and_keep)
-    monkeypatch.setattr(_RecordingExecutor, "release", _keep_and_release)
+    monkeypatch.setattr(RecordingExecutor, "drain", _drain_and_keep)
+    monkeypatch.setattr(RecordingExecutor, "release", _keep_and_release)
     provenance = ProvenanceStore()
     provenance.put(conversation=f"{PRINCIPAL}/{CONVERSATION}", manifest={}, **REF_A)
     edit_model = ScriptedEditModel(
@@ -7594,7 +7594,7 @@ async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_
     )
     (first,) = _edit_writes(cut)
     stored = {
-        **decide._merge_patch(_STORED_LINE_OF_THREE, first["intent"]),
+        **decide.merge_patch(_STORED_LINE_OF_THREE, first["intent"]),
         "frame_ref": REF_A,
     }
     unchanged = {"outcome": "ok", "frame_refs": [], "component": COMPONENT}
@@ -7635,14 +7635,14 @@ async def test_an_edit_marks_its_card_cut_only_when_it_cut_it(
     stored ones, marks it uncut, so a card an earlier edit cut offers years and places
     again; one keeping the stored members keeps the card's own mark."""
     marks: list[bool | None] = []
-    revised = decide._revised_card
+    revised = decide.revised_card
 
     def spy(*args: Any, cut: bool | None = None, **kwargs: Any) -> Any:
         marks.append(cut)
         return revised(*args, cut=cut, **kwargs)
 
     # The mark reaches the revised card's encoding (`harness.cards.units.card.encoded`).
-    monkeypatch.setattr(swap, "_revised_card", spy)
+    monkeypatch.setattr(swap, "revised_card", spy)
 
     await _edited(
         _STORED_LINE_OF_THREE,
@@ -8109,12 +8109,12 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
     ended. The edit stops waiting for the read after `_time_before_writes`, which the
     read, held until then, cannot beat."""
     executor = _KindsHeldBack([])
-    release = _RecordingExecutor.release
+    release = RecordingExecutor.release
     edit_started = False
     # The kinds reads still held when the edit's segment ended.
     held_reads: list[asyncio.Task[Any]] = []
 
-    def released(self: _RecordingExecutor, conversation: str) -> None:
+    def released(self: RecordingExecutor, conversation: str) -> None:
         release(self, conversation)
         if edit_started and not executor.release.is_set():
             held_reads.extend(decide._ABANDONED_READS)
@@ -8133,7 +8133,7 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
 
     monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     monkeypatch.setattr(decide, "_time_before_writes", lambda _: 0.05)
-    monkeypatch.setattr(_RecordingExecutor, "release", released)
+    monkeypatch.setattr(RecordingExecutor, "release", released)
     executor.held = held == "in-get-data"
     executor.results = [
         *card_results(write_token=WRITE_TOKEN),
@@ -8442,7 +8442,7 @@ async def test_an_edit_writes_the_same_card_by_every_path(
 
     written = _edit_writes(executor)[-1]
     if path == "revise":
-        intent = {**decide._merge_patch(stored, written["intent"]), "frame_ref": REF_A}
+        intent = {**decide.merge_patch(stored, written["intent"]), "frame_ref": REF_A}
     else:
         intent = written["intent"]
     assert intent == {**stored, **patch}
@@ -9527,7 +9527,7 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
         }
     )
 
-    assert _switch_answer(body) == switch
+    assert switch_answer(body) == switch
 
 
 class _AskingPickPlanner(ScriptedPlannerModel):
@@ -11995,7 +11995,7 @@ async def test_the_recorder_keeps_concurrent_conversations_apart() -> None:
     ) -> dict[str, Any]:
         return {"outcome": "ok", "frame_refs": []}
 
-    recorder = _RecordingExecutor(
+    recorder = RecordingExecutor(
         executor,
         store=StudioStore(
             shared_engine(),
@@ -12029,7 +12029,7 @@ async def test_the_recorder_closes_a_call_that_raises_or_is_cancelled_as_a_faile
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
-    recorder = _RecordingExecutor(
+    recorder = RecordingExecutor(
         executor,
         store=StudioStore(
             shared_engine(),
@@ -15474,7 +15474,7 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
     decides how it reports one this instance owes."""
     built: list[tuple[bool, bool]] = []
 
-    class _Seen(runner._SegmentWork):
+    class _Seen(runner.SegmentWork):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             built.append((kwargs.get("replay", False), kwargs.get("hold_removals", False)))
             super().__init__(*args, **kwargs)
@@ -15500,12 +15500,12 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
             with monkeypatch.context() as patch:
                 patch.setattr(ConversationState, "drop_resuming", lambda self, segment_id: None)
                 await stream_frames(client, "/api/studio/interrupt", body)
-            monkeypatch.setattr(studio_module, "_SegmentWork", _Seen)
+            monkeypatch.setattr(studio_module, "SegmentWork", _Seen)
             replayed = await stream_frames(client, "/api/studio/interrupt", {**body, **hold})
         else:
             assert first[-1]["event"] == "error"
             await clock.advance(segment.SEGMENT_TTL_S + 1)
-            monkeypatch.setattr(studio_module, "_SegmentWork", _Seen)
+            monkeypatch.setattr(studio_module, "SegmentWork", _Seen)
             resume = {
                 "kind": "turn.resume",
                 "schema_version": 1,
@@ -15617,4 +15617,4 @@ def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
         interrupt_body("int_1", "answer", answers={"q1": _pick(option_id)})
     )
 
-    assert _answer_turn_lines(pending, body) == [(label, user_words)]
+    assert answer_turn_lines(pending, body) == [(label, user_words)]

@@ -29,15 +29,15 @@ from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
 from harness.studio.store.store import StudioStore
-from harness.studio.translate.details import _tool_call_label
+from harness.studio.translate.details import tool_call_label
 from harness.studio.translate.recording import (
-    _ExecutorRecord,
-    _record_detail,
-    _record_label,
-    _RecordingExecutor,
-    _RecordingSurface,
+    ExecutorRecord,
+    RecordingExecutor,
+    RecordingSurface,
+    record_detail,
+    record_label,
 )
-from harness.studio.translate.translator import _RECOVERED, _Translator
+from harness.studio.translate.translator import _RECOVERED, Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.turn.conversation.segment import _wire_id
@@ -69,10 +69,10 @@ async def _no_executor(*, tool: str, args: dict[str, object]) -> dict[str, objec
     raise AssertionError(f"no tool call expected, got {tool}")
 
 
-def _translator() -> _Translator:
-    return _Translator(
+def _translator() -> Translator:
+    return Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
 
 
@@ -101,7 +101,7 @@ def _handed_off(kind: str) -> NodeDone:
     return NodeDone(node="orchestrate", label=kind, output={"kind": kind})
 
 
-async def _frames(translator: _Translator, *events: Any) -> list:
+async def _frames(translator: Translator, *events: Any) -> list:
     return [
         frame
         for event in events
@@ -324,9 +324,9 @@ async def test_step_ids_stay_unique_across_the_segments_of_one_turn():
     """Studio resumes a paused turn into one Activity entry keyed by step_id,
     and each segment gets a fresh translator over the same conversation."""
     conversation = ConversationState(conversation_id="c1")
-    recorder = _RecordingExecutor(_no_executor, store=unconnected_store())
-    first = _Translator(conversation=conversation, recorder=recorder)
-    second = _Translator(conversation=conversation, recorder=recorder)
+    recorder = RecordingExecutor(_no_executor, store=unconnected_store())
+    first = Translator(conversation=conversation, recorder=recorder)
+    second = Translator(conversation=conversation, recorder=recorder)
     ask = types.FunctionCall(id="call_1", name="ask_user", args={"question": "Which?"})
     explain = types.FunctionCall(id="call_2", name="explain_dfo", args={})
     status = _status("Reading your answer")
@@ -1405,9 +1405,9 @@ async def test_a_fetch_names_its_measure_from_the_conversations_readings_after_a
             "candidates": [{"spec_id": "spec_debt_gni", "label": "External debt (% of GNI)"}],
         },
     ]
-    resumed = _Translator(
+    resumed = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     calls = [
         types.FunctionCall(id="call_1", name="fetch", args={"spec_id": "spec_debt_gni"}),
@@ -1717,10 +1717,10 @@ async def _plan_steps(results: Mapping[str, Mapping[str, Any]]) -> dict[str, Act
     call each tool of `results` once through the recording surface and each
     complete (`StepSettled`) with the result its call returned."""
     current_conversation_id.set("c1")
-    surface = _RecordingSurface(_PlanSurface(results), provenance=ProvenanceStore())
-    translator = _Translator(
+    surface = RecordingSurface(_PlanSurface(results), provenance=ProvenanceStore())
+    translator = Translator(
         conversation=ConversationState(conversation_id="c1"),
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
         surface_recorder=surface,
     )
     answers = {}
@@ -1840,8 +1840,8 @@ async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frame
     assert all(number in violation for number in ("2025", "85", "70", "15", "31", "25", "64"))
 
 
-def _record(tool: str, *, step_id: str | None = None, **result: object) -> _ExecutorRecord:
-    return _ExecutorRecord(
+def _record(tool: str, *, step_id: str | None = None, **result: object) -> ExecutorRecord:
+    return ExecutorRecord(
         tool=tool, args={}, result=result, duration_ms=5, conversation="c1", step_id=step_id
     )
 
@@ -1905,7 +1905,7 @@ async def test_the_hand_back_a_resumed_run_opens_on_shows_only_its_status_line(s
     call = types.FunctionCall(id="call_1", name="plan", args={"brief": "b", "asks": ["a"]})
     await _frames(translator, _event(types.Part(function_call=call)), _handed_off("plan"))
     if not same_translator:
-        translator = _Translator(
+        translator = Translator(
             conversation=translator._conversation, recorder=translator._recorder
         )
     hand_back = types.FunctionResponse(
@@ -1942,25 +1942,25 @@ async def test_plan_path_step_progress_becomes_a_running_fetch_line():
 
 def test_tool_call_labels_come_from_the_arguments():
     assert (
-        _tool_call_label("search", {"parts": [{"variable": "GDP per capita in Kenya"}]})
+        tool_call_label("search", {"parts": [{"variable": "GDP per capita in Kenya"}]})
         == "Searching for data"
     )
-    assert _tool_call_label("fetch", {"spec_id": "spec_x"}) == "Fetching data"
-    assert _tool_call_label("fetch", {"spec_id": "spec_x"}, "GDP") == "Fetching GDP"
-    assert _tool_call_label("make_charts", {"charts": [{}, {}]}) == "Making 2 charts"
-    assert _tool_call_label("make_charts", {"charts": [{}]}) == "Making 1 chart"
-    assert _tool_call_label("get_skill", {"skill_id": "oda-measures"}) == "Reading background notes"
-    assert _tool_call_label("plan", {"brief": "b"}) == "Working on a plan"
-    assert _tool_call_label("explain_dfo", {}) == "Reading about DFO"
-    assert _tool_call_label("recall", {"part": "plan"}) == "Looking back at an earlier turn"
-    assert _tool_call_label("recall", {"part": "canvas"}) == "Looking at your canvas"
+    assert tool_call_label("fetch", {"spec_id": "spec_x"}) == "Fetching data"
+    assert tool_call_label("fetch", {"spec_id": "spec_x"}, "GDP") == "Fetching GDP"
+    assert tool_call_label("make_charts", {"charts": [{}, {}]}) == "Making 2 charts"
+    assert tool_call_label("make_charts", {"charts": [{}]}) == "Making 1 chart"
+    assert tool_call_label("get_skill", {"skill_id": "oda-measures"}) == "Reading background notes"
+    assert tool_call_label("plan", {"brief": "b"}) == "Working on a plan"
+    assert tool_call_label("explain_dfo", {}) == "Reading about DFO"
+    assert tool_call_label("recall", {"part": "plan"}) == "Looking back at an earlier turn"
+    assert tool_call_label("recall", {"part": "canvas"}) == "Looking at your canvas"
     assert (
-        _tool_call_label("recall", {"part": "canvas", "component_id": "cmp_1"})
+        tool_call_label("recall", {"part": "canvas", "component_id": "cmp_1"})
         == "Looking back at an earlier turn"
     )
-    assert _tool_call_label("sources", {}) == "Checking the datasets DFO holds"
+    assert tool_call_label("sources", {}) == "Checking the datasets DFO holds"
     # A tool with no label is never shown by its machine name.
-    assert _tool_call_label("export_data", {}) == "Working on your request"
+    assert tool_call_label("export_data", {}) == "Working on your request"
 
 
 def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail():
@@ -1968,15 +1968,15 @@ def test_a_card_line_names_its_kind_and_title_and_repeats_neither_in_its_detail(
     untitled = _record("write_component", outcome="ok", summary=None)
     step = _record("filter", step_id="kept_1990", outcome="ok", summary="filter: 1/34 row(s) kept")
 
-    assert _record_label(card, {}) == "Line chart: Aid to Kenya, 2000-2023"
-    assert _record_detail(card) is None
-    assert _record_label(untitled, {}) == "Adding a chart"
+    assert record_label(card, {}) == "Line chart: Aid to Kenya, 2000-2023"
+    assert record_detail(card) is None
+    assert record_label(untitled, {}) == "Adding a chart"
     # A plan step's line takes the plan's label and keeps its tool's result.
-    assert _record_label(step, {"kept_1990": "Filter life expectancy (1)"}) == (
+    assert record_label(step, {"kept_1990": "Filter life expectancy (1)"}) == (
         "Filter life expectancy (1)"
     )
-    assert _record_detail(step) == "filter: 1/34 row(s) kept"
-    assert _record_label(step, {}) == "Filtering data"
+    assert record_detail(step) == "filter: 1/34 row(s) kept"
+    assert record_label(step, {}) == "Filtering data"
 
 
 def _reading_lines(frames: list) -> list[tuple[str, StepStatus, str | None]]:
@@ -2088,11 +2088,11 @@ async def test_one_fetch_names_its_measure_and_the_years_its_retrieval_covers(wi
     conversation.turn_readings = [
         {"text": "life expectancy", "status": "definite", "spec_id": "spec_le"}
     ]
-    recorder = _RecordingExecutor(get_data, store=unconnected_store())
-    translator = _Translator(
+    recorder = RecordingExecutor(get_data, store=unconnected_store())
+    translator = Translator(
         conversation=conversation,
         recorder=recorder,
-        surface_recorder=_RecordingSurface(_NoSurface(), provenance=provenance),
+        surface_recorder=RecordingSurface(_NoSurface(), provenance=provenance),
     )
     called, responded = _batch(("fetch", {"spec_id": "spec_le"}, {"summary": summary}))
 
@@ -2242,9 +2242,9 @@ async def test_cards_the_agent_removed_reach_the_client_as_a_composition_update(
             conversation,
             {"component_id": cid, "revision": 1, "type": "line_chart", "title": "Aid"},
         )
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     remove_cards(conversation, ["cmp_01"], all_cards=False)
 
@@ -2288,9 +2288,9 @@ async def test_a_removal_reported_after_a_newer_canvas_edit_carries_that_edit(
         return conversation.composition
 
     await store.mutate_composition("principal", "c1", land_two)
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_no_executor, store=store),
+        recorder=RecordingExecutor(_no_executor, store=store),
     )
     await store.mutate_composition("principal", "c1", remove_one)
 
@@ -2322,9 +2322,9 @@ async def test_a_manifest_older_than_one_the_stream_sent_is_logged_and_not_sent(
             conversation,
             {"component_id": cid, "revision": 1, "type": "line_chart", "title": "Aid"},
         )
-    translator = _Translator(
+    translator = Translator(
         conversation=conversation,
-        recorder=_RecordingExecutor(_no_executor, store=unconnected_store()),
+        recorder=RecordingExecutor(_no_executor, store=unconnected_store()),
     )
     removal = ("remove_cards", {"component_ids": ["cmp_01"]}, {"removed": ["cmp_01"]})
     older = conversation.composition

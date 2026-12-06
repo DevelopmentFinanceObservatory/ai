@@ -34,7 +34,7 @@ from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.translate.recording import RecordingSurface
 
 from ...support.resolved_revision import resolved_revision
 from .conftest import CONTENT_VERSION, SPEC_KENYA, ScriptedSurface, ok
@@ -94,7 +94,7 @@ async def test_a_retrieval_terminal_plan_links_its_own_frame(
     real_schemas: list[ToolSchema],
 ) -> None:
     store = ProvenanceStore()
-    surface = _RecordingSurface(
+    surface = RecordingSurface(
         ScriptedSurface(schemas=real_schemas, responses={"get_data": [ok(manifest())]}),
         provenance=store,
     )
@@ -133,7 +133,7 @@ async def test_a_retrieval_terminal_plan_assembles_a_card_from_its_own_source(
             "sources": [{"ref": "worldbank", "label": "World Bank"}],
         }
     )
-    surface = _RecordingSurface(
+    surface = RecordingSurface(
         ScriptedSurface(schemas=real_schemas, responses={"get_data": [ok(cited)]}),
         provenance=store,
     )
@@ -175,7 +175,7 @@ async def test_a_retrieval_terminal_card_counts_the_stat_vars_its_frame_holds(
         shape_member_digest=member_digest(["Debt_0", "Debt_1", "Debt_2"]),
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(
+    surface = RecordingSurface(
         ScriptedSurface(
             schemas=real_schemas,
             responses={"get_data": [ok(manifest_for(family, stat_var_count=2))]},

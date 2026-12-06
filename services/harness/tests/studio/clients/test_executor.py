@@ -97,10 +97,10 @@ from harness.studio.clients import summaries as summaries_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.resolver import McpResolver, _McpTimeoutError, _raise_call_tool_error
 from harness.studio.clients.summaries import (
-    _manifest_summary,
-    _presentation_refusal_outcome,
-    _refusal_outcome,
-    _withheld_card,
+    manifest_summary,
+    presentation_refusal_outcome,
+    refusal_outcome,
+    withheld_card,
 )
 from harness.turn.conversation.segment import DatabaseUnavailable
 from harness.turn.conversation.state import ConversationState, land_component
@@ -345,9 +345,7 @@ def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice
     arguments or a string. A pointer the envelope states rides beside it."""
     result = _presentation_result(refusal)
 
-    outcome = _presentation_refusal_outcome(
-        result.structured_content, result.meta, fallback_text=""
-    )
+    outcome = presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")
 
     assert outcome == {
         "outcome": "refusal",
@@ -375,9 +373,7 @@ def test_a_presentation_refusal_carries_its_ceiling_and_limit_name() -> None:
     )
     result = _presentation_result(refusal)
 
-    outcome = _presentation_refusal_outcome(
-        result.structured_content, result.meta, fallback_text=""
-    )
+    outcome = presentation_refusal_outcome(result.structured_content, result.meta, fallback_text="")
 
     assert outcome["refusal"]["ceiling"] == ceiling
     assert outcome["refusal"]["limit_name"] == "PUBLISH"
@@ -386,7 +382,7 @@ def test_a_presentation_refusal_carries_its_ceiling_and_limit_name() -> None:
 def test_a_mapping_fix_stays_a_fix_and_carries_no_advice() -> None:
     fix = {"parameter": "entity_by", "columns": ["country"]}
 
-    refusal = _refusal_outcome(
+    refusal = refusal_outcome(
         {"code": "role_ambiguous", "retry_mode": "correct_and_retry", "fix": fix, "message": "m"}
     )["refusal"]
 
@@ -396,7 +392,7 @@ def test_a_mapping_fix_stays_a_fix_and_carries_no_advice() -> None:
 
 
 def test_a_refusal_with_no_structured_body_is_still_a_service_refusal() -> None:
-    refusal = _refusal_outcome(None, fallback_text="argument validation failed")["refusal"]
+    refusal = refusal_outcome(None, fallback_text="argument validation failed")["refusal"]
 
     assert refusal["code"] == "unspecified"
     assert refusal["origin"] == "service"
@@ -941,13 +937,13 @@ class _UnreachableDefinitions:
         pytest.param(
             "missing",
             "frame_unavailable",
-            resolver__._WINDOW_UNKNOWN_MESSAGE,
+            resolver__.WINDOW_UNKNOWN_MESSAGE,
             id="nothing-held",
         ),
         pytest.param(
             "unreachable",
             "service_unavailable",
-            resolver__._WINDOW_PENDING_MESSAGE,
+            resolver__.WINDOW_PENDING_MESSAGE,
             id="store-unreachable",
         ),
     ],
@@ -1226,7 +1222,7 @@ async def test_a_write_whose_lineage_cannot_be_restored_goes_on_as_with_no_linea
     read fails, however it fails, the write is sent and comes back exactly as
     it does from an executor with no lineage store: here, a card withheld
     for a frame with no lineage."""
-    monkeypatch.setattr(mcp_client, "_LINEAGE_READ_BUDGET_S", 0.05)
+    monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 0.05)
     client = scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_1")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     lineages = _CardLineages()
@@ -1374,7 +1370,7 @@ async def test_a_lineage_read_on_a_stalled_connection_returns_at_its_budget(
     """The write waits for the read at most its budget, however long the
     cancelled read takes to clean up; the cleanup runs on in the
     background."""
-    monkeypatch.setattr(mcp_client, "_LINEAGE_READ_BUDGET_S", 0.05)
+    monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 0.05)
     scripted_presentation_client([_written_on_f("cmp_2")])
     current_conversation_key.set(("principal", current_conversation_id.get()))
     lineages = _StalledLineages()
@@ -1403,7 +1399,7 @@ async def test_the_resolved_frames_read_runs_outside_the_write_retrys_deadline(
     """A retried write the platform stored with 0.05 s of its call deadline
     left draws its card even when the read of its resolved frame takes
     longer: the read runs once the retried call has returned."""
-    monkeypatch.setattr(mcp_client, "_LINEAGE_READ_BUDGET_S", 2.0)
+    monkeypatch.setattr(mcp_client, "LINEAGE_READ_BUDGET_S", 2.0)
     scripted_presentation_client(
         [
             _presentation_refusal("retry_after_delay", fix={"rows_requested": 250_000}),
@@ -2322,7 +2318,7 @@ async def test_a_stored_card_the_frame_cannot_be_built_from_is_refused_naming_th
     component = {**component, **fault}
 
     with caplog.at_level(logging.ERROR, logger="harness.studio.clients.summaries"):
-        outcome = _withheld_card(component, args)
+        outcome = withheld_card(component, args)
 
     if not refused:
         assert outcome is None
@@ -2534,7 +2530,7 @@ def _wire_manifest() -> dict[str, Any]:
 
 def test_manifest_summary_reads_the_wire_manifests_coverage_and_citation() -> None:
     assert (
-        _manifest_summary(_wire_manifest())
+        manifest_summary(_wire_manifest())
         == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators"
     )
 
@@ -2543,7 +2539,7 @@ def test_manifest_summary_names_the_series_count_when_there_are_several() -> Non
     manifest = _wire_manifest() | {"series_count": 3}
 
     assert (
-        _manifest_summary(manifest)
+        manifest_summary(manifest)
         == "15 observations, 2010\u20132024 \u00b7 WorldDevelopmentIndicators \u00b7 3 series"
     )
 
@@ -2552,7 +2548,7 @@ def test_manifest_summary_without_a_window_keeps_the_count_and_citation() -> Non
     manifest = _wire_manifest()
     manifest["coverage"] = {**manifest["coverage"], "window": None}
 
-    assert _manifest_summary(manifest) == "15 observations \u00b7 WorldDevelopmentIndicators"
+    assert manifest_summary(manifest) == "15 observations \u00b7 WorldDevelopmentIndicators"
 
 
 def test_manifest_summary_collapses_a_single_year_window() -> None:
@@ -2562,18 +2558,18 @@ def test_manifest_summary_collapses_a_single_year_window() -> None:
         "window": {"kind": "range", "start_year": 2015, "end_year": 2015},
     }
 
-    assert _manifest_summary(manifest).startswith("15 observations, 2015 \u00b7")
+    assert manifest_summary(manifest).startswith("15 observations, 2015 \u00b7")
 
 
 def test_manifest_summary_without_a_citation_keeps_the_count_and_window() -> None:
     manifest = _wire_manifest()
     del manifest["citation"]
 
-    assert _manifest_summary(manifest) == "15 observations, 2010\u20132024"
+    assert manifest_summary(manifest) == "15 observations, 2010\u20132024"
 
 
 def test_manifest_summary_is_none_when_the_manifest_carries_nothing_to_say() -> None:
-    assert _manifest_summary({}) is None
+    assert manifest_summary({}) is None
 
 
 # --- a `search` success carries its envelope in `_meta`. --------------------------

@@ -43,14 +43,14 @@ from harness.wire.units import UnitOffer
 # The bound on a recorded refusal's `message` and on a running line's detail.
 # Large enough to hold a real over_ceiling/member_cardinality refusal whole,
 # including the advice sentence at the end that says scope cannot narrow it.
-_STEP_DETAIL_CAP = 400
+STEP_DETAIL_CAP = 400
 
 # The bound on every running detail the harness composes (a plan step's
-# `_plan_step_detail`, the asks a plan is drafted for, the charts being
+# `plan_step_detail`, the asks a plan is drafted for, the charts being
 # drawn, the words a search looks for, the label of the step that gives a
 # plan's answer). The chat's status line shows about 43 characters of it on
 # one line, so each detail leads with its point.
-_LINE_DETAIL_CAP = 110
+LINE_DETAIL_CAP = 110
 
 # The bound on the facts a `sources` read or a catalogue search shows as a
 # step's detail, which the Studio UI renders and the turn stores. Facts are
@@ -60,7 +60,7 @@ _FACT_SEPARATOR = " \u00b7 "
 
 # The line from the planner's start, or the agent's hand-off to it, until
 # its first call.
-_WORKING_ON_PLAN = "Working on a plan"
+WORKING_ON_PLAN = "Working on a plan"
 
 # The Activity feed's labels for a tool's calls, by the verb an analysis call
 # computes (`harness.pipeline.surface.arguments.step_verb`) and by name for any other tool, so a
@@ -93,10 +93,8 @@ _UNNAMED_TOOL_LABEL = "Working on your request"
 # taken before the agent runs, and a turn that keeps none starts from the
 # question with no word of the datasets the user brought: this line is where
 # the user learns it.
-_SEEDS_UNUSED = (
-    "The datasets from Search could not be used, so the answer starts from your question"
-)
-_SEED_UNUSED = "This Search result was left out"
+SEEDS_UNUSED = "The datasets from Search could not be used, so the answer starts from your question"
+SEED_UNUSED = "This Search result was left out"
 
 
 # ---------------------------------------------------------------------------
@@ -104,11 +102,11 @@ _SEED_UNUSED = "This Search result was left out"
 # ---------------------------------------------------------------------------
 
 
-def _facts(*facts: Any) -> str | None:
+def facts(*facts: Any) -> str | None:
     """A completed step's detail: each of `facts` its result states, in
     order, or `None` when it states none. The Studio eval's grounding check
     reads a reply's numbers against it."""
-    return " \u00b7 ".join(str(fact) for fact in facts if fact)[:_STEP_DETAIL_CAP] or None
+    return " \u00b7 ".join(str(fact) for fact in facts if fact)[:STEP_DETAIL_CAP] or None
 
 
 def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
@@ -126,14 +124,14 @@ def _rows_held(tool: str, result: Mapping[str, Any]) -> str | None:
     return f"The ranking keeps {counted}." if tool == "rank" else f"The result holds {counted}."
 
 
-def _result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
+def result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
     """A successful call to `tool`'s `result`: its one-line summary, the
     period note of a retrieval that carries one, and the rows an analysis
     result holds. A card's line names its kind and title already
     (`_record_label`), so it carries none."""
     if tool == "write_component":
         return None
-    return _facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
+    return facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
 
 
 def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -144,20 +142,20 @@ def _answer_refusal(answer: Mapping[str, Any]) -> Mapping[str, Any]:
     return refusal if isinstance(refusal, Mapping) else answer
 
 
-def _answer_failure(answer: Mapping[str, Any]) -> str:
+def answer_failure(answer: Mapping[str, Any]) -> str:
     """The line of an agent tool's failed answer."""
     return failure_detail(_answer_refusal(answer))
 
 
-def _asks_correction(answer: Mapping[str, Any]) -> bool:
+def asks_correction(answer: Mapping[str, Any]) -> bool:
     """Whether a failed answer's refusal asks the model to correct its call."""
     return _answer_refusal(answer).get("retry_mode") == RetryMode.CORRECT_AND_RETRY
 
 
-type _ChartKey = tuple[str, str]
+type ChartKey = tuple[str, str]
 
 
-def _chart_key(chart: Mapping[Any, Any]) -> _ChartKey:
+def _chart_key(chart: Mapping[Any, Any]) -> ChartKey:
     """What makes a chart asked of `make_charts` the same chart asked again:
     its frame and its type. A corrected chart keeps both and changes its title
     or select."""
@@ -165,23 +163,23 @@ def _chart_key(chart: Mapping[Any, Any]) -> _ChartKey:
 
 
 # The types a `make_charts` chart can be, as a `ComingCard` states them.
-_CHART_TYPES = frozenset(get_args(ComingCard.model_fields["type"].annotation))
+CHART_TYPES = frozenset(get_args(ComingCard.model_fields["type"].annotation))
 
 
-def _asked_charts(args: Mapping[str, Any]) -> list[Any]:
+def asked_charts(args: Mapping[str, Any]) -> list[Any]:
     """The entries of a `make_charts` call's `charts`; none when it is not a list."""
     asked = args.get("charts")
     return asked if isinstance(asked, list) else []
 
 
-def _listed_charts(args: Mapping[str, Any]) -> frozenset[_ChartKey]:
+def listed_charts(args: Mapping[str, Any]) -> frozenset[ChartKey]:
     """The `_chart_key` of each chart a `make_charts` call asked for."""
     return frozenset(
-        _chart_key(chart) for chart in _asked_charts(args) if isinstance(chart, Mapping)
+        _chart_key(chart) for chart in asked_charts(args) if isinstance(chart, Mapping)
     )
 
 
-def _charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> frozenset[_ChartKey]:
+def charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> frozenset[ChartKey]:
     """The `_chart_key` of each chart a failed `make_charts` call refused, when
     every refusal asks the model to correct the chart and no chart was left
     past the per-call limit; empty otherwise. `make_charts` answers one entry
@@ -189,7 +187,7 @@ def _charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> fr
     asked, charts = args.get("charts"), answer.get("charts")
     if not isinstance(asked, list) or not isinstance(charts, list) or answer.get("not_drawn"):
         return frozenset()
-    refused: set[_ChartKey] = set()
+    refused: set[ChartKey] = set()
     for chart, entry in zip(asked, charts, strict=False):
         if not isinstance(entry, Mapping) or "error" not in entry:
             continue
@@ -200,13 +198,13 @@ def _charts_to_correct(args: Mapping[str, Any], answer: Mapping[str, Any]) -> fr
     return frozenset(refused)
 
 
-def _step_label(verb: str, plan_label: str | None = None) -> str:
+def step_label(verb: str, plan_label: str | None = None) -> str:
     """The plan's label for a step, else the label of the `verb` it computes, the
     tool's name for a tool that is no verb (`_TOOL_LABELS`)."""
     return plan_label or _TOOL_LABELS.get(verb, _UNNAMED_TOOL_LABEL)
 
 
-def _data_phrase(plan: PlannerPlan) -> str | None:
+def data_phrase(plan: PlannerPlan) -> str | None:
     """The plan's data for the checking line's summary, naming its first
     dataset that is no whole (`whole_of`): "health spending per person for
     Kenya and Uganda", with "and N more" for the rest. A whole states no
@@ -221,7 +219,7 @@ def _data_phrase(plan: PlannerPlan) -> str | None:
     return f"{phrase} and {len(datasets) - 1} more" if len(datasets) > 1 else phrase
 
 
-def _choice_members(
+def choice_members(
     decision: Decision | None,
     plan: PlannerPlan,
     named: Callable[[str], str],
@@ -295,7 +293,7 @@ def _choice_members(
     }
 
 
-def _decision_kind(
+def decision_kind(
     decision: Decision | None, plan: PlannerPlan, unit_offers: Mapping[str, UnitOffer]
 ) -> str | None:
     """What `decision` settles (`harness.wire.DecisionKind`): `unit` for a unit
@@ -350,7 +348,7 @@ def _unit_members(decision: Decision, offer: UnitOffer) -> dict[str, Any]:
     }
 
 
-def _search_default(decision: Decision | None) -> bool:
+def search_default(decision: Decision | None) -> bool:
     """Whether `decision` states a scope choice Search's default settled and gives
     only that as its reason (`submission.service.SEARCH_DEFAULT_RATIONALE`), which the
     card leaves off. A row reading the card's line where the figure and the user's
@@ -364,7 +362,7 @@ def _search_default(decision: Decision | None) -> bool:
     )
 
 
-def _switchable(decisions: Sequence[PlanDecision]) -> dict[str, _PendingChoice]:
+def switchable(decisions: Sequence[PlanDecision]) -> dict[str, _PendingChoice]:
     """The choices of the card's `decisions` a switch may name, by choice id:
     scope choices and switchable planner decisions (`_choice_members`).
 
@@ -462,7 +460,7 @@ def plan_approved(
     )
 
 
-def _caveats(plan: PlannerPlan) -> list[str]:
+def caveats(plan: PlannerPlan) -> list[str]:
     """The reason of each decision of `plan` that qualifies the answer
     (`Decision.caveat`), such as a share whose sides count different
     providers, in plan order and as the card words it
@@ -476,7 +474,7 @@ def _caveats(plan: PlannerPlan) -> list[str]:
     )
 
 
-def _switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
+def switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
     """The switch that did not apply, on a plan the `switch` node offers
     again unchanged (`harness.graph.switch`): the choice and option the user
     picked, the refusal's code, the sentence saying why it failed and
@@ -488,21 +486,21 @@ def _switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
 
 # The tools whose results the agent's next model call reads under a status
 # line, latest stage first: a batch that mixes them is named by the first.
-_READING_STAGES = ("make_charts", "fetch", "search", "recall")
-_READING_LABELS = {
+READING_STAGES = ("make_charts", "fetch", "search", "recall")
+READING_LABELS = {
     "make_charts": "Going over the charts",
     "search": "Reading what the search found",
     "recall": "Reading the earlier turn",
 }
-_LOOKING_AT_DATA = "Looking at the data"
-_READING_CANVAS = "Going over your canvas"
-_READING_ABOUT_DFO = "Going over the notes on DFO"
-_READING_DFO_HOLDINGS = "Going over the datasets DFO holds"
-_WORKING_OUT_NEXT_STEP = "Working out the next step"
+LOOKING_AT_DATA = "Looking at the data"
+READING_CANVAS = "Going over your canvas"
+READING_ABOUT_DFO = "Going over the notes on DFO"
+READING_DFO_HOLDINGS = "Going over the datasets DFO holds"
+WORKING_OUT_NEXT_STEP = "Working out the next step"
 # Recorded calls an agent tool makes on its own behalf (`fetch` retrieves
 # and checks its data, a skill read goes through the surface, `make_charts`
 # reads back a card on the canvas), shown only when they fail.
-_UNSHOWN_RECORDED_TOOLS = frozenset(
+UNSHOWN_RECORDED_TOOLS = frozenset(
     {"get_data", "describe_frame", "describe_component", "get_skill"}
 )
 
@@ -510,7 +508,7 @@ _ORCHESTRATOR_TOOL_LABELS = {
     "search": "Searching for data",
     "fetch": "Fetching data",
     "ask_user": "Asking you a question",
-    "plan": _WORKING_ON_PLAN,
+    "plan": WORKING_ON_PLAN,
     "explain_dfo": "Reading about DFO",
     "sources": "Checking the datasets DFO holds",
     "recall": "Looking back at an earlier turn",
@@ -519,26 +517,26 @@ _ORCHESTRATOR_TOOL_LABELS = {
 }
 
 
-def _tool_call_label(name: str, args: dict[str, Any], measure: str | None = None) -> str:
+def tool_call_label(name: str, args: dict[str, Any], measure: str | None = None) -> str:
     """A status line for one of the orchestrator's tool calls, from its
     arguments; a fetch names `measure`, what a search said its spec_id reads
     as."""
     if name == "fetch" and measure:
         return f"Fetching {measure}"
     if name == "make_charts":
-        count = len(_asked_charts(args))
+        count = len(asked_charts(args))
         return f"Making {count} chart{'s' if count != 1 else ''}"
-    if _is_canvas_listing(name, args):
+    if is_canvas_listing(name, args):
         return "Looking at your canvas"
-    return _ORCHESTRATOR_TOOL_LABELS.get(name) or _step_label(name)
+    return _ORCHESTRATOR_TOOL_LABELS.get(name) or step_label(name)
 
 
-def _is_canvas_listing(name: str, args: dict[str, Any]) -> bool:
+def is_canvas_listing(name: str, args: dict[str, Any]) -> bool:
     """A `recall` of the whole canvas, not of an earlier turn or one card."""
     return name == "recall" and args.get("part") == "canvas" and not args.get("component_id")
 
 
-def _searched_for(args: dict[str, Any]) -> str | None:
+def searched_for(args: dict[str, Any]) -> str | None:
     """What a `search` call looked for: the `text` it sent, otherwise each
     part's `variable` with its entities' texts in brackets when it has any
     ("ODA (Kenya), ODA (Uganda)"), each rendering once, joined by ", ". It is None
@@ -574,7 +572,7 @@ def _searched_part(variable: str, entities: object) -> str:
     return f"{variable} ({', '.join(texts)})" if texts else variable
 
 
-def _searches_part_again(args: Mapping[str, Any], *, offered: set[str]) -> bool:
+def searches_part_again(args: Mapping[str, Any], *, offered: set[str]) -> bool:
     """Whether a `search` call sends the user's words for one part an earlier
     result `offered` that search for: `text` beside exactly one part
     (`harness.orchestrator_tools.RETRY_WITH_TEXT`), whose `_part_key` is
@@ -585,7 +583,7 @@ def _searches_part_again(args: Mapping[str, Any], *, offered: set[str]) -> bool:
     return _part_key(parts[0]) in offered
 
 
-def _offered_text(args: Mapping[str, Any], answer: Mapping[str, Any]) -> set[str]:
+def offered_text(args: Mapping[str, Any], answer: Mapping[str, Any]) -> set[str]:
     """The `_part_key` of each part a parsed `search` call sent whose result
     offers a search with the user's words (`retry_with_text`).
 
@@ -620,7 +618,7 @@ def _first_and_more(first: str, *, more: int) -> str:
     " · ". `first` is cut at a word (`_cut_at_word`) so that the whole, the
     count included, fits in `_LINE_DETAIL_CAP`."""
     tail = f" \u00b7 +{more} more" if more > 0 else ""
-    return f"{_cut_at_word(first, _LINE_DETAIL_CAP - len(tail))}{tail}"
+    return f"{cut_at_word(first, LINE_DETAIL_CAP - len(tail))}{tail}"
 
 
 def _texts(items: object, key: str) -> list[str]:
@@ -636,21 +634,21 @@ def _texts(items: object, key: str) -> list[str]:
     return [text.strip() for text in texts if isinstance(text, str) and text.strip()]
 
 
-def _asks_detail(args: Mapping[str, Any]) -> str | None:
+def asks_detail(args: Mapping[str, Any]) -> str | None:
     """What a plan is drafted for, from the agent's `plan` call: the first
     output its `asks` name, and how many more it names."""
     asks = _texts(args.get("asks"), "text")
     return _first_and_more(asks[0], more=len(asks) - 1) if asks else None
 
 
-def _charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
+def charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
     """What a `make_charts` call draws: the title of the first chart it asks
     for, or of the first chart that states one when that chart has none, and
     how many more entries its `charts` holds, led by `again: ` when it draws
     charts a refusal asked to correct earlier on the same stream
     (`_Translator._unredrawn`); a redraw after the turn paused for a question
     to the user is not led by it."""
-    charts = _asked_charts(args)
+    charts = asked_charts(args)
     titles = _texts(charts, "title")
     if not titles:
         return None
@@ -658,7 +656,7 @@ def _charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
     return _first_and_more(f"{lead}{titles[0]}", more=len(charts) - 1)
 
 
-def _search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
+def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
     """A search's result in words: what it looked for, what it found (a definite
     part by the measure it resolved to), and what it did not find with the
     reason Search gave."""
@@ -685,14 +683,14 @@ def _search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
         outcome.append(str(answer["kind"]))
     words = "; ".join(outcome)
     text = " · ".join(str(piece) for piece in (searched, words) if piece)
-    text = text[:_STEP_DETAIL_CAP]
+    text = text[:STEP_DETAIL_CAP]
     if answer.get("kind") == "catalogue":
         read = _named_source_facts(answer.get("sources"))
         return _capped_facts([text, *read.counts, *read.named, *read.listing])
     return text or None
 
 
-def _search_limits(answer: dict[str, Any]) -> str | None:
+def search_limits(answer: dict[str, Any]) -> str | None:
     """What a search result says limits the answer, in the words it already
     holds: each found measure's years, the parts with more than one reading,
     and the parts with no data. Codes, ids and the resolver's warnings,
@@ -705,7 +703,7 @@ def _search_limits(answer: dict[str, Any]) -> str | None:
             window = part.get("window") or {}
             start, end = window.get("start"), window.get("end")
             if isinstance(start, int) and isinstance(end, int):
-                limits.append(f"{part.get('resolved') or variable}, {_year_span(start, end)}")
+                limits.append(f"{part.get('resolved') or variable}, {year_span(start, end)}")
         elif status == "candidates":
             count = len(part.get("candidates") or [])
             limits.append(f"{variable}: {count} possible readings")
@@ -716,7 +714,7 @@ def _search_limits(answer: dict[str, Any]) -> str | None:
     return "; ".join(limits) or None
 
 
-def _year_span(start: int, end: int) -> str:
+def year_span(start: int, end: int) -> str:
     return str(start) if start == end else f"{start}\u2013{end}"
 
 
@@ -796,13 +794,13 @@ def _capped_facts(facts: Sequence[str]) -> str | None:
         length += len(fact) + (len(_FACT_SEPARATOR) if kept else 0)
         if length > _FACTS_DETAIL_CAP:
             if not kept:
-                return _cut_at_word(fact, _FACTS_DETAIL_CAP)
+                return cut_at_word(fact, _FACTS_DETAIL_CAP)
             break
         kept.append(fact)
     return _FACT_SEPARATOR.join(kept) or None
 
 
-def _sources_detail(answer: dict[str, Any]) -> str | None:
+def sources_detail(answer: dict[str, Any]) -> str | None:
     """The facts a `sources` answer states, shown where the user and the Studio
     eval's grounding check read a step's facts (`_document_facts`), the counts
     sentence and the dataset's own facts ahead of the catalogue's listing, cut
@@ -811,7 +809,7 @@ def _sources_detail(answer: dict[str, Any]) -> str | None:
     return _capped_facts([*read.counts, *read.named, *read.listing])
 
 
-def _explain_detail(answer: dict[str, Any]) -> str | None:
+def explain_detail(answer: dict[str, Any]) -> str | None:
     """The catalogue counts an `explain_dfo` answer carries, shown where the
     user and the Studio eval's grounding check read a step's facts, or
     `None` when it carries none."""
@@ -819,7 +817,7 @@ def _explain_detail(answer: dict[str, Any]) -> str | None:
     return None if counts in (None, COUNTS_UNAVAILABLE) else str(counts)
 
 
-def _plan_step_detail(progress: StepProgress) -> str | None:
+def plan_step_detail(progress: StepProgress) -> str | None:
     """A plan step's running detail: the report's message then `step <i> of
     <n>`, or, when the report has no message, `step <i> of <n>` then the card
     row's description, joined with " · " and cut at a word to
@@ -840,17 +838,17 @@ def _plan_step_detail(progress: StepProgress) -> str | None:
     message = message or None
     position, count = progress.position, progress.count
     if not (type(position) is int and type(count) is int and 1 <= position <= count):
-        return _cut_at_word(message, _LINE_DETAIL_CAP) if message else None
+        return cut_at_word(message, LINE_DETAIL_CAP) if message else None
     place = f"step {position} of {count}"
-    room = _LINE_DETAIL_CAP - len(place) - len(" \u00b7 ")
+    room = LINE_DETAIL_CAP - len(place) - len(" \u00b7 ")
     if message and message != RESULT_RECEIVED:
-        return f"{_cut_at_word(message, room)} \u00b7 {place}"
+        return f"{cut_at_word(message, room)} \u00b7 {place}"
     description = progress.description
     described = description.strip().removesuffix(".") if isinstance(description, str) else ""
-    return f"{place} \u00b7 {_cut_at_word(described, room)}" if described else place
+    return f"{place} \u00b7 {cut_at_word(described, room)}" if described else place
 
 
-def _cut_at_word(text: str, cap: int) -> str:
+def cut_at_word(text: str, cap: int) -> str:
     """`text` when it fits in `cap` characters, else its longest run of whole
     words that fits with a closing "…", or as much of its first word as fits
     with the "…" when that word alone is longer. Empty only for empty `text`
@@ -864,7 +862,7 @@ def _cut_at_word(text: str, cap: int) -> str:
     return f"{words or text[: cap - 1]}\u2026"
 
 
-def _cut_sentence(cut: Mapping[str, Any]) -> str:
+def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
     states in `holds.cut` (`harness.reply_figures.card_holds`): how many
     members it draws of how many with a value at its period, then how many
@@ -885,7 +883,7 @@ def _cut_sentence(cut: Mapping[str, Any]) -> str:
     return f"{drawn} and omits {' and '.join(left_out)}." if left_out else f"{drawn}."
 
 
-def _charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepStatus, str | None]:
+def charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepStatus, str | None]:
     """A make_charts result's status: failed when any chart asked for was not
     drawn, either refused or past the per-call limit.
 
@@ -905,7 +903,7 @@ def _charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepS
     refused = [chart for chart in charts if "error" in chart]
     if not refused and not answer.get("not_drawn"):
         cuts = ((chart.get("holds") or {}).get("cut") for chart in charts)
-        return StepStatus.COMPLETE, _facts(" ".join(_cut_sentence(cut) for cut in cuts if cut))
+        return StepStatus.COMPLETE, facts(" ".join(cut_sentence(cut) for cut in cuts if cut))
     reasons: dict[str, list[Any]] = {}
     for chart in refused:
         reasons.setdefault(failure_detail(chart), []).append(chart)

@@ -99,24 +99,24 @@ from harness.plan.model.plan import plan_revision, stored_plan
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.settings import Settings
 from harness.studio.answers import (
-    _APPROVAL_DECISION,
-    _answer_turn_lines,
-    _card_move,
-    _change_request_line,
-    _composition_refusal,
-    _interrupt_refusal,
-    _places_not_served_response,
-    _places_refusal,
-    _places_unavailable_response,
-    _resume_answer,
-    _switch_answer,
-    _turn_opening,
-    _turn_refusal_or_chip,
+    APPROVAL_DECISION,
+    answer_turn_lines,
+    card_move,
+    change_request_line,
+    composition_refusal,
+    interrupt_refusal,
+    places_not_served_response,
+    places_refusal,
+    places_unavailable_response,
+    resume_answer,
+    switch_answer,
+    turn_opening,
+    turn_refusal_or_chip,
 )
 from harness.studio.auth import principal_for
 from harness.studio.edit.change import change_events
 from harness.studio.edit.swap import edit_events
-from harness.studio.runner import StudioRunner, _EditWork, _RejectWork, _SegmentWork
+from harness.studio.runner import EditWork, RejectWork, SegmentWork, StudioRunner
 from harness.studio.store.standing import (
     ConversationExists,
     ConversationStale,
@@ -1327,7 +1327,7 @@ def _run_segment(
     (`open_stream`), settling `studio`'s early mints when it has them. The
     owner takes the lease and `hold` from here on."""
     return open_stream(
-        _SegmentWork(
+        SegmentWork(
             studio,
             principal=principal,
             conversation=conversation,
@@ -1396,7 +1396,7 @@ async def _replay_pause(
     _set_turn_context(principal, conversation_id, conversation, settings)
     # The segment's owner takes the lease and the lock hold from here on.
     return open_stream(
-        _SegmentWork(
+        SegmentWork(
             studio,
             principal=principal,
             conversation=conversation,
@@ -1602,11 +1602,11 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 assert conversation is not None
             # Checked again on the conversation reloaded under the claim
             # below, which is what the turn begins on.
-            checked = _turn_refusal_or_chip(conversation, body)
+            checked = turn_refusal_or_chip(conversation, body)
             if isinstance(checked, JSONResponse):
                 hold.release()
                 return checked
-            moved = await _card_move(
+            moved = await card_move(
                 conversation, body, places=_offering(studio), places_gated=_places_gated(studio)
             )
             if isinstance(moved, JSONResponse):
@@ -1616,7 +1616,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             pick = body.apply_choice
             user_message = body.message if pick is None else f"count {chip_label}"
             if moved is not None:
-                user_message = _change_request_line(moved)
+                user_message = change_request_line(moved)
             # The conversation's identity, set in the request task's context
             # (`_set_turn_context` sets it again with the rest of the turn's)
             # before the turn begins, so the turn records the caller its MCP
@@ -1730,13 +1730,13 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             # reloaded: a turn on another instance between the first load
             # and the claim can answer anew, which makes the chip stale, or
             # drop the card a follow-up names.
-            checked = _turn_refusal_or_chip(work, body)
+            checked = turn_refusal_or_chip(work, body)
             if isinstance(checked, JSONResponse):
                 await _release_claim(
                     studio.store, principal, body.conversation_id, hold, claimed, turn=begun
                 )
                 return checked
-            moved = await _card_move(
+            moved = await card_move(
                 work,
                 body,
                 places=_offering(studio),
@@ -1751,7 +1751,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             chip_label = checked
             user_message = body.message if pick is None else f"count {chip_label}"
             if moved is not None:
-                user_message = _change_request_line(moved)
+                user_message = change_request_line(moved)
             left_open = await studio.turns.open_cursor(principal, body.conversation_id)
             if left_open is not None:
                 if not work.turn_recorded:
@@ -1822,7 +1822,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     else:
                         await abandon_on(conn, left_open, segment_id=segment_id)
                 if not editing:
-                    inputs, state, text = _turn_opening(
+                    inputs, state, text = turn_opening(
                         work, body, chip_label, model_name=studio.model_name
                     )
                     opened.append(
@@ -1852,7 +1852,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 # A card's change of unit, years or places runs in code as an
                 # edit does: no graph, no model, the card redrawn in its slot.
                 return open_stream(
-                    _EditWork(
+                    EditWork(
                         studio,
                         principal=principal,
                         conversation=conversation,
@@ -1883,7 +1883,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 # Its owner streams it under the segment the claim save above
                 # just persisted.
                 return open_stream(
-                    _EditWork(
+                    EditWork(
                         studio,
                         principal=principal,
                         conversation=conversation,
@@ -2159,7 +2159,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 }
             if body.decision is InterruptDecision.SWITCH:
                 # Likewise a retry switching to another option.
-                requested_answer["switch"] = _switch_answer(body)
+                requested_answer["switch"] = switch_answer(body)
             # The answer reaches the paused node's `resume`. A retry of an
             # answer the turn already took finds the turn running and carries
             # it on from its cursor, when the node owes the answer its
@@ -2174,7 +2174,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 studio.turns, cursor, body.interrupt_id, requested_answer
             )
             if not replaying:
-                refusal = _interrupt_refusal(conversation.pending, body)
+                refusal = interrupt_refusal(conversation.pending, body)
                 if refusal is not None:
                     hold.release()
                     return refusal
@@ -2268,7 +2268,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             claiming = work
             # The turn keeps who asked it from `/turn`. A turn that recorded
             # no one takes this request's account, visitor and caller, and
-            # the surface its graph state names (`_turn_opening`), so the
+            # the surface its graph state names (`turn_opening`), so the
             # resumed segment's span and the turn's line name them, and the
             # claim save below persists them with the segment. The caller is
             # read once the conversation it names is set. The resume
@@ -2401,7 +2401,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 record = ApprovalRecord(
                     revision=pending.plan_revision,
                     approver=principal,
-                    decision=_APPROVAL_DECISION[body.decision],
+                    decision=APPROVAL_DECISION[body.decision],
                     at=datetime.now(UTC),
                     conversation_id=body.conversation_id,
                     interrupt_id=body.interrupt_id,
@@ -2434,7 +2434,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 # The answer's lines commit with the answer, so every
                 # resumed segment, and a replay of the pause it reaches, finds
                 # them stored. A retry resuming the same answer adds none.
-                for line, user_words in _answer_turn_lines(pending, body):
+                for line, user_words in answer_turn_lines(pending, body):
                     work.add_to_turn(line, user_words=user_words)
             pending.answer = requested_answer
             pending.resuming_segment = segment_id
@@ -2497,7 +2497,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     )
                 # The segment's owner takes the lease and the lock hold from here on.
                 return open_stream(
-                    _RejectWork(conversation),
+                    RejectWork(conversation),
                     owners=studio.owners,
                     store=studio.store,
                     conversation=conversation,
@@ -2518,7 +2518,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     assert given is not None  # `_elicitation_refusal` admits no answer without them
                     answer = {
                         "answers": {
-                            question.id: _resume_answer(question, given[question.id])
+                            question.id: resume_answer(question, given[question.id])
                             for question in pending.questions
                         }
                     }
@@ -2545,9 +2545,9 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 # The graph's `switch` node revises the plan in code and offers
                 # it again; a planner decision's switch (`is_decision_choice`)
                 # replans with the pick held (`harness.agents.host.decision_pick`). The
-                # turn's history record carries the choice (`_answer_turn_lines`).
+                # turn's history record carries the choice (`answer_turn_lines`).
                 assert body.choice_id is not None and body.option_id is not None
-                answer = {"approved": None, "switch": _switch_answer(body)}
+                answer = {"approved": None, "switch": switch_answer(body)}
             else:  # amend: a stated non-approval routes the graph to the planner
                 answer = {"approved": None, "amendment": body.payload}
             # The user's words as amended, so a search after the resume reads the
@@ -2885,7 +2885,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             def mutate(
                 manifest: CompositionManifest | None, components: dict[str, dict[str, Any]]
             ) -> CompositionManifest | JSONResponse:
-                refusal = _composition_refusal(manifest, body)
+                refusal = composition_refusal(manifest, body)
                 if refusal is not None:
                     return refusal
                 # Everything below works on LOCAL copies; the manifest this
@@ -2973,14 +2973,14 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             return _unknown_conversation_response(conversation_id)
         reader = _offering(studio)
         if reader is None:
-            return _places_not_served_response()
+            return places_not_served_response()
         held = changeable(stored.state, component_id, None, places=True)
         if len(held) == 2:
             constraint, detail = held
-            return _places_refusal(constraint, detail, pointer="/component_id")
+            return places_refusal(constraint, detail, pointer="/component_id")
         card, block, offer, _ = held
         if not any(p.role == role for p in offer.places or ()):
-            return _places_refusal(
+            return places_refusal(
                 "change_not_offered",
                 "The places of this card cannot change there.",
                 pointer="/role",
@@ -2994,13 +2994,13 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 component_id=component_id,
             )
         except PlacesNotServedError:
-            return _places_not_served_response()
+            return places_not_served_response()
         except PlacesRefusedError:
-            return _places_refusal(
+            return places_refusal(
                 "change_not_offered", "The places of this card cannot change.", pointer="/role"
             )
         except PlacesUnavailableError:
-            return _places_unavailable_response(PLACES_UNREAD_NOTE, pointer="/role")
+            return places_unavailable_response(PLACES_UNREAD_NOTE, pointer="/role")
         answer = PlacesOptions(
             component_id=component_id,
             role=role,

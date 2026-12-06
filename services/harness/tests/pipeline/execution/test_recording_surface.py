@@ -52,8 +52,8 @@ from harness.plan.terms.records import Period, PlaceLevel, PlaceType, StatVarRea
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.clients.summaries import _envelope_partial_period, _wire_provenance
-from harness.studio.translate.recording import _RecordingSurface
+from harness.studio.clients.summaries import envelope_partial_period, wire_provenance
+from harness.studio.translate.recording import RecordingSurface
 from harness.wire.base import Freshness, HeldPeriod
 from testkit.harness.scripted import SCRIPTED_SPEC
 from testkit.harness.scripted import ScriptedSurface as ScriptedToolSurface
@@ -116,7 +116,7 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
         schemas=real_schemas,
         responses={"get_data": [ok(rich_manifest)], "aggregate": [ok(RESULT_FRAME)]},
     )
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
 
     plan = approved_plan()
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
@@ -131,7 +131,7 @@ async def test_a_component_from_a_planned_run_carries_its_retrievals_real_proven
 
     # A second, independent `McpExecutor`, standing in for the one
     # `harness.server.create_app` builds -- sharing only `store`, exactly
-    # what `create_app` wires `McpExecutor` and `_RecordingSurface` to share
+    # what `create_app` wires `McpExecutor` and `RecordingSurface` to share
     # (`provenance=provenance` on both).
     executor = McpExecutor(settings=Settings(), provenance=store)
     component = await _assembled_component(
@@ -173,7 +173,7 @@ async def test_a_retrieval_held_under_its_own_content_version_still_carries_its_
         responses={"get_data": [ok(stated)], "aggregate": [ok(RESULT_FRAME)]},
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     plan = approved_plan()
 
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
@@ -219,7 +219,7 @@ async def test_a_retrieval_whose_result_left_out_its_stat_var_list_is_recorded_w
         schemas=real_schemas,
         responses={"get_data": [ok(left_out)], "aggregate": [ok(RESULT_FRAME)]},
     )
-    surface = _RecordingSurface(scripted, provenance=ProvenanceStore())
+    surface = RecordingSurface(scripted, provenance=ProvenanceStore())
 
     _finished, outcome = await execute_approved_plan(approved_plan(), surface=surface)
 
@@ -242,7 +242,7 @@ def test_create_app_shares_one_provenance_store_between_executor_and_surface_rec
     executor = app.state.studio.recorder._executor
     assert isinstance(executor, McpExecutor)
     surface_recorder = app.state.studio.surface_recorder
-    assert isinstance(surface_recorder, _RecordingSurface)
+    assert isinstance(surface_recorder, RecordingSurface)
     assert surface_recorder._provenance is executor._provenance
     # Every card is written by this executor, which replays a
     # card's frame with the refresh's clients and budget.
@@ -322,7 +322,7 @@ async def test_two_independent_retrievals_each_attribute_to_their_own_frame(
             "aggregate": [ok(debt_totals), ok(population_totals)],
         },
     )
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
 
     plan = two_source_plan()
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
@@ -391,7 +391,7 @@ async def test_a_stopped_runs_derived_frame_is_withheld_unlinked(
             "aggregate": [ok(debt_totals), refusal("growth_gap_year", "do_not_retry")],
         },
     )
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     plan = two_source_plan()
     assert plan.workflow is not None
 
@@ -449,7 +449,7 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
         responses={"get_data": [ok(stated)], "aggregate": [ok(RESULT_FRAME)]},
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     plan = approved_plan()
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
     assert isinstance(outcome, Accepted), outcome
@@ -544,7 +544,7 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
         responses={"get_data": [ok(retrieved)], "aggregate": [ok(aggregate)]},
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     plan = approved_plan(source=family, requirement=dataset)
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
     assert isinstance(outcome, Accepted), outcome
@@ -582,7 +582,7 @@ async def test_a_single_retrieval_with_no_creation_time_reads_as_refreshed_today
         responses={"get_data": [ok(stated)], "aggregate": [ok(RESULT_FRAME)]},
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     plan = approved_plan()
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
     assert isinstance(outcome, Accepted), outcome
@@ -676,7 +676,7 @@ class _TwoInputRun:
 
     plan: Plan
     store: ProvenanceStore
-    surface: _RecordingSurface
+    surface: RecordingSurface
     scripted: ScriptedSurface
     outcome: Accepted
 
@@ -711,7 +711,7 @@ async def _run_two_input_plan(
         },
         delays=delays,
     )
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
     assert isinstance(outcome, Accepted), outcome
     return _TwoInputRun(plan=plan, store=store, surface=surface, scripted=scripted, outcome=outcome)
@@ -1266,7 +1266,7 @@ async def test_a_join_of_two_level_filtered_retrievals_lists_the_pairs_dfo_apis_
         },
     )
     store = ProvenanceStore()
-    surface = _RecordingSurface(scripted, provenance=store)
+    surface = RecordingSurface(scripted, provenance=store)
 
     _finished, outcome = await execute_approved_plan(plan, surface=surface)
     assert isinstance(outcome, Accepted), outcome
@@ -1308,7 +1308,7 @@ async def test_a_transport_failure_is_recorded_as_a_failed_activity(
             del op, arguments
             raise ToolSurfaceUnavailableError("data-mcp is unreachable", retryable=retryable)
 
-    surface = _RecordingSurface(_Unreachable())
+    surface = RecordingSurface(_Unreachable())
     with pytest.raises(ToolSurfaceUnavailableError):
         await surface.call_tool(op="get_data", arguments={"spec_id": SPEC_KENYA})
 
@@ -1326,7 +1326,7 @@ async def test_a_transport_failure_is_recorded_as_a_failed_activity(
 
 
 async def test_a_call_to_a_server_that_is_down_is_recorded_as_one_to_retry() -> None:
-    surface = _RecordingSurface(unreachable_surface())
+    surface = RecordingSurface(unreachable_surface())
 
     with pytest.raises(ToolSurfaceUnavailableError):
         await surface.call_tool(op="get_data", arguments={"spec_id": SPEC_KENYA})
@@ -1348,7 +1348,7 @@ async def test_a_plan_steps_summary_is_its_manifests_line_never_the_models_diges
     }
     fetched = ok(manifest, text="Retrieved the requested data for destination country/GHA.")
     grown = ok({}, text="growth: 2000..2024, entity_by financingRecipient")
-    surface = _RecordingSurface(
+    surface = RecordingSurface(
         ScriptedSurface(schemas=real_schemas, responses={"get_data": [fetched], "growth": [grown]})
     )
 
@@ -1368,7 +1368,7 @@ async def test_a_plan_steps_summary_is_its_manifests_line_never_the_models_diges
 
 async def test_a_calls_progress_reaches_the_callback_through_the_recording_surface() -> None:
     report = ProgressReport(progress=3, message="running")
-    surface = _RecordingSurface(ScriptedToolSurface(get_data_progress=[report]))
+    surface = RecordingSurface(ScriptedToolSurface(get_data_progress=[report]))
     reports: list[ProgressReport] = []
 
     await surface.call_tool(
@@ -1397,7 +1397,7 @@ def test_a_sources_licence_is_what_the_citation_states_when_it_states_one(
     frame_ref = {"spec_id": "spec_a", "content_version": "v1"}
     lineage = (ProvenanceInput("spec_a", "v1", manifest),)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref=frame_ref, lineage=lineage, manifest=manifest, platform_facts={}
     )
 
@@ -1424,16 +1424,16 @@ def test_a_sources_licence_is_what_the_citation_states_when_it_states_one(
 def test_the_wire_freshness_states_the_partial_period_the_card_states(
     envelope: dict[str, Any], partial: bool
 ) -> None:
-    assert _envelope_partial_period(envelope) is partial
+    assert envelope_partial_period(envelope) is partial
     manifest = {"citation": {"text": "T", "sources": [{"ref": "a", "label": "A"}]}}
     lineage = (ProvenanceInput("spec_a", "v1", manifest),)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=manifest,
         platform_facts={},
-        partial_period=_envelope_partial_period(envelope),
+        partial_period=envelope_partial_period(envelope),
     )
 
     assert provenance["freshness"]["partial_period"] is partial
@@ -1459,7 +1459,7 @@ def _served_run(kind: str, start: int, end: int, **extra: Any) -> dict[str, Any]
 
 def _freshness_of(manifest: dict[str, Any], *, partial_period: bool = False) -> Freshness:
     lineage = (ProvenanceInput("spec_a", "v1", manifest),)
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=manifest,
@@ -1617,7 +1617,7 @@ def test_a_card_over_two_retrievals_labels_the_held_periods_of_both() -> None:
     lineage = (served_partial, held_projection)
     manifest = merged_manifest(lineage)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=manifest,
@@ -1688,7 +1688,7 @@ def test_a_served_projected_run_ends_at_the_newest_projected_year_each_frame_hol
     )
 
     for lineage in ((ids,), (ids, crs)):
-        provenance = _wire_provenance(
+        provenance = wire_provenance(
             frame_ref={"spec_id": "spec_ids", "content_version": "v1"},
             lineage=lineage,
             manifest=merged_manifest(lineage),
@@ -1752,7 +1752,7 @@ def test_served_periods_describe_the_periods_the_card_draws(
     }
     lineage = (ProvenanceInput("spec_a", "v1", manifest),)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=manifest,
@@ -1792,7 +1792,7 @@ def test_a_run_left_out_is_listed_only_where_the_drawn_years_run_on_into_it(
     }
     lineage = (ProvenanceInput("spec_a", "v1", manifest),)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=manifest,
@@ -1853,7 +1853,7 @@ def test_a_card_over_two_retrievals_lists_each_held_period_once() -> None:
     )
     lineage = (drew, also_drew, left_out)
 
-    provenance = _wire_provenance(
+    provenance = wire_provenance(
         frame_ref={"spec_id": "spec_a", "content_version": "v1"},
         lineage=lineage,
         manifest=merged_manifest(lineage),

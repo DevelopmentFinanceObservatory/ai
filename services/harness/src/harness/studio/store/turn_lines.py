@@ -12,7 +12,7 @@ from common.telemetry.tracing import deploy_release, record_turn_outcome, start_
 
 from harness.pipeline.surface.context import ModelCall
 from harness.settings import StudioHistory
-from harness.studio.store.serialize import _TURN_ITEM_PREFIX, _turn_usage
+from harness.studio.store.serialize import TURN_ITEM_PREFIX, turn_usage
 from harness.turn.conversation.state import ConversationState, _recorded_reply
 from harness.turn.conversation.usage import MODEL_CALL_LOG_EVENT, TURN_LOG_EVENT, TurnUsage
 
@@ -53,7 +53,7 @@ def _closed_line(record: Mapping[str, Any]) -> _TurnLine:
     return _TurnLine(
         status="closed",
         trace_id=str(record.get("trace_id")),
-        usage=_turn_usage(stored, trace_id=stored.get("trace_id")),
+        usage=turn_usage(stored, trace_id=stored.get("trace_id")),
         request=str(record.get("user") or ""),
         response=_recorded_reply(record),
         error=record.get("error"),
@@ -66,7 +66,7 @@ def write_pause_line(conversation_id: str, state: ConversationState) -> None:
     pause write calls it once that write commits
     (`harness.turn.store.TurnStore.pause`), so a turn writes one paused line
     for each pause its cursor stores. Never raises."""
-    _write_turn_lines(
+    write_turn_lines(
         conversation_id,
         [
             _TurnLine(
@@ -80,7 +80,7 @@ def write_pause_line(conversation_id: str, state: ConversationState) -> None:
     )
 
 
-def _committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> list[_TurnLine]:
+def committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> list[_TurnLine]:
     """The close lines a write of `delta` over `stored`, the flat keys the
     row held before it (this instance's baseline), commits: one for each
     turn record it adds. A turn record the row already held is no close, so
@@ -89,13 +89,13 @@ def _committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> 
     return [
         _closed_line(delta[key])
         for key in sorted(
-            (key for key in delta if key.startswith(_TURN_ITEM_PREFIX) and key not in stored),
-            key=lambda key: int(key.removeprefix(_TURN_ITEM_PREFIX)),
+            (key for key in delta if key.startswith(TURN_ITEM_PREFIX) and key not in stored),
+            key=lambda key: int(key.removeprefix(TURN_ITEM_PREFIX)),
         )
     ]
 
 
-def _write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
+def write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
     """Write each of `lines`: its `TURN_LOG_EVENT` log line, with the turn's
     identity, number, status, when it began, the deployed revision, its error
     code, the specs it fetched and drew, and its history fields

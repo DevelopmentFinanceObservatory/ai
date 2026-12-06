@@ -44,7 +44,7 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.scope_choices import mark_planner_axes
 from harness.studio.edit.events import CardSwap, EditClosed, EditEvent, SwapLanded
 from harness.studio.translate.fatal import failure_detail
-from harness.studio.translate.recording import _RecordingExecutor
+from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.digest import (
     PLAN_LINK_KEY,
     REPLACED_CARD_KEY,
@@ -61,7 +61,7 @@ from harness.wire.units import UnitChoice, WindowChange
 
 logger = logging.getLogger(__name__)
 # The component types `harness.cards.charts.intent` decides: each draws a chart of a frame.
-_CHART_TYPES: frozenset[ChartType] = frozenset(get_args(ChartType.__value__))
+CHART_TYPES: frozenset[ChartType] = frozenset(get_args(ChartType.__value__))
 
 
 # The key of a card's digest entry naming the `get_data` arguments that draw
@@ -80,18 +80,18 @@ UNIT_SERVED_KEY = "unit_served"
 SUMMED_KEY = "summed_with"
 # The step and closing sentence of a retrieval that holds no figures for the
 # years or places asked.
-_NO_DATA = "The data holds no figures for that choice."
+NO_DATA = "The data holds no figures for that choice."
 # The step and closing sentence of a sum that could not be worked out again
 # over the new data: analysis-mcp unreachable, or its answer or the
 # retrieval's lineage unread.
-_SUM_UNREAD = "The total for that choice could not be worked out."
+SUM_UNREAD = "The total for that choice could not be worked out."
 
 # The analysis-mcp tool a card on a sum is summed again by.
 _AGGREGATE = "aggregate"
 
 
 @dataclass(frozen=True)
-class _Read:
+class Read:
     """What a change reads its data as: the spec and scope `get_data`
     fetches, the Search blocks and readings it adds to the turn, and its words
     for the step label and the record ("in constant 2023 US dollars",
@@ -104,14 +104,14 @@ class _Read:
     phrase: str
     # For a card drawn on a series a fetch served by default, the part it
     # stood for and the unit it is served in, which name the change in the
-    # series' place (`_DefaultedPart`), and the series the change fetches
+    # series' place (`DefaultedPart`), and the series the change fetches
     # (`harness.cards.units.series.series_args`).
-    part: _DefaultedPart | None = None
+    part: DefaultedPart | None = None
     served: Served | None = None
 
 
 @dataclass(frozen=True)
-class _DefaultedPart:
+class DefaultedPart:
     """The part a card's series stood for, `spec_id`, its `unit_served`
     entry as `fetch` gives one, and the facets the part is fetched over,
     the series' link's (`harness.unit_series.Served.link`), `None` for
@@ -122,7 +122,7 @@ class _DefaultedPart:
     facets: dict[str, Any] | None = None
 
 
-def _default_of(
+def default_of(
     conversation: ConversationState, spec_id: str
 ) -> tuple[Mapping[str, Any], dict[str, Any], UnitChoice] | None:
     """The newest link of `spec_id`, a series a fetch or a card change served
@@ -142,20 +142,20 @@ def _default_of(
     return link, dict(part_block), UnitChoice.model_validate(link["unit"])
 
 
-def _defaulted_part(conversation: ConversationState, spec_id: str) -> _DefaultedPart | None:
+def _defaulted_part(conversation: ConversationState, spec_id: str) -> DefaultedPart | None:
     """The part a card on `spec_id`, a series a fetch served by default,
     names, served in the series' unit (`_default_of`); `None` for any other."""
-    held = _default_of(conversation, spec_id)
+    held = default_of(conversation, spec_id)
     if held is None:
         return None
     link, part_block, unit = held
     facets = link.get("facets")
-    return _DefaultedPart(
+    return DefaultedPart(
         link["part"], default_entry(part_block, unit), dict(facets) if facets else None
     )
 
 
-async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
+async def summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
     surface: ToolSurface,
     provenance: ProvenanceStore | None,
     total: SummedFrame,
@@ -175,23 +175,23 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
     shown = (fetched.get("frame_refs") or [{}])[0]
     served = (shown.get("spec_id"), shown.get("content_version"))
     if not all(isinstance(part, str) and part for part in (*root_pair, *served)):
-        return _SUM_UNREAD
+        return SUM_UNREAD
     try:
         answer = await surface.call_tool(
             op=_AGGREGATE, arguments={**total.parameters, "frame_ref": dict(root)}
         )
     except ToolSurfaceUnavailableError as exc:
         logger.warning("a card's sum was not worked out again: %s", exc)
-        return _SUM_UNREAD
+        return SUM_UNREAD
     result = answer.structured_content or {}
     if answer.is_error:
         logger.info("a card's sum was refused (%s): %s", result.get("code"), result.get("message"))
         return failure_detail(result)
     spec_id, content_version = result.get("spec_id"), result.get("content_version")
     if not isinstance(spec_id, str) or not isinstance(content_version, str):
-        return _SUM_UNREAD
+        return SUM_UNREAD
     if result.get("rows") == 0:
-        return _NO_DATA
+        return NO_DATA
     if provenance is not None:
         conversation = current_conversation_id.get()
         old_spec_id, old_content_version = total.frame
@@ -207,7 +207,7 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
             ),
         )
         if not linked:
-            return _SUM_UNREAD
+            return SUM_UNREAD
     summed = SummedFrame(
         frame=(spec_id, content_version),
         root=(str(root_pair[0]), str(root_pair[1])),
@@ -217,7 +217,7 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
     return {"spec_id": spec_id, "content_version": content_version}, summed
 
 
-def _drawn_period(described: Mapping[str, Any]) -> str | None:
+def drawn_period(described: Mapping[str, Any]) -> str | None:
     """The period a stat card's stored revision draws, as its resolved payload
     (`describe_component`'s `resolved_payload`) states it: `2022`, `2022-06` or
     `2022-06-15`; `None` for any other card, or a read that carried none."""
@@ -229,7 +229,7 @@ def _drawn_period(described: Mapping[str, Any]) -> str | None:
     return period if isinstance(period, str) else None
 
 
-def _basis_move(
+def basis_move(
     move: UnitMove | ChangeMove,
     stored: Mapping[str, Any],
     conversation: ConversationState,
@@ -266,7 +266,7 @@ def _basis_move(
     block = stored_block(conversation.turn_specs, conversation.turns, move.card.spec_id)
     if not facets_held(move.card, block):
         return move, None
-    if (held := _default_of(conversation, move.card.spec_id)) is not None and not set(
+    if (held := default_of(conversation, move.card.spec_id)) is not None and not set(
         move.card.facets or {}
     ) <= set(held[0].get("facets") or {}):
         return move, None
@@ -282,8 +282,8 @@ def _basis_move(
     return replace(move, scope={**move.scope, "window": widened}), drawn_at
 
 
-async def _with_years(
-    surface: ToolSurface, conversation: ConversationState, card: UnitCard, read: _Read
+async def with_years(
+    surface: ToolSurface, conversation: ConversationState, card: UnitCard, read: Read
 ) -> UnitCard:
     """`card` with the years its spec holds over the places its scope names,
     read from Search (`harness.unit_switch.scope_years`) when its scope names
@@ -321,7 +321,7 @@ async def _with_years(
     )
 
 
-def _read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, Any]]:
+def read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, Any]]:
     """The readings, as JSON, of the part Search answered for the card's spec
     in the new unit, named and asked as the reading it replaces."""
     reading = move.reading
@@ -332,7 +332,7 @@ def _read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, 
     )
 
 
-def _served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any]] | None:
+def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any]] | None:
     """The spec_id the one retrieval a written card's `lineage` reads is
     served under, and its identity, as `harness.card_unit.unit_card` reads
     them: the member's served spec_id and its manifest's
@@ -360,7 +360,7 @@ def _served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, An
 DRAWN_READ_DEADLINE_S = 10.0
 
 
-async def _drawn_readings(
+async def drawn_readings(
     surface: ToolSurface,
     *,
     spec_id: str,
@@ -446,8 +446,8 @@ def _part_readings(
     return list(state.get(ORCHESTRATOR_SEARCHES_KEY) or ())
 
 
-def _swapped(
-    recorder: _RecordingExecutor,
+def swapped(
+    recorder: RecordingExecutor,
     conversation: ConversationState,
     *,
     component: dict[str, Any],
@@ -539,10 +539,10 @@ def _swapped(
     )
     runs = card_runs(component, lineage)
     if closed.shown:
-        held_line = _held_line(
+        held_text = held_line(
             conversation, component_id=old_component_id, runs=runs, reframed=reframed
         )
-        closed = replace(closed, held_line=held_line)
+        closed = replace(closed, held_line=held_text)
 
     def swap(work: ConversationState) -> SwapLanded:
         if token:
@@ -600,7 +600,7 @@ def _swapped(
         return SwapLanded.SWAPPED
 
     return CardSwap(
-        step=_step(
+        step=step(
             step_id,
             step_label,
             produced=StepProduced(component_id=created.component_id, revision=created.revision),
@@ -617,7 +617,7 @@ def _swapped(
     )
 
 
-def _step(
+def step(
     step_id: str,
     label: str,
     *,
@@ -636,11 +636,11 @@ def _step(
     )
 
 
-def _close(text: str) -> list[EditEvent]:
+def close(text: str) -> list[EditEvent]:
     return [EditClosed(text)]
 
 
-def _held_line(
+def held_line(
     conversation: ConversationState,
     *,
     component_id: str,
@@ -672,7 +672,7 @@ def _entry_runs(conversation: ConversationState, component_id: str) -> Any:
     return entries[-1].get(TURN_CARD_RUNS) if entries else None
 
 
-def _refused(step_id: str, label: str, lead: str, result: dict[str, Any]) -> list[EditEvent]:
+def refused(step_id: str, label: str, lead: str, result: dict[str, Any]) -> list[EditEvent]:
     """The failed step and the closing message of a call that was refused.
     Both give the sentence for the refusal's code, or the `sentence` the result
     carries in its place (`_edit_refused`). Its message, which is written for a
@@ -682,11 +682,11 @@ def _refused(step_id: str, label: str, lead: str, result: dict[str, Any]) -> lis
     logger.info("card edit refused (%s): %s", refusal.get("code"), refusal.get("message"))
     sentence = result.get("sentence") or failure_detail(refusal)
     return [
-        _step(step_id, label, failed=sentence),
-        *_close(" ".join(part for part in (lead, sentence) if part)),
+        step(step_id, label, failed=sentence),
+        *close(" ".join(part for part in (lead, sentence) if part)),
     ]
 
 
-def _closing(text: str, sentence: str) -> str:
+def closing(text: str, sentence: str) -> str:
     """`text`, an edit's reply, followed by the code's `sentence` on what it drew."""
     return f"{text} {sentence}" if sentence else text

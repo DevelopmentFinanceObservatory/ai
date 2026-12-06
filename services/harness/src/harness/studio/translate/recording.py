@@ -39,14 +39,14 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
-from harness.studio.clients.summaries import _manifest_summary
+from harness.studio.clients.summaries import manifest_summary
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.details import (
-    _SEED_UNUSED,
-    _SEEDS_UNUSED,
-    _STEP_DETAIL_CAP,
-    _result_detail,
-    _step_label,
+    SEED_UNUSED,
+    SEEDS_UNUSED,
+    STEP_DETAIL_CAP,
+    result_detail,
+    step_label,
 )
 from harness.studio.translate.fatal import failure_detail
 from harness.tools.charts import current_chart_entry
@@ -70,7 +70,7 @@ _UNRECORDED_ARGS = frozenset({WRITE_TOKEN_KEY, CARD_FRAME_KEY})
 
 
 @dataclass
-class _ExecutorRecord:
+class ExecutorRecord:
     tool: str
     args: dict[str, Any]
     result: dict[str, Any]
@@ -81,12 +81,12 @@ class _ExecutorRecord:
     # one conversation's translator drain another's records.
     conversation: str
     # The step this record is for, read off `harness.pipeline.execution.run.current_step_id`
-    # at call time, or a seed step's id (`_RecordingExecutor.record_step`);
+    # at call time, or a seed step's id (`RecordingExecutor.record_step`);
     # `None` for a call outside a plan, such as an orchestrator tool's. A
     # plan step's own call through the surface is not recorded
-    # (`_RecordingSurface.call_tool`).
+    # (`RecordingSurface.call_tool`).
     step_id: str | None = None
-    # Stamped by `_RecordingExecutor.land_component` right after the write
+    # Stamped by `RecordingExecutor.land_component` right after the write
     # it belongs to returns (`make_charts`, `harness.tools.build`), for
     # a write the executor returned as drawn (`McpExecutor` refuses a stored
     # card it cannot read). Not a decision; the landing happens later, at
@@ -96,7 +96,7 @@ class _ExecutorRecord:
     # write whose component failed validation.
     land: bool = False
     # The write token a create returned, taken off its result before anyone
-    # reads it (`_RecordingExecutor._take_write_token`), for the stream's
+    # reads it (`RecordingExecutor._take_write_token`), for the stream's
     # owner to keep in the conversation with the card.
     write_token: str | None = None
     # The lineage of the frame a drawn card rests on, taken off its result
@@ -110,7 +110,7 @@ class _ExecutorRecord:
     # draws was registered as, None for a frame registered outside a plan's
     # hand-back or one two steps gave (`harness.turn.slots.keys.frame_plan_ref`).
     plan_step: PlanStepRef | None = None
-    # Stamped by `_RecordingExecutor.supersede_write` on a refused write that
+    # Stamped by `RecordingExecutor.supersede_write` on a refused write that
     # `make_charts` sent once more as another card: the second write's record
     # stands for the card, so this one shows no step.
     superseded: bool = False
@@ -119,7 +119,7 @@ class _ExecutorRecord:
 # The token of the segment the running task's calls belong to (`_Records.open`).
 current_segment: ContextVar[object | None] = ContextVar("studio_segment", default=None)
 # `_Records.append`'s mark for a record written with no segment check. Its one caller
-# is `_RecordingSurface.mark_step_failed`, which closes a step that recorded no
+# is `RecordingSurface.mark_step_failed`, which closes a step that recorded no
 # result. `harness.graph.nodes.execute._mark_masked_step_failed` calls it synchronously
 # inside the execute node, which runs in its turn's segment: a cancelled node ends
 # before the stream's owner closes the segment.
@@ -147,7 +147,7 @@ class _Records:
     `append`, so it reaches no other segment's drain."""
 
     def __init__(self) -> None:
-        self.items: list[_ExecutorRecord] = []
+        self.items: list[ExecutorRecord] = []
         self._appended: dict[str, int] = {}
         self._taken: dict[str, int] = {}
         # Each conversation's running segment, a token `open` makes and `forget` ends.
@@ -161,7 +161,7 @@ class _Records:
         """The token of the conversation's running segment, None when none runs."""
         return self._segments.get(conversation)
 
-    def append(self, record: _ExecutorRecord, *, segment: object = _IN_SEGMENT) -> None:
+    def append(self, record: ExecutorRecord, *, segment: object = _IN_SEGMENT) -> None:
         """Append `record`, made under the token `segment`, unless that is not the
         conversation's running segment. A record appended with `_IN_SEGMENT` is not
         checked."""
@@ -188,7 +188,7 @@ class _Records:
         self._taken.pop(conversation, None)
         self._segments.pop(conversation, None)
 
-    def take(self, conversation: str, upto: int | None = None) -> list[_ExecutorRecord]:
+    def take(self, conversation: str, upto: int | None = None) -> list[ExecutorRecord]:
         """This conversation's records, preserving order: every one, or the
         ones appended before its `upto`th."""
         mine = [record for record in self.items if record.conversation == conversation]
@@ -220,11 +220,11 @@ def _raised_refusal(exc: BaseException) -> dict[str, Any]:
         "code": HarnessCode.RAISED.value,
         "retry_mode": "retry_after_delay",
         "fix": None,
-        "message": f"{type(exc).__name__}: {exc}"[:_STEP_DETAIL_CAP],
+        "message": f"{type(exc).__name__}: {exc}"[:STEP_DETAIL_CAP],
     }
 
 
-class _RecordingExecutor:
+class RecordingExecutor:
     """Wraps the injected executor so every call becomes wire progress.
 
     The graph's nodes make their calls in-node and report no call as an
@@ -276,7 +276,7 @@ class _RecordingExecutor:
                 record.superseded = True
                 return
 
-    def _record_for(self, component: dict[str, Any]) -> _ExecutorRecord | None:
+    def _record_for(self, component: dict[str, Any]) -> ExecutorRecord | None:
         """The latest record whose result carries this exact `component`
         object, matched by identity, or `None`."""
         for record in reversed(self._records.items):
@@ -352,7 +352,7 @@ class _RecordingExecutor:
         """Record one call; its step is `step_id`, or the current step when that is `None`.
         A call that began in `segment`, ended since (`_Records.forget`), is dropped."""
         self._records.append(
-            _ExecutorRecord(
+            ExecutorRecord(
                 tool=tool,
                 args={key: value for key, value in args.items() if key not in _UNRECORDED_ARGS},
                 result=result,
@@ -408,7 +408,7 @@ class _RecordingExecutor:
         """How many records this conversation has had appended (`_Records`)."""
         return self._records.count(conversation)
 
-    def drain(self, conversation: str, upto: int | None = None) -> list[_ExecutorRecord]:
+    def drain(self, conversation: str, upto: int | None = None) -> list[ExecutorRecord]:
         """Take (only) this conversation's records, preserving order: every
         one, or those appended before its `upto`th (`_Records.take`)."""
         return self._records.take(conversation, upto)
@@ -450,7 +450,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
         return {
             "outcome": "ok",
             "frame_refs": [],
-            "summary": _manifest_summary(body),
+            "summary": manifest_summary(body),
             **({"period_note": note} if note else {}),
         }
     if not result.is_error:
@@ -471,7 +471,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     }
 
 
-class _RecordingSurface:
+class RecordingSurface:
     """Wraps a `ToolSurface` so every call outside a plan step is recorded.
 
     Mirrors `_RecordingExecutor`: the `execute` node runs
@@ -536,7 +536,7 @@ class _RecordingSurface:
                         "code": RefusalKind.TRANSPORT_FAILED.value,
                         "retry_mode": "retry_after_delay" if exc.retryable else "do_not_retry",
                         "fix": None,
-                        "message": str(exc)[:_STEP_DETAIL_CAP],
+                        "message": str(exc)[:STEP_DETAIL_CAP],
                     },
                 },
                 started=started,
@@ -570,7 +570,7 @@ class _RecordingSurface:
         if current_step_id.get() is not None:
             return
         self._records.append(
-            _ExecutorRecord(
+            ExecutorRecord(
                 tool=tool,
                 args=dict(arguments),
                 result=result,
@@ -705,7 +705,7 @@ class _RecordingSurface:
         )
         return lineage[0].manifest if lineage is not None else None
 
-    def drain(self, conversation: str, upto: int | None = None) -> list[_ExecutorRecord]:
+    def drain(self, conversation: str, upto: int | None = None) -> list[ExecutorRecord]:
         """Take (only) this conversation's records, preserving order: every
         one, or those appended before its `upto`th (`_Records.take`)."""
         return self._records.take(conversation, upto)
@@ -754,16 +754,16 @@ class _RecordingSurface:
         return step if step in self.step_labels(conversation) else None
 
 
-def _record_detail(record: _ExecutorRecord) -> str | None:
+def record_detail(record: ExecutorRecord) -> str | None:
     """A successful recorded call's result (`_result_detail`)."""
-    return _result_detail(record.tool, record.result)
+    return result_detail(record.tool, record.result)
 
 
-def _refused_detail(record: _ExecutorRecord) -> str:
+def refused_detail(record: ExecutorRecord) -> str:
     """A failed recorded call's line: a seed step's plain sentence, else the
     sentence for its refusal's code."""
     if record.tool == SEED_STEP_TOOL:
-        return _SEEDS_UNUSED if record.step_id == SEEDS_STEP_ID else _SEED_UNUSED
+        return SEEDS_UNUSED if record.step_id == SEEDS_STEP_ID else SEED_UNUSED
     refusal = record.result.get("refusal")
     if record.tool == APPLY_CHOICE_STEP_TOOL and isinstance(refusal, Mapping):
         # The note a plan card's switch shows (`harness.graph.nodes.switch`).
@@ -771,15 +771,15 @@ def _refused_detail(record: _ExecutorRecord) -> str:
     return failure_detail(refusal if isinstance(refusal, Mapping) else {})
 
 
-def _settled_detail(event: StepSettled) -> str | None:
+def settled_detail(event: StepSettled) -> str | None:
     """A complete plan step's detail: what its last call's answer states
     (`_result_detail`), or `None` when its ending carries no answer."""
     if event.result is None or event.called is None:
         return None
-    return _result_detail(event.called, _surface_call_outcome(event.called, event.result))
+    return result_detail(event.called, _surface_call_outcome(event.called, event.result))
 
 
-def _failed_detail(event: StepSettled) -> str:
+def failed_detail(event: StepSettled) -> str:
     """The sentence closing failed plan step `event.step_id`'s line: its own
     call's refusal when its ending carries one, else its ending's terms."""
     if event.result is not None and event.called is not None:
@@ -789,7 +789,7 @@ def _failed_detail(event: StepSettled) -> str:
     return failure_detail(event.failure or {})
 
 
-def _record_label(record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
+def record_label(record: ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
     """A recorded call's Activity line: a card's kind and title for a write
     (its summary reads `line_chart: <title>`), else the plan's label for
     its step, else the label of the verb its arguments compute."""
@@ -797,4 +797,4 @@ def _record_label(record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> st
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
         if title:
             return f"{kind.replace('_', ' ').capitalize()}: {title}"
-    return _step_label(step_verb(record.tool, record.args), plan_labels.get(record.step_id or ""))
+    return step_label(step_verb(record.tool, record.args), plan_labels.get(record.step_id or ""))
