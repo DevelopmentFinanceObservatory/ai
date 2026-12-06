@@ -30,6 +30,8 @@ build_key_figures = importlib.import_module("build_key_figures")
 TASKS = EVALS / "planner_entry" / "tasks"
 RECORDINGS = EVALS / "planner_entry" / "recordings"
 REFERENCES = EVALS / "planner_entry" / "reference_results"
+# Uganda's reference results on dev, cut to three donors.
+KEY_REFERENCES = Path(__file__).parent / "fixtures" / "x1_key" / "reference_results"
 
 
 def _payload(task_id: str) -> dict[str, Any]:
@@ -433,15 +435,15 @@ def test_a_price_flip_must_reach_the_intended_unit_and_leave_the_options() -> No
 # --- the gate ------------------------------------------------------------------------
 
 
-def _set(tmp_path: Path, task_id: str) -> Path:
+def _set(tmp_path: Path, task_id: str, references: Path = REFERENCES) -> Path:
     (tmp_path / "reference_results").mkdir()
-    shutil.copy(REFERENCES / f"{task_id}.json", tmp_path / "reference_results")
+    shutil.copy(references / f"{task_id}.json", tmp_path / "reference_results")
     return tmp_path
 
 
 def _convention(recordings: Path, task_id: str, label: str, factor: float) -> None:
     """Store `label` for `task_id` with the reference's result scaled by `factor`."""
-    stored = json.loads((REFERENCES / f"{task_id}.json").read_text())
+    stored = json.loads((recordings / "reference_results" / f"{task_id}.json").read_text())
     reference = stored["references"][0]
     table = reference["result"]["tables"][0]
     rows = [{**row, "value": row["value"] * factor} for row in table["rows"]]
@@ -482,7 +484,7 @@ def test_convention_results_give_alternative_values(tmp_path: Path) -> None:
     assert figure.values[1] == 2 * figure.values[0]
 
 
-def test_a_figure_over_four_values_faults_the_task(tmp_path: Path) -> None:
+def test_a_figure_over_four_values_faults_the_task_unless_waived(tmp_path: Path) -> None:
     task = "rank-top-donors-malawi"
     recordings = _set(tmp_path, task)
     for factor in (2.0, 3.0, 4.0, 5.0):
@@ -490,6 +492,31 @@ def test_a_figure_over_four_values_faults_the_task(tmp_path: Path) -> None:
     _convention(recordings, task, "convention years", 6.0)
     _, faults = build_key_figures.task_figures(task, ["years"], recordings, {})
     assert faults == [f"{task}: figure 0 (top_donors) holds 6 values"]
+    waived = {task: {rule.CAP_WAIVER: "the question reads two ways"}}
+    assert build_key_figures.task_figures(task, ["years"], recordings, waived)[1] == []
+
+
+def test_the_committed_waivers_let_uganda_s_two_readings_past_the_cap(tmp_path: Path) -> None:
+    # The yearly share and its three conventions, and the combined share: five values.
+    task = "share-each-donor-of-uganda-oda"
+    recordings = _set(tmp_path, task, KEY_REFERENCES)
+    for label, factor in (
+        ("convention price", 1.01),
+        ("convention flow", 0.93),
+        ("convention price+flow", 0.94),
+    ):
+        _convention(recordings, task, label, factor)
+    axes = ["price", "flow"]
+
+    figures, faults = build_key_figures.task_figures(
+        task, axes, recordings, build_key_figures.waivers(recordings)
+    )
+    _, unwaived = build_key_figures.task_figures(task, axes, recordings, {})
+
+    assert faults == []
+    assert figures is not None
+    assert [len(figure.values) for figure in figures] == [5]
+    assert unwaived == [f"{task}: figure 0 (donor_share) holds 5 values"]
 
 
 def test_the_probe_reads_each_dataset_to_one_year_past_a() -> None:

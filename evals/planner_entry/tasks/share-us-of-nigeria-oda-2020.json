@@ -94,27 +94,28 @@
         }
       },
       {
-        "id": "total_oda_nigeria",
+        "id": "official_oda_nigeria",
+        "kind": "dataset",
         "measure": "ODA",
         "entities": [
           {
             "name": "Nigeria",
             "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
           }
         ],
         "frequency": "annual",
         "period": {
           "start": 2020,
           "end": 2020
-        },
-        "across": [
-          "donor"
-        ],
-        "kind": "dataset"
+        }
       },
       {
-        "id": "total_oda_nigeria_sum",
-        "input_id": "total_oda_nigeria",
+        "id": "official_oda_nigeria_sum",
+        "input_id": "official_oda_nigeria",
         "group_by": [
           "period",
           "entity"
@@ -129,7 +130,7 @@
         },
         "id": "us_share",
         "denominator": {
-          "input_id": "total_oda_nigeria_sum"
+          "input_id": "official_oda_nigeria_sum"
         }
       }
     ],

@@ -126,6 +126,8 @@ INEXPRESSIBLE = {
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
     "rank-france-bilateral-oda-recipients-2024/reference": "provider scope",
+    "share-each-donor-of-uganda-oda/reference": "side_read_whole: oda reads every donor",
+    "share-each-donor-of-uganda-oda/alternative 0": "another plan: oda_by_donor ",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
@@ -219,14 +221,14 @@ class RoundTripWarning(UserWarning):
     """A pinned payload that now round-trips."""
 
 
-def test_the_pins_name_sixteen_payloads_of_the_corpus() -> None:
+def test_the_pins_name_eighteen_payloads_of_the_corpus() -> None:
     labels = {
         f"{task.id}/{payload.label}" for task in TASKS for payload in validate.task_payloads(task)
     }
     pinned = set(INEXPRESSIBLE) | set(OTHER_WORKFLOW)
     assert not set(INEXPRESSIBLE) & set(OTHER_WORKFLOW)
     assert pinned <= labels
-    assert len(pinned) == 16
+    assert len(pinned) == 18
 
 
 @pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])

@@ -239,6 +239,25 @@ def _task(task_id: str) -> Any:
     return next(task for task in entry.load_tasks() if task.id == task_id)
 
 
+@pytest.mark.parametrize("own_asks", [True, False])
+async def test_only_an_alternative_under_the_task_s_asks_counts_toward_its_kinds(
+    own_asks: bool,
+) -> None:
+    # Uganda's combined reading sums each donor over the years with a rank, the task's
+    # neighbour kind, and is admitted under an ask of its own. Under the task's asks
+    # it would be a plan of the task, and its rank a kind the task does not accept.
+    entry.quiet_logs()
+    dump = _task("share-each-donor-of-uganda-oda").model_dump()
+    if not own_asks:
+        for alternative in dump["alternative_payloads"]:
+            alternative["asks"] = None
+
+    faults = await validate.check_task(entry.Task.model_validate(dump))
+
+    kinds = [line for line in faults if "differ from those its plans use" in line]
+    assert bool(kinds) is not own_asks, faults
+
+
 async def test_a_plan_propose_plan_accepts_but_the_translation_refuses_is_reported() -> None:
     # GDP as a share of population: `propose_plan` admits it, and the compile refuses
     # dividing US dollars by a count with `share_of`. Both pins' blocks are exact, so
@@ -319,6 +338,31 @@ async def test_a_pin_over_other_years_is_moved_to_its_copy_over_the_requirements
     (oda,) = (item for item in run.plan.evidence_requirements if item.id == "oda")
     assert oda.source_spec_id not in {None, pinned}
     assert validate.translation_faults(run, calls) == []
+
+
+async def test_an_alternative_s_own_asks_never_reach_the_brief() -> None:
+    # Uganda's combined reading is admitted under an ask of its own, since the task's
+    # ask reads "in each year". The alternative is admitted first, so an ask merged
+    # into the task in place would show in the reference's entry after it.
+    entry.quiet_logs()
+    task = _task("share-each-donor-of-uganda-oda")
+    recording = entry.load_recording(task.recording_id)
+    reference, alternative = validate.task_payloads(task)
+    assert alternative.asks
+    own = [ask.text for ask in alternative.asks]
+    main = [ask.text for ask in task.asks]
+
+    combined = await validate.accepted_run(task, recording, alternative)
+    yearly = await validate.accepted_run(task, recording, reference)
+    live = await validate.served_state(task, recording)
+
+    assert combined.plan is not None and yearly.plan is not None
+    assert all(text in json.dumps(combined.state) for text in own)
+    for state in (yearly.state, live.state):
+        shown = json.dumps(state)
+        assert all(text in shown for text in main)
+        assert not any(text in shown for text in own)
+    assert [ask.text for ask in task.asks] == main
 
 
 async def test_the_g7_share_s_whole_search_binds_compiles_with_no_added_sum() -> None:

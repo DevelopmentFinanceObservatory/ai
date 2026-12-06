@@ -83,13 +83,32 @@
         ]
       },
       {
+        "kind": "dataset",
+        "id": "official_oda",
+        "measure": "ODA",
+        "entities": [
+          {
+            "name": "Uganda",
+            "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
+          }
+        ],
+        "period": {
+          "start": 2015,
+          "end": 2023
+        }
+      },
+      {
         "kind": "share_of",
         "id": "donor_share",
         "numerator": {
           "input_id": "oda"
         },
         "denominator": {
-          "input_id": "oda"
+          "input_id": "official_oda"
         },
         "axis": "donor",
         "denominator_scope": "pooled",
@@ -106,5 +125,121 @@
         ]
       }
     ]
-  }
+  },
+  "alternative_payloads": [
+    {
+      "description": "The question's other reading: each donor's share of 2015 to 2023 combined, over the official donors' total for those years.",
+      "payload": {
+        "question": "What share of all ODA to Uganda did each donor provide from 2015 to 2023?",
+        "answer_mode": "computed",
+        "decisions": [
+          {
+            "slot": "all_donors_total",
+            "description": "What each donor's ODA is a share of.",
+            "options": [
+              "pooled",
+              "per_axis"
+            ],
+            "chosen": "pooled",
+            "resolved_by": "planner_default",
+            "rationale": "The question asks for a share of all ODA to Uganda, the total across every donor.",
+            "fixes": [
+              "denominator_scope"
+            ]
+          }
+        ],
+        "evidence_requirements": [
+          {
+            "kind": "dataset",
+            "id": "oda",
+            "measure": "ODA",
+            "entities": [
+              {
+                "name": "Uganda",
+                "role": "recipient"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2023
+            },
+            "across": [
+              "donor"
+            ]
+          },
+          {
+            "kind": "dataset",
+            "id": "official_oda",
+            "measure": "ODA",
+            "entities": [
+              {
+                "name": "Uganda",
+                "role": "recipient"
+              },
+              {
+                "name": "official donors (DAC)",
+                "role": "donor"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2023
+            }
+          },
+          {
+            "kind": "rank",
+            "id": "oda_by_donor",
+            "input_id": "oda",
+            "direction": "highest_first",
+            "axis": "donor",
+            "reduction": "sum",
+            "window_start": 2015,
+            "window_end": 2023
+          },
+          {
+            "kind": "aggregate",
+            "id": "official_sum",
+            "input_id": "official_oda",
+            "reduction": "sum",
+            "group_by": [
+              "entity"
+            ]
+          },
+          {
+            "kind": "share_of",
+            "id": "donor_share",
+            "numerator": {
+              "input_id": "oda_by_donor"
+            },
+            "denominator": {
+              "input_id": "official_sum"
+            },
+            "axis": "donor",
+            "denominator_scope": "pooled",
+            "decision_ids": [
+              "all_donors_total"
+            ]
+          }
+        ],
+        "answered": [
+          {
+            "ask": 0,
+            "outputs": [
+              "donor_share"
+            ]
+          }
+        ]
+      },
+      "period_reduction": "across_years",
+      "asks": [
+        {
+          "text": "Each donor's share of all ODA to Uganda over 2015 to 2023 combined",
+          "by": [
+            "donor"
+          ],
+          "across_years": true
+        }
+      ]
+    }
+  ]
 }
