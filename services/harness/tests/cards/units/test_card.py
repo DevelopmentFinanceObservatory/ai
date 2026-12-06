@@ -24,8 +24,9 @@ from harness.cards.frames.provenance import (
     lineage_json,
 )
 from harness.cards.units import card as card_unit
-from harness.cards.units import place_options
-from harness.cards.units.card import frame_arguments, retitled, unit_card
+from harness.cards.units import changes, moves, place_options
+from harness.cards.units.card import frame_arguments, unit_card
+from harness.cards.units.moves import retitled
 from harness.studio.routes import _read_card_change
 from harness.studio.translate.recording import _RecordingExecutor
 from harness.studio.translate.translator import _Translator
@@ -473,7 +474,7 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     intent = {"type": "line_chart", "select": {"destination": "dcid:country/KEN"}}
     card = card_unit.encoded(scoped, block, intent=intent)
 
-    offer = card_unit.card_changes(
+    offer = changes.card_changes(
         card_unit.UnitCard.from_json(card.as_json()) or card,
         block,
         fact_summary=_FETCHED_2016_2024,
@@ -484,7 +485,7 @@ def test_a_card_offers_the_places_it_draws_of_its_frame() -> None:
     (destination,) = [p for p in offer.places or () if p.role == "destination"]
     assert [o.id for o in destination.chosen] == ["country/KEN"]
     both = PlacesChange(kind="places", role="destination", entities=["country/KEN", "country/UGA"])
-    assert card_unit._places_refusal(offer, both) is None
+    assert moves._places_refusal(offer, both) is None
 
 
 @pytest.mark.parametrize(
@@ -519,7 +520,7 @@ def test_a_card_offers_its_subjects_places_only_where_search_lists_their_peers(
     }
     card = card_unit.UnitCard(spec_id=_SPEC, args={}, roles={"observationAbout": True})
 
-    offer = card_unit.card_changes(card, block, fact_summary=None, places=True)
+    offer = changes.card_changes(card, block, fact_summary=None, places=True)
 
     assert (offer is not None and [p.role for p in offer.places or ()]) == (
         ["observationAbout"] if offered else False
@@ -873,7 +874,7 @@ def test_the_same_places_in_another_order_are_no_change(entities: list[str], ref
     )
     change = PlacesChange(kind="places", role="destination", entities=entities)
 
-    assert (card_unit._places_refusal(offer, change) is not None) is refused
+    assert (moves._places_refusal(offer, change) is not None) is refused
 
 
 def test_a_stored_card_change_mark_that_does_not_validate_is_dropped_and_logged(
@@ -1008,7 +1009,7 @@ def test_a_card_showing_one_value_offers_the_year_it_draws(
         component={"payload": {"component": drawn}},
     )
 
-    offer = card_unit.card_changes(card, block, fact_summary=_FETCHED_2016_2024)
+    offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024)
 
     offered = offer.window if offer is not None else None
     got = (offered.start_year, offered.end_year, offered.single) if offered else None
@@ -1071,16 +1072,16 @@ def test_the_picker_the_years_read_and_a_change_of_places_read_one_scope(
         component={"payload": {"component": drawn}},
     )
     card = replace(card, facets={"provenance": "dcid:CRS", "unit": "dcid:USD"})
-    offer = card_unit.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
+    offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
     assert offer is not None
     listed = place_options.RolePlaces(places=(("country/UGA", "Uganda"),), truncated=False)
     change = PlacesChange(kind="places", role="destination", entities=["country/UGA"])
 
-    picker = card_unit.effective_identity(card, block)
-    moved = card_unit._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
-    assert isinstance(moved, card_unit.ChangeMove)
+    picker = changes.effective_identity(card, block)
+    moved = moves._places_move("cmp_1", "Aid to Kenya", card, block, offer, change, listed)
+    assert isinstance(moved, moves.ChangeMove)
     moved_card = replace(card, scope=moved.scope)
-    read = card_unit.years_identity(moved_card, block)
+    read = changes.years_identity(moved_card, block)
 
     expected = (
         None
@@ -1544,18 +1545,18 @@ def test_a_sum_offers_the_places_it_keeps_apart_and_not_the_ones_it_adds_up(
     block = _france_kenya_block()
     card = _summed_card({"destination": ["country/KEN"], "origin": donors})
 
-    offer = card_unit.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
+    offer = changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True)
 
     assert offer is not None and offer.window is not None
     assert {p.role: (p.multiple, p.max) for p in offer.places or ()} == offered
-    assert card_unit.card_unit_change(card, block) is None
+    assert changes.card_unit_change(card, block) is None
 
 
 def test_a_sum_cut_to_its_largest_members_offers_nothing() -> None:
     block = _france_kenya_block()
     card = _summed_card({"destination": ["country/KEN"], "origin": ["country/FRA"]}, cut=True)
 
-    assert card_unit.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True) is None
+    assert changes.card_changes(card, block, fact_summary=_FETCHED_2016_2024, places=True) is None
 
 
 # --- recorded cards: a select is keyed by the frame's columns ----------------
@@ -1621,9 +1622,7 @@ def test_a_summed_card_keeps_several_places_where_the_sum_adds_up_another_role()
     encoded = card_unit.encoded(card, block, intent=intent, component={"fact_summary": {}})
 
     assert encoded.roles is not None and encoded.roles["destination"] is True
-    offer = card_unit.card_changes(
-        encoded, block, fact_summary=recorded["fact_summary"], places=True
-    )
+    offer = changes.card_changes(encoded, block, fact_summary=recorded["fact_summary"], places=True)
     assert offer is not None
     assert [(p.role, p.multiple) for p in offer.places or ()] == [("destination", True)]
 
@@ -1683,7 +1682,7 @@ def test_a_role_its_select_leaves_unbound_offers_the_places_it_draws(
     intent = {"type": "line_chart", "select": select}
 
     drawn = card_unit.encoded(card, block, intent=intent, component={"fact_summary": {}})
-    offer = card_unit.card_changes(drawn, block, fact_summary=_FETCHED_2016_2024, places=True)
+    offer = changes.card_changes(drawn, block, fact_summary=_FETCHED_2016_2024, places=True)
 
     places = {entry.role: entry for entry in (offer.places or () if offer else ())}
     assert all(entry.max is None or len(entry.chosen) <= entry.max for entry in places.values())
@@ -1714,7 +1713,7 @@ def test_a_truncated_fact_summary_binds_no_facet_and_its_card_offers_no_change()
         intent={"type": recorded["type"], "select": recorded["written_select"]},
         component={"fact_summary": cut},
     )
-    assert card_unit.card_changes(card, block, fact_summary=cut, places=True) is None
+    assert changes.card_changes(card, block, fact_summary=cut, places=True) is None
 
 
 # A key number for 2022 compared with 2021, as `decide` stores a headline with a change.
@@ -1841,7 +1840,7 @@ def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
     inside it fetch the one year."""
     end = window["end_year"]
 
-    widened = card_unit.basis_window(window, stored, years_moved=years_moved, first_year=1990)
+    widened = changes.basis_window(window, stored, years_moved=years_moved, first_year=1990)
 
     assert widened == {**window, "start_year": start, "end_year": end}
 
@@ -1849,7 +1848,7 @@ def test_a_key_numbers_fetch_starts_at_the_first_period_its_change_compares(
 def test_a_window_with_no_years_is_fetched_as_given() -> None:
     window = {"kind": "range", "include": ["estimates"]}
 
-    widened = card_unit.basis_window(window, _KEY_NUMBER, years_moved=False, first_year=1990)
+    widened = changes.basis_window(window, _KEY_NUMBER, years_moved=False, first_year=1990)
 
     assert widened == window
 
@@ -1875,7 +1874,7 @@ def test_a_basis_from_the_latest_is_fetched_no_further_back_than_the_data(
         "change": {"derivation": "difference", "basis": [_LAST_TWO[0] | {"offset": offset}]},
     }
 
-    widened = card_unit.basis_window(
+    widened = changes.basis_window(
         _one_year(2022), stored, years_moved=False, first_year=first_year
     )
 
@@ -1946,7 +1945,7 @@ def test_a_key_number_moved_to_another_year_keeps_the_start_it_compares_from(
     """A key number "since 2015" moved to 2020 compares 2020 with 2015, and one counted
     from the latest keeps its window. One moved to its start, one comparing the year
     before, and one of quarters compare the year before, as a new key number does."""
-    assert card_unit.kept_window(stored, year) == kept
+    assert changes.kept_window(stored, year) == kept
 
 
 _FACETS = {"provenance": "provenance/OECDDAC2A", "measurementMethod": "GrantEquivalent"}
@@ -1989,4 +1988,4 @@ def test_a_fetch_widens_only_where_it_binds_every_drawn_facet(
     unless it binds every facet the card was drawn with."""
     block = {"definition": {"identity": {"facets": identity_facets}}}
 
-    assert card_unit.facets_held(card, block) is held
+    assert changes.facets_held(card, block) is held

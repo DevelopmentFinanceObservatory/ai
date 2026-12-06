@@ -69,15 +69,8 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.types import Receive, Scope
 
-from harness.cards.units.card import (
-    PLACES_UNREAD_NOTE,
-    ChangeMove,
-    UnitMove,
-    changeable,
-    effective_identity,
-    stored_card_changes,
-    stored_unit_change,
-)
+from harness.cards.units.changes import effective_identity, stored_card_changes, stored_unit_change
+from harness.cards.units.moves import PLACES_UNREAD_NOTE, ChangeMove, UnitMove, changeable
 from harness.cards.units.place_options import (
     PlaceOptionsReader,
     PlacesNotServedError,

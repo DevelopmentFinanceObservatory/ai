@@ -49,7 +49,9 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.plan_card.sentences import failure_cause
 from harness.cards.units import card as card_unit
-from harness.cards.units.card import UNIT_GONE_NOTE, ChangeMove, UnitCard
+from harness.cards.units import changes as changes_
+from harness.cards.units.card import UnitCard
+from harness.cards.units.moves import UNIT_GONE_NOTE, ChangeMove
 from harness.cards.units.place_options import (
     PLACE_OPTIONS_TTL_S,
     ApisPlaceOptions,
@@ -3472,7 +3474,7 @@ def test_a_revise_keeps_a_places_only_card_whether_or_not_places_answers(places:
     assert revised.card is not None
     assert (revised.changes is not None) is places
     entry = {**conversation.components["cmp_1"], card_unit.CARD_UNIT_KEY: revised.card}
-    later = card_unit.stored_card_changes(
+    later = changes_.stored_card_changes(
         entry, conversation.turn_specs, conversation.turns, places=True
     )
     assert later is not None and [p.role for p in later.places or ()]
@@ -3495,11 +3497,11 @@ def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: b
         card = card_unit.encoded(card, block, intent=intent, component=component)
     entry = {card_unit.CARD_UNIT_KEY: card.as_json(), "fact_summary": component["fact_summary"]}
 
-    offer = card_unit.stored_card_changes(entry, specs, [], places=True)
+    offer = changes_.stored_card_changes(entry, specs, [], places=True)
 
     assert (offer is not None and offer.window is not None and bool(offer.places)) is encoded
     assert (offer is None) is not encoded
-    assert card_unit.stored_unit_change(entry, specs, []) is not None
+    assert changes_.stored_unit_change(entry, specs, []) is not None
 
 
 async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEngine) -> None:

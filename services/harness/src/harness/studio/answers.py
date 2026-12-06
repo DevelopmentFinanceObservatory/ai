@@ -15,7 +15,13 @@ from harness.cards.records.chips import (
     stored_choice,
     stored_count,
 )
-from harness.cards.units.card import PLACES_NOT_SERVED, ChangeMove, UnitMove, change_move, unit_move
+from harness.cards.units.moves import (
+    PLACES_NOT_SERVED,
+    ChangeMove,
+    UnitMove,
+    change_move,
+    unit_move,
+)
 from harness.cards.units.offer import (
     offered_unit_refusal,
     row_units,

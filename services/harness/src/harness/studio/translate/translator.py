@@ -81,13 +81,11 @@ from harness.cards.units.card import (
     ConversationBlocks,
     SummedFrame,
     UnitCard,
-    card_changes,
-    card_unit_change,
     encoded,
-    kept_card,
     read_summed_frame,
     unit_card,
 )
+from harness.cards.units.changes import card_changes, card_unit_change, kept_card
 from harness.graph.nodes.orchestrate import HAND_OFF_EDGES
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
