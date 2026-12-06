@@ -42,8 +42,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cells import ERRORED, MISSED, UNSCORED, latest, scored_cells
-from entry import (
+from harness.agents.planner.draft.model import Op, raw_steps
+
+from evals.planner_entry.cells import ERRORED, MISSED, UNSCORED, latest, scored_cells
+from evals.planner_entry.entry import (
     KINDS,
     PERIOD_REFUSAL,
     RECORD_SCHEMA,
@@ -52,8 +54,7 @@ from entry import (
     load_every_task,
     record_period_reduction,
 )
-from harness.agents.planner.draft.model import Op, raw_steps
-from score_result import Verdict
+from evals.planner_entry.score_result import Verdict
 
 BOOTSTRAP_RESAMPLES = 4000
 BOOTSTRAP_SEED = 20261011

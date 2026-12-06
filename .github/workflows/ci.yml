@@ -89,7 +89,7 @@ jobs:
         run: uv run ty check services/presentation-mcp/src
 
       - name: ty check -- evals
-        run: uv run ty check evals
+        run: uv run ty check evals/src
 
       # The count-vector fixture is a copy of one in dfo-apis at the pinned rev.
       - name: Copied fixtures match dfo-apis

@@ -16,7 +16,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from entry import Entry, EntryRun, EntrySettings, EntrySurface, RequestEdit, Task, eval_module
+from evals.planner_entry.entry import (
+    Entry,
+    EntryRun,
+    EntrySettings,
+    EntrySurface,
+    RequestEdit,
+    Task,
+    eval_module,
+)
 
 
 async def served(
@@ -27,8 +35,7 @@ async def served(
     settings: EntrySettings,
 ) -> EntryRun:
     """The served planner's entry (`minimal_entry.minimal_entry`), read when a run of
-    it starts (`entry.eval_module`), so a loader that registers each eval module by
-    its path need not have registered `minimal_entry`."""
+    it starts (`entry.eval_module`)."""
     entry = eval_module("minimal_entry").minimal_entry
     return await entry(task, recording, surface, settings=settings)
 

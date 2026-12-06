@@ -9,38 +9,18 @@ No network: every result here is the one `reference.py` stored from dev for
 from __future__ import annotations
 
 import asyncio
-import importlib.util
-import sys
-from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from dfo_frame_grammar import Frame
+from evals.planner_entry import live_surface as live
+from evals.planner_entry import score_result as score
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.outcomes import RefusalKind, Refused
 
-EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 TASK = "share-health-oda-kenya"
-
-
-def _load(name: str) -> ModuleType:
-    # Another test file may have loaded the module already; a second copy would hold
-    # classes its own annotations do not name.
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-attribution = _load("attribution")
-live = _load("live_surface")
-score = _load("score_result")
 
 
 @pytest.fixture

@@ -39,7 +39,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
-from entry import (
+from harness.plan.model.plan import load_plan, plan_revision
+
+from evals.planner_entry.entry import (
     RECORDINGS_DIR,
     Alternative,
     RecordedSurface,
@@ -50,10 +52,21 @@ from entry import (
     plan_change_task,
     quiet_logs,
 )
-from harness.plan.model.plan import load_plan, plan_revision
-from house_policy import SearchWatch, Texts, departures, plan_sources, read_texts, words_of
-from live_surface import DevApisUnavailableError, LiveSurface, apis_url, open_live_surface
-from score_result import (
+from evals.planner_entry.house_policy import (
+    SearchWatch,
+    Texts,
+    departures,
+    plan_sources,
+    read_texts,
+    words_of,
+)
+from evals.planner_entry.live_surface import (
+    DevApisUnavailableError,
+    LiveSurface,
+    apis_url,
+    open_live_surface,
+)
+from evals.planner_entry.score_result import (
     REFERENCE_DIR,
     REFERENCE_SET_DIR,
     Reference,
@@ -65,7 +78,7 @@ from score_result import (
     now_text,
     workflow_revision,
 )
-from validate import Payload, accepted_run, task_payloads
+from evals.planner_entry.validate import Payload, accepted_run, task_payloads
 
 # Where a dated set keeps each task's payloads as re-pinned to its fresh readings.
 PAYLOADS_DIR = "payloads"

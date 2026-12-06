@@ -15,14 +15,10 @@ from pathlib import Path
 
 import pytest
 
-EVALS = Path(__file__).resolve().parents[3] / "evals"
 
-
-def _run(args: list[str], *, path: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
-    """Run this interpreter on `args` from `cwd`, with `path` on `sys.path` and
-    no `PRESENTATION_PUBLIC_URL`."""
+def _run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run this interpreter on `args` from `cwd`, with no `PRESENTATION_PUBLIC_URL`."""
     env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
-    env["PYTHONPATH"] = str(path)
     return subprocess.run(
         [sys.executable, *args],
         cwd=cwd,
@@ -35,7 +31,7 @@ def _run(args: list[str], *, path: Path, cwd: Path) -> subprocess.CompletedProce
 
 
 @pytest.mark.parametrize(
-    ("directory", "modules"),
+    ("package", "modules"),
     [
         (
             "planner_entry",
@@ -45,17 +41,16 @@ def _run(args: list[str], *, path: Path, cwd: Path) -> subprocess.CompletedProce
     ],
 )
 def test_an_eval_module_imports_without_the_presentation_url(
-    directory: str, modules: list[str], tmp_path: Path
+    package: str, modules: list[str], tmp_path: Path
 ) -> None:
-    done = _run(["-c", f"import {', '.join(modules)}"], path=EVALS / directory, cwd=tmp_path)
+    names = ", ".join(f"evals.{package}.{module}" for module in modules)
+    done = _run(["-c", f"import {names}"], cwd=tmp_path)
 
     assert done.returncode == 0, done.stderr
 
 
 def test_validate_prints_its_help_without_the_presentation_url(tmp_path: Path) -> None:
-    script = EVALS / "planner_entry" / "validate.py"
-
-    done = _run([str(script), "--help"], path=script.parent, cwd=tmp_path)
+    done = _run(["-m", "evals.planner_entry.validate", "--help"], cwd=tmp_path)
 
     assert done.returncode == 0, done.stderr
     assert "usage:" in done.stdout

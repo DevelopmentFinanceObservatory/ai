@@ -9,11 +9,9 @@ same year, which `executor.run._Run._check_anchor_held` lets through.
 
 from __future__ import annotations
 
-import importlib
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +19,7 @@ from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
+from evals.planner_entry.entry import no_anchor_read
 from harness.agents.planner.translate import core as core_
 from harness.agents.planner.translate import tool
 from harness.agents.planner.translate.core import build_translator_core
@@ -712,17 +711,12 @@ async def test_the_planner_entry_evals_stand_in_read_records_the_plan_as_written
     rolling_draft: Callable[..., Plan],
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`evals/planner_entry` replays a translation with `entry.no_anchor_read` as its
     newest-year read, called as `propose_operations` calls the served one."""
-    # The eval's modules import each other by bare name, as its scripts run with their
-    # directory on sys.path; import entry.py the same way.
-    monkeypatch.syspath_prepend(Path(__file__).resolve().parents[5] / "evals" / "planner_entry")
-    entry = importlib.import_module("entry")
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(schemas=real_schemas, responses={})
-    core = build_translator_core(surface=surface, anchor_read=entry.no_anchor_read)
+    core = build_translator_core(surface=surface, anchor_read=no_anchor_read)
 
     answer = await core.propose_operations(
         translation=build_translation(context.plan(), context.specs), state=context.state

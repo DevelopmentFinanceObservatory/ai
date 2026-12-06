@@ -11,9 +11,11 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
+import evals
+
 _HARNESS = Path(__file__).resolve().parents[3]
 _SRC = _HARNESS / "src"
-_EVALS = _HARNESS.parents[1] / "evals"
+_EVALS = Path(evals.__file__).parent
 
 _SURFACE_PARAMETERS = ("op", "arguments", "on_progress")
 # The analysis `CallTool`, keyword `name`: its implementations and its callers.

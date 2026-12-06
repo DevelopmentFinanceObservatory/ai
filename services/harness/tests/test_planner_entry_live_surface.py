@@ -5,38 +5,18 @@ answering. No network."""
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from evals.planner_entry import live_surface as live
 from harness.pipeline.surface.tool_surface import ToolCallResult
-
-EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
-
-
-def _load(name: str) -> ModuleType:
-    # Another test file may have loaded the module already; a second copy would hold
-    # classes its own annotations do not name.
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-_load("attribution")
-live = _load("live_surface")
 
 
 @pytest.mark.parametrize(
@@ -180,7 +160,7 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
 # as `[server, name]`.
 _LIST_TOOLS = """
 import asyncio, json
-import live_surface as live
+from evals.planner_entry import live_surface as live
 
 async def reachable(url, **_):
     return None
@@ -200,7 +180,7 @@ def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path
     A fresh interpreter, since this one has long since read presentation-mcp's settings;
     it takes a few seconds of imports."""
     env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
-    env |= {"PYTHONPATH": str(EVAL_DIR), "DFO_APIS_URL": "http://localhost:8083"}
+    env |= {"DFO_APIS_URL": "http://localhost:8083"}
     done = subprocess.run(
         [sys.executable, "-c", _LIST_TOOLS],
         cwd=tmp_path,

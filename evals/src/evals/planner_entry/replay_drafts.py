@@ -68,7 +68,16 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from common.apis.errors import LiveApisError
-from entry import (
+from google.genai import types
+from harness.agents.planner.call import PlannerCall
+from harness.pipeline.stated_scope import StatedScopeNotServedError, TextReading
+from harness.pipeline.surface.tool_surface import (
+    ToolCallResult,
+    ToolSchema,
+    ToolSurfaceUnavailableError,
+)
+
+from evals.planner_entry.entry import (
     EntrySettings,
     EntrySurface,
     Task,
@@ -78,16 +87,8 @@ from entry import (
     quiet_logs,
     surface_key,
 )
-from google.genai import types
-from harness.agents.planner.call import PlannerCall
-from harness.pipeline.stated_scope import StatedScopeNotServedError, TextReading
-from harness.pipeline.surface.tool_surface import (
-    ToolCallResult,
-    ToolSchema,
-    ToolSurfaceUnavailableError,
-)
-from minimal_entry import STATED_SCOPE_READ, minimal_entry
-from validate import SCRIPTED_USAGE, ScriptedModel
+from evals.planner_entry.minimal_entry import STATED_SCOPE_READ, minimal_entry
+from evals.planner_entry.validate import SCRIPTED_USAGE, ScriptedModel
 
 # The arm whose records' drafts a replay reads unless told others (`arms.BASELINE`).
 BASELINE = "baseline"

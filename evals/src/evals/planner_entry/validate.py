@@ -49,33 +49,6 @@ from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
-from entry import (
-    KINDS,
-    TASKS_DIR,
-    AskedOutput,
-    EntrySettings,
-    EntrySurface,
-    ModelRequest,
-    PeriodReduction,
-    PlannerTools,
-    RecordedSurface,
-    Task,
-    TranslationCalls,
-    TranslationSurface,
-    eval_module,
-    first_year_gaps,
-    load_amendment_tasks,
-    load_recording,
-    load_tasks,
-    no_anchor_read,
-    period_reductions,
-    plan_change_task,
-    plan_changes_on,
-    plan_period_reduction,
-    quiet_logs,
-    recorded_surface,
-    stray_recordings,
-)
 from google.genai import Client, types
 from harness.agents.host.answers import store_searched_pin_readings
 from harness.agents.planner import tools as planner_tools
@@ -104,6 +77,34 @@ from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+
+from evals.planner_entry.entry import (
+    KINDS,
+    TASKS_DIR,
+    AskedOutput,
+    EntrySettings,
+    EntrySurface,
+    ModelRequest,
+    PeriodReduction,
+    PlannerTools,
+    RecordedSurface,
+    Task,
+    TranslationCalls,
+    TranslationSurface,
+    eval_module,
+    first_year_gaps,
+    load_amendment_tasks,
+    load_recording,
+    load_tasks,
+    no_anchor_read,
+    period_reductions,
+    plan_change_task,
+    plan_changes_on,
+    plan_period_reduction,
+    quiet_logs,
+    recorded_surface,
+    stray_recordings,
+)
 
 MINIMUM_TASKS = 60
 

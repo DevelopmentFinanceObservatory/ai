@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from evals.planner_entry.entry import RECORDINGS_DIR
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
@@ -29,8 +29,6 @@ from harness.plan.terms.records import Period, RankAmong, RankDirection
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_tools import call_planner_tool, planner_tools
-
-_RECORDINGS = Path(__file__).parents[5] / "evals" / "planner_entry" / "recordings"
 
 ASK = "the top recipients"
 
@@ -46,7 +44,7 @@ POPULATION = Decision(
 
 def _block(task: str) -> dict[str, Any]:
     """The spec block of the one search part the task's recording holds."""
-    recording = json.loads((_RECORDINGS / f"{task}.json").read_text())
+    recording = json.loads((RECORDINGS_DIR / f"{task}.json").read_text())
     (search,) = recording["searches"]
     (part,) = search["envelope"]["parts"]
     return part["spec"]

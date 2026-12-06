@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from entry import (
+from evals.planner_entry.entry import (
     EVAL_DIR,
     RECORDING_SCHEMA,
     RECORDINGS_DIR,
@@ -69,11 +69,17 @@ from entry import (
     recording_path,
     save_recording,
 )
-from house_policy import Texts, claimed_options, read_texts, resolve_pin, words_of
-from live_surface import LiveSurface, apis_url, open_live_surface
-from record import RecordingResolver
-from reference import ALIGNED_KEY, PAYLOADS_DIR, record_on
-from score_result import REFERENCE_SET_DIR, ReferenceFile, reference_path
+from evals.planner_entry.house_policy import (
+    Texts,
+    claimed_options,
+    read_texts,
+    resolve_pin,
+    words_of,
+)
+from evals.planner_entry.live_surface import LiveSurface, apis_url, open_live_surface
+from evals.planner_entry.record import RecordingResolver
+from evals.planner_entry.reference import ALIGNED_KEY, PAYLOADS_DIR, record_on
+from evals.planner_entry.score_result import REFERENCE_SET_DIR, ReferenceFile, reference_path
 
 SETS_DIR = EVAL_DIR / ".results" / "recordings"
 # Where a set lists every pin that moved or found no fresh reading.

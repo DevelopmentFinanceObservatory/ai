@@ -49,8 +49,9 @@ from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import checks
 import httpx2
+
+from evals.studio import checks
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -1054,7 +1055,7 @@ async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> di
     contract failure, since the case drove less than it says. `history` lists
     the history arms the case's turns ran, as their stored records name them
     (`_turn_history_arms`)."""
-    import orchestrator_scripted  # noqa: PLC0415 -- the harness import chain is slow
+    from evals.studio import orchestrator_scripted  # noqa: PLC0415 -- the harness import chain is slow
 
     conversation_id = f"eval_{uuid.uuid4().hex[:12]}"
     async with orchestrator_scripted.orchestrator_client(case["scenario"], engine=engine) as (

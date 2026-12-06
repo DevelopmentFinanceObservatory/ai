@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from common.apis.errors import LiveApisError
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from evals.planner_entry import entry, minimal_entry, replay_drafts, validate
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner import carried
@@ -31,16 +32,7 @@ from harness.plan.model.plan import load_plan
 from harness.settings import Settings
 from harness.wiring import build_planner
 
-from ...support.agents.planner_entry import (
-    MALAWI,
-    MALAWI_PROGRAM,
-    base_program,
-    entry,
-    minimal_entry,
-    replay_drafts,
-    run_minimal,
-    validate,
-)
+from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, base_program, run_minimal
 
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 

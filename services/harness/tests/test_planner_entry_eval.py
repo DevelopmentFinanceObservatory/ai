@@ -8,8 +8,6 @@ search storage that leaves a reference plan refused, a plan whose translation no
 longer compiles, or a recording that no longer replays or lacks a first-year read or a
 call the translation makes, fails here rather than in a paid run. No model, no
 network. The full-set test takes about 45 s.
-
-`evals/` sits outside the workspace, so its modules are loaded by file path.
 """
 
 from __future__ import annotations
@@ -28,6 +26,20 @@ from typing import Any, get_args
 
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from evals.planner_entry import (
+    decide,
+    entry,
+    house_policy,
+    langfuse_store,
+    minimal_entry,
+    refresh,
+    run,
+    score_result,
+    summarise,
+    validate,
+)
+from evals.planner_entry import record as recorder
+from evals.planner_entry.entry import EVAL_DIR
 from google.genai import Client, types
 from harness.agents.models.settings import agent_thinking_config
 from harness.agents.planner import carried
@@ -43,32 +55,6 @@ from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
 from pydantic import ValidationError
-
-from .support.planner_entry_eval import (
-    EVAL_DIR,
-    entry,
-    load,
-    validate,
-)
-
-# `entry` and `run` import these by name, so they load first.
-attribution = load("attribution")
-load("cells")
-load("live_surface")
-score_result = load("score_result")
-house_policy = load("house_policy")
-minimal_entry = load("minimal_entry")
-summarise = load("summarise")
-# `run.py` imports `arms` and `langfuse_store` by name, so they load first.
-arms = load("arms")
-langfuse_store = load("langfuse_store")
-# `run.py` imports `refresh`, which imports `record` and `reference`, by name.
-recorder = load("record")
-load("reference")
-refresh = load("refresh")
-# `run.py` imports `decide` by name.
-decide = load("decide")
-run = load("run")
 
 
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:
@@ -1791,8 +1777,7 @@ def test_departures_admit_search_defaults_and_stated_options_only(
 
 _US_BILATERAL = json.loads(
     (
-        Path(__file__).resolve().parents[3]
-        / "evals/planner_entry/recordings/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative.json"
+        EVAL_DIR / "recordings/share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative.json"
     ).read_text(encoding="utf-8")
 )["searches"][0]["envelope"]["parts"]
 

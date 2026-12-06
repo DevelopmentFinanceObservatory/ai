@@ -4,15 +4,15 @@ Evals for this repo's agents. Runs that drive a real model need a live
 credential and **never run in CI**. CI's gates live in each service's own
 `tests/` directory and use no model.
 
-`evals/studio/` (harness-studio-orchestrator-v1) evals the studio's HTTP
+`evals/src/evals/studio/` (harness-studio-orchestrator-v1) evals the studio's HTTP
 surface with its own runner. Its deterministic contract layer runs in CI, its
-judged layer never does. See `evals/studio/README.md`.
+judged layer never does. See `evals/src/evals/studio/README.md`.
 
-`evals/planner_entry/` (harness-planner-entry-v1) has its own runner too. It runs
+`evals/src/evals/planner_entry/` (harness-planner-entry-v1) has its own runner too. It runs
 the planner one entry at a time over its task set, with data-mcp answering from
 recordings, and pairs an arm against the planner as served, locally or through a
 baseline stored in Langfuse. Only its validation runs in CI. It is the
-planner's eval. See `evals/planner_entry/README.md`.
+planner's eval. See `evals/src/evals/planner_entry/README.md`.
 
 ## Run it
 

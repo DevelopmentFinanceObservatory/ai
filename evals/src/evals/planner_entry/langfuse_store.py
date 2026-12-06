@@ -47,13 +47,20 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from cells import latest, left_out_reason
-from entry import RECORD_SCHEMA, Task, inputs_digest, load_every_task, load_recording
 from harness.agents.models.settings import AgentSettings
 from langfuse import Evaluation, Langfuse
 from langfuse.api import DatasetItem, NotFoundError
 from opentelemetry.sdk.trace import TracerProvider
-from summarise import (
+
+from evals.planner_entry.cells import latest, left_out_reason
+from evals.planner_entry.entry import (
+    RECORD_SCHEMA,
+    Task,
+    inputs_digest,
+    load_every_task,
+    load_recording,
+)
+from evals.planner_entry.summarise import (
     check_schema,
     read_records,
     reduce_run,

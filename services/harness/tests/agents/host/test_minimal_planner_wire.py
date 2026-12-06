@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from evals.planner_entry import validate
 from google.genai import types
 from harness.agents.planner import run as minimal_agent
 from harness.turn.node import Next, Pause
@@ -37,7 +38,7 @@ from ...support.agents.minimal_planner import (
     _text_answer,
     _Turn,
 )
-from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, validate
+from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "agents" / "minimal_planner_wire.json"
 # Pydantic AI's stand-in signature, base64 as the request's JSON holds it.

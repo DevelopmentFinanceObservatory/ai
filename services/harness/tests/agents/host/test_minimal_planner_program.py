@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from evals.planner_entry import entry, validate
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
@@ -96,8 +97,6 @@ from ...support.agents.planner_entry import (
     MALAWI,
     MALAWI_PROGRAM,
     MALAWI_SPEC,
-    entry,
-    validate,
 )
 from ...support.agents.planner_host import node_ctx
 from ...support.turn.turn_store import (

@@ -36,6 +36,7 @@ from data_mcp.definitions.writes import windowed_identity
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from evals.planner_entry.entry import RECORDINGS_DIR, TASKS_DIR
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
 from harness.pipeline.compilation.compile import compile_plan
@@ -6683,13 +6684,7 @@ def test_humanitarian_aid_by_dac_donor_ranks_only_with_a_reduction(
     assert _codes(result) == codes
 
 
-_IDA_RECORDING = (
-    Path(__file__).parents[5]
-    / "evals"
-    / "planner_entry"
-    / "recordings"
-    / "rank-top-ida-recipients-2022.json"
-)
+_IDA_RECORDING = RECORDINGS_DIR / "rank-top-ida-recipients-2022.json"
 
 
 @pytest.mark.parametrize(
@@ -10849,14 +10844,11 @@ def test_a_recorded_share_of_a_donor_s_aid_to_a_region_holds_its_part(
     assert Code.SHARE_PART_OUTSIDE_WHOLE not in _codes(result)
 
 
-_EVALS = Path(__file__).parents[5] / "evals" / "planner_entry"
-_G7_SHARE_TASK = json.loads((_EVALS / "tasks" / "share-g7-africa-of-g7-total-aid.json").read_text())
+_G7_SHARE_TASK = json.loads((TASKS_DIR / "share-g7-africa-of-g7-total-aid.json").read_text())
 _G7_SHARE_RECORDING = json.loads(
-    (_EVALS / "recordings" / "share-g7-africa-of-g7-total-aid.json").read_text()
+    (RECORDINGS_DIR / "share-g7-africa-of-g7-total-aid.json").read_text()
 )
-_G7_WHOLE_ANSWER = json.loads(
-    (_EVALS / "recordings" / "answers" / "27a1bf31adac9590.json").read_text()
-)
+_G7_WHOLE_ANSWER = json.loads((RECORDINGS_DIR / "answers" / "27a1bf31adac9590.json").read_text())
 
 
 def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(

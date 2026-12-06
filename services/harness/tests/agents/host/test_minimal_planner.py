@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from evals.planner_entry import entry, validate
 from google.genai import types
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
@@ -125,14 +126,7 @@ from ...support.agents.minimal_planner import (
     _text_answer,
     _Turn,
 )
-from ...support.agents.planner_entry import (
-    MALAWI,
-    MALAWI_PROGRAM,
-    MALAWI_SPEC,
-    base_program,
-    entry,
-    validate,
-)
+from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, MALAWI_SPEC, base_program
 from ...support.agents.planner_host import PlannerHarness, plan_call, served_planner
 from ...support.scripted_genai import ScriptedGenai, reply, text_part
 from ...support.studio.translating import translated
