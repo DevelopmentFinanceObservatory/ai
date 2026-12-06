@@ -44,11 +44,8 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.usage import TurnUsage, history_arm
 from harness.turn.node import TurnKey
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_CARRIES_KEY,
-    ORCHESTRATOR_CHAIN_RESET_KEY,
-    CarriedRef,
-)
+from harness.turn.slots.asks import CarriedRef
+from harness.turn.slots.keys import ORCHESTRATOR_CARRIES_KEY, ORCHESTRATOR_CHAIN_RESET_KEY
 from harness.turn.store import Cursor, TurnStatus
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError

@@ -120,6 +120,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_UNIT_SERVED_KEY,
     ORCHESTRATOR_UNIT_SETTLED_KEY,
     PICK_REPLAN_KEY,
+)
+from harness.turn.slots.units import (
     ServedUnit,
     card_unit_offers,
     spec_price_decision,

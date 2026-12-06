@@ -49,6 +49,7 @@ from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_pub
 from harness.studio.translate.recording import _RecordingSurface
 from harness.tools.call import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
+from harness.turn.slots.frames import PlanStepRef, frame_plan_ref
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_CALLS_KEY,
@@ -58,10 +59,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_READINGS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    UNREADABLE_PLAN_NOTE,
-    PlanStepRef,
-    frame_plan_ref,
 )
+from harness.turn.slots.searches import UNREADABLE_PLAN_NOTE
 from harness.wiring import handing_back_planner_failures
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine

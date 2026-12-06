@@ -21,12 +21,12 @@ from harness.graph.workflow import EDGES, START, turn_graph
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.loop import END, Outcome
 from harness.turn.node import Next, Node, NodeCtx
+from harness.turn.slots.asks import PendingPlan
 from harness.turn.slots.keys import (
     ORCHESTRATOR_HISTORY_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    PendingPlan,
     stored_mapping,
     stored_sequence,
 )

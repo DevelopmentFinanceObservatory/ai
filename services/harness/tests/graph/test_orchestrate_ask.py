@@ -33,12 +33,10 @@ from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
 from harness.plan.terms.records import Period
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    AskQuestion,
+from harness.turn.slots.asks import AskQuestion, ask_questions
+from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.units import (
     ServedUnit,
-    ask_questions,
     card_unit_offers,
     open_parts,
     prices_forms,

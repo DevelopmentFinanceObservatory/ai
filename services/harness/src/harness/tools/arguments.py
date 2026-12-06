@@ -23,7 +23,7 @@ from harness.tools.texts import (
     NEXT_STEP_YEAR_UNAVAILABLE,
     RETRY_WITH_TEXT,
 )
-from harness.turn.slots.keys import count_call
+from harness.turn.slots.budgets import count_call
 
 logger = logging.getLogger(__name__)
 

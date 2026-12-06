@@ -178,7 +178,8 @@ from harness.plan.state.plan_slots import (
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY, AskQuestion
+from harness.turn.slots.asks import AskQuestion
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
 
 logger = logging.getLogger(__name__)
 

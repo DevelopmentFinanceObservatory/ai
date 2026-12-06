@@ -31,12 +31,8 @@ from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import _PendingInterrupt, _PendingQuestion
 from harness.turn.conversation.state import ConversationState, _tool_error_response
-from harness.turn.slots.keys import (
-    APPLY_CHOICE_STATE_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    CarriedRef,
-    TurnInput,
-)
+from harness.turn.slots.asks import CarriedRef, TurnInput
+from harness.turn.slots.keys import APPLY_CHOICE_STATE_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import ComponentRefIntent, CompositionManifest
 from harness.wire.frames import ElicitationInput, PlanRevisionStaleError

@@ -57,15 +57,14 @@ from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import EvidenceIssueCode, Severity
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.node import NodeCtx
+from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    conversation_readings,
-    resume_answers,
-    store_search,
     stored_mapping,
 )
+from harness.turn.slots.searches import conversation_readings, store_search
 
 logger = logging.getLogger(__name__)
 

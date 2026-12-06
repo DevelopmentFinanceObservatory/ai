@@ -68,7 +68,8 @@ from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
 from harness.turn.conversation.pending import _PendingInterrupt
 from harness.turn.ledger import admit_on, store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
-from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
+from harness.turn.slots.asks import CarriedRef, TurnInput
+from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RAN_STATUS
 from harness.turn.store import SPECS_KEY, TurnStore
 from harness.turn.transcript import Transcript
 from harness.wire.frames import PlanApproved

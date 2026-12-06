@@ -254,7 +254,7 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
-from harness.turn.slots.keys import conversation_readings
+from harness.turn.slots.searches import conversation_readings
 
 logger = logging.getLogger(__name__)
 

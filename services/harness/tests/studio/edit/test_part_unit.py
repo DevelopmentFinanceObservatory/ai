@@ -19,11 +19,8 @@ from harness.plan.state.plan_slots import PinSource, save_pin_sources
 from harness.studio.edit import change as studio_edit
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import serve_part
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRICE_DECISIONS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    price_decision,
-)
+from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
+from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice, WindowChange
 
 from ...support.orchestrator_tools import (

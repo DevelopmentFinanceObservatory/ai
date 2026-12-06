@@ -105,7 +105,8 @@ from harness.studio.clients.executor import McpExecutor
 from harness.studio.translate.recording import _RecordingSurface
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, frame_id_for, register_frames
+from harness.turn.slots.frames import frame_id_for, register_frames
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from testkit.env import clean_env
 

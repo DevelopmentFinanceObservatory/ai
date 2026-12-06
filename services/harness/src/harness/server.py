@@ -69,7 +69,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Graph
-from harness.turn.slots.keys import frame_store_keys
+from harness.turn.slots.frames import frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore
 from harness.wire.frames import TURN_INDEX_HEADER
 from harness.wiring import (

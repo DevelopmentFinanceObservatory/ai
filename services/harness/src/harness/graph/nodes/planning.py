@@ -30,6 +30,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan_card import plan_card
 from harness.turn.node import Next, Node, NodeCtx, Pause
+from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
     NEW_QUESTION_KEY,
     ORCHESTRATOR_AMENDMENTS_KEY,
@@ -38,13 +39,14 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_REPLANNED_STOP_KEY,
     ORCHESTRATOR_RETRY_NOTE_KEY,
     PICK_REPLAN_KEY,
+)
+from harness.turn.slots.searches import (
     STALE_WHOLE_NOTE,
     STALE_WHOLE_UNPLANNED_NOTE,
     UNREADABLE_PLAN_NOTE,
     UNREADABLE_PLAN_UNPLANNED_NOTE,
     conversation_readings,
     readable_plan,
-    resume_answers,
 )
 
 logger = logging.getLogger(__name__)

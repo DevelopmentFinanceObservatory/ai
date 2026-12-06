@@ -148,12 +148,12 @@ from harness.turn.conversation.pending import (
 from harness.turn.conversation.segment import DatabaseUnavailable, SegmentLost
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    frame_id_for,
 )
 from harness.turn.store import CursorStale, TurnStatus, TurnStore
 from harness.wire.cards import ComponentType, CompositionActor, CompositionBlock

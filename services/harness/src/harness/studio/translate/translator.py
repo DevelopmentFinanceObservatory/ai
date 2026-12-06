@@ -168,8 +168,8 @@ from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
-    card_unit_offers,
 )
+from harness.turn.slots.units import card_unit_offers
 from harness.wire.frames import (
     ActivityStep,
     ApplyChoiceSuggestion,

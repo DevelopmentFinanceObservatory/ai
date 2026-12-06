@@ -39,7 +39,7 @@ from harness.studio.store.standing import SegmentClose
 from harness.studio.store.store import StudioStore
 from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.ledger import StudioRunLedger
-from harness.turn.slots.keys import frame_id_for
+from harness.turn.slots.frames import frame_id_for
 from harness.turn.store import TurnStatus
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine

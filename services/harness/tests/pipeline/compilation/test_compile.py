@@ -120,7 +120,8 @@ from harness.plan.terms.workflow import (
     ResolvedGroup,
     SelectedSource,
 )
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, store_search
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
+from harness.turn.slots.searches import store_search
 from pydantic import TypeAdapter, ValidationError
 
 from ... import three_recipients

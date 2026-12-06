@@ -70,10 +70,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    conversation_readings,
-    store_search,
     stored_mapping,
 )
+from harness.turn.slots.searches import conversation_readings, store_search
 from pydantic import TypeAdapter
 
 from ....support.planner_entry import (

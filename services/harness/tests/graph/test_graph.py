@@ -132,6 +132,7 @@ from harness.scripted_plan import scripted_fetch_series_stats
 from harness.studio.translate.fatal import failure_detail
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn.node import Next
+from harness.turn.slots.frames import frame_id_for, frame_store_ref
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     FRAME_PLAN_REVISION,
@@ -142,11 +143,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PICK_REPLAN_KEY,
-    UNREADABLE_PLAN_NOTE,
-    UNREADABLE_PLAN_UNPLANNED_NOTE,
-    frame_id_for,
-    frame_store_ref,
 )
+from harness.turn.slots.searches import UNREADABLE_PLAN_NOTE, UNREADABLE_PLAN_UNPLANNED_NOTE
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 from sqlalchemy import text

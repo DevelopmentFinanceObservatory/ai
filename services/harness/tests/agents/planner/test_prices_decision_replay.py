@@ -51,9 +51,9 @@ from harness.plan.state.standing import held_sources, save_found_sources
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    store_search,
     stored_mapping,
 )
+from harness.turn.slots.searches import store_search
 
 from ...planner_tools import call_planner_tool, planner_tools
 from ...session_events import response_event

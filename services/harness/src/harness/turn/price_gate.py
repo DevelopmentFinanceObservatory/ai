@@ -76,8 +76,8 @@ from harness.plan.state.standing import with_blocks
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
-from harness.turn.slots.keys import (
-    ORCHESTRATOR_SPECS_KEY,
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.units import (
     decide_price,
     keep_price_decision,
     own_block,
@@ -86,7 +86,6 @@ from harness.turn.slots.keys import (
     read_price_decision,
     record_unit_default,
     resolve_part,
-    stored_mapping,
     unit_defaults,
 )
 from harness.wire.units import UnitChoice

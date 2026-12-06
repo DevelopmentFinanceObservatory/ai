@@ -20,7 +20,8 @@ from harness.studio.store.writes import keep_turn_records
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
-from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef
+from harness.turn.slots.frames import PlanStepRef
+from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 
 from .. import drawn_cards
 from ..search_results import search_result_parts
