@@ -67,6 +67,7 @@ from harness.pipeline.evidence.check import check_evidence
 from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.completion import FramePublished
+from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import (
     ISSUE_REMEDIES,
@@ -77,7 +78,6 @@ from harness.pipeline.execution.outcomes import (
     RefusalKind,
     Refused,
 )
-from harness.pipeline.execution.run import RunAbandonedError, execute_approved_plan
 from harness.pipeline.stated_scope import (
     LICENCE_STATE_KEY,
     TextReading,

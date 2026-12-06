@@ -22,6 +22,7 @@ import pytest
 from analysis_mcp.errors.refusal import ToolRefusal
 from harness.graph.answer import settled_steps
 from harness.graph.events import StepProgress
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import (
     Attempt,
     AuthorisationExpiredError,
@@ -38,7 +39,7 @@ from harness.pipeline.execution.outcomes import (
     failed_step,
     step_endings,
 )
-from harness.pipeline.execution.run import StatisticsUnreachableError, execute_approved_plan
+from harness.pipeline.execution.statistics import StatisticsUnreachableError
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import (
@@ -133,9 +134,10 @@ def _short_budget(request: pytest.FixtureRequest) -> tuple[Any, ...]:
     """Capabilities whose `get_data` call times out at 50ms, with no retry delay
     counted: a 200ms step budget for the retrieval, as `test_run.short_budget`."""
     monkeypatch: pytest.MonkeyPatch = request.getfixturevalue("monkeypatch")
-    monkeypatch.setattr("harness.pipeline.execution.run.MAX_RETRY_AFTER_SECONDS", 0.0)
-    monkeypatch.setattr("harness.pipeline.execution.run.BACKOFF_SECONDS", 0.0)
-    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_ALLOWANCE_S", 0.05)
+    monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
+    monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
+    monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 0.05)
     return tuple(
         c.model_copy(update={"call_timeout_s": 0.05}) if c.tool.name == "get_data" else c
         for c in CAPABILITIES

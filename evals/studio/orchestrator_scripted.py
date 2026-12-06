@@ -56,7 +56,7 @@ from harness.graph.workflow import studio_graph
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.execution.ledger import InMemoryRunLedger
-from harness.pipeline.execution.run import no_label_refs
+from harness.pipeline.execution.statistics import no_label_refs
 from harness.pipeline.stated_scope import StatedScopeReader, TextReading
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.parent import list_tool_schemas

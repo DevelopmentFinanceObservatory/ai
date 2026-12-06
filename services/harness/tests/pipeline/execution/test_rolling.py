@@ -24,6 +24,7 @@ from harness.pipeline.execution.classify import (
     ExecutorCode,
     classify_refusal,
 )
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import (
     Accepted,
     AnchorResult,
@@ -31,12 +32,11 @@ from harness.pipeline.execution.outcomes import (
     RefusalKind,
     Refused,
 )
+from harness.pipeline.execution.records import _waves
 from harness.pipeline.execution.run import (
     _NAMED_YEARS_REMEDY,
     MAX_ATTEMPTS_PER_STEP,
     _first_year_kept,
-    _waves,
-    execute_approved_plan,
 )
 from harness.pipeline.surface.capabilities import CAPABILITIES
 from harness.pipeline.surface.tool_surface import (

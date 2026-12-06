@@ -34,8 +34,8 @@ from harness.graph import answer as answer_module
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
 from harness.mcp_client import McpExecutor, _envelope_partial_period, _wire_provenance
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, Refused
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,

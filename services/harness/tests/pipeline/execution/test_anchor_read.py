@@ -22,8 +22,8 @@ from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from data_mcp.refusals.refusal import from_upstream_error
 from data_mcp.upstream.errors import UpstreamError
 from harness.pipeline.compilation.issues import CompileIssueCode
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.discover_source import (
@@ -650,7 +650,9 @@ async def test_a_statistics_check_that_stops_at_translation_goes_back_by_whose_s
     Kenya are the data's, for the user to decide. The failures are injected at the download helper, so
     `executor.run.default_fetch_series_stats` reads them as production does."""
     if fetch is not None:
-        monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fetch)
+        monkeypatch.setattr(
+            "harness.pipeline.execution.statistics.fetch_series_statistics_table", fetch
+        )
     draft = rolling_draft()
     context = _Context(draft, source())
     retrieved = manifest()

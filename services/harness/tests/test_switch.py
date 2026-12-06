@@ -63,9 +63,9 @@ from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, Swi
 from harness.mcp_client import McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.evidence.entities import resolve_group
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import Accepted
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.prices import UNIT_ROWS_STATE_KEY
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (

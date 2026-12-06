@@ -24,7 +24,7 @@ from harness.graph.state import (
     ORCHESTRATOR_PLAN_RAN_STATUS,
 )
 from harness.orchestrator_tools import HANDED_OFF, build_orchestrator_tools
-from harness.pipeline.execution.run import current_step_id
+from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema

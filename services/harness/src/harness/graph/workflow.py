@@ -26,12 +26,8 @@ from harness.graph.switch import switch_node
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.execution.completion import ResultPublisher
 from harness.pipeline.execution.ledger import RunLedger
-from harness.pipeline.execution.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    default_fetch_series_stats,
-    default_label_refs,
-)
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
+from harness.pipeline.execution.statistics import default_fetch_series_stats, default_label_refs
 from harness.pipeline.stated_scope import (
     StatedScopeReader,
     settle_stated_scope_read,

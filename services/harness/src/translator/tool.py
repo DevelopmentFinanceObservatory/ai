@@ -55,6 +55,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.compilation.rolling import anchor_groups
 from harness.pipeline.contracts import HarnessCode
+from harness.pipeline.execution.entry import read_anchors
 from harness.pipeline.execution.outcomes import (
     AnchorResult,
     MethodChoiceNeeded,
@@ -63,7 +64,7 @@ from harness.pipeline.execution.outcomes import (
     StopCause,
     failed_step,
 )
-from harness.pipeline.execution.run import AnchorRead, HeldAnchor, read_anchors
+from harness.pipeline.execution.records import AnchorRead, HeldAnchor
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem, referred
 from harness.pipeline.surface.tool_surface import (
     ToolSchema,

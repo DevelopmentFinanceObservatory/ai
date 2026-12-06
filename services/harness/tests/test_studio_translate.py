@@ -43,8 +43,9 @@ from harness.graph.state import (
 from harness.mcp_client import _held_periods
 from harness.orchestrator_tools import _search_context
 from harness.pipeline.contracts import HarnessCode, ResolverError
+from harness.pipeline.execution.entry import RunAbandonedError
 from harness.pipeline.execution.ledger import InMemoryRunLedger
-from harness.pipeline.execution.run import RunAbandonedError, current_step_id
+from harness.pipeline.execution.records import current_step_id
 from harness.pipeline.prices import prices_slot, unit_slot
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.arguments import step_verb

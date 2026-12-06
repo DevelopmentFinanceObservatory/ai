@@ -140,7 +140,7 @@ from harness.db.legacy_steps import (
 )
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.pipeline.execution.ledger import RunRecord, stored_run, submission_digest
-from harness.pipeline.execution.run import Submission
+from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import Workflow

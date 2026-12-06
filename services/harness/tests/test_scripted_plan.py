@@ -17,8 +17,8 @@ from typing import Any, cast
 import pytest
 from google.genai import types
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind, Refused
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.tool_surface import (
     ProgressReport,
     ToolSchema,

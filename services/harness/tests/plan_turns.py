@@ -27,7 +27,7 @@ from harness.graph.switch import switch_node
 from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.execution.completion import ResultPublisher
 from harness.pipeline.execution.ledger import RunLedger
-from harness.pipeline.execution.run import default_label_refs
+from harness.pipeline.execution.statistics import default_label_refs
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.scripted import ScriptedPlannerModel, scripted_publish_result
 from harness.scripted_plan import scripted_fetch_series_stats
