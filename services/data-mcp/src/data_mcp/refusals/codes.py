@@ -44,7 +44,7 @@ class ToolErrorCode(StrEnum):
 # (`facet_not_available` vs. `capability_unavailable`), and two `retryable:
 # true` codes do too (`upstream_version_changed` vs. `upstream_error`) — the
 # upstream flag alone can't pick a mode, so this table is the source of truth.
-_RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
+RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.FACET_NOT_AVAILABLE: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.DEFAULT_FACET_UNDEFINED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.OVER_CEILING: RetryMode.CORRECT_AND_RETRY,
@@ -76,10 +76,10 @@ _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.FRAME_UNAVAILABLE: RetryMode.REFRESH_THEN_RETRY,
     ToolErrorCode.RENDERING_NOT_RECORDED: RetryMode.CORRECT_AND_RETRY,
 }
-if set(_RETRY_MODE_BY_CODE) != set(ToolErrorCode):
+if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
     # A plain `raise` rather than `assert` — `python -O` strips asserts, and
     # this import-time guard should hold even under `-O`.
-    raise AssertionError("every ToolErrorCode needs exactly one _RETRY_MODE_BY_CODE entry")
+    raise AssertionError("every ToolErrorCode needs exactly one RETRY_MODE_BY_CODE entry")
 
 # The arguments each tool's public schema accepts, which a `request_invalid`
 # refusal's `fix.accepted` lists. `get_data`'s `place_types` is the harness's
@@ -108,7 +108,7 @@ CeilingKind = Literal["bytes", "candidate_window", "member_cardinality", "reques
 
 # The end-user remedy for the ceilings `scope.entities` and `scope.window`
 # cannot narrow, keyed by kind.
-_CEILING_REMEDIES: dict[CeilingKind, str] = {
+CEILING_REMEDIES: dict[CeilingKind, str] = {
     "member_cardinality": (
         "This spec_id's definition has more member series than one request can "
         "serve. scope.entities and scope.window do not change that. A narrower "

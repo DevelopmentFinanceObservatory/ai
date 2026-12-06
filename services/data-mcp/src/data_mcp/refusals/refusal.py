@@ -58,30 +58,30 @@ from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S
 from fastmcp.tools import ToolResult
 
 from data_mcp.refusals.codes import (
-    _CEILING_REMEDIES,
-    _RETRY_MODE_BY_CODE,
+    CEILING_REMEDIES,
     ENTITY_CANDIDATE_CAP,
+    RETRY_MODE_BY_CODE,
     TOOL_ARGUMENTS,
     CeilingKind,
     ToolErrorCode,
 )
 from data_mcp.refusals.upstream_map import (
-    _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
-    _MEMBER_NOT_RESOLVABLE_REMEDY,
-    _OPERATION_FAILED_CODE,
-    _SPEC_ID_PREFIX,
-    _UPSTREAM_CODE_MAP,
+    FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE,
+    MEMBER_NOT_RESOLVABLE_REMEDY,
+    OPERATION_FAILED_CODE,
+    SPEC_ID_PREFIX,
+    UPSTREAM_CODE_MAP,
     EntityCandidate,
     FacetIssue,
-    _argument_pointer,
-    _first_issue,
-    _int_member,
-    _issue_axes,
-    _objects,
-    _over_ceiling_kind,
-    _ref_alternatives,
-    _refusal_cause,
+    argument_pointer,
     facet_issues_from,
+    first_issue,
+    int_member,
+    issue_axes,
+    objects,
+    over_ceiling_kind,
+    ref_alternatives,
+    refusal_cause,
     refusal_code,
 )
 from data_mcp.upstream.errors import (
@@ -109,7 +109,7 @@ class ToolRefusal:
     @property
     def retry_mode(self) -> RetryMode:
         if self.code is ToolErrorCode.UPSTREAM_ERROR and self.retry_after_s is None:
-            # `_RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`,
+            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`,
             # which fits the six other `upstream_error` instances -- every
             # one of them has a numeric wait. This one doesn't: an unmapped
             # code upstream itself marked non-retryable, or a 2xx response
@@ -128,7 +128,7 @@ class ToolRefusal:
             if any(issue["alternatives"] for issue in self.fix.get("issues", [])):
                 return RetryMode.CORRECT_AND_RETRY
             return RetryMode.DO_NOT_RETRY
-        return _RETRY_MODE_BY_CODE[self.code]
+        return RETRY_MODE_BY_CODE[self.code]
 
     @classmethod
     def facet_not_available(
@@ -232,7 +232,7 @@ class ToolRefusal:
         # `harness.graph.nodes.execute._failed_step`/`narrate` read it off `fix` and
         # place it in the turn's closing text by code, not by asking a
         # narrator model to restate it.
-        remedy = _CEILING_REMEDIES.get(ceiling_kind) if ceiling_kind is not None else None
+        remedy = CEILING_REMEDIES.get(ceiling_kind) if ceiling_kind is not None else None
         if remedy is not None:
             message = f"Over the coverage ceiling: {detail}{detail_sep} {remedy}"
         elif ceiling_kind is None:
@@ -304,7 +304,7 @@ class ToolRefusal:
         # provenance, moved during materialisation and its own retry did not
         # converge (`materialise/revision.py`, `materialise/rate_tables.py`).
         # This is the synchronous mint's refusal; a queued operation that fails
-        # on it is retried in place (`_FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE`).
+        # on it is retried in place (`FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE`).
         return cls(
             code=ToolErrorCode.UPSTREAM_VERSION_CHANGED,
             message=(
@@ -1273,11 +1273,11 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     pointer = exc.extensions.get("pointer")
     role = None
     if pointer is None:
-        issue = _first_issue(exc.extensions)
+        issue = first_issue(exc.extensions)
         pointer = issue.get("pointer")
         role = issue.get("axis")
     if isinstance(pointer, str):
-        pointer = _argument_pointer(pointer, tool=tool)
+        pointer = argument_pointer(pointer, tool=tool)
     return ToolRefusal.request_invalid(
         tool=tool,
         pointer=pointer,
@@ -1301,7 +1301,7 @@ def _definition_not_reproducible_refusal(exc: UpstreamError, *, tool: str) -> To
     `request_invalid`'s shape, with one problem per role, or one on `spec_id`
     when the body names none.
     """
-    roles = list(dict.fromkeys(_issue_axes(exc.extensions)))
+    roles = list(dict.fromkeys(issue_axes(exc.extensions)))
     problems = [
         f"scope.entities.{role}: the source no longer declares this role" for role in roles
     ] or ["spec_id: the stored definition binds an entity role the source no longer declares"]
@@ -1334,8 +1334,8 @@ def _rollup_not_summable_refusal(exc: UpstreamError) -> ToolRefusal:
     `detail` is the poll route's sentence about the operation, which says
     nothing of the refusal and stays out of `fix`.
     """
-    axes = _issue_axes(exc.extensions)
-    carries_refusal = bool(axes) or exc.code != _OPERATION_FAILED_CODE
+    axes = issue_axes(exc.extensions)
+    carries_refusal = bool(axes) or exc.code != OPERATION_FAILED_CODE
     return ToolRefusal.rollup_not_summable(
         axes=axes,
         detail=exc.detail if carries_refusal else None,
@@ -1356,10 +1356,10 @@ def _member_not_resolvable_refusal(exc: UpstreamError) -> ToolRefusal:
     """
     members = [
         issue["member"]
-        for issue in _objects(exc.extensions.get("issues"))
+        for issue in objects(exc.extensions.get("issues"))
         if isinstance(issue.get("member"), str) and issue["member"]
     ]
-    stat_vars = [member for member in members if not member.startswith(_SPEC_ID_PREFIX)]
+    stat_vars = [member for member in members if not member.startswith(SPEC_ID_PREFIX)]
     counted = f" ({len(stat_vars):,} the graph defines inconsistently)" if stat_vars else ""
     message = (
         f"This dataset holds indicators the platform cannot confirm{counted}, so this spec "
@@ -1369,7 +1369,7 @@ def _member_not_resolvable_refusal(exc: UpstreamError) -> ToolRefusal:
     return ToolRefusal(
         code=ToolErrorCode.MEMBER_NOT_RESOLVABLE,
         message=message,
-        fix={"members": members, "remedy": _MEMBER_NOT_RESOLVABLE_REMEDY},
+        fix={"members": members, "remedy": MEMBER_NOT_RESOLVABLE_REMEDY},
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
     )
@@ -1393,7 +1393,7 @@ def _map_known_upstream_code(
     what it cannot read: no `issues[]`, the operation's own `detail`, and no
     `ceiling_kind`.
     """
-    tool_code = _UPSTREAM_CODE_MAP.get(code) if code is not None else None
+    tool_code = UPSTREAM_CODE_MAP.get(code) if code is not None else None
     factories: dict[ToolErrorCode, Callable[[], ToolRefusal]] = {
         ToolErrorCode.FACET_NOT_AVAILABLE: lambda: ToolRefusal.facet_not_available(
             issues=facet_issues_from(exc.extensions),
@@ -1414,12 +1414,12 @@ def _map_known_upstream_code(
             # `detail` at every real raise site; the fallback only satisfies
             # `exc.detail`'s generic `str | None` parse-time type.
             detail=exc.detail or "the coverage ceiling was exceeded",
-            ceiling_kind=_over_ceiling_kind(code, exc),
+            ceiling_kind=over_ceiling_kind(code, exc),
             # Siblings of `ceiling_kind` in the same problem document;
             # absent on the member-cardinality branch where the enumeration
             # can't page fast enough to produce either.
-            count=_int_member(exc.extensions, "count"),
-            cap=_int_member(exc.extensions, "cap"),
+            count=int_member(exc.extensions, "count"),
+            cap=int_member(exc.extensions, "cap"),
             trace_id=exc.trace_id,
             capability_version=exc.capability_version,
         ),
@@ -1500,7 +1500,7 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
 
     code = refusal_code(exc)
     retried_in_place = (
-        exc.code == _OPERATION_FAILED_CODE and code in _FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE
+        exc.code == OPERATION_FAILED_CODE and code in FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE
     )
     if not retried_in_place:
         mapped = _map_known_upstream_code(code, exc, tool=tool)
@@ -1508,7 +1508,7 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
             return mapped
     # The refusal's code — the explicit `upstream_error` entry or any other,
     # including `None` — survives verbatim as `upstream_code`. `retry_mode`
-    # reads a fixed `retry_after_delay` from `_RETRY_MODE_BY_CODE` regardless
+    # reads a fixed `retry_after_delay` from `RETRY_MODE_BY_CODE` regardless
     # of `exc.retryable`, since the static per-code table can't vary by
     # instance. The mapped codes avoid this gap because their `retryable`
     # value is a fixed upstream constant per code, verified against real
@@ -1529,8 +1529,8 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
         detail=exc.detail,
         retry_after_s=retry_after_s,
         service_failure=service_failure,
-        cause=_refusal_cause(exc),
-        alternatives=_ref_alternatives(exc.extensions.get("alternatives")),
+        cause=refusal_cause(exc),
+        alternatives=ref_alternatives(exc.extensions.get("alternatives")),
         trace_id=exc.trace_id,
         capability_version=exc.capability_version,
     )

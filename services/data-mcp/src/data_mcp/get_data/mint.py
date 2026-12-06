@@ -191,7 +191,7 @@ logger = logging.getLogger(__name__)
 NEXT_LINE_FAILED = "next_line_failed"
 
 
-def _pre_mint_deadline_refusal(*, service: str, step: str) -> ToolResult:
+def pre_mint_deadline_refusal(*, service: str, step: str) -> ToolResult:
     """The retryable refusal for pre-mint work that ran past its share of the deadline."""
     return to_tool_result(
         ToolRefusal.service_unavailable(
@@ -202,7 +202,7 @@ def _pre_mint_deadline_refusal(*, service: str, step: str) -> ToolResult:
     )
 
 
-async def _load_identity_or_refuse(
+async def load_identity_or_refuse(
     spec_id: str, *, deadline: CallDeadline
 ) -> dict[str, Any] | ToolResult | None:
     """Read the store for `spec_id` and resolve what the mint call below should send.
@@ -221,7 +221,7 @@ async def _load_identity_or_refuse(
         async with asyncio.timeout(deadline.reserving(reserve_s).remaining()):
             stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
     except TimeoutError:
-        return _pre_mint_deadline_refusal(
+        return pre_mint_deadline_refusal(
             service=_DEFINITION_STORE_SERVICE_NAME, step="reading the stored definition"
         )
     except DefinitionStoreUnavailable:
@@ -1177,7 +1177,7 @@ async def _send_mint(
     return response
 
 
-async def _attempt_mint(
+async def attempt_mint(
     *,
     client: UpstreamClient,
     spec_id: str,
@@ -1456,7 +1456,7 @@ async def _mint_recorded_response(
     are sent sorted and listed once (`canonical_columns`), the order dfo-apis reads a
     root's file under, so a record minted in another order pins the file its root reads."""
     spec_id = record.dataset.spec_id
-    identity = await _load_identity_or_refuse(spec_id, deadline=deadline)
+    identity = await load_identity_or_refuse(spec_id, deadline=deadline)
     if isinstance(identity, ToolResult):
         return identity
     options = canonical_columns(record.options)
@@ -1536,7 +1536,7 @@ def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
 _background_mints: set[asyncio.Task[ToolResult]] = set()
 
 
-async def _posted_in_background(
+async def posted_in_background(
     mint: Callable[..., Coroutine[Any, Any, ToolResult]], *, spec_id: str
 ) -> ToolResult:
     """Run `mint` as a task of its own and answer once its POST is written out,

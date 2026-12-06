@@ -905,7 +905,7 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
         fetched.append(artifact_digest)
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     outcome = await materialise_and_register(
         options=options,
@@ -942,7 +942,7 @@ async def test_a_manifest_without_the_requested_rendering_refuses_without_fetchi
     async def unreachable(**_: Any) -> bytes:
         raise AssertionError("no fetch is expected without the requested rendering")
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", unreachable)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", unreachable)
     set_frame_store(InMemoryMaterialisationStore())
     blobs = _bytes_by_digest(2)
     outcome = await materialise_and_register(
@@ -1344,7 +1344,7 @@ async def _fetch_budget_under(
         budgets.append(budget_s)
         return None
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     outcome = await materialise_and_register(
         options=_TYPED_OPTIONS,
@@ -1534,7 +1534,7 @@ async def test_a_fetch_degrade_of_a_rendering_stores_its_record_without_a_count(
     async def failed_fetch(**_: Any) -> None:
         return None
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", failed_fetch)
     set_frame_store(InMemoryMaterialisationStore())
     digest = digest_of(_parquet_bytes())
 
@@ -1564,7 +1564,7 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
 
     store = _FailingMintRecordStore()
     set_frame_store(store)
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", failed_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", failed_fetch)
     digest = digest_of(_parquet_bytes())
     ref = frame_ref_for(
         spec_id=_SPEC_ID,
@@ -2513,7 +2513,7 @@ async def test_two_manifests_differing_in_the_enrichment_stamp_register_two_fram
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -2556,7 +2556,7 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -2623,7 +2623,7 @@ async def test_a_mint_pins_thecanonical_columns_file_whatever_order_it_sent(
         fetched.append(artifact_digest)
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     manifest = _manifest(
@@ -2720,7 +2720,7 @@ async def test_a_groupby_mint_records_its_options_as_sent(
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
@@ -2752,7 +2752,7 @@ async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
     async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
         return blobs[artifact_digest]
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
     manifest = _manifest(
@@ -3090,7 +3090,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
         fetched.append((artifact_digest, link))
         return summed
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(InMemoryMaterialisationStore())
 
     outcome = await materialise_and_register(
@@ -3164,7 +3164,7 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     async def fake_fetch(**_: Any) -> bytes:
         return blob
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     store = InMemoryMaterialisationStore()
     set_frame_store(store)
 
@@ -3242,7 +3242,7 @@ async def _mint_into(
     def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fake_fetch)
     set_frame_store(store)
     async with _client(snapshot_handler) as upstream:
         client_holder.set_client(upstream)

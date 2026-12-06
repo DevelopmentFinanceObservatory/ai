@@ -44,7 +44,7 @@ FLOW_PARTY_ROLE_COLUMNS: frozenset[str] = frozenset(FLOW_ROLE_AXES) | frozenset(
 
 
 @dataclass
-class _FetchProgress:
+class FetchProgress:
     """How many bare GETs a fetch has actually made so far.
 
     Mutable and passed by reference from `materialise_and_register` down through
@@ -58,7 +58,7 @@ class _FetchProgress:
     attempts: int = 0
 
 
-async def _fetch_artifact_bytes(
+async def fetch_artifact_bytes(
     *,
     subject_id: str,
     content_version: str,
@@ -66,7 +66,7 @@ async def _fetch_artifact_bytes(
     link: str | None = None,
     transport: httpx2.AsyncBaseTransport | None,
     budget_s: float,
-    progress: _FetchProgress,
+    progress: FetchProgress,
 ) -> bytes | None:
     """Fetch one artifact's bytes under one wall-clock budget, or return `None`.
     `link` is the artifact's root-relative stable link when the caller has read it
@@ -106,7 +106,7 @@ async def _fetch_artifact_bytes_uncapped(
     artifact_digest: str,
     link: str | None,
     transport: httpx2.AsyncBaseTransport | None,
-    progress: _FetchProgress,
+    progress: FetchProgress,
 ) -> bytes | None:
     """One `artifact_link` call for the artifact's download link, unless `link` is
     given -- that function already retries internally against apis' snapshot
@@ -192,7 +192,7 @@ async def _fetch_artifact_bytes_uncapped(
     return None
 
 
-def _parquet_footer(data: bytes) -> tuple[int, tuple[str, ...]]:
+def parquet_footer(data: bytes) -> tuple[int, tuple[str, ...]]:
     """The artifact's row count and column names, read from its own Parquet footer only --
     never materialising row data, so an oversized artifact is bounded before any row is
     actually parsed. Raises `pyarrow.ArrowException` for bytes that aren't a valid or
@@ -202,7 +202,7 @@ def _parquet_footer(data: bytes) -> tuple[int, tuple[str, ...]]:
     return parquet.metadata.num_rows, tuple(parquet.schema_arrow.names)
 
 
-def _kind_columns_refusal(columns: Sequence[str], *, frame: str) -> ToolRefusal | None:
+def kind_columns_refusal(columns: Sequence[str], *, frame: str) -> ToolRefusal | None:
     """The `upstream_response_unusable` of `frame`, which names where the frame came from,
     when its `columns` hold a flow party role (`FLOW_PARTY_ROLE_COLUMNS`) without its
     `{role}_party_kind` column: a frame that would serve every group total beside its
@@ -220,8 +220,8 @@ def _kind_columns_refusal(columns: Sequence[str], *, frame: str) -> ToolRefusal 
     )
 
 
-_UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_MICROSECONDS_PER_DAY = 86_400_000_000
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+MICROSECONDS_PER_DAY = 86_400_000_000
 
 # How many of each temporal type's stored integers make up one day.
-_TICKS_PER_DAY = {"s": 86_400, "ms": 86_400_000, "us": 86_400_000_000, "ns": 86_400_000_000_000}
+TICKS_PER_DAY = {"s": 86_400, "ms": 86_400_000, "us": 86_400_000_000, "ns": 86_400_000_000_000}

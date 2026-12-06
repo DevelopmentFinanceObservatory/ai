@@ -2292,8 +2292,8 @@ def _serve_gdp_in_both_renderings(
         raise AssertionError(f"unexpected call to {request.url.path}")
 
     serve_canonical_frames(monkeypatch, fake_fetch)
-    fetch_any = register._fetch_artifact_bytes
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", record_canonical)
+    fetch_any = register.fetch_artifact_bytes
+    monkeypatch.setattr(register, "fetch_artifact_bytes", record_canonical)
     client_holder.set_client(data_mcp_client(mint_handler))
     return fetched
 

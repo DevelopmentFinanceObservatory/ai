@@ -55,7 +55,7 @@ from fastmcp.exceptions import ResourceError
 from pydantic import ValidationError
 
 from data_mcp.get_data.manifest import ArtifactEntry, Manifest, strip_manifest
-from data_mcp.get_data.tool import _SPEC_ID_PATTERN
+from data_mcp.get_data.tool import SPEC_ID_PATTERN
 from data_mcp.upstream.errors import (
     UpstreamError,
     UpstreamSurfaceUnavailable,
@@ -126,7 +126,7 @@ def _refuse(code: str, detail: str) -> NoReturn:
 def _validate_pair(*, subject_id: str, content_version: str) -> None:
     """Validate the snapshot's two path parts before any upstream call. A malformed
     part refuses locally and never reaches the network."""
-    if not re.fullmatch(_SPEC_ID_PATTERN, subject_id):
+    if not re.fullmatch(SPEC_ID_PATTERN, subject_id):
         _refuse(_REQUEST_INVALID, f"subject_id {subject_id!r} is not a valid spec_ id")
     if not _CONTENT_VERSION_PATTERN.fullmatch(content_version):
         _refuse(

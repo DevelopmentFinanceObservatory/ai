@@ -68,7 +68,7 @@ OPERATION_POLL_PREFIX = "Note: this mint exceeded the synchronous budget"
 # wide frame (dozens of series across several units) has no single
 # meaningful summary, and a model holding forty sets of figures is likelier
 # to quote the wrong one than to reason across them.
-_STATISTICS_SERIES_CAP = 8
+STATISTICS_SERIES_CAP = 8
 
 # At most this many manifest warnings are rendered individually; the rest
 # are only counted. A frame can carry more warnings than are worth reading
@@ -104,17 +104,17 @@ _DESCRIPTION_GAP_CAP = 6
 # The SDG/OECD price-basis unit-code family: current prices (`CU`) or
 # constant prices carrying an optional base year (`CON`, `CON_1999`),
 # a three-letter currency, and an optional magnitude suffix.
-_SDG_PRICE_BASIS_RE = re.compile(
+SDG_PRICE_BASIS_RE = re.compile(
     r"^SDG_(CU|CON(?:_(\d{4}))?)_(?P<currency>[A-Z]{3})(?:_(?P<magnitude>K|M|B))?$"
 )
 
 # This deployment's own current-price unit refs, read from
 # `search.engine.unit.refs._UNIT_REF_TABLE`.
-_DEPLOYMENT_CURRENT_REFS = frozenset({"USD", "EUR", "GBP"})
+DEPLOYMENT_CURRENT_REFS = frozenset({"USD", "EUR", "GBP"})
 
 # This deployment's own constant-price unit refs, same source: a currency
 # and the base year it is constant against.
-_DEPLOYMENT_CONSTANT_RE = re.compile(r"^Constant(?P<currency>[A-Z]{3})_(?P<year>\d{4})$")
+DEPLOYMENT_CONSTANT_RE = re.compile(r"^Constant(?P<currency>[A-Z]{3})_(?P<year>\d{4})$")
 
 _MAGNITUDE_WORDS = {"K": "thousands", "M": "millions", "B": "billions"}
 
@@ -122,7 +122,7 @@ _MAGNITUDE_WORDS = {"K": "thousands", "M": "millions", "B": "billions"}
 # summed mint added more than one StatVar into the series it labels `dcid:<spec_id>`.
 # Its message carries the count of StatVars summed, so it renders outside
 # `_MANIFEST_WARNING_CAP`.
-_STAT_VARS_SUMMED = "stat_vars_summed"
+STAT_VARS_SUMMED = "stat_vars_summed"
 
 # What the digest calls each component role apis composes a frame from.
 _COMPONENT_NOUNS = {
@@ -230,10 +230,10 @@ def statistics_needs_fetch(series_count: int | None) -> bool:
     the digest renders a count-only line, or nothing, from `series_count`
     alone in every one of those cases.
     """
-    return series_count is not None and 0 < series_count <= _STATISTICS_SERIES_CAP
+    return series_count is not None and 0 < series_count <= STATISTICS_SERIES_CAP
 
 
-def _family_name(summed: SummedFamily, citation: CitationModel) -> str:
+def family_name(summed: SummedFamily, citation: CitationModel) -> str:
     """What the digest calls a summed family: its label, else the family of the sources
     the manifest cites, else the requested StatVar family."""
     if summed.label:
@@ -244,7 +244,7 @@ def _family_name(summed: SummedFamily, citation: CitationModel) -> str:
     return "the requested StatVar family"
 
 
-def _breakdown_line(breakdown: BreakdownLevel, *, spec_id: str) -> str:
+def breakdown_line(breakdown: BreakdownLevel, *, spec_id: str) -> str:
     """How a breakdown frame's columns read: one series per code at the level, entity
     and year, every row's `stat_var` the family ref."""
     column = f"stat_var_{breakdown.code_system}"
@@ -255,7 +255,7 @@ def _breakdown_line(breakdown: BreakdownLevel, *, spec_id: str) -> str:
     )
 
 
-def _split_coverage_warnings(
+def split_coverage_warnings(
     warnings: Sequence[WarningModel],
 ) -> tuple[list[WarningModel], list[WarningModel]]:
     """`warnings` split into ones that qualify the served coverage and the rest.
@@ -271,7 +271,7 @@ def _split_coverage_warnings(
     return coverage_warnings, other_warnings
 
 
-def _acknowledgement_line(
+def acknowledgement_line(
     definition: DefinitionModel,
     coverage: CoverageModel,
     entity_labels: Mapping[str, str],
@@ -359,7 +359,7 @@ def _joined_with_cap(items: Sequence[str], cap: int) -> str:
     return f"{text}, and {remainder} more" if text else f"{remainder} more"
 
 
-def _held_lines(manifest: Manifest) -> list[str]:
+def manifest_held_lines(manifest: Manifest) -> list[str]:
     """The partial and projected years the frame holds or left out that its
     window reaches, one data line each (`common.reading.held_note.held_lines`), with one
     line, after them, naming the window member that serves the years left out
@@ -371,7 +371,7 @@ def _held_lines(manifest: Manifest) -> list[str]:
     return lines
 
 
-def _coverage_line(coverage: CoverageModel, definition: DefinitionModel) -> str:
+def coverage_line(coverage: CoverageModel, definition: DefinitionModel) -> str:
     row_word = "row" if coverage.rows == 1 else "rows"
     pieces = [f"{coverage.rows} {row_word}"]
     dims_text = ", ".join(f"{dim.count} {dim.label}" for dim in coverage.dimensions)
@@ -416,7 +416,7 @@ def window_span(window: Mapping[str, object] | None) -> str:
     return ""
 
 
-def _components_lines(components: Sequence[ManifestComponent]) -> list[str]:
+def components_lines(components: Sequence[ManifestComponent]) -> list[str]:
     """The line stating a composite frame's components, none for a frame of one table.
 
     Each component reads as its role, its rows, the years it serves, the zeros written
@@ -474,21 +474,21 @@ def _spans_text(spans: Sequence[tuple[int, int]]) -> str:
     return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in spans)
 
 
-def _frame_reference_line(frame_ref: FrameRef) -> str:
+def frame_reference_line(frame_ref: FrameRef) -> str:
     return (
         f"{FRAME_REFERENCE_PREFIX}{frame_ref.spec_id}, content_version={frame_ref.content_version} "
         "-- pass both to downstream tools."
     )
 
 
-def _citation_line(citation: CitationModel) -> str:
+def citation_line(citation: CitationModel) -> str:
     labels = _joined_with_cap([source.label for source in citation.sources], _CITATION_SOURCE_CAP)
     if not citation.text:
         return f"Source: {labels}."
     return f"Source: {citation.text} ({labels})." if labels else f"Source: {citation.text}."
 
 
-def _description_lines(description: VersionDescription) -> list[str]:
+def description_lines(description: VersionDescription) -> list[str]:
     """The citation line with the latest period, then one line each for the steps,
     the caveats and the members apis could not fill, when there are any."""
     # `cite.text` is the composer's citation line, which names every source.
@@ -525,7 +525,7 @@ def _gap_words(path: str) -> str:
     return " ".join(named).replace("_", " ")
 
 
-def _left_out_totals_lines(
+def left_out_totals_lines(
     entries: Sequence[PartyTotalsLeftOut], entity_labels: Mapping[str, str]
 ) -> list[str]:
     """The lines naming the group totals apis left out of the frame on each party role
@@ -567,14 +567,14 @@ def _left_out_totals_line(left_out: PartyTotalsLeftOut, entity_labels: Mapping[s
     )
 
 
-def _dropped_role_line(role: str) -> str:
+def dropped_role_line(role: str) -> str:
     return (
         f"Note: this call's entities override did not restate {role!r}, so that "
         "role is no longer bound in the re-minted definition."
     )
 
 
-def _remint_persist_failed_line() -> str:
+def remint_persist_failed_line() -> str:
     return (
         "Note: this call re-minted a new spec_id, and could not confirm that the definition "
         "store holds it -- the frame reference above is real and usable now, but a later "
@@ -583,7 +583,7 @@ def _remint_persist_failed_line() -> str:
     )
 
 
-def _operation_poll_line(note: OperationPollNote) -> str:
+def operation_poll_line(note: OperationPollNote) -> str:
     attempt_word = "attempt" if note.poll_attempts == 1 else "attempts"
     return (
         f"{OPERATION_POLL_PREFIX} and ran as a queued operation "
@@ -601,7 +601,7 @@ DEGRADED_FRAME_NOTE = (
 )
 
 
-def _price_basis_reading(
+def price_basis_with_magnitude(
     *, current: bool, year: str | None, currency: str, magnitude: str | None
 ) -> str:
     reading = price_basis_reading(
@@ -610,7 +610,7 @@ def _price_basis_reading(
     return f"{reading}, {_MAGNITUDE_WORDS[magnitude]}" if magnitude else reading
 
 
-def _budget_warnings(
+def budget_warnings(
     coverage_warnings: Sequence[WarningModel], other_warnings: Sequence[WarningModel]
 ) -> tuple[list[WarningModel], list[WarningModel], int]:
     """Split one shared budget of `_MANIFEST_WARNING_CAP` across both warning groups.
@@ -701,7 +701,7 @@ def _labelled_message(warning: WarningModel, labels: Mapping[str, str]) -> str:
     return " ".join([warning.message, *sentences])
 
 
-def _warning_lines(warnings: Sequence[WarningModel]) -> list[str]:
+def warning_lines(warnings: Sequence[WarningModel]) -> list[str]:
     """One line per manifest warning, with no cap or remainder of its own."""
     return [
         f"Warning [{warning.code}] ({warning.severity}): {warning.message}" for warning in warnings

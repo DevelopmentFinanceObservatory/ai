@@ -34,12 +34,12 @@ from pydantic import Field
 from data_mcp.get_data.admission import BACKGROUND_MINT_SPAN_ATTRIBUTE, requested_admission
 from data_mcp.get_data.mint import (
     StatVarsReading,
-    _attempt_mint,
-    _load_identity_or_refuse,
-    _posted_in_background,
-    _pre_mint_deadline_refusal,
+    attempt_mint,
+    load_identity_or_refuse,
+    posted_in_background,
+    pre_mint_deadline_refusal,
 )
-from data_mcp.get_data.models import Breakdown, GetDataScope, _entity_dcid
+from data_mcp.get_data.models import Breakdown, GetDataScope, entity_dcid
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import EntityCandidate
 from data_mcp.settings import Settings
@@ -61,7 +61,7 @@ from data_mcp.upstream.resolution import (
 
 # `data_mcp.definitions.identity.spec_id_for` mints "spec_" + 32
 # lowercase hex chars.
-_SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
+SPEC_ID_PATTERN = r"^spec_[0-9a-f]{32}$"
 
 # The `GET /api/datasets/capabilities` field that lists the code systems
 # `options.groupby.levels` rolls up. A deployment without it serves no `breakdown`.
@@ -206,7 +206,7 @@ async def _resolve_scope_entities(
     reads pointers in, not apis' `/input`-wrapped wire pointer.
     """
     names_to_resolve = {
-        role: [name for name in names if _entity_dcid(name) is None]
+        role: [name for name in names if entity_dcid(name) is None]
         for role, names in entities.items()
     }
     outcomes = await resolve_entities(names_to_resolve)
@@ -215,7 +215,7 @@ async def _resolve_scope_entities(
     for role, names in entities.items():
         dcids: list[str] = []
         for name in names:
-            if (dcid := _entity_dcid(name)) is not None:
+            if (dcid := entity_dcid(name)) is not None:
                 dcids.append(dcid)
                 continue
             outcome = outcomes[role][name]
@@ -270,7 +270,7 @@ async def _resolve_entities_or_refuse(
         async with asyncio.timeout(deadline.reserving(reserve_s).remaining()):
             return await _resolve_scope_entities(entities)
     except TimeoutError:
-        return _pre_mint_deadline_refusal(service="dfo-apis", step="entity resolution")
+        return pre_mint_deadline_refusal(service="dfo-apis", step="entity resolution")
     except UpstreamError as exc:
         return to_tool_result(from_upstream_error(exc, tool="get_data"))
     except (ValueError, KeyError, TypeError) as exc:
@@ -319,7 +319,7 @@ async def get_data(
     spec_id: Annotated[
         str,
         Field(
-            pattern=_SPEC_ID_PATTERN,
+            pattern=SPEC_ID_PATTERN,
             description="The spec_id from a prior `search` digest, or from this tool's own frame reference.",
         ),
     ],
@@ -508,7 +508,7 @@ async def get_data(
         refused = await _breakdown_refusal(get_client(), breakdown, deadline=deadline)
         if refused is not None:
             return refused
-    identity = await _load_identity_or_refuse(spec_id, deadline=deadline)
+    identity = await load_identity_or_refuse(spec_id, deadline=deadline)
     if isinstance(identity, ToolResult):
         return identity
 
@@ -541,7 +541,7 @@ async def get_data(
         wire_scope["facets"] = scope.facets
 
     mint = functools.partial(
-        _attempt_mint,
+        attempt_mint,
         client=get_client(),
         spec_id=spec_id,
         identity=identity,
@@ -560,4 +560,4 @@ async def get_data(
         admission=admission,
     )
     # A background mint answers once its POST is out. The POST stays open in a task.
-    return await (mint() if admission is None else _posted_in_background(mint, spec_id=spec_id))
+    return await (mint() if admission is None else posted_in_background(mint, spec_id=spec_id))

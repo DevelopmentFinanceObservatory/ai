@@ -30,19 +30,19 @@ from common.reading.lists import joined
 
 from data_mcp.get_data.digest import window_span
 from data_mcp.search.answer import (
-    _CANDIDATE_CAP,
-    _CHOICE_AXIS_LEADS,
-    _NEAREST_REAL_CAP,
-    _SKILL_CAP,
-    _answer_kind,
-    _diagnostics_warnings,
-    _dropped_scope_entries,
-    _measure,
-    _measure_choice,
-    _part_warnings,
-    _scope_choices,
+    CANDIDATE_CAP,
+    CHOICE_AXIS_LEADS,
+    NEAREST_REAL_CAP,
+    SKILL_CAP,
+    answer_kind,
+    diagnostics_warnings,
+    dropped_scope_entries,
+    measure,
+    measure_choice,
+    part_warnings,
+    scope_choices,
 )
-from data_mcp.sources.render import _render_answer_kind
+from data_mcp.sources.render import render_answer_kind
 
 # Where a catalogue answer says to read what DFO holds, on a server that lists `sources`.
 SOURCES_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
@@ -119,10 +119,10 @@ def render_digest(
     digest states apart from a source that could not be read just now
     (`refused_sentence`). A declined answer names the sources its scope names.
     """
-    kind = _answer_kind(envelope)
+    kind = answer_kind(envelope)
     if kind != "resolution":
-        trailer = [_warning_line(warning) for warning in _diagnostics_warnings(envelope)]
-        answer = _render_answer_kind(
+        trailer = [_warning_line(warning) for warning in diagnostics_warnings(envelope)]
+        answer = render_answer_kind(
             envelope,
             kind,
             sources_pointer=sources_pointer,
@@ -141,7 +141,7 @@ def render_digest(
     skills = _skills_section(envelope)
     if skills is not None:
         sections.append(skills)
-    trailer = [_warning_line(warning) for warning in _diagnostics_warnings(envelope)]
+    trailer = [_warning_line(warning) for warning in diagnostics_warnings(envelope)]
     return "\n\n".join([*sections, *trailer]) if trailer else "\n\n".join(sections)
 
 
@@ -161,7 +161,7 @@ def _render_part(index: int, part: Mapping[str, Any], *, multi: bool) -> str:
         body = f"{body}\n{sources}"
     if multi:
         body = f"{_part_label(index, part)}\n{body}"
-    warnings = [_warning_line(warning) for warning in _part_warnings(part)]
+    warnings = [_warning_line(warning) for warning in part_warnings(part)]
     return "\n\n".join([body, *warnings]) if warnings else body
 
 
@@ -227,7 +227,7 @@ def _render_definite_part(part: Mapping[str, Any]) -> str:
 def _render_candidates_part(part: Mapping[str, Any]) -> str:
     candidates = part.get("candidates") or {}
     specs = candidates.get("specs") or []
-    shown = specs[:_CANDIDATE_CAP]
+    shown = specs[:CANDIDATE_CAP]
     header = (
         f"{len(shown)} candidate interpretations — the chosen spec_id is the "
         "handle for retrieving the data."
@@ -257,7 +257,7 @@ def _render_no_data_part(part: Mapping[str, Any]) -> str:
     checked = _checked_count(no_data)
     if checked:
         sections.append(f"Checked {checked:,} StatVar{'' if checked == 1 else 's'}.")
-    nearest_real = (no_data.get("nearest_real") or [])[:_NEAREST_REAL_CAP]
+    nearest_real = (no_data.get("nearest_real") or [])[:NEAREST_REAL_CAP]
     sections.extend(_nearest_real_line(spec) for spec in nearest_real)
     flagged_match = no_data.get("flagged_match")
     if flagged_match:
@@ -321,7 +321,7 @@ def _ambiguous_entity_lines(
             ),
             None,
         )
-        shown = [_candidate_piece(candidate) for candidate in candidates[:_CANDIDATE_CAP]]
+        shown = [_candidate_piece(candidate) for candidate in candidates[:CANDIDATE_CAP]]
         remaining = len(candidates) - len(shown)
         tail = f", and {remaining} more" if remaining > 0 else ""
         named = f'Entity {index + 1}, "{text}"' + (f" ({role})" if role else "")
@@ -355,7 +355,7 @@ def _ambiguous_source_lines(groups: Sequence[Mapping[str, Any]]) -> list[str]:
     lines = []
     for group in groups:
         candidates = group.get("candidates") or []
-        shown = [_candidate_piece(candidate) for candidate in candidates[:_CANDIDATE_CAP]]
+        shown = [_candidate_piece(candidate) for candidate in candidates[:CANDIDATE_CAP]]
         remaining = len(candidates) - len(shown)
         tail = f", and {remaining} more" if remaining > 0 else ""
         lines.append(f'"{group.get("text")}" could mean: {"; ".join(shown)}{tail}.')
@@ -479,7 +479,7 @@ def _measure_line(spec: Mapping[str, Any]) -> str | None:
     before its codes, as "Source codes: World Bank IDS DT.TDS.DEGG.CD,
     DT.TDS.DEGG.KD". No line when Search states none of these.
     """
-    facts = _measure(spec)
+    facts = measure(spec)
     pieces: list[str] = []
     if "measure" in facts:
         pieces.append(f"Measure: {facts['measure']}")
@@ -509,11 +509,11 @@ def _measure_choice_line(spec: Mapping[str, Any]) -> str | None:
     disbursements [spec_b]; other prices: constant prices [spec_c]." No line
     when Search names no alternative.
     """
-    choice = _measure_choice(spec)
+    choice = measure_choice(spec)
     if not choice:
         return None
     pieces = [f"Counted as {choice['counted_as']}"]
-    for axis, lead in _CHOICE_AXIS_LEADS.items():
+    for axis, lead in CHOICE_AXIS_LEADS.items():
         named = [
             f"{alternative['label']} [{alternative['spec_id']}]"
             for alternative in choice["alternatives"]
@@ -533,7 +533,7 @@ def _scope_choice_lines(spec: Mapping[str, Any]) -> list[str]:
     sample of codes or members. No line when Search states no scope choice.
     """
     lines = []
-    for choice in _scope_choices(spec):
+    for choice in scope_choices(spec):
         others = choice["other_options"]
         if others:
             noun = "option" if len(others) == 1 else "options"
@@ -555,7 +555,7 @@ def _dropped_scope_entry_lines(spec: Mapping[str, Any]) -> list[str]:
     Search dropped no entry.
     """
     lines = []
-    for dropped in _dropped_scope_entries(spec):
+    for dropped in dropped_scope_entries(spec):
         provenance = f" ({dropped['provenance']})" if dropped["provenance"] else ""
         asked = f"asked for {dropped['requested']['label']}{provenance}"
         served = dropped["served"]
@@ -741,7 +741,7 @@ def _skills_section(envelope: Mapping[str, Any]) -> str | None:
     if not skills:
         return None
     ordered = ordered_skill_ids(envelope)
-    shown = ordered[:_SKILL_CAP]
+    shown = ordered[:SKILL_CAP]
     lines = ["Skills for these results; get_skill loads one by id:"]
     lines.extend(_skill_line(skill_id, skills[skill_id]) for skill_id in shown)
     remaining = len(ordered) - len(shown)

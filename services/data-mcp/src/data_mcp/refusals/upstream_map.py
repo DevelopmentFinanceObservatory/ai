@@ -48,7 +48,7 @@ class FacetIssue:
 # Upstream codes recognised by name. `upstream_error` is listed explicitly
 # rather than left implicit, so a `code="upstream_error"` refusal and a
 # genuinely unmapped code both reach the same fallback branch below.
-_UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
+UPSTREAM_CODE_MAP: dict[str, ToolErrorCode] = {
     "facet_not_available": ToolErrorCode.FACET_NOT_AVAILABLE,
     "default_facet_undefined": ToolErrorCode.DEFAULT_FACET_UNDEFINED,
     "over_ceiling": ToolErrorCode.OVER_CEILING,
@@ -107,7 +107,7 @@ def facet_issues_from(extensions: Mapping[str, Any]) -> list[FacetIssue]:
     top-level `pointer`/`alternatives` pair with no `issues` array — both
     wire shapes are live for a client that calls both surfaces.
     """
-    raw_issues = _objects(extensions.get("issues"))
+    raw_issues = objects(extensions.get("issues"))
     if raw_issues:
         return [_facet_issue_from_raw(raw) for raw in raw_issues]
     # `search/engine/region/facet_refusals.py` sets `pointer`
@@ -141,12 +141,12 @@ def _facet_issue_from_raw(raw: Mapping[str, Any]) -> FacetIssue:
 def _facet_alternatives_from_raw(raw: object) -> list[FacetAlternative]:
     return [
         FacetAlternative(ref=a["ref"], label=a["label"])
-        for a in _objects(raw)
+        for a in objects(raw)
         if "ref" in a and "label" in a
     ]
 
 
-def _objects(value: object) -> list[Mapping[str, Any]]:
+def objects(value: object) -> list[Mapping[str, Any]]:
     """The entries of `value` that are objects, when `value` is a list.
 
     apis sends `issues[]` and `alternatives[]` as lists of objects.
@@ -158,16 +158,16 @@ def _objects(value: object) -> list[Mapping[str, Any]]:
     return [cast("Mapping[str, Any]", entry) for entry in value if isinstance(entry, Mapping)]
 
 
-def _first_issue(extensions: Mapping[str, Any]) -> Mapping[str, Any]:
+def first_issue(extensions: Mapping[str, Any]) -> Mapping[str, Any]:
     """The first object in the problem's `issues[]`, or an empty mapping when it holds none."""
-    return next(iter(_objects(extensions.get("issues"))), {})
+    return next(iter(objects(extensions.get("issues"))), {})
 
 
-def _issue_axes(extensions: Mapping[str, Any]) -> list[str]:
+def issue_axes(extensions: Mapping[str, Any]) -> list[str]:
     """Every axis the problem's `issues[]` names as a non-empty string, in order."""
     return [
         axis
-        for issue in _objects(extensions.get("issues"))
+        for issue in objects(extensions.get("issues"))
         if isinstance(axis := issue.get("axis"), str) and axis
     ]
 
@@ -187,7 +187,7 @@ _GET_DATA_OPTION_ARGUMENTS = {
 }
 
 
-def _argument_pointer(pointer: str, *, tool: str) -> str | None:
+def argument_pointer(pointer: str, *, tool: str) -> str | None:
     """Upstream `pointer` as a pointer into `tool`'s own arguments, or `None` when
     it names none of them. The export body's `frame` is `export_data`'s `frame_ref`.
     A mint's `options` are `get_data`'s arguments by other names, and its
@@ -235,7 +235,7 @@ def _ceiling_kind_from_extensions(extensions: Mapping[str, Any]) -> CeilingKind 
     return _UPSTREAM_CEILING_KINDS.get(wire_kind) if isinstance(wire_kind, str) else None
 
 
-def _int_member(extensions: Mapping[str, Any], key: str) -> int | None:
+def int_member(extensions: Mapping[str, Any], key: str) -> int | None:
     """The integer extension member `key`, or `None` when it is absent or not an integer."""
     value = extensions.get(key)
     return value if isinstance(value, int) and not isinstance(value, bool) else None
@@ -243,11 +243,11 @@ def _int_member(extensions: Mapping[str, Any], key: str) -> int | None:
 
 # How every spec_id starts (apis `SpecIdInput.spec_id`). A `member_not_resolvable`
 # issue names the spec_id as its `member` when the identity as a whole did not resolve.
-_SPEC_ID_PREFIX = "spec_"
+SPEC_ID_PREFIX = "spec_"
 
 
 # The end-user remedy for a `member_not_resolvable` refusal.
-_MEMBER_NOT_RESOLVABLE_REMEDY = (
+MEMBER_NOT_RESOLVABLE_REMEDY = (
     "This dataset holds indicators the platform cannot confirm, so its figures cannot be "
     "fetched. Ask for them from another source."
 )
@@ -258,16 +258,16 @@ _MEMBER_NOT_RESOLVABLE_REMEDY = (
 # operation as `cause: {code}`. When the worker stored that refusal, the body
 # also carries its detail, pointer, issues and ceiling fields; otherwise its
 # detail is the poll route's own sentence and it carries none of them.
-_OPERATION_FAILED_CODE = "operation_failed"
+OPERATION_FAILED_CODE = "operation_failed"
 
 # The causes a failed operation relays as `upstream_error` with a wait, where the
 # synchronous refusal of the same code has a typed factory: submitting the same mint
 # again fixes a source revision that moved mid-materialisation, and discovering the
 # source again changes nothing about it.
-_FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE = frozenset({"upstream_version_changed"})
+FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE = frozenset({"upstream_version_changed"})
 
 
-def _over_ceiling_kind(code: str | None, exc: UpstreamError) -> CeilingKind | None:
+def over_ceiling_kind(code: str | None, exc: UpstreamError) -> CeilingKind | None:
     """Which ceiling an `over_ceiling`-mapped refusal names, or `None` when it cannot say.
 
     `parquet_size_bound` is the one upstream code this map sends to
@@ -289,25 +289,25 @@ def refusal_code(exc: UpstreamError) -> str | None:
     one that carries a `cause` of its own (`recipe_not_declared`,
     `rate_coverage_gap`).
     """
-    if exc.code != _OPERATION_FAILED_CODE:
+    if exc.code != OPERATION_FAILED_CODE:
         return exc.code
     cause = exc.extensions.get("cause")
     cause_code = cause.get("code") if isinstance(cause, Mapping) else None
     return cause_code if isinstance(cause_code, str) and cause_code else exc.code
 
 
-def _refusal_cause(exc: UpstreamError) -> str | None:
+def refusal_cause(exc: UpstreamError) -> str | None:
     """The code of the `cause` extension (`{code, entities}`) of the refusal `exc`
     carries, `None` where it states none. A failed operation's cause names the refusal
     that failed it, which `refusal_code` already reads, so it is left out."""
     raw = exc.extensions.get("cause")
     code = raw.get("code") if isinstance(raw, Mapping) else None
-    if exc.code == _OPERATION_FAILED_CODE or not isinstance(code, str) or not code:
+    if exc.code == OPERATION_FAILED_CODE or not isinstance(code, str) or not code:
         return None
     return code
 
 
-def _ref_alternatives(raw: object) -> list[dict[str, str]]:
+def ref_alternatives(raw: object) -> list[dict[str, str]]:
     """A problem document's `alternatives` extension as `{ref, label}` pairs, each one
     stating both as strings; the others are left out."""
     pairs: list[dict[str, str]] = []

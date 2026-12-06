@@ -35,7 +35,7 @@ from dfo_frame_grammar import (
 )
 from dfo_frame_grammar.grammar import validate_unit_request
 
-from data_mcp.frames.fetch import _MICROSECONDS_PER_DAY, _TICKS_PER_DAY, _UTC_EPOCH
+from data_mcp.frames.fetch import MICROSECONDS_PER_DAY, TICKS_PER_DAY, UTC_EPOCH
 
 # Every column name the frame grammar reserves (`derive_columns` of no role, with the
 # optional `reporting_organisation`). Everything else in a fetched artifact's schema is a
@@ -58,20 +58,19 @@ def _time_period_text(column: pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
     """
     data_type = column.type
     if pa.types.is_timestamp(data_type):
-        ticks_per_day = _TICKS_PER_DAY[data_type.unit]
+        ticks_per_day = TICKS_PER_DAY[data_type.unit]
         zone = _zone(data_type.tz) if data_type.tz is not None else None
     elif pa.types.is_date32(data_type):
         ticks_per_day, zone = 1, None
     elif pa.types.is_date64(data_type):
-        ticks_per_day, zone = _TICKS_PER_DAY["ms"], None
+        ticks_per_day, zone = TICKS_PER_DAY["ms"], None
     else:
         return column
     encoded = array_kernel("dictionary_encode", column.combine_chunks())
     assert isinstance(encoded, pa.DictionaryArray)
     ticks = encoded.dictionary.cast(pa.int32() if pa.types.is_date32(data_type) else pa.int64())
     dates = [
-        _date_text(tick * _MICROSECONDS_PER_DAY // ticks_per_day, zone)
-        for tick in ticks.to_pylist()
+        _date_text(tick * MICROSECONDS_PER_DAY // ticks_per_day, zone) for tick in ticks.to_pylist()
     ]
     return array_kernel("take", pa.array(dates, type=pa.string()), encoded.indices)
 
@@ -95,7 +94,7 @@ def _date_text(microseconds: int, zone: tzinfo | None) -> str:
     """The `YYYY-MM-DD` date of the instant `microseconds` after the Unix epoch, in
     `zone` or in UTC, or a refusal when it falls outside Python's `date` range."""
     try:
-        moment = _UTC_EPOCH + timedelta(microseconds=microseconds)
+        moment = UTC_EPOCH + timedelta(microseconds=microseconds)
         if zone is not None:
             moment = moment.astimezone(zone)
     except OverflowError as exc:

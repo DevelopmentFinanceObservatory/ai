@@ -16,29 +16,29 @@ from dfo_frame_grammar.grammar import unit_request_from_json
 from data_mcp.frames.register import MaterialisationOutcome
 from data_mcp.frames.series_statistics import continued_series, continuing_method
 from data_mcp.get_data.digest import (
-    _DEPLOYMENT_CONSTANT_RE,
-    _DEPLOYMENT_CURRENT_REFS,
-    _SDG_PRICE_BASIS_RE,
-    _STAT_VARS_SUMMED,
-    _STATISTICS_SERIES_CAP,
     DEGRADED_FRAME_NOTE,
-    _acknowledgement_line,
-    _breakdown_line,
-    _budget_warnings,
-    _citation_line,
-    _components_lines,
-    _coverage_line,
-    _description_lines,
-    _dropped_role_line,
-    _family_name,
-    _frame_reference_line,
-    _held_lines,
-    _left_out_totals_lines,
-    _operation_poll_line,
-    _price_basis_reading,
-    _remint_persist_failed_line,
-    _split_coverage_warnings,
-    _warning_lines,
+    DEPLOYMENT_CONSTANT_RE,
+    DEPLOYMENT_CURRENT_REFS,
+    SDG_PRICE_BASIS_RE,
+    STAT_VARS_SUMMED,
+    STATISTICS_SERIES_CAP,
+    acknowledgement_line,
+    breakdown_line,
+    budget_warnings,
+    citation_line,
+    components_lines,
+    coverage_line,
+    description_lines,
+    dropped_role_line,
+    family_name,
+    frame_reference_line,
+    left_out_totals_lines,
+    manifest_held_lines,
+    operation_poll_line,
+    price_basis_with_magnitude,
+    remint_persist_failed_line,
+    split_coverage_warnings,
+    warning_lines,
 )
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, party_totals_left_out
 from data_mcp.upstream.version_description import VersionDescription
@@ -136,35 +136,35 @@ def render_get_data_digest(
         headed as the family's total.
     """
     definition = manifest.definition
-    family = None if summed is None else _family_name(summed, manifest.citation)
+    family = None if summed is None else family_name(summed, manifest.citation)
     # A stored version's `stat_vars_summed` warning only renders its message here;
     # whether the frame summed comes from `summed`.
-    summed_warnings = [w for w in manifest.warnings if w.code == _STAT_VARS_SUMMED]
-    coverage_warnings, other_warnings = _split_coverage_warnings(
-        [w for w in manifest.warnings if w.code != _STAT_VARS_SUMMED]
+    summed_warnings = [w for w in manifest.warnings if w.code == STAT_VARS_SUMMED]
+    coverage_warnings, other_warnings = split_coverage_warnings(
+        [w for w in manifest.warnings if w.code != STAT_VARS_SUMMED]
     )
-    shown_coverage, shown_other, warning_remainder = _budget_warnings(
+    shown_coverage, shown_other, warning_remainder = budget_warnings(
         coverage_warnings, other_warnings
     )
     sections = [
-        _acknowledgement_line(
+        acknowledgement_line(
             definition, manifest.coverage, entity_labels, family=family, breakdown=breakdown
         ),
-        _coverage_line(manifest.coverage, definition),
+        coverage_line(manifest.coverage, definition),
     ]
-    sections.extend(_components_lines(manifest_components(manifest.trace)))
+    sections.extend(components_lines(manifest_components(manifest.trace)))
     if breakdown is not None:
-        sections.append(_breakdown_line(breakdown, spec_id=definition.spec_id))
-    sections.extend(_left_out_totals_lines(party_totals_left_out(manifest.trace), entity_labels))
-    sections.extend(_warning_lines(shown_coverage))
+        sections.append(breakdown_line(breakdown, spec_id=definition.spec_id))
+    sections.extend(left_out_totals_lines(party_totals_left_out(manifest.trace), entity_labels))
+    sections.extend(warning_lines(shown_coverage))
     if note := period_note(manifest.coverage.model_dump(mode="json")):
         sections.append(note)
-    sections.extend(_held_lines(manifest))
-    sections.append(_frame_reference_line(frame_ref))
+    sections.extend(manifest_held_lines(manifest))
+    sections.append(frame_reference_line(frame_ref))
     if description is not None:
-        sections.extend(_description_lines(description))
+        sections.extend(description_lines(description))
     elif manifest.citation.text or manifest.citation.sources:
-        sections.append(_citation_line(manifest.citation))
+        sections.append(citation_line(manifest.citation))
     sections.extend(
         _statistics_sections(
             manifest,
@@ -176,15 +176,15 @@ def render_get_data_digest(
             cell_labels=cell_labels,
         )
     )
-    sections.extend(_dropped_role_line(role) for role in dropped_roles)
+    sections.extend(dropped_role_line(role) for role in dropped_roles)
     if remint_persist_failed:
-        sections.append(_remint_persist_failed_line())
+        sections.append(remint_persist_failed_line())
     if operation_poll is not None:
-        sections.append(_operation_poll_line(operation_poll))
+        sections.append(operation_poll_line(operation_poll))
     if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
         sections.append(DEGRADED_FRAME_NOTE)
-    sections.extend(_warning_lines(summed_warnings))
-    sections.extend(_warning_lines(shown_other))
+    sections.extend(warning_lines(summed_warnings))
+    sections.extend(warning_lines(shown_other))
     if warning_remainder > 0:
         sections.append(f"{warning_remainder} more warning(s) not shown.")
     return "\n\n".join(sections)
@@ -224,10 +224,10 @@ def _statistics_sections(
     series_count = manifest.series_count
     if not series_count:
         return []
-    if series_count > _STATISTICS_SERIES_CAP:
+    if series_count > STATISTICS_SERIES_CAP:
         return [
             f"Statistics: {series_count} series retrieved -- too many to "
-            f"summarise individually (cap is {_STATISTICS_SERIES_CAP})."
+            f"summarise individually (cap is {STATISTICS_SERIES_CAP})."
         ]
     if fetch_failed:
         return [
@@ -338,19 +338,19 @@ def _unit_reading(unit: str) -> str | None:
     current- and constant-price refs. Every other code, recognised elsewhere
     or not, has no reading here and renders as itself.
     """
-    match = _SDG_PRICE_BASIS_RE.match(unit)
+    match = SDG_PRICE_BASIS_RE.match(unit)
     if match:
-        return _price_basis_reading(
+        return price_basis_with_magnitude(
             current=match.group(1) == "CU",
             year=match.group(2),
             currency=match.group("currency"),
             magnitude=match.group("magnitude"),
         )
-    if unit in _DEPLOYMENT_CURRENT_REFS:
-        return _price_basis_reading(current=True, year=None, currency=unit, magnitude=None)
-    match = _DEPLOYMENT_CONSTANT_RE.match(unit)
+    if unit in DEPLOYMENT_CURRENT_REFS:
+        return price_basis_with_magnitude(current=True, year=None, currency=unit, magnitude=None)
+    match = DEPLOYMENT_CONSTANT_RE.match(unit)
     if match:
-        return _price_basis_reading(
+        return price_basis_with_magnitude(
             current=False,
             year=match.group("year"),
             currency=match.group("currency"),

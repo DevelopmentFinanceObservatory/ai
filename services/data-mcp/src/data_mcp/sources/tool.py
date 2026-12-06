@@ -38,21 +38,21 @@ from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
-from data_mcp.sources.catalogue import CUT_CATALOGUE_NOTE, _entry_lines, _render_documentation
+from data_mcp.sources.catalogue import CUT_CATALOGUE_NOTE, entry_lines, render_documentation
 from data_mcp.sources.named import (
-    _CATALOGUE_ROUTE,
+    CATALOGUE_ROUTE,
     RESULT_CAP_CHARS,
+    CatalogueEntry,
     NamedSourceReads,
-    _bounded,
-    _CatalogueEntry,
-    _guarded,
-    _named_documentation,
-    _named_scope_sources,
-    _publisher_summary,
-    _read_documentation,
-    _ref_refusal,
-    _refusal_from_upstream,
-    _today,
+    bounded,
+    guarded,
+    named_documentation,
+    named_scope_sources,
+    publisher_summary,
+    read_documentation,
+    ref_refusal,
+    refusal_from_upstream,
+    today,
 )
 from data_mcp.sources.render import DOCUMENTED_SOURCE_KINDS, NOT_READABLE, PUBLISHER_SOURCE_KIND
 from data_mcp.upstream.catalogue_counts import (
@@ -65,7 +65,7 @@ from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
 
 if TYPE_CHECKING:
-    from data_mcp.sources.named import _Read
+    from data_mcp.sources.named import Read
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ _REF_MAX_CHARS = 512
 class _Catalogue(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    sources: list[_CatalogueEntry]
+    sources: list[CatalogueEntry]
 
 
 def _render_catalogue(catalogue: _Catalogue, *, counts: str) -> tuple[str, dict[str, Any]]:
@@ -105,7 +105,7 @@ def _render_catalogue(catalogue: _Catalogue, *, counts: str) -> tuple[str, dict[
         return content, answer
     answer["cut"] = True
     cap = RESULT_CAP_CHARS - len(CUT_CATALOGUE_NOTE) - 1
-    return f"{_bounded(content, what='datasets', cap=cap)}\n{CUT_CATALOGUE_NOTE}", answer
+    return f"{bounded(content, what='datasets', cap=cap)}\n{CUT_CATALOGUE_NOTE}", answer
 
 
 def _catalogue_digest(
@@ -126,7 +126,7 @@ def _catalogue_digest(
     for entry in catalogue.sources:
         lines.append("")
         lines.append(f"## {entry.source.label} [{entry.data_commons.label}]")
-        lines.extend(_entry_lines(entry, with_descriptions=with_descriptions))
+        lines.extend(entry_lines(entry, with_descriptions=with_descriptions))
     answer = {"publishers": [entry.source.label for entry in catalogue.sources]}
     return "\n".join(lines), answer
 
@@ -176,10 +176,10 @@ async def sources(
     deadline = within_current_call(_call_deadline(SOURCES_CALL_BUDGET_S))
     if ref is None:
         return await _catalogue_result(deadline=deadline)
-    refusal = _ref_refusal(ref)
+    refusal = ref_refusal(ref)
     if refusal is not None:
         return refusal
-    return await _documentation_result(ref, today=_today(), deadline=deadline)
+    return await _documentation_result(ref, today=today(), deadline=deadline)
 
 
 async def _counts_line(
@@ -200,10 +200,10 @@ async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalog
     `deadline` bounds the read, retries included."""
     try:
         response = await get_client().request(
-            "GET", _CATALOGUE_ROUTE, route=_CATALOGUE_ROUTE, deadline=deadline
+            "GET", CATALOGUE_ROUTE, route=CATALOGUE_ROUTE, deadline=deadline
         )
     except UpstreamError as exc:
-        return _refusal_from_upstream(exc, None)
+        return refusal_from_upstream(exc, None)
     try:
         return _Catalogue.model_validate(response.json())
     except ValueError as exc:
@@ -233,11 +233,11 @@ async def _documentation(
     """One dataset's documentation digest, under `RESULT_CAP_CHARS`, and small
     answer, or the refusal for a read that failed; `deadline` bounds the read,
     retries included."""
-    doc = await _read_documentation(ref, deadline=deadline)
+    doc = await read_documentation(ref, deadline=deadline)
     if isinstance(doc, ToolResult):
         return doc
-    content, answer = _render_documentation(ref, doc, today=today)
-    return _bounded(content, what="documentation"), answer
+    content, answer = render_documentation(ref, doc, today=today)
+    return bounded(content, what="documentation"), answer
 
 
 async def _documentation_result(
@@ -267,7 +267,7 @@ def _classify_named_sources(
         elif kind not in DOCUMENTED_SOURCE_KINDS:
             logger.warning("named source %s has kind %r, not a source kind; not read", ref, kind)
             refused[ref] = NOT_READABLE
-        elif _ref_refusal(ref) is not None:
+        elif ref_refusal(ref) is not None:
             logger.warning("named source %s is not a well-formed ref; not read", ref)
             refused[ref] = NOT_READABLE
         else:
@@ -279,7 +279,7 @@ def never_readable_sources(envelope: Mapping[str, Any]) -> dict[str, str]:
     """`NOT_READABLE` for each named source no read could accept (a missing or
     unknown `kind`, a malformed ref), keyed by ref. It does no I/O, so a caller
     short of time still states these as not readable, not as a temporary failure."""
-    return _classify_named_sources(_named_scope_sources(envelope))[2]
+    return _classify_named_sources(named_scope_sources(envelope))[2]
 
 
 async def named_source_documents(
@@ -305,18 +305,18 @@ async def named_source_documents(
     A read that fails or raises is left out with a WARNING, and the digest names
     that source as unread. Any other answer reads nothing. The reads run together.
     """
-    sources = _named_scope_sources(envelope)
+    sources = named_scope_sources(envelope)
     if not sources:
         return NamedSourceReads({}, {})
-    today = _today()
+    as_of = today()
     publishers, documented, refused = _classify_named_sources(sources)
-    reads: dict[tuple[str, ...], Awaitable[_Read]] = {
-        (ref,): _guarded(ref, _named_documentation(ref, today=today, deadline=deadline))
+    reads: dict[tuple[str, ...], Awaitable[Read]] = {
+        (ref,): guarded(ref, named_documentation(ref, today=as_of, deadline=deadline))
         for ref in documented
     }
     publisher_refs = tuple(publishers)
     if publishers:
-        reads[publisher_refs] = _guarded(
+        reads[publisher_refs] = guarded(
             "the source catalogue", _named_publishers(publishers, deadline=deadline)
         )
     results = await asyncio.gather(*reads.values())
@@ -347,7 +347,7 @@ async def _named_publishers(
     if isinstance(catalogue, ToolResult):
         return catalogue
     return {
-        ref: _publisher_summary(
+        ref: publisher_summary(
             ref, label, [entry for entry in catalogue.sources if entry.source.ref == ref]
         )
         for ref, label in publishers.items()

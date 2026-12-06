@@ -34,7 +34,7 @@ from common.service.supplied_call import supplying_call
 from data_mcp.definitions.holder import set_store
 from data_mcp.definitions.identity import IdentityMismatch, canonicalize, spec_id_for
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
-from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, _kind_columns_refusal
+from data_mcp.frames.fetch import FLOW_PARTY_ROLE_COLUMNS, kind_columns_refusal
 from data_mcp.frames.parse import frame_from_parquet_bytes
 from data_mcp.frames.register import CANONICAL_FRAME_RENDERING, MaterialisationOutcome
 from data_mcp.frames.series_statistics import SeriesStatisticsSchemaError
@@ -663,13 +663,13 @@ async def test_a_background_mint_holds_no_progress_reporter_past_its_request(
     """The background mint's task outlives the request, so it is given no `on_poll`,
     which would hold the request's `Context`."""
     given: list[object] = []
-    attempt_mint = get_data_mint._attempt_mint
+    attempt_mint = get_data_mint.attempt_mint
 
     async def recording(**kwargs: Any) -> ToolResult:
         given.append(kwargs["on_poll"])
         return await attempt_mint(**kwargs)
 
-    monkeypatch.setattr(get_data_tool, "_attempt_mint", recording)
+    monkeypatch.setattr(get_data_tool, "attempt_mint", recording)
     stored = _stored_definition()
 
     await _background_call(_ApisStillMinting(stored.spec_id), _StubStore(stored), answer=True)
@@ -2993,7 +2993,7 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
         fetched.append((artifact_digest, link))
         return data
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fake_fetch)
     minted = _manifest_response(
         spec_id=stored.spec_id, content_version=content_version, artifact_digest=rendering_digest
     )
@@ -3065,7 +3065,7 @@ async def test_a_frame_request_reads_the_frame_artifact_past_a_long_layout_one_l
         fetched_digests.append(artifact_digest)
         return data
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fake_fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fake_fetch)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/api/datasets":
@@ -4697,7 +4697,7 @@ async def test_raw_and_summed_calls_for_one_spec_register_two_distinct_frames(
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition()
     upstream = _RawAndSummedMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     _serve_canonical_frames(monkeypatch, upstream.bytes_by_cv)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
@@ -4793,7 +4793,7 @@ async def test_a_breakdown_frame_registers_under_its_own_pair_with_the_code_colu
             return breakdown_bytes
         return await raw.fetch(content_version=content_version)
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fetch)
     _serve_canonical_frames(monkeypatch, raw.bytes_by_cv)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
@@ -4856,7 +4856,7 @@ async def test_a_breakdown_apis_renders_again_is_a_new_frame_the_publisher_reads
         fetched.append(artifact_digest)
         return next(data for data in rendered if digest_of(data) == artifact_digest)
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
 
@@ -4926,7 +4926,7 @@ async def test_a_file_apis_lists_only_as_incomplete_is_read_under_its_own_digest
     async def fetch(*, artifact_digest: str, **_: Any) -> bytes:
         return next(data for data in rendered if digest_of(data) == artifact_digest)
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
 
@@ -4965,7 +4965,7 @@ async def test_a_sole_contributor_summed_call_returns_the_raw_frame_without_erro
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition()
     upstream = _RawAndSummedMint(spec_id=stored.spec_id, sole_contributor=True)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     _serve_canonical_frames(monkeypatch, upstream.bytes_by_cv)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
@@ -5440,7 +5440,7 @@ async def test_a_recorded_root_is_minted_again_with_its_options_and_scope(
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition()
     upstream = _PlainAndTypedMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
     sent: list[dict[str, Any]] = []
@@ -5520,7 +5520,7 @@ async def test_a_queued_root_mint_returns_at_once_and_a_repeat_rejoins_it(
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition()
     upstream = _PlainAndTypedMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     _serve_canonical_frames(monkeypatch, {upstream.content_version: upstream.canonical})
     set_frame_store(InMemoryMaterialisationStore())
     submitted: list[bytes] = []
@@ -5840,7 +5840,7 @@ async def test_a_typed_and_a_plain_read_of_one_mint_are_two_frames(
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition()
     upstream = _PlainAndTypedMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     _serve_canonical_frames(monkeypatch, {upstream.content_version: upstream.canonical})
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
@@ -6068,7 +6068,7 @@ async def test_a_frame_without_party_totals_is_dfo_apis_cut_version_held_and_ser
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition(**_FLOW_OPEN_PROVIDER)
     upstream = _FlowMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
 
@@ -6151,7 +6151,7 @@ async def test_a_typed_flow_frame_is_named_by_the_enrichment_of_its_own_roles(
     monkeypatch.undo()  # the real `materialise_and_register`
     stored = _stored_definition(**identity)
     upstream = _FlowMint(spec_id=stored.spec_id)
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
 
@@ -6299,7 +6299,7 @@ async def test_a_flow_spec_the_definition_store_lacks_is_minted_with_kinds(
 ) -> None:
     monkeypatch.undo()  # the real `materialise_and_register`
     upstream = _RegistryFlowMint()
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = InMemoryMaterialisationStore()
     set_frame_store(frame_store)
     definitions = _RecordingStore()
@@ -6349,7 +6349,7 @@ async def test_a_served_flow_frame_without_a_sides_kinds_is_refused(
     upstream.artifacts = {
         cut: _without_column(data, "financingProvider_party_kind") for cut, data in served.items()
     }
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     frame_store = _RecordsKept()
     set_frame_store(frame_store)
     arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True}
@@ -6384,7 +6384,7 @@ async def test_a_held_flow_frame_without_a_sides_kinds_is_refused(
     # with no fetch and no record, whoever wrote it.
     monkeypatch.undo()  # the real `materialise_and_register`
     upstream = _RegistryFlowMint()
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", upstream.fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", upstream.fetch)
     arguments = {"spec_id": _REGISTRY_SPEC_ID, argument: True}
     probe = InMemoryMaterialisationStore()
     set_frame_store(probe)
@@ -6429,7 +6429,7 @@ async def test_a_kinds_call_whose_frame_could_not_be_read_refuses_to_retry(
     async def unfetched(**_: Any) -> None:
         return None
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", unfetched)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", unfetched)
     if degraded_reason == "store_unchecked":
 
         async def unchecked(*_: Any, **__: Any) -> str:
@@ -6483,7 +6483,7 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
         assert artifact_digest == digest_of(artifact)
         return artifact
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fetch)
     frame_store = _RecordsKept()
     set_frame_store(frame_store)
     sent: list[dict[str, Any]] = []
@@ -6513,11 +6513,11 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
 def test_a_frame_holding_a_flow_party_role_without_its_kind_column_is_refused(
     role: str,
 ) -> None:
-    refusal = _kind_columns_refusal([role, "value"], frame="the frame")
+    refusal = kind_columns_refusal([role, "value"], frame="the frame")
 
     assert refusal is not None
     assert refusal.code == "upstream_error"
-    assert _kind_columns_refusal([role, f"{role}_party_kind"], frame="the frame") is None
+    assert kind_columns_refusal([role, f"{role}_party_kind"], frame="the frame") is None
 
 
 class _RecordsKept(InMemoryMaterialisationStore):
@@ -6618,7 +6618,7 @@ async def test_a_spec_binding_no_flow_side_is_minted_with_the_kinds_its_frame_ne
         assert artifact_digest == digest_of(artifact)
         return artifact
 
-    monkeypatch.setattr("data_mcp.frames.register._fetch_artifact_bytes", fetch)
+    monkeypatch.setattr("data_mcp.frames.register.fetch_artifact_bytes", fetch)
     frame_store = _RecordsKept()
     set_frame_store(frame_store)
     sent: list[dict[str, Any]] = []

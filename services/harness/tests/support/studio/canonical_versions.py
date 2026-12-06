@@ -56,5 +56,5 @@ def serve_canonical_frames(
         return _CANONICAL[content_version]
 
     monkeypatch.setattr(register, "_locate_canonical_frame", locate)
-    monkeypatch.setattr(register, "_fetch_artifact_bytes", fetch_any)
+    monkeypatch.setattr(register, "fetch_artifact_bytes", fetch_any)
     return fetched
