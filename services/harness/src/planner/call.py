@@ -28,7 +28,7 @@ from harness.graph.state import (
     unit_reads,
     units_served,
 )
-from harness.pipeline.evidence.check import PriceBasis
+from harness.pipeline.evidence.units import PriceBasis
 from harness.pipeline.prices import (
     PRICES_BY_LABEL,
     PRICES_OPTIONS,

@@ -62,7 +62,7 @@ from harness.graph.state import (
 from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, SwitchFailedError
 from harness.mcp_client import McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
-from harness.pipeline.evidence.check import resolve_group
+from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import Accepted
 from harness.pipeline.execution.run import execute_approved_plan

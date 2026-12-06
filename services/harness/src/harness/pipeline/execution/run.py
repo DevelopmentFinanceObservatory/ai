@@ -220,13 +220,10 @@ from harness.pipeline.compilation.rolling import (
     rolling_bounds,
 )
 from harness.pipeline.compilation.state import sources_named_by_parts, wholes_on_their_sources
-from harness.pipeline.evidence.check import (
-    EvidenceIssue,
-    Severity,
-    check_evidence,
-    errors,
+from harness.pipeline.evidence.check import EvidenceIssue, Severity, check_evidence, errors
+from harness.pipeline.evidence.entities import left_out_entities
+from harness.pipeline.evidence.series import (
     evidence_from_manifest,
-    left_out_entities,
     unlabelled_series_cells,
     with_series_labels,
 )

@@ -9,7 +9,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import _SINGLE_INPUT, _axis_phrases, _keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole, ResolvedShape
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import named_members
+from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import Entity
 from harness.plan.shapes.rules import join_key_pairs, role_named, roles_named
 from harness.plan.terms.operations import (

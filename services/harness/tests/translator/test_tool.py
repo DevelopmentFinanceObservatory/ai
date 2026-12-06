@@ -35,7 +35,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
-from harness.pipeline.evidence.check import BoundEntity, resolve_group
+from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.results import Outcome, referred
 from harness.pipeline.surface.tool_surface import (
     FixtureSurface,
@@ -115,7 +115,7 @@ from harness.plan.terms.records import (
     RollingWindow,
     SourceNameCandidate,
 )
-from harness.plan.terms.workflow import SelectedSource
+from harness.plan.terms.workflow import BoundEntity, SelectedSource
 from harness.planner_run import not_ready
 from harness.sentences import refusal_sentence
 from planner.source_reads import compile_on_basis

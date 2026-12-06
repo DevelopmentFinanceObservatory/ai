@@ -43,7 +43,7 @@ from common.canonical import canonical_digest
 from common.reading.lists import joined
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.pipeline.contracts import reading_facts, resolver_digest
-from harness.pipeline.evidence.check import named_members
+from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.prices import PRICES_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import StatedOption, stated_scope_record, stated_uncompiled

@@ -111,7 +111,8 @@ from harness.pipeline.contracts import (
     reading_facts,
     resolver_digest,
 )
-from harness.pipeline.evidence.check import EvidenceIssueCode, check_evidence, evidence_from_source
+from harness.pipeline.evidence.check import EvidenceIssueCode, check_evidence
+from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.stated_scope import (
     LICENCE_STATE_KEY,

@@ -24,7 +24,8 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.graph import switch as switch_module
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY
 from harness.graph.switch import SwitchFailedError
-from harness.pipeline.evidence.check import RetrievalEvidence, check_evidence
+from harness.pipeline.evidence.check import check_evidence
+from harness.pipeline.evidence.entities import RetrievalEvidence
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source

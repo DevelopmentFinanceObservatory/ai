@@ -12,7 +12,8 @@ from harness.pipeline.compilation.shapes import (
     unsummable_axes,
 )
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import check_evidence, errors, evidence_from_source
+from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.series import evidence_from_source
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import DatasetRequirement, opened_role
 from harness.plan.search.families import bound_codes, stat_var_reading

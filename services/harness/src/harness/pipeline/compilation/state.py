@@ -7,7 +7,8 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode
 from harness.pipeline.compilation.readings import Upstream, _canonical_key, _Parties
 from harness.pipeline.compilation.shapes import ResolvedShape, operation_inputs
-from harness.pipeline.evidence.check import EvidenceIssue, named_members
+from harness.pipeline.evidence.check import EvidenceIssue
+from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan, entities_named, split_of

@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
-from harness.pipeline.evidence.check import (
+from harness.pipeline.evidence.entities import (
     binds_unnamed,
     named_by_column,
     named_members,

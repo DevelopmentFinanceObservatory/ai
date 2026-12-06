@@ -131,16 +131,15 @@ from dfo_analysis_engine.hashed_fields import revision_content
 from pydantic import Field, JsonValue, ValidationError
 
 from harness.pipeline.compilation.shapes import BREAKDOWN_CODE_SYSTEMS
-from harness.pipeline.evidence.check import (
-    BoundEntity,
+from harness.pipeline.evidence.check import sets_on_role
+from harness.pipeline.evidence.entities import (
     bound_refs_of,
     named_members,
     named_on_open_axes,
     named_refs,
     open_axes_for,
-    sets_on_role,
-    source_requirement_matches,
 )
+from harness.pipeline.evidence.matching import source_requirement_matches
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
@@ -246,7 +245,7 @@ from harness.plan.terms.records import (
     StrictModel,
     warn_left_out,
 )
-from harness.plan.terms.workflow import ResolvedGroup, SelectedSource
+from harness.plan.terms.workflow import BoundEntity, ResolvedGroup, SelectedSource
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import _axis_column, _keyed_axes
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import named_by_column, named_members
+from harness.pipeline.evidence.entities import named_by_column, named_members
 from harness.pipeline.surface.arguments import unusable_schema_reason
 from harness.pipeline.surface.capabilities import SchemaDrift, capabilities_for, schema_drift
 from harness.pipeline.surface.tool_surface import schema_hash_error
