@@ -33,16 +33,10 @@ from harness.agents.orchestrator.declarations import tool_declaration
 from harness.agents.planner import run as agent
 from harness.agents.planner import tools as planner_tools
 from harness.agents.planner.call import Step as CallStep
-from harness.agents.planner.draft.model import (
-    Draft,
-    DraftError,
-    Op,
-    Readings,
-    lower,
-    note_step,
-    project,
-)
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.model import Draft, DraftError, Op, Readings, note_step
 from harness.agents.planner.draft.model import Step as DraftStep
+from harness.agents.planner.draft.project import project
 from harness.agents.planner.prompt.brief import MAX_SKILLS, SKILL_DESCRIPTION_CHARS, render_brief
 from harness.agents.planner.prompt.declaration import (
     ask_user_declaration,

@@ -104,7 +104,7 @@ from pydantic import ValidationError
 
 from harness.agents.host.decision_pick import picks_the_chosen_option
 from harness.agents.host.events import GraphEvent
-from harness.agents.planner.draft.model import repinned_program
+from harness.agents.planner.draft.program import repinned_program
 from harness.agents.planner.reads.source_reads import run_together
 from harness.agents.planner.submit.pins import statement
 from harness.graph.interfaces import PlannerModel

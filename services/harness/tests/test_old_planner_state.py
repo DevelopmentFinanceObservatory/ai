@@ -30,7 +30,7 @@ import pytest
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
-from harness.agents.planner.draft.model import load_program
+from harness.agents.planner.draft.program import load_program
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
 from harness.graph.planning import planner_node
