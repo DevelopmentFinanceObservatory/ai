@@ -113,7 +113,8 @@ from harness.plan.terms.licence import Licence
 from harness.plan.terms.parties import PartyRole
 from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
-from harness.studio.clients.executor import McpExecutor, _presentation_refusal_outcome
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.clients.summaries import _presentation_refusal_outcome
 from harness.studio.edit.change import _record_revision
 from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.recording import _RecordingExecutor, current_segment

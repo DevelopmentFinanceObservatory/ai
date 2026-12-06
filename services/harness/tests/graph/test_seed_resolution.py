@@ -37,7 +37,7 @@ from harness.pipeline.translation.discovery.pins import resolved_spec
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import wire_groups
 from harness.scripted import ScriptedSurface
-from harness.studio.clients.executor import _refusal_outcome
+from harness.studio.clients.summaries import _refusal_outcome
 from harness.tools.call import OrchestratorCall
 from harness.turn.loop import Outcome
 from harness.turn.node import NodeCtx, StopScope, TurnKey

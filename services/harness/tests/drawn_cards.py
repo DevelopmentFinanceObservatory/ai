@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from harness.studio.clients.executor import _wire_fact_summary
+from harness.studio.clients.summaries import _wire_fact_summary
 
 from .resolved_revision import resolved_revision
 

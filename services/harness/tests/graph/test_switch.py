@@ -104,7 +104,7 @@ from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import Settings
-from harness.studio.clients.executor import McpResolver
+from harness.studio.clients.resolver import McpResolver
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn import transcript

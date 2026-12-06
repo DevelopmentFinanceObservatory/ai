@@ -35,7 +35,7 @@ from harness.pipeline.execution.classify import (
     parse_tool_failure,
     retry_delay,
 )
-from harness.studio.clients.executor import _presentation_refusal_outcome
+from harness.studio.clients.summaries import _presentation_refusal_outcome
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
 
