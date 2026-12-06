@@ -285,11 +285,22 @@ def _coverage_window(resolved: dict[str, Any]) -> tuple[int, int] | None:
 
 def _elected_year(resolved: Mapping[str, Any]) -> int | None:
     """The year Search's answer states it serves: `resolved.headline.year`,
-    which for a `latest` identity is the year Search elected. `None` when
-    the answer carries no headline or its headline states no whole year, as
-    for data with no flow roles or with periods shorter than a year."""
+    which for a `latest` identity is the year Search elected, or `None` when that
+    year is not a whole year, as for data with periods shorter than a year. An
+    answer with no headline year at all, as for data with no flow roles, states
+    it as the one year a mint writes, `resolved.download.window` naming the same
+    year at both ends; `None` for a download spanning several years, whose
+    places hold different newest years."""
     headline = resolved.get("headline")
-    return _whole(headline.get("year")) if isinstance(headline, Mapping) else None
+    stated = headline.get("year") if isinstance(headline, Mapping) else None
+    if stated is not None:
+        return _whole(stated)
+    download = resolved.get("download")
+    window = download.get("window") if isinstance(download, Mapping) else None
+    if not isinstance(window, Mapping):
+        return None
+    start, end = _year(window.get("start_year")), _year(window.get("end_year"))
+    return start if start is not None and start == end else None
 
 
 def requested_range(identity: Mapping[str, Any]) -> tuple[int, int] | None:

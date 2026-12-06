@@ -28,6 +28,7 @@ from typing import Any, cast
 
 import pytest
 import rfc8785
+from compiler.evidence import open_axes_for
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -35,10 +36,12 @@ from harness.graph.state import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
     conversation_readings,
+    store_search,
     stored_mapping,
 )
 from harness.studio_state import ConversationState
 from harness.switch_outcome import _user_picks, program_of
+from harness.tool_contracts import resolver_digest
 from harness.turn_records import (
     SETTLED_STATUSES,
     SearchReading,
@@ -1903,6 +1906,174 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     with pytest.raises(DraftError) as raised:
         lower(draft, Readings(question="q"))
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
+
+
+def _searched(
+    fixture: str, question: str, *, places: list[dict[str, str]] | None = None
+) -> Readings:
+    """The readings a turn holds once the orchestrator stored a recorded dev Search answer,
+    the place scope Search defaulted listing `places` where given."""
+    envelope = json.loads((_FIXTURES / fixture).read_text())
+    if places is not None:
+        for part in envelope["parts"]:
+            part["spec"]["resolved"]["scope"]["members"] = places
+    digest = resolver_digest(envelope)
+    state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
+    unasked = [[] for _ in digest["part_digests"]]
+    store_search(state, digest, asked=unasked, held_open=unasked, share_sides=unasked)
+    return Readings.from_state(state)
+
+
+def _admitted(proposal: Any, question: str) -> Plan:
+    """The plan `proposal` states for the one ask `question` makes."""
+    return Plan.model_validate(
+        {
+            "question": question,
+            "status": "pending_approval",
+            "asks": [question],
+            "evidence_requirements": list(proposal.evidence_requirements),
+            "answered": list(proposal.answered),
+        }
+    )
+
+
+def test_a_reading_of_every_place_ranks_its_countries() -> None:
+    """Search's "GDP across 210 places in 2022", asked with no place, names no party
+    and holds its place axis open: the read covers every country, through the
+    place-level filter, which the rank reads, so no region or World total ranks."""
+    question = "Which countries had the largest GDP in 2022?"
+    readings = _searched("search_gdp_every_place_2022.json", question)
+    [(spec, reading)] = readings.readings.items()
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=spec),
+            Step(id="top", op="top_n", of="gdp", by="country", n=10, ask=(0,)),
+        )
+    )
+
+    proposal = lower(draft, readings)
+    plan = _admitted(proposal, question)
+
+    read, countries, top = proposal.evidence_requirements
+    assert (read["entities"], read["across"]) == ([], ["country"])
+    assert countries["predicates"] == [{"kind": "place_level", "level": "Country"}]
+    assert top["input_id"] == countries["id"]
+    assert len(plan.evidence_requirements) == 3
+    assert reading.source is not None
+    covered = open_axes_for(read["across"], reading.source.open_entity_axes)
+    assert [axis.column for axis in covered] == ["observationAbout"]
+
+
+@pytest.mark.parametrize(
+    ("across", "filtered", "converts"),
+    [
+        pytest.param(["country"], True, True, id="as-lowered"),
+        pytest.param(["country"], False, True, id="no-place-filter"),
+        pytest.param(["donor"], False, False, id="no-open-place"),
+    ],
+)
+def test_a_plan_over_every_place_converts_with_or_without_its_place_filter(
+    across: list[str], filtered: bool, converts: bool
+) -> None:
+    """A plan reading every country of a reading over every place converts to the
+    draft that lowers to it, whether or not it states the place-level filter after
+    the read, since lowering writes that filter itself. A read whose `across` holds
+    no place word reads no place open and lowers to another plan. A read stating
+    neither entities nor `across` is no requirement (`DatasetRequirement`), so no
+    plan was stored with one."""
+    question = "Which countries had the largest GDP in 2022?"
+    readings = _searched("search_gdp_every_place_2022.json", question)
+    [spec] = readings.readings
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=spec),
+            Step(id="top", op="top_n", of="gdp", by="country", n=10, ask=(0,)),
+        )
+    )
+    read, countries, top = lower(draft, readings).evidence_requirements
+    read = {**read, "across": across}
+    stated = (read, countries, top) if filtered else (read, {**top, "input_id": read["id"]})
+    stored = Proposal(evidence_requirements=stated, answered=({"ask": 0, "outputs": [top["id"]]},))
+
+    if not converts:
+        with pytest.raises(InexpressibleError, match="another plan: gdp "):
+            project(stored, readings)
+        return
+    assert project(stored, readings) == draft
+
+
+_WORLD = {"entity_type": "Place", "label": "World", "ref": "Earth", "role": "observationAbout"}
+
+
+def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() -> None:
+    """A place scope Search defaulted to one place, the worldwide total `Earth`,
+    is that place alone: the read covers no countries and keeps no place level.
+    The dev answer is "GDP across 210 places in 2022" with its defaulted scope
+    cut to `Earth`; no recorded dev answer defaults to one place."""
+    readings = _searched(
+        "search_gdp_every_place_2022.json", "What was GDP in 2022?", places=[_WORLD]
+    )
+    [spec] = readings.readings
+    draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
+
+    proposal = lower(draft, readings)
+
+    (read,) = proposal.evidence_requirements
+    assert read.get("across", []) == []
+
+
+def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
+    """Search's Guatemala GDP and population, each the "latest year with data", state
+    no headline: the year each mint writes is their window, so GDP per person
+    lowers on it."""
+    question = "What is Guatemala's latest GDP per person?"
+    readings = _searched("search_gdp_population_guatemala_latest.json", question)
+    gdp, population = readings.readings
+    draft = Draft(
+        steps=(
+            Step(id="gdp", op="read", spec=gdp),
+            Step(id="population", op="read", spec=population),
+            Step(id="per_person", op="share_of", of="gdp", per="population", how="ratio", ask=0),
+        )
+    )
+
+    proposal = lower(draft, readings)
+    _admitted(proposal, question)
+
+    assert [r.window for r in readings.readings.values()] == [(2025, 2025), (2025, 2025)]
+    assert [r["kind"] for r in proposal.evidence_requirements] == [
+        "dataset",
+        "dataset",
+        "quotient_of",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("years", "outcome"),
+    [
+        pytest.param({}, "window_unknown", id="no-years"),
+        pytest.param({"from_": "latest", "to": "latest"}, "window_unknown", id="latest-unknown"),
+        pytest.param({"from_": "2020", "to": "2023"}, (2020, 2023), id="stated-years"),
+    ],
+)
+def test_a_reading_with_no_settled_years_is_read_on_stated_years(
+    years: dict[str, str], outcome: str | tuple[int, int]
+) -> None:
+    """A reading Search settled no years for is listed, so it is no `unknown_spec`: the
+    read states its years, which `latest` cannot be with no year known."""
+    spec = "spec_11111111111111111111111111111111"
+    readings = Readings(
+        question="q",
+        readings={spec: Reading(spec_id=spec, text="GDP", parties=(Party(name="Ghana"),))},
+    )
+    draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,), **years),))
+    if isinstance(outcome, str):
+        with pytest.raises(DraftError) as raised:
+            lower(draft, readings)
+        assert [(p.step, p.code) for p in raised.value.problems] == [("gdp", outcome)]
+        return
+    period = lower(draft, readings).evidence_requirements[0]["period"]
+    assert (period["start"], period["end"]) == outcome
 
 
 # Stored plans with no program, one for each of the eval's payloads

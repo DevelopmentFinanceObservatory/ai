@@ -599,13 +599,33 @@ def _reading(reading: SearchReading, block: Mapping[str, Any] | None) -> Reading
         window=window,
         open_end=requested.get("kind") == "range" and requested.get("end_year") is None,
         parties=_block_parties(resolved, words),
-        across=tuple(words[axis.column] for axis in reading.open_axes if axis.column in words),
+        across=_open_sides(reading, words),
         unit=_block_unit(resolved),
         providers=_provider_choice(str(reading.spec_id), block),
         sector=_sector_open(resolved),
         sectors=_sector_labels(resolved),
         source=readable_source(block),
         words=words,
+    )
+
+
+# The column of the place a measure is about, and the `across` word that reads it
+# member by member: a read across it reads countries only, through the place-level
+# filter lowering puts after it (`_finish_read`).
+_PLACE_COLUMN = "observationAbout"
+_PLACE_WORD = "country"
+
+
+def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, ...]:
+    """The party word of each axis `reading` holds open: a flow side by `words`, and the
+    place axis, open over several places where the reading names none, as `country`.
+    A place axis holding one member (`Earth` for a worldwide total) is no population
+    (`compiler.evidence.open_axes_for`)."""
+    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
+    return tuple(
+        sides[axis.column]
+        for axis in reading.open_axes
+        if axis.column in sides and not (axis.column == _PLACE_COLUMN and axis.members == 1)
     )
 
 
@@ -1240,7 +1260,7 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
         state.problems.append(_fields_not_taken(state, step, stated))
         return
     reading = state.readings.readings.get(str(step.spec))
-    if reading is None or reading.window is None:
+    if reading is None:
         say = (
             f"{step.spec} is a candidate the user picks; ask them with ask_user, the "
             "part's candidates as its options"
@@ -1249,8 +1269,15 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
         )
         state.problems.append(Problem(step.id, "spec", "unknown_spec", say))
         return
-    latest = reading.window[1]
-    start, end = reading.window
+    window = reading.window or _stated_years(step)
+    if window is None:
+        # Search settled no years for the reading (`harness.tool_contracts.settled_window`),
+        # such as a `latest` whose places hold different newest years: the read states its own.
+        say = f"{step.spec} holds no settled years; state from and to as years"
+        state.problems.append(Problem(step.id, "from", "window_unknown", say))
+        return
+    latest = window[1]
+    start, end = window
     open_end = reading.open_end
     if step.from_ is not None:
         start = state.year(step.from_, step, "from", latest=latest)
@@ -1282,6 +1309,14 @@ def _lower_pinned_read(state: _Lowering, step: Step) -> None:
     state.latest[step.id] = latest
     if open_end:
         state.open_reads.add(step.id)
+
+
+def _stated_years(step: Step) -> tuple[int, int] | None:
+    """The years a read states as whole years in both `from` and `to`, else `None`."""
+    if step.from_ is None or step.to is None:
+        return None
+    start, end = year_of(step.from_, latest=None), year_of(step.to, latest=None)
+    return (start, end) if start is not None and end is not None else None
 
 
 def _fields_not_taken(state: _Lowering, step: Step, stated: Sequence[str]) -> Problem:
@@ -2581,8 +2616,10 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
     (`_resolved_parties`); grouped sides sorted; each requirement renamed by its
     position; the answered asks sorted;
     and the results that answer under its answer mode, or the mode admission takes
-    for one left unstated."""
-    requirements = _REQUIREMENTS.validate_python([dict(r) for r in proposal.evidence_requirements])
+    for one left unstated. The place-level filter lowering writes after a read over
+    every country (`_place_filters`) is folded into its read, as a draft folds it."""
+    stated = _unfolded_place_filters([dict(r) for r in proposal.evidence_requirements])
+    requirements = _REQUIREMENTS.validate_python(stated)
     dumped = [r.model_dump(mode="json", exclude_defaults=True) for r in requirements]
     names = {r["id"]: f"r{index}" for index, r in enumerate(dumped)}
 
@@ -2613,8 +2650,10 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
             if name in requirement:
                 requirement[name] = sorted(requirement[name])
         out.append(renamed(requirement))
+    folded = _place_filters(proposal.evidence_requirements)
     answered = sorted(
-        (int(a["ask"]), sorted(names.get(o, o) for o in a["outputs"])) for a in proposal.answered
+        (int(a["ask"]), sorted({names.get(folded.get(o, o), o) for o in a["outputs"]}))
+        for a in proposal.answered
     )
     # The answer mode changes the plan only through the results that answer, as
     # `planner.plan.answering_results` reads them: under `computed`, or with no ask
@@ -2645,13 +2684,15 @@ def _canonical(proposal: Proposal, readings: Readings) -> _Canonical:
 
 
 def _resolved_parties(
-    requirement: DatasetRequirement, source: SelectedSource, words: Mapping[str, str]
+    requirement: DatasetRequirement,
+    source: SelectedSource,
+    words: Mapping[str, str],
 ) -> list[list[Any]]:
     """What a pinned read holds on each side, by the graph refs its pinned source
     resolves its parties to (`compiler.evidence.named_members`), so "G7" and "Group of
     Seven" hold the same party. A side the source covers in full
-    (`SelectedSource.open_entity_axes`) is held open where the read states it in
-    `across`; any other side holds the parties the read names on it, else every party
+    (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
+    its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
     name."""
     open_columns = {axis.column for axis in source.open_entity_axes or ()}
@@ -2663,12 +2704,13 @@ def _resolved_parties(
         if not members:
             named.setdefault(f"name:{entity.role}", set()).add(entity.name.casefold())
     across = set(requirement.across)
+    sides = {**words, _PLACE_COLUMN: _PLACE_WORD}
     columns = {entity.role for entity in source.entities} | open_columns | set(named)
     held: list[list[Any]] = []
     for column in sorted(columns):
         refs = named.get(column, set())
         if column in open_columns:
-            how = "open" if words.get(column, column) in across else "named"
+            how = "open" if sides.get(column, column) in across else "named"
         else:
             how = "bound"
             refs = refs or {one.ref for one in source.entities if one.role == column}
@@ -2916,15 +2958,12 @@ def _full_steps(
     return steps
 
 
-def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
-    """The requirements lowering writes itself, told by their shape alone: a
-    place-level filter alone after a read over every country, and a whole that a share
-    divides the whole's part by."""
-    folded: set[str] = set()
-    readers: dict[str, list[dict[str, Any]]] = {}
-    for requirement in requirements:
-        for ref in _requirement_inputs(requirement):
-            readers.setdefault(ref, []).append(requirement)
+def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The read each place-level filter lowering writes follows, by the filter's id:
+    a filter to countries alone (`_is_place_level`) whose input is a read over every
+    country (`_finish_read`)."""
+    by_id = {r["id"]: r for r in requirements}
+    found: dict[str, str] = {}
     for requirement in requirements:
         predicates = requirement.get("predicates") or ()
         if (
@@ -2934,7 +2973,34 @@ def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, An
         ):
             source = by_id.get(requirement["input_id"], {})
             if source.get("kind") == "dataset" and "country" in (source.get("across") or ()):
-                folded.add(requirement["id"])
+                found[requirement["id"]] = requirement["input_id"]
+    return found
+
+
+def _unfolded_place_filters(requirements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`requirements` without the place-level filters lowering writes
+    (`_place_filters`), each step that read one reading its read."""
+    folded = _place_filters(requirements)
+
+    def through(value: Any, key: str | None = None) -> Any:
+        if isinstance(value, dict):
+            return {k: through(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [through(v, key) for v in value]
+        return folded.get(value, value) if key in _ID_FIELDS - {"id"} else value
+
+    return [through(r) for r in requirements if r["id"] not in folded]
+
+
+def _folded(requirements: list[dict[str, Any]], by_id: Mapping[str, dict[str, Any]]) -> set[str]:
+    """The requirements lowering writes itself, told by their shape alone: a
+    place-level filter alone after a read over every country, and a whole that a share
+    divides the whole's part by."""
+    folded = set(_place_filters(requirements))
+    readers: dict[str, list[dict[str, Any]]] = {}
+    for requirement in requirements:
+        for ref in _requirement_inputs(requirement):
+            readers.setdefault(ref, []).append(requirement)
 
     def through(ref: str) -> str:
         return by_id[ref]["input_id"] if ref in folded else ref
