@@ -45,10 +45,10 @@ from harness.studio.translate.recording import (
 from harness.studio.translate.translator import _RECOVERED, _Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
+from harness.turn.conversation.segment import _wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     _next_manifest,
-    _wire_id,
     land_component,
     remove_cards,
 )

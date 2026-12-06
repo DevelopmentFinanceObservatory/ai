@@ -76,7 +76,9 @@ from harness.studio.edit.change import (
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
-from harness.turn.conversation.state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
+from harness.turn.conversation.digest import PLAN_LINK_KEY
+from harness.turn.conversation.segment import DatabaseUnavailable
+from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import frame_id_for, price_decision
 from harness.wire.cards import CompositionManifest
 from harness.wire.frames import PlanLink

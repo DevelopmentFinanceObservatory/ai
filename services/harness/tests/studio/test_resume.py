@@ -42,11 +42,9 @@ from harness.studio.store.store import (
     record_status,
     turn_standing,
 )
-from harness.turn.conversation.state import (
-    SEGMENT_TTL_S,
-    ConversationState,
-    _PendingInterrupt,
-)
+from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.segment import SEGMENT_TTL_S
+from harness.turn.conversation.state import ConversationState
 from harness.turn.store import TurnStatus, TurnStore
 from harness.wire.cards import CompositionManifest
 from harness.wire.frames import TURN_INDEX_HEADER, MessageComplete

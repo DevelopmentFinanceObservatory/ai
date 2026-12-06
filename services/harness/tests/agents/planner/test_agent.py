@@ -282,7 +282,9 @@ from harness.studio.translate.recording import _RecordingExecutor
 from harness.studio.translate.translator import _Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
-from harness.turn.conversation.state import ConversationState, _turn_identities, _wire_id
+from harness.turn.conversation.digest import _turn_identities
+from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_KEY,

@@ -32,8 +32,8 @@ from harness.pipeline.execution.ledger import (
 from harness.pipeline.surface.context import current_conversation_key
 from harness.studio.store import store as studio_store
 from harness.studio.store.store import DATABASE_NOW, StudioStore
-from harness.turn.conversation import state as studio_state
-from harness.turn.conversation.state import SegmentLost
+from harness.turn.conversation import segment
+from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import StudioRunLedger
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -200,7 +200,7 @@ async def test_a_writer_fenced_out_by_a_takeover_cannot_record_publication(
     for change in (Start(), Seal(INPUTS), Publishing((DERIVED,))):
         await ledger_a.record(run.run_id, change)
 
-    await clock.advance(studio_state.SEGMENT_TTL_S + 1)  # A's segment has expired
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
     await _streaming_store(service, clock)  # B takes the conversation over
     streaming = store_a.current(PRINCIPAL, CONVERSATION)
     streaming.renew_now = asyncio.Event()

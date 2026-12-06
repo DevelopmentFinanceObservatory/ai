@@ -42,7 +42,8 @@ from harness.studio.translate.translator import (
     _Translator,
     keep_turn_records,
 )
-from harness.turn.conversation.state import HEARTBEAT_INTERVAL_S, ConversationState
+from harness.turn.conversation.segment import HEARTBEAT_INTERVAL_S
+from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.executor import Executor
 from harness.turn.ledger import StudioRunLedger

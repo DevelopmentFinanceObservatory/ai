@@ -142,16 +142,16 @@ from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, _stream_fatal, failure_detail
 from harness.studio.translate.recording import _RecordingExecutor
 from harness.studio.translate.translator import keep_turn_records
-from harness.turn.conversation.state import (
-    ConversationState,
-    DatabaseUnavailable,
-    SegmentLost,
-    TurnUsage,
+from harness.turn.conversation import segment, usage
+from harness.turn.conversation.pending import (
     _PendingChoice,
     _PendingInterrupt,
     _PendingOption,
     _PendingQuestion,
 )
+from harness.turn.conversation.segment import DatabaseUnavailable, SegmentLost
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -1658,7 +1658,7 @@ async def test_a_pause_whose_closing_write_fails_leaves_no_plan_to_answer() -> N
             "/api/studio/interrupt", json=_interrupt_body(interrupt_id, "approve"), headers=AUTH
         )
         assert answer.status_code == 404
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         second = await _stream(client, "/api/studio/turn", _turn_body("next"))
 
     assert _events(second)[-1] == "done"
@@ -3734,7 +3734,7 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
 
         assert "plan.proposed" not in _events(second)
         assert "plan.versioned" not in _events(second)
-        assert _frame(second, "message.complete")["text"] == studio_state_module.SET_ASIDE_REPLY
+        assert _frame(second, "message.complete")["text"] == usage.SET_ASIDE_REPLY
         done = second[-1]
         assert done["event"] == "done"
         assert done["new_question"] == typed
@@ -3762,8 +3762,8 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
     history = _digest(_model(app).requests[-1], "Earlier turns in this conversation")
     assert history is not None
     (record,) = history["turns"]
-    assert record["ended"] == studio_state_module._SET_ASIDE
-    assert record["assistant"] == studio_state_module.SET_ASIDE_REPLY
+    assert record["ended"] == usage._SET_ASIDE
+    assert record["assistant"] == usage.SET_ASIDE_REPLY
     assert "error" not in record
     reloaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
@@ -3844,7 +3844,7 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     assert question["questions"][0]["question"] == "Which years?"
     assert answered[-1]["event"] == "done"
     assert answered[-1].get("new_question") == handed_back
-    assert _frame(answered, "message.complete")["text"] == studio_state_module.SET_ASIDE_REPLY
+    assert _frame(answered, "message.complete")["text"] == usage.SET_ASIDE_REPLY
 
 
 async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with_its_record() -> (
@@ -3860,7 +3860,7 @@ async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with
         await _conversation_with_component(client)
         _close_as(store, SegmentClose.FAILED)
         await _stream(client, "/api/studio/turn", _edit_body("rename it"))
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         read = (
             await client.get(
                 "/api/studio/state",
@@ -3904,7 +3904,7 @@ async def test_a_set_aside_turn_whose_closing_write_failed_keeps_its_question(
             "/api/studio/interrupt",
             _interrupt_body(plan_v1["interrupt_id"], "amend", typed),
         )
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         read = (
             await client.get(
                 "/api/studio/state",
@@ -4282,7 +4282,7 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
         if lost == "close-fails":
             live = await client.post("/api/studio/interrupt", json=body, headers=AUTH)
             assert (live.status_code, live.json()["error"]) == (409, "transient_unavailable")
-            await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+            await clock.advance(segment.SEGMENT_TTL_S + 1)
         before = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
         model_calls = len(_model(app).requests)
         replayed = await _stream(client, "/api/studio/interrupt", body)
@@ -4974,9 +4974,9 @@ async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable
         assert busy.status_code == 409
         busy_body = busy.json()
         assert busy_body["error"] == "transient_unavailable"
-        assert 0 < busy_body["retry_after_seconds"] <= studio_state_module.SEGMENT_TTL_S
+        assert 0 < busy_body["retry_after_seconds"] <= segment.SEGMENT_TTL_S
 
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+        await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
         resumed = await _stream(
             client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
@@ -5042,7 +5042,7 @@ async def test_a_retry_after_an_attempt_that_died_before_the_approval_sends_it()
         assert "plan.approved" not in _events(dead)
         await _crash_leaves_no_stop()
 
-    await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
     app_b = _app(tool_surface=ScriptedSurface(), store=store_b)
     async with _client(app_b) as client_b:
         resumed = await _stream(
@@ -5071,7 +5071,7 @@ async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_un
     segment_id = store_a.claim_segment(PRINCIPAL, CONVERSATION)
     state_a.begin_turn()
     await store_a.save(PRINCIPAL, CONVERSATION)
-    await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's lease has lapsed
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's lease has lapsed
 
     app_b = _app(tool_surface=ScriptedSurface(), store=store_b)
     async with _client(app_b) as client_b:
@@ -5141,7 +5141,7 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
         inputs={},
         state=turn_state(1),
     )
-    await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's lease has lapsed
+    await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's lease has lapsed
 
     store_b = StudioStore(_engine(), **clock.store_kwargs)
     app_b = _app(_text("Hello."), store=store_b)
@@ -5342,7 +5342,7 @@ async def test_a_retried_approval_is_dated_by_its_first_answer(
     surface = _CallingSurface()
     app_b = _app(tool_surface=surface, store=store_b)
     async with _client(app_b) as client_b:
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+        await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
         await _stream(
             client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
         )
@@ -5385,7 +5385,7 @@ async def test_a_different_answer_after_a_crashed_resume_expires_is_refused() ->
         store=store_b,
     )
     async with _client(app_b) as client_b:
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+        await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
         mismatched = await client_b.post(
             "/api/studio/interrupt",
@@ -5460,7 +5460,7 @@ async def test_a_retried_resume_of_an_ask_must_carry_the_answers_that_resumed_it
 
     app_b = _app(_text("Reading A."), store=store_b)
     async with _client(app_b) as client_b:
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+        await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
         retry = await client_b.post(
             "/api/studio/interrupt",
             json=_interrupt_body(
@@ -10178,7 +10178,7 @@ class _Row:
 
     async def lapse(self) -> None:
         assert self.clock is not None
-        await self.clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+        await self.clock.advance(segment.SEGMENT_TTL_S + 1)
 
 
 async def _wait_for_stream(app: FastAPI) -> None:
@@ -10984,7 +10984,7 @@ async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_n
         statuses = await _turn_statuses()
         stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
         assert stored is not None
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+        await clock.advance(segment.SEGMENT_TTL_S + 1)
         after = await _stream(client, "/api/studio/turn", _turn_body("hi"))
 
     assert sent[0].status_code == 204
@@ -13245,7 +13245,7 @@ async def test_a_turn_from_another_instance_while_a_streams_is_409_with_retry_af
     assert second.status_code == 409
     body = second.json()
     assert body["error"] == "transient_unavailable"
-    assert 0 < body["retry_after_seconds"] <= studio_state_module.SEGMENT_TTL_S
+    assert 0 < body["retry_after_seconds"] <= segment.SEGMENT_TTL_S
 
 
 async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
@@ -13285,7 +13285,7 @@ async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
         stream_task_a = asyncio.ensure_future(_stream(client_a, "/api/studio/turn", _turn_body()))
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
 
-        await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)  # A's segment has expired
+        await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
         second_b = await _stream(client_b, "/api/studio/turn", _turn_body("from b"))
         assert _events(second_b)[-1] == "done"
@@ -13336,7 +13336,7 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
         state = store.current(PRINCIPAL, CONVERSATION)
         assert state is not None and state.segment is not None
-        deadline = loaded_at + studio_state_module.SEGMENT_TTL_S - 10
+        deadline = loaded_at + segment.SEGMENT_TTL_S - 10
 
         await clock.set(deadline - 1)
         await asyncio.sleep(0.2)  # several heartbeat ticks, clock still short of the deadline
@@ -15694,7 +15694,7 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
             replayed = await _stream(client, "/api/studio/interrupt", {**body, **hold})
         else:
             assert first[-1]["event"] == "error"
-            await clock.advance(studio_state_module.SEGMENT_TTL_S + 1)
+            await clock.advance(segment.SEGMENT_TTL_S + 1)
             monkeypatch.setattr(studio_module, "_SegmentWork", _Seen)
             resume = {
                 "kind": "turn.resume",

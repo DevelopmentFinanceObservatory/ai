@@ -162,15 +162,13 @@ from harness.studio.translate.recording import (
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
-from harness.turn.conversation.state import (
-    SET_ASIDE_REPLY,
-    ConversationState,
-    _PendingInterrupt,
-    _wire_id,
-)
+from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
 )
+from harness.turn.conversation.usage import SET_ASIDE_REPLY
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,

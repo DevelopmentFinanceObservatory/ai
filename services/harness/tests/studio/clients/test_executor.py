@@ -100,7 +100,8 @@ from harness.studio.clients.executor import (
     _refusal_outcome,
     _withheld_card,
 )
-from harness.turn.conversation.state import ConversationState, DatabaseUnavailable, land_component
+from harness.turn.conversation.segment import DatabaseUnavailable
+from harness.turn.conversation.state import ConversationState, land_component
 from harness.wire.cards import FactSummary
 from harness.wire.frames import (
     STREAM_PERIOD_KEY,

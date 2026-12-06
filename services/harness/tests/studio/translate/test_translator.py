@@ -113,10 +113,10 @@ from harness.studio.translate.recording import (
 )
 from harness.studio.translate.translator import _EventRecords, _Translator
 from harness.tools.search import _search_context
+from harness.turn.conversation.segment import _wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     _next_manifest,
-    _wire_id,
     land_component,
     remove_cards,
 )

@@ -138,24 +138,26 @@ from harness.pipeline.surface.tool_surface import transient
 from harness.settings import StudioHistory
 from harness.studio.fatal_codes import recorded_code
 from harness.turn.conversation.approval import ApprovalRecord
-from harness.turn.conversation.state import (
-    CHAIN_RESET_CLOSE_FAILED,
-    MODEL_CALL_LOG_EVENT,
-    SEGMENT_TTL_S,
-    TURN_LOG_EVENT,
-    ConversationState,
-    DatabaseUnavailable,
-    Segment,
-    SegmentBusy,
-    SegmentLost,
-    TurnUsage,
+from harness.turn.conversation.pending import (
     _PendingChoice,
     _PendingInterrupt,
     _PendingOption,
     _PendingQuestion,
-    _recorded_reply,
+)
+from harness.turn.conversation.segment import (
+    SEGMENT_TTL_S,
+    DatabaseUnavailable,
+    Segment,
+    SegmentBusy,
+    SegmentLost,
     _wire_id,
 )
+from harness.turn.conversation.state import (
+    CHAIN_RESET_CLOSE_FAILED,
+    ConversationState,
+    _recorded_reply,
+)
+from harness.turn.conversation.usage import MODEL_CALL_LOG_EVENT, TURN_LOG_EVENT, TurnUsage
 from harness.turn.ledger import end_unfinished
 from harness.turn.slots.keys import (
     NEW_QUESTION_KEY,

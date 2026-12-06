@@ -42,7 +42,8 @@ from harness.studio.runner import StudioRunner
 from harness.studio.store.store import ConversationStale, SegmentClose, StudioStore
 from harness.studio.stream.relay import Channel
 from harness.studio.stream.stream import Emit, LockHold, own_segment
-from harness.turn.conversation.state import ConversationState, TurnUsage
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.loop import Outcome
 from harness.wire.frames import ErrorFrame, MessageDelta
 from langfuse import Langfuse, get_client

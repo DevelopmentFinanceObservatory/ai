@@ -146,23 +146,20 @@ from harness.studio.translate.translator import keep_turn_records
 from harness.turn import transcript as entries
 from harness.turn.budget import start_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
+from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
+from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.segment import SegmentBusy, SegmentLost, _wire_id
 from harness.turn.conversation.state import (
-    PLAN_LINK_KEY,
-    REPLACED_CARD_KEY,
     ConversationState,
-    SegmentBusy,
-    SegmentLost,
-    TurnUsage,
     UnstreamedStatus,
     _apply_operations,
     _next_manifest,
-    _PendingInterrupt,
     _recorded_reply,
     _tool_error_response,
-    _wire_id,
     record_unstreamed_span,
     renew_lease_now,
 )
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import ApprovedRun
 from harness.turn.loop import Answer, abandon_on, reject, stop_turn_on
 from harness.turn.store import (

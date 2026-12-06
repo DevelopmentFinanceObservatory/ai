@@ -44,8 +44,8 @@ from harness.studio.store.store import (
     StopState,
     StudioStore,
 )
-from harness.turn.conversation import state as studio_state
-from harness.turn.conversation.state import SegmentBusy, SegmentLost
+from harness.turn.conversation import segment
+from harness.turn.conversation.segment import SegmentBusy, SegmentLost
 from harness.turn.loop import abandon_on
 from harness.turn.store import CLOSED, Cursor, CursorStale, TurnStatus, TurnStore, open_turn_on
 from sqlalchemy import text
@@ -414,7 +414,7 @@ class World:
             )
 
     async def lapse(self) -> None:
-        await self.clock.advance(studio_state.SEGMENT_TTL_S + 1)
+        await self.clock.advance(segment.SEGMENT_TTL_S + 1)
 
     # --- the state ------------------------------------------------------
 

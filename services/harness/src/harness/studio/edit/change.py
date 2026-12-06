@@ -169,18 +169,20 @@ from harness.studio.translate.details import _cut_sentence
 from harness.studio.translate.fatal import _stream_fatal, closed_on_reply, failure_detail
 from harness.studio.translate.recording import _RecordingExecutor
 from harness.tools.budgets import _served_pairs
-from harness.turn.conversation.state import (
+from harness.turn.conversation.digest import (
     PLAN_LINK_KEY,
     REPLACED_CARD_KEY,
-    ConversationState,
-    _block_index,
     _block_title,
     _digest_entry,
-    _next_manifest,
-    _replace_block,
     _turn_component_entry,
     card_runs,
     drawn_series_ids,
+)
+from harness.turn.conversation.state import (
+    ConversationState,
+    _block_index,
+    _next_manifest,
+    _replace_block,
 )
 from harness.turn.price_gate import PartRead, part_unit, serve_part, turn_time_left
 from harness.turn.slots.keys import (
