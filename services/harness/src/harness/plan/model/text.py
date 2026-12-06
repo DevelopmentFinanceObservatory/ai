@@ -13,9 +13,9 @@ from harness.plan.model.requirements import (
     HistorySplit,
     JoinRequirement,
     UnsupportedPlanError,
-    _reject_repeats,
     origin_of,
     reached,
+    reject_repeats,
     rolling_groups,
 )
 from harness.plan.shapes.roles import aggregated, joined
@@ -23,9 +23,9 @@ from harness.plan.shapes.rules import FrameShape, ShapeVerb
 from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.state.plan_slots import SessionState, aligned_pins, found_sources, pin_sources
 from harness.plan.state.standing import (
-    _SHOWING_KEYS,
     FOUND_BY_BLOCK_KEY,
     READ_ROWS_BLOCK_KEY,
+    SHOWING_KEYS,
     save_found_sources,
 )
 from harness.plan.terms.records import GroupBy, Identifier, RollingPlanError, StrictModel, Year
@@ -97,17 +97,17 @@ def truncate(text: str, cap: int) -> str:
     return text if len(text) <= cap else text[: cap - 1] + "…"
 
 
-def _check_asks_across_years(asks: Sequence[str], numbers: Sequence[int]) -> None:
+def check_asks_across_years(asks: Sequence[str], numbers: Sequence[int]) -> None:
     """Reject a plan whose across-years asks name an ask the brief does not list, or one twice."""
     if unlisted := sorted(set(numbers) - set(range(len(asks)))):
         raise ValueError(
             f"the brief lists {len(asks)} asks; no ask {unlisted!r} to put across years"
         )
-    _reject_repeats([str(number) for number in numbers], what="ask across years")
+    reject_repeats([str(number) for number in numbers], what="ask across years")
 
 
 # How a calculation reading a comparison or a join is named to the user.
-_READER_PHRASES = {
+READER_PHRASES = {
     "aggregate": "a total or other summary",
     "growth": "a growth rate",
     "rank": "a ranking",
@@ -118,7 +118,7 @@ _READER_PHRASES = {
     "comparison": "a comparison",
     "join": "a join",
 }
-_COMBINED_PHRASES = {
+COMBINED_PHRASES = {
     "comparison": "the difference between two series",
     "join": "two series combined",
 }
@@ -193,7 +193,7 @@ def _identifier_in_prose(alternatives: str) -> str:
     return rf"(?<![A-Za-z0-9_/.:])({alternatives})(?![A-Za-z0-9_/]|[.:][A-Za-z0-9_])"
 
 
-def _aggregate_shape(
+def aggregate_shape(
     requirement: AggregateRequirement, input_shape: FrameShape, *, kept_open: Collection[str] = ()
 ) -> FrameShape:
     by_entity = GroupBy.ENTITY in requirement.group_by
@@ -221,7 +221,7 @@ def _aggregate_shape(
     )
 
 
-def _join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape]) -> FrameShape:
+def join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape]) -> FrameShape:
     left_shape = shapes_by_id[requirement.left_id]
     right_shape = shapes_by_id[requirement.right_id]
     for shape, other in ((left_shape, right_shape), (right_shape, left_shape)):
@@ -234,10 +234,10 @@ def _join_shape(requirement: JoinRequirement, shapes_by_id: dict[str, FrameShape
 # The `Plan` fields a model writes, which the size limit counts. `declined` is
 # left out: one decline per `UnsupportedOperation`, each ask capped at
 # `MAX_DECLINE_ASK_CHARS`, bounds it on its own.
-_MODEL_AUTHORED = {"question", "answer_mode", "decisions", "evidence_requirements"}
+MODEL_AUTHORED = {"question", "answer_mode", "decisions", "evidence_requirements"}
 
 
-def _serialised_chars(value: Any) -> int:
+def serialised_chars(value: Any) -> int:
     """Characters of `value` as compact JSON with non-ASCII left as written, as
     the adapter renders it."""
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
@@ -268,7 +268,7 @@ class Restatement(StrictModel):
     years_to: tuple[Year, ...]
 
 
-def _moved[T: StrictModel](carried: T, *, by: int) -> T:
+def moved[T: StrictModel](carried: T, *, by: int) -> T:
     """`carried`, a rolling requirement or the operation carrying one out, with each year that follows the newest data moved `by` years, validated again.
 
     A growth or a rank states `rolling` beside its window, and a filter on
@@ -289,7 +289,7 @@ def _moved[T: StrictModel](carried: T, *, by: int) -> T:
     return type(carried).model_validate(fields)
 
 
-def _naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
+def naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
     """`error` naming, in its text and its requirements, the requirement each copy among them copies.
 
     The rules over the requirements as they run raise a `RollingPlanError`,
@@ -313,7 +313,7 @@ def _naming_origins(error: ValueError, split: HistorySplit) -> ValueError:
     return error
 
 
-def _patched[T](
+def patched[T](
     current: tuple[T, ...],
     amended: Sequence[T],
     removed: Sequence[str],
@@ -400,8 +400,8 @@ def save_searched_sources(
         prior = held.get(spec_id)
         if prior is not None and prior.get("_bound_refs") and prior.get(READ_ROWS_BLOCK_KEY):
             written[spec_id] = {
-                **{key: value for key, value in block.items() if key not in _SHOWING_KEYS},
-                **{key: prior[key] for key in _SHOWING_KEYS if key in prior},
+                **{key: value for key, value in block.items() if key not in SHOWING_KEYS},
+                **{key: prior[key] for key in SHOWING_KEYS if key in prior},
             }
         else:
             written[spec_id] = {**block, FOUND_BY_BLOCK_KEY: revision}

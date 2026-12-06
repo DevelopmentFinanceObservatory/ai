@@ -484,7 +484,7 @@ def _names_no_role(
     )
 
 
-def _select_role(roles: Sequence[RoleDimension], axis: str | None) -> RoleDimension | None:
+def select_role(roles: Sequence[RoleDimension], axis: str | None) -> RoleDimension | None:
     """Return the role dimension `axis` names, or the lone one when `axis` is `None` and `roles` has one.
 
     Returns `None` when `axis` names no one dimension of `roles`
@@ -514,7 +514,7 @@ def _intersection(left: Period | None, right: Period | None) -> Period | None:
 
 
 @dataclass(frozen=True, slots=True)
-class _Years:
+class Years:
     """The years a frame holds today, `start` to `end`, and how newer data moves them.
 
     `end` may fall before `start`, which a bound leaving no year does. The
@@ -527,7 +527,7 @@ class _Years:
     drift: PeriodDrift
 
     @classmethod
-    def of(cls, period: Period, drift: PeriodDrift) -> _Years:
+    def of(cls, period: Period, drift: PeriodDrift) -> Years:
         return cls(start=period.start, end=period.end, drift=drift)
 
     def held(self) -> tuple[Period | None, PeriodDrift]:
@@ -558,7 +558,7 @@ class _Years:
 
     def from_year(
         self, first: int, *, moves: StartDrift = StartDrift.FIXED, offset: int | None = None
-    ) -> _Years:
+    ) -> Years:
         """These years once a first year `first`, moving with newer data as `moves` says, bounds them.
 
         `offset` is the offset on the anchor of the bound that sets that
@@ -590,7 +590,7 @@ class _Years:
         )
         return replace(self, start=first, drift=moved)
 
-    def trail(self, offset: int) -> _Years:
+    def trail(self, offset: int) -> Years:
         """These years once a bound on the anchor at `offset` sits behind their first year today.
 
         Behind a fixed first year it trails (`StartDrift.TRAILS`), and of
@@ -604,7 +604,7 @@ class _Years:
             return self
         return replace(self, drift=replace(drift, start=StartDrift.TRAILS, start_offset=offset))
 
-    def to_year(self, last: int, *, moves: EndDrift, offset: int | None = None) -> _Years:
+    def to_year(self, last: int, *, moves: EndDrift, offset: int | None = None) -> Years:
         """These years once a bound keeps `last` and earlier, moving with newer data as `moves` says.
 
         `offset` is the bound's own offset from the anchor, for a bound on
@@ -621,7 +621,7 @@ class _Years:
             if last < self.end:
                 until = drift.until if drift.end is not EndDrift.FIXED else self.end
                 moved = replace(drift, end=moves, end_offset=offset, until=until)
-                return _Years(start=self.start, end=last, drift=moved)
+                return Years(start=self.start, end=last, drift=moved)
             if last == self.end and moves is EndDrift.ANCHOR and drift.end is EndDrift.DATA:
                 moved = replace(drift, end=EndDrift.ANCHOR, end_offset=offset)
                 return replace(self, drift=moved)
@@ -635,7 +635,7 @@ class _Years:
             return replace(self, end=end, drift=fixed)
         return replace(self, end=end, drift=replace(drift, until=until))
 
-    def within(self, other: Period, drift: PeriodDrift) -> _Years:
+    def within(self, other: Period, drift: PeriodDrift) -> Years:
         """The years these and `other`, moving as `drift` says, both hold.
 
         The first year of `other` bounds these as it moves (`from_year`),
@@ -658,7 +658,7 @@ class _Years:
         return years
 
 
-def _paired_years(left: FrameShape, right: FrameShape) -> tuple[Period | None, PeriodDrift]:
+def paired_years(left: FrameShape, right: FrameShape) -> tuple[Period | None, PeriodDrift]:
     """The years a two-sided verb's output holds: those both sides hold, and how they move.
 
     `None` with the drift of fixed years when either side is unbounded, and
@@ -667,11 +667,11 @@ def _paired_years(left: FrameShape, right: FrameShape) -> tuple[Period | None, P
     """
     if left.period is None or right.period is None:
         return None, FIXED
-    return _Years.of(left.period, left.drift).within(right.period, right.drift).held()
+    return Years.of(left.period, left.drift).within(right.period, right.drift).held()
 
 
 @dataclass(frozen=True, slots=True)
-class _MovingYear:
+class MovingYear:
     """How newer data moves one year: a frame's first or last year, or a step's window year.
 
     `moves` is `EndDrift.FIXED`, `ANCHOR` for a year on the anchor at an
@@ -700,22 +700,20 @@ class _MovingYear:
         return self.moves is not EndDrift.FIXED or self.trails
 
 
-def _first_year(drift: PeriodDrift) -> _MovingYear:
+def first_year(drift: PeriodDrift) -> MovingYear:
     """How newer data moves the first year of a frame moving as `drift` says."""
     moves = EndDrift.ANCHOR if drift.start is StartDrift.ANCHOR else EndDrift.FIXED
-    return _MovingYear(
+    return MovingYear(
         moves=moves, trails=drift.start is StartDrift.TRAILS, offset=drift.start_offset
     )
 
 
-def _last_year(drift: PeriodDrift, today: int | None = None) -> _MovingYear:
+def last_year(drift: PeriodDrift, today: int | None = None) -> MovingYear:
     """How newer data moves the last year of a frame moving as `drift` says, `today` today."""
-    return _MovingYear(moves=drift.end, offset=drift.end_offset, until=drift.until, today=today)
+    return MovingYear(moves=drift.end, offset=drift.end_offset, until=drift.until, today=today)
 
 
-def _stays(
-    year: _MovingYear, bound: _MovingYear, *, after: bool, same_series: bool = False
-) -> bool:
+def stays(year: MovingYear, bound: MovingYear, *, after: bool, same_series: bool = False) -> bool:
     """Whether `year`, at or after `bound` today when `after` and at or before it otherwise, stays so as newer data arrives.
 
     This is the one place the rule is written, for every reader asking
@@ -780,7 +778,7 @@ def spans_years(period: Period | None, drift: PeriodDrift = FIXED) -> bool:
     return period is None or period.end > period.start or drift.widens
 
 
-def _shape_spans_years(shape: FrameShape) -> bool:
+def shape_spans_years(shape: FrameShape) -> bool:
     """Whether `shape`'s years are, or newer data makes them, more than one (`spans_years`)."""
     return spans_years(shape.period, shape.drift)
 
@@ -803,8 +801,8 @@ class YearFilter:
     period: Period | None
     leaves_one_year: bool
     drift: PeriodDrift = FIXED
-    first_kept: _MovingYear | None = None
-    last_kept: _MovingYear | None = None
+    first_kept: MovingYear | None = None
+    last_kept: MovingYear | None = None
     by_value: bool = False
 
 
@@ -1140,10 +1138,10 @@ def span_end_leaves(
     and `compiler.shapes` alike.
     """
     drift = span.drift
-    if not _stays(_first_year(drift), _first_year(moves), after=True):
+    if not stays(first_year(drift), first_year(moves), after=True):
         return "first"
-    last = _last_year(moves, today=window.end)
-    return None if _stays(_last_year(drift), last, after=False, same_series=same_series) else "last"
+    last = last_year(moves, today=window.end)
+    return None if stays(last_year(drift), last, after=False, same_series=same_series) else "last"
 
 
 def _window_drift(rolling: RollingWindow | None) -> PeriodDrift:
@@ -1245,7 +1243,7 @@ def _rejects_rank(
     if reason is not None:
         return reason
     if among is RankAmong.POPULATION:
-        axis_role = _select_role(shape.roles, axis)
+        axis_role = select_role(shape.roles, axis)
         if axis_role is not None and axis_role.narrowed:
             return (
                 f"a population rank over axis {axis_role.role!r} ranks only the named entities "
@@ -1312,12 +1310,12 @@ def _picked_year_leaves(shape: FrameShape, years: YearFilter) -> Literal["first"
     keeps today.
     """
     assert shape.period is not None, shape
-    first = _first_year(shape.drift)
-    last = _last_year(shape.drift, today=shape.period.end)
-    if years.first_kept is not None and not _stays(first, years.first_kept, after=True):
+    first = first_year(shape.drift)
+    last = last_year(shape.drift, today=shape.period.end)
+    if years.first_kept is not None and not stays(first, years.first_kept, after=True):
         return "first"
     moves = first.rises or last.rises
-    if moves and years.last_kept is not None and not _stays(last, years.last_kept, after=False):
+    if moves and years.last_kept is not None and not stays(last, years.last_kept, after=False):
         return "last"
     return None
 
@@ -1341,7 +1339,7 @@ def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | No
     if (
         shape.period is not None
         and other.period is not None
-        and _paired_years(shape, other)[0] is None
+        and paired_years(shape, other)[0] is None
     ):
         removed = (
             ", less the years a filter removed"
@@ -1576,7 +1574,7 @@ def _years_text(period: Period) -> str:
 def _labels_a_span(shape: FrameShape) -> bool:
     """Whether `shape`'s rows carry an interval label. A `SPAN` over one year
     is labelled with that year's point, which matches single years."""
-    return shape.time is TimeLabel.SPAN and _shape_spans_years(shape)
+    return shape.time is TimeLabel.SPAN and shape_spans_years(shape)
 
 
 def _rejects_one_sided_rate(verb: str, shape: FrameShape, other: FrameShape | None) -> str | None:

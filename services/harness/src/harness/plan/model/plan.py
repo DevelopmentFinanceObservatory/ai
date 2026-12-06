@@ -63,18 +63,18 @@ from harness.plan.model.decisions import (
     ResolvedBy,
     ScopeWords,
     UnreadablePickError,
-    _check_population_claims_are_cited,
-    _check_requirements_honour_their_decisions,
+    check_population_claims_are_cited,
+    check_requirements_honour_their_decisions,
     content_digest,
     is_code_written,
     is_scope_choice,
 )
 from harness.plan.model.requirements import (
-    _TERMINAL_REQUIREMENTS,
     MAX_DECLINES,
     MAX_PLAN_ASKS,
     MAX_PLAN_DECISIONS,
     MAX_PLAN_REQUIREMENTS,
+    TERMINAL_REQUIREMENTS,
     AggregateRequirement,
     AlignedInput,
     AskAnswer,
@@ -100,49 +100,48 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     UnsupportedPlanError,
     YearsHeld,
-    _admitted_among,
-    _among_members,
-    _check_asks_accounted,
-    _check_exclusions_fixed,
-    _check_rolling_reads_open_periods,
-    _check_rolling_years_agree,
-    _check_wholes_name_their_parts,
-    _comparison_shape,
-    _growth_shape,
-    _keeps_licence,
-    _licence_for,
-    _on_side,
-    _operand_roles,
-    _pools_across,
-    _quotient_of_shape,
-    _rank_shape,
-    _reading,
-    _reject_repeats,
-    _requirements_behind,
-    _rolling_reads,
-    _rolling_years,
-    _same,
-    _share_of_shape,
-    _side_dataset,
-    _stated_newest,
-    _sum_of_shape,
-    _upstream,
-    _whole_and_part,
-    _years_reduced,
+    admitted_among,
+    among_members,
+    check_asks_accounted,
+    check_exclusions_fixed,
     check_references,
+    check_rolling_reads_open_periods,
+    check_rolling_years_agree,
+    check_wholes_name_their_parts,
+    comparison_shape,
     copy_origins,
+    growth_shape,
     inputs_of,
     is_dataset,
+    keeps_licence,
+    licence_for,
     no_refs,
+    on_side,
     one_year_followed,
     opened_role,
+    operand_roles,
     origin_of,
+    pools_across,
+    quotient_of_shape,
+    rank_shape,
+    reading,
+    reject_repeats,
     requirement_digest,
     requirement_readings,
     requirement_roots,
+    requirements_behind,
     rolling_groups,
+    rolling_reads,
+    rolling_years,
     rolls,
+    same,
+    share_of_shape,
+    side_dataset,
     side_entities,
+    stated_newest,
+    sum_of_shape,
+    upstream,
+    whole_and_part,
     whole_history_split,
     whole_on_source,
     whole_read,
@@ -151,25 +150,26 @@ from harness.plan.model.requirements import (
     wholes_as_read,
     with_whole_sums,
     without_whole_sums,
+    years_reduced,
 )
 from harness.plan.model.text import (
-    _COMBINED_PHRASES,
-    _MODEL_AUTHORED,
-    _READER_PHRASES,
+    COMBINED_PHRASES,
     MAX_ASK_CHARS,
     MAX_HELD_REQUIREMENTS,
     MAX_NAMED_YEARS,
     MAX_PLAN_RECORD_CHARS,
     MAX_QUESTION_CHARS,
+    MODEL_AUTHORED,
+    READER_PHRASES,
     Restatement,
-    _aggregate_shape,
-    _check_asks_across_years,
-    _join_shape,
-    _moved,
-    _naming_origins,
-    _patched,
-    _serialised_chars,
+    aggregate_shape,
     anchored_over,
+    check_asks_across_years,
+    join_shape,
+    moved,
+    naming_origins,
+    patched,
+    serialised_chars,
 )
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import named_by_part
@@ -271,7 +271,7 @@ def _check_asks_keep_their_parties(plan: Plan) -> None:
     numbers = [breakdown.ask for breakdown in breakdowns]
     if unlisted := sorted(set(numbers) - set(range(len(asks)))):
         raise ValueError(f"the brief lists {len(asks)} asks; no breakdown of ask {unlisted!r}")
-    _reject_repeats([str(number) for number in numbers], what="ask breakdown")
+    reject_repeats([str(number) for number in numbers], what="ask breakdown")
     exempt = {
         decline.ask_ref
         for decline in plan.declined
@@ -347,32 +347,31 @@ def check_wholes_span_their_totals(
         words = over.get(answer.ask, ())
         if not words:
             continue
-        upstream = {key for output in answer.outputs for key in _upstream(output, by_id)}
+        upstream_keys = {key for output in answer.outputs for key in upstream(output, by_id)}
         for requirement in written:
             if (
-                requirement.id not in upstream
+                requirement.id not in upstream_keys
                 or not isinstance(requirement, ShareOfRequirement | QuotientRequirement)
                 or (isinstance(requirement, ShareOfRequirement) and requirement.pools_its_own_axis)
             ):
                 continue
             numerator = side_entities(by_id, requirement.numerator)
             denominator = side_entities(by_id, requirement.denominator)
-            numerator_dataset = _side_dataset(by_id, requirement.numerator.input_id)
-            dataset = _side_dataset(by_id, requirement.denominator.input_id)
+            numerator_dataset = side_dataset(by_id, requirement.numerator.input_id)
+            dataset = side_dataset(by_id, requirement.denominator.input_id)
             for word in words:
-                held = [(entity, refs(dataset, entity)) for entity in _on_side(denominator, word)]
+                held = [(entity, refs(dataset, entity)) for entity in on_side(denominator, word)]
                 part = [
-                    (entity, refs(numerator_dataset, entity))
-                    for entity in _on_side(numerator, word)
+                    (entity, refs(numerator_dataset, entity)) for entity in on_side(numerator, word)
                 ]
-                if not held or not all(_among_members(one, part) for one in held):
+                if not held or not all(among_members(one, part) for one in held):
                     continue
                 # A pool's members are every ref its entities resolve to, a
                 # group counting each of its members, and the names that resolve none.
                 members = {ref for _, found in held for ref in found} | {
                     entity.name for entity, found in held if not found
                 }
-                if len(members) > 1 and _pools_across(requirement, word):
+                if len(members) > 1 and pools_across(requirement, word):
                     continue
                 raise WholeIsItsMemberError(
                     requirement_id=requirement.id,
@@ -511,9 +510,9 @@ def _check_requirement_graph(
     """
     requirements = tuple(requirements_by_id.values())
     read_ids = {input_id for requirement in requirements for input_id in inputs_of(requirement)}
-    terminal_kinds = {r.id: r.kind for r in requirements if isinstance(r, _TERMINAL_REQUIREMENTS)}
+    terminal_kinds = {r.id: r.kind for r in requirements if isinstance(r, TERMINAL_REQUIREMENTS)}
     over_combined = sorted(
-        f"{_READER_PHRASES[reader.kind]} of {_COMBINED_PHRASES[terminal_kinds[input_id]]} "
+        f"{READER_PHRASES[reader.kind]} of {COMBINED_PHRASES[terminal_kinds[input_id]]} "
         f"({reader.id!r} reads {input_id!r})"
         for reader in requirements
         for input_id in inputs_of(reader)
@@ -537,9 +536,9 @@ def _check_requirement_graph(
                 "statistics, not the figure the question asks for; unread dataset "
                 f"requirements: {unread_datasets!r}"
             )
-    _check_exclusions_fixed(requirements_by_id)
-    _check_rolling_reads_open_periods(requirements_by_id)
-    _check_rolling_years_agree(requirements_by_id)
+    check_exclusions_fixed(requirements_by_id)
+    check_rolling_reads_open_periods(requirements_by_id)
+    check_rolling_years_agree(requirements_by_id)
     _build_shapes(
         requirements_by_id,
         whole_history=whole_history,
@@ -610,7 +609,7 @@ def _build_shapes(
             input (`planner.shapes.growth_endpoint_leaves`).
     """
     requirements_by_id = wholes_as_read(requirements_by_id, summed=summed)
-    reads, rolling = _rolling_reads(requirements_by_id)
+    reads, rolling = rolling_reads(requirements_by_id)
     over = anchored_over(
         reads,
         rolling=rolling,
@@ -864,7 +863,7 @@ def _among_of_input(
         axis_role = shape.roles[0] if len(shape.roles) == 1 else None
     else:
         axis_role = role_named(shape.roles, rank.axis)
-    return None if axis_role is None else _admitted_among(axis_role)
+    return None if axis_role is None else admitted_among(axis_role)
 
 
 def rank_single_roles(plan: Plan) -> list[tuple[RankRequirement, RoleDimension]]:
@@ -957,7 +956,7 @@ def _check_filter_names_known(
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> None:
     """Reject an `EntityIn` naming what no requirement behind the filter's input states (`unknown_names`)."""
-    behind = _requirements_behind(input_shape, requirements_by_id)
+    behind = requirements_behind(input_shape, requirements_by_id)
     for predicate in requirement.predicates:
         if not isinstance(predicate, EntityIn):
             continue
@@ -1051,25 +1050,23 @@ def _shape_of(  # noqa: PLR0911 -- one isinstance branch per requirement kind na
         opened = opened_role(requirement, part) if isinstance(part, DatasetRequirement) else None
         return _dataset_shape(requirement, first_year=first_year, opened=opened)
     if isinstance(requirement, AggregateRequirement):
-        return _aggregate_shape(
-            requirement, shapes_by_id[requirement.input_id], kept_open=kept_open
-        )
+        return aggregate_shape(requirement, shapes_by_id[requirement.input_id], kept_open=kept_open)
     if isinstance(requirement, GrowthRequirement):
-        return _growth_shape(requirement, shapes_by_id[requirement.input_id])
+        return growth_shape(requirement, shapes_by_id[requirement.input_id])
     if isinstance(requirement, RankRequirement):
-        return _rank_shape(requirement, shapes_by_id[requirement.input_id])
+        return rank_shape(requirement, shapes_by_id[requirement.input_id])
     if isinstance(requirement, FilterRequirement):
         return _filter_shape(requirement, shapes_by_id[requirement.input_id], requirements_by_id)
     if isinstance(requirement, ShareOfRequirement):
-        return _share_of_shape(requirement, shapes_by_id, requirements_by_id)
+        return share_of_shape(requirement, shapes_by_id, requirements_by_id)
     if isinstance(requirement, QuotientRequirement):
-        return _quotient_of_shape(requirement, shapes_by_id, requirements_by_id)
+        return quotient_of_shape(requirement, shapes_by_id, requirements_by_id)
     if isinstance(requirement, ComparisonRequirement):
-        return _comparison_shape(requirement, shapes_by_id, requirements_by_id)
+        return comparison_shape(requirement, shapes_by_id, requirements_by_id)
     if isinstance(requirement, SumOfRequirement):
-        return _sum_of_shape(requirement, shapes_by_id, requirements_by_id)
+        return sum_of_shape(requirement, shapes_by_id, requirements_by_id)
     assert isinstance(requirement, JoinRequirement)
-    return _join_shape(requirement, shapes_by_id)
+    return join_shape(requirement, shapes_by_id)
 
 
 class Plan(StrictModel):
@@ -1251,25 +1248,25 @@ class Plan(StrictModel):
                 f"the plan states {len(written.evidence_requirements)} evidence requirements, "
                 f"over the {MAX_PLAN_REQUIREMENTS} a plan may take"
             )
-        record = written.model_dump(mode="json", include=_MODEL_AUTHORED)
+        record = written.model_dump(mode="json", include=MODEL_AUTHORED)
         record["decisions"] = [
             dumped
             for dumped, decision in zip(record["decisions"], written.decisions, strict=True)
             if not is_scope_choice(decision) and decision.caveat is None
         ]
-        size = _serialised_chars(record)
+        size = serialised_chars(record)
         if size <= MAX_PLAN_RECORD_CHARS:
             return self
         parts = sorted(
             [
-                (_serialised_chars(decision), f"decision {decision['slot']!r}")
+                (serialised_chars(decision), f"decision {decision['slot']!r}")
                 for decision in record["decisions"]
             ]
             + [
-                (_serialised_chars(requirement), f"requirement {requirement['id']!r}")
+                (serialised_chars(requirement), f"requirement {requirement['id']!r}")
                 for requirement in record["evidence_requirements"]
             ]
-            + [(_serialised_chars(record["question"]), "the question")],
+            + [(serialised_chars(record["question"]), "the question")],
             reverse=True,
         )
         largest = ", ".join(f"{name} ({chars:,})" for chars, name in parts[:3])
@@ -1329,8 +1326,8 @@ class Plan(StrictModel):
         # The model's own requirements: a copy the split adds reads copies of a
         # whole's part.
         copied = copy_origins(self.rolling_copies)
-        _check_wholes_name_their_parts(
-            {r.id: _reading(r, copied) for r in self.evidence_requirements if r.id not in copied}
+        check_wholes_name_their_parts(
+            {r.id: reading(r, copied) for r in self.evidence_requirements if r.id not in copied}
         )
         _check_first_years(self)
         split = split_of(self)
@@ -1350,16 +1347,16 @@ class Plan(StrictModel):
                 kept_open=split.kept_open,
             )
         except ValueError as error:
-            raise _naming_origins(error, split) from error
+            raise naming_origins(error, split) from error
         decisions_by_slot = {decision.slot: decision for decision in self.decisions}
-        _check_requirements_honour_their_decisions(self.evidence_requirements, decisions_by_slot)
-        _check_population_claims_are_cited(self.evidence_requirements, decisions_by_slot)
-        _check_asks_accounted(
+        check_requirements_honour_their_decisions(self.evidence_requirements, decisions_by_slot)
+        check_population_claims_are_cited(self.evidence_requirements, decisions_by_slot)
+        check_asks_accounted(
             self.asks, self.answered, self.declined, self.dropped_asks, self.evidence_requirements
         )
         _check_asks_keep_their_parties(self)
         check_wholes_span_their_totals(self)
-        _check_asks_across_years(self.asks, self.asks_across_years)
+        check_asks_across_years(self.asks, self.asks_across_years)
         self._translation_and_workflow_agree()
         return self
 
@@ -1547,7 +1544,7 @@ class Plan(StrictModel):
         breakdowns = self.ask_breakdowns if asks is None else tuple(ask_breakdowns)
         across_years = self.asks_across_years if asks is None else tuple(asks_across_years)
         asks = self.asks if asks is None else tuple(asks)
-        requirements = _patched(
+        requirements = patched(
             authored(self).evidence_requirements,
             evidence_requirements,
             removed_evidence_requirements,
@@ -1561,7 +1558,7 @@ class Plan(StrictModel):
                 **self.model_dump(),
                 "question": self.question if question is None else question,
                 "answer_mode": self.answer_mode if answer_mode is None else answer_mode,
-                "decisions": _patched(self.decisions, decisions, removed_decisions, key="slot"),
+                "decisions": patched(self.decisions, decisions, removed_decisions, key="slot"),
                 "evidence_requirements": requirements,
                 "rolling_copies": (),
                 "whole_sums": (),
@@ -1716,7 +1713,7 @@ def split_of(plan: Plan) -> HistorySplit:
     kept = {
         entry.sum_id: whole_read(*pair).across
         for entry in plan.whole_sums
-        if (pair := _whole_and_part(by_id, entry.whole_id)) is not None
+        if (pair := whole_and_part(by_id, entry.whole_id)) is not None
     }
     origins = split.origins()
     return split._replace(
@@ -1748,7 +1745,7 @@ def unsplit(plan: Plan) -> Plan:
     return plan.model_copy(
         update={
             "evidence_requirements": tuple(
-                _reading(requirement, origins)
+                reading(requirement, origins)
                 for requirement in plan.evidence_requirements
                 if requirement.id not in origins
             ),
@@ -1855,7 +1852,7 @@ def restated_to_anchors(plan: Plan, *, anchors: Mapping[str, int]) -> Plan:
     return with_authored_requirements(
         plan,
         [
-            _moved(requirement, by=moves[requirement.id])
+            moved(requirement, by=moves[requirement.id])
             if moves.get(requirement.id)
             else requirement
             for requirement in authored(plan).evidence_requirements
@@ -1883,7 +1880,7 @@ def restated_translation(
         {
             **translation.model_dump(),
             "operations": [
-                _moved(operation, by=moves[operation.requirement_id])
+                moved(operation, by=moves[operation.requirement_id])
                 if moves.get(operation.requirement_id)
                 else operation
                 for operation in translation.operations
@@ -1905,13 +1902,13 @@ def restatements(plan: Plan, restated: Plan) -> tuple[Restatement, ...]:
         if requirement.id in copies or not rolls(requirement):
             continue
         after = restated.requirement(requirement.id)
-        years_from = tuple(year for year, _ in _rolling_years(requirement))
-        years_to = tuple(year for year, _ in _rolling_years(after))
+        years_from = tuple(year for year, _ in rolling_years(requirement))
+        years_to = tuple(year for year, _ in rolling_years(after))
         if years_from != years_to:
             moved.append(
                 Restatement(
                     requirement_id=requirement.id,
-                    anchor=_stated_newest(after),
+                    anchor=stated_newest(after),
                     years_from=years_from,
                     years_to=years_to,
                 )
@@ -1948,14 +1945,14 @@ def _rolling_moves(plan: Plan, *, anchors: Mapping[str, int]) -> dict[str, int]:
     for requirement in plan.evidence_requirements:
         if requirement.id in rolling:
             (year,) = newest[origins.get(requirement.id, requirement.id)]
-            moves[requirement.id] = year - _stated_newest(requirement)
+            moves[requirement.id] = year - stated_newest(requirement)
     return moves
 
 
 def _check_first_years(plan: Plan) -> None:
     """Reject `first_years` naming a requirement twice, or one that is no dataset requirement of `plan`."""
     named = [entry.requirement_id for entry in plan.first_years]
-    _reject_repeats(named, what="first year")
+    reject_repeats(named, what="first year")
     datasets = {r.id for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)}
     if unknown := sorted(set(named) - datasets):
         raise ValueError(f"first years name no dataset requirement of this plan: {unknown!r}")
@@ -2024,7 +2021,7 @@ def _check_whole_sums(plan: Plan) -> None:
     """
     by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     for entry in plan.whole_sums:
-        pair = _whole_and_part(by_id, entry.whole_id)
+        pair = whole_and_part(by_id, entry.whole_id)
         if pair is None or opened_role(*pair) is None:
             raise ValueError(
                 f"the plan's sum {entry.sum_id!r} names {entry.whole_id!r}, which is no whole "
@@ -2114,8 +2111,8 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             continue
         operated = {
             key
-            for step_id in _upstream(output_id, requirements_by_id)
-            for key in _operand_roles(requirements_by_id[step_id], shapes)
+            for step_id in upstream(output_id, requirements_by_id)
+            for key in operand_roles(requirements_by_id[step_id], shapes)
         }
         for role in shapes[output_id].roles:
             if not role.open or (role.role, role.requirement_id) in operated:
@@ -2126,7 +2123,7 @@ def unstated_result_scopes(plan: Plan) -> list[ResultScopeGap]:
             if party_among(role.role, listed.get(output_id, ())):
                 continue
             if any(
-                (fixes := decisions[slot].fixes) is not None and _same(fixes.across, dataset.across)
+                (fixes := decisions[slot].fixes) is not None and same(fixes.across, dataset.across)
                 for slot in dataset.decision_ids
             ):
                 continue
@@ -2168,12 +2165,12 @@ def unstated_period_reductions(plan: Plan) -> list[PeriodReductionGap]:
             asks_of[output].append(answer.ask)
     gaps: list[PeriodReductionGap] = []
     for step in split.requirements:
-        reduced = _years_reduced(step, shapes)
-        if reduced is None or _licence_for(step) in licensed:
+        reduced = years_reduced(step, shapes)
+        if reduced is None or licence_for(step) in licensed:
             continue
         reduced = reduced._replace(dataset_id=origin_of(split, reduced.dataset_id))
         computed = [
-            output for output in asks_of if step.id in _upstream(output, requirements_by_id)
+            output for output in asks_of if step.id in upstream(output, requirements_by_id)
         ] or [step.id]
         offending: tuple[str, tuple[int, ...]] | None = None
         asked_across = False
@@ -2254,13 +2251,13 @@ def _one_year_tried(held: YearsHeld, step_id: str, plan: Plan) -> list[OneYearRe
     requirements_by_id = {requirement.id: requirement for requirement in plan.evidence_requirements}
     tried = [OneYearRead(year=held.years.end, offset=None)]
     if read.offset is not None:
-        reads, rolling = _rolling_reads(requirements_by_id, joining=step_id)
+        reads, rolling = rolling_reads(requirements_by_id, joining=step_id)
         (members,) = [group for group in rolling_groups(reads, rolling=rolling) if step_id in group]
         newest = {
             period.latest_implied_by(year)
             for member in members
             if member != step_id
-            for year, period in _rolling_years(requirements_by_id[member])
+            for year, period in rolling_years(requirements_by_id[member])
         }
         year = read.year if not newest else newest.pop() + read.offset
         tried.insert(0, OneYearRead(year=year, offset=read.offset))
@@ -2352,7 +2349,7 @@ def period_licences_held(
             that keeps its years.
     """
     steps = {requirement.id: requirement for requirement in plan.evidence_requirements}
-    granted = {name: _licence_for(steps.get(name)) for name in named}
+    granted = {name: licence_for(steps.get(name)) for name in named}
     refused = sorted(name for name, licence in granted.items() if licence is None)
     if refused:
         raise ValueError(
@@ -2363,7 +2360,7 @@ def period_licences_held(
     held = {
         licence.step_id: licence
         for licence in (previous.period_licences if previous is not None else ())
-        if _keeps_licence(steps.get(licence.step_id), licence)
+        if keeps_licence(steps.get(licence.step_id), licence)
     }
     held.update((name, licence) for name, licence in granted.items() if licence is not None)
     return tuple(held[step_id] for step_id in steps if step_id in held)
@@ -2398,7 +2395,7 @@ def _patched_accounts(
         )
     dropped = {*dropped, *(number for number in plan.dropped_asks if number not in restated)}
     return {
-        "answered": _patched(
+        "answered": patched(
             tuple(
                 answer
                 for answer in plan.answered
@@ -2408,7 +2405,7 @@ def _patched_accounts(
             (),
             key="ask",
         ),
-        "declined": _patched(
+        "declined": patched(
             tuple(
                 decline
                 for decline in plan.declined

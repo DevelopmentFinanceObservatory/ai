@@ -9,12 +9,12 @@ from common.canonical import canonical_digest
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
 
 from harness.plan.search.groups import (
-    _identity,
-    _mapping,
-    _sequence,
-    _sequence_of_any,
-    _text,
+    identity,
     is_country,
+    mapping,
+    sequence,
+    sequence_of_any,
+    text,
 )
 from harness.plan.terms.records import StatVarReading
 from harness.plan.terms.workflow import (
@@ -30,7 +30,7 @@ from harness.plan.terms.workflow import (
 DESCRIBED_SHAPE_KIND = "statvar_schema"
 
 
-def _count(value: object) -> int | None:
+def count(value: object) -> int | None:
     """`value` as a count, or `None` when it is not a whole number of zero or more.
 
     A JSON `true` is no count of one, though Python reads `bool` as an `int`.
@@ -53,25 +53,25 @@ def slot_codes(resolved: Mapping[str, object]) -> dict[str, tuple[str, ...] | No
     `None` when `resolved` lists no slots, or a slot carries a binding kind
     this reader does not know or a value without a ref.
     """
-    slots = _sequence(resolved.get("slots"))
+    slots = sequence(resolved.get("slots"))
     if not slots:
         return None
     codes: dict[str, tuple[str, ...] | None] = {}
     for slot in slots:
-        prop = _text(_mapping(_mapping(slot.get("key")).get("property")).get("ref"))
-        binding = _mapping(slot.get("binding"))
+        prop = text(mapping(mapping(slot.get("key")).get("property")).get("ref"))
+        binding = mapping(slot.get("binding"))
         if prop is None or binding.get("kind") == "unbound":
             continue
         match binding.get("kind"):
             case "value":
                 values = [binding.get("value")]
             case "set":
-                values = _sequence_of_any(binding.get("values"))
+                values = sequence_of_any(binding.get("values"))
             case _:
                 return None
-        added = _sequence_of_any(_mapping(slot.get("expansion")).get("added"))
-        refs = [_text(_mapping(_mapping(value).get("ref")).get("ref")) for value in values]
-        refs += [_text(_mapping(code).get("ref")) for code in added]
+        added = sequence_of_any(mapping(slot.get("expansion")).get("added"))
+        refs = [text(mapping(mapping(value).get("ref")).get("ref")) for value in values]
+        refs += [text(mapping(code).get("ref")) for code in added]
         if not values or None in refs:
             return None
         if binding.get("kind") == "set" and not added:
@@ -226,12 +226,12 @@ def bound_codes(source: SelectedSource, prop: str) -> tuple[str, ...]:
     for slot in slots if isinstance(slots, list) else ():
         if not isinstance(slot, Mapping) or slot.get("property") != prop:
             continue
-        binding = _mapping(slot.get("binding"))
+        binding = mapping(slot.get("binding"))
         match binding.get("state"):
             case "value":
                 refs: Sequence[object] = [binding.get("ref")]
             case "set":
-                refs = _sequence_of_any(binding.get("refs"))
+                refs = sequence_of_any(binding.get("refs"))
             case _:
                 refs = []
         return tuple(dict.fromkeys(ref for ref in refs if isinstance(ref, str) and ref))
@@ -259,7 +259,7 @@ def _same_shape(left: Mapping[str, object], right: Mapping[str, object]) -> bool
 
 def _stated(value: object) -> bool:
     """Whether a shape field's value names one dcid: a string or `{"ref": dcid}`."""
-    return isinstance(value, str) or isinstance(_mapping(value).get("ref"), str)
+    return isinstance(value, str) or isinstance(mapping(value).get("ref"), str)
 
 
 def _states_apart(left: object, right: object) -> bool:
@@ -270,13 +270,13 @@ def _states_apart(left: object, right: object) -> bool:
     each side gives nothing to compare.
     """
     if isinstance(left, Mapping) and isinstance(right, Mapping):
-        left, right = _mapping(left).get("ref"), _mapping(right).get("ref")
+        left, right = mapping(left).get("ref"), mapping(right).get("ref")
     return isinstance(left, str) and isinstance(right, str) and left != right
 
 
 def _described_shape(source: SelectedSource) -> Mapping[str, object] | None:
     """`source`'s identity `shape` when it describes a family by schema; `None` otherwise."""
-    shape = _mapping((source.identity or {}).get("shape"))
+    shape = mapping((source.identity or {}).get("shape"))
     return shape if shape.get("kind") == DESCRIBED_SHAPE_KIND else None
 
 
@@ -413,13 +413,13 @@ def open_entity_axes_of(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis,
     raises: `harness.tool_contracts` reads the search envelope with it
     too, where a malformed field must not fail the digest.
     """
-    bound = {_text(entity.get("role")) for entity in _sequence(resolved.get("entities"))}
+    bound = {text(entity.get("role")) for entity in sequence(resolved.get("entities"))}
     counts: dict[str, int | None] = {}
-    for fact in _sequence(resolved.get("role_axis_facts")):
-        if (role := _text(fact.get("role"))) is not None:
-            counts[role] = _count(fact.get("member_count"))
-    scope = _mapping(resolved.get("scope"))
-    if (axis := _text(scope.get("axis"))) is not None and (
+    for fact in sequence(resolved.get("role_axis_facts")):
+        if (role := text(fact.get("role"))) is not None:
+            counts[role] = count(fact.get("member_count"))
+    scope = mapping(resolved.get("scope"))
+    if (axis := text(scope.get("axis"))) is not None and (
         axis not in FLOW_ROLE_COLUMNS or counts.get(axis) is None
     ):
         members = scope.get("members")
@@ -431,28 +431,28 @@ def open_entity_axes_of(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis,
     )
 
 
-def _elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
+def elected_measure(resolved: Mapping[str, object]) -> ElectedMeasure | None:
     """The measure `resolved.measure_label` names, with each of `resolved.alternative_measures`.
 
     `None` when the block states no measure label. An alternative whose
     `definition` names no spec id, or that states no label or axis, offers
     nothing to switch to and is left out of the source's alternatives.
     """
-    label = _text(resolved.get("measure_label"))
+    label = text(resolved.get("measure_label"))
     if label is None:
         return None
     alternatives = []
-    for raw in _sequence(resolved.get("alternative_measures")):
-        spec_id = _text(_mapping(raw.get("definition")).get("spec_id"))
-        alternative_label = _text(raw.get("label"))
-        axis = _text(raw.get("axis"))
+    for raw in sequence(resolved.get("alternative_measures")):
+        spec_id = text(mapping(raw.get("definition")).get("spec_id"))
+        alternative_label = text(raw.get("label"))
+        axis = text(raw.get("axis"))
         if spec_id is not None and alternative_label is not None and axis is not None:
             alternatives.append(
                 MeasureAlternative(
                     spec_id=spec_id,
                     label=alternative_label,
                     axis=axis,
-                    identity=_identity(_mapping(raw.get("definition")).get("identity")),
+                    identity=identity(mapping(raw.get("definition")).get("identity")),
                 )
             )
     return ElectedMeasure(label=label, alternatives=tuple(alternatives))
@@ -473,20 +473,20 @@ def measure_named_by_query(block: Mapping[str, object]) -> bool:
     filter or another provenance (`measure_elected`, `declared_default`,
     `binder`) mean the words did not name it.
     """
-    resolved = _mapping(block.get("resolved"))
-    elected = _elected_measure(resolved)
+    resolved = mapping(block.get("resolved"))
+    elected = elected_measure(resolved)
     offered = {alternative.spec_id for alternative in elected.other_counts()} if elected else set()
     ours = _axis_values(resolved.get("measure_axis_values"))
     if not offered or not ours:
         return False
     provenances: dict[str, set[object]] = {}
-    for entry in _sequence(_mapping(resolved.get("trace")).get("slot_filters")):
-        axis = _text(_mapping(_mapping(entry.get("key")).get("property")).get("ref"))
+    for entry in sequence(mapping(resolved.get("trace")).get("slot_filters")):
+        axis = text(mapping(mapping(entry.get("key")).get("property")).get("ref"))
         if axis is not None:
             provenances.setdefault(axis, set()).add(entry.get("provenance"))
     named = {axis for axis, found in provenances.items() if found == {_TEXT_RECOGNIZED}}
-    for alternative in _sequence(resolved.get("alternative_measures")):
-        if _text(_mapping(alternative.get("definition")).get("spec_id")) not in offered:
+    for alternative in sequence(resolved.get("alternative_measures")):
+        if text(mapping(alternative.get("definition")).get("spec_id")) not in offered:
             continue
         theirs = _axis_values(alternative.get("measure_axis_values"))
         differing = {
@@ -504,7 +504,7 @@ _TEXT_RECOGNIZED = "text_recognized"
 def _axis_values(values: object) -> dict[str, str | None]:
     """A `measure_axis_values` list as the value dcid on each axis property."""
     return {
-        axis: _text(_mapping(entry.get("value")).get("ref"))
-        for entry in _sequence(values)
-        if (axis := _text(entry.get("axis"))) is not None
+        axis: text(mapping(entry.get("value")).get("ref"))
+        for entry in sequence(values)
+        if (axis := text(entry.get("axis"))) is not None
     }
