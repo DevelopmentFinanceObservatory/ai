@@ -119,6 +119,7 @@ INEXPRESSIBLE = {
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
     "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
+    "share-each-donor-of-uganda-oda/reference": "a keyed or scoped share of another result",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
