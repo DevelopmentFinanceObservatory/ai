@@ -7,17 +7,11 @@ from __future__ import annotations
 import pytest
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
-    AggregateRequirement,
-    ComparisonRequirement,
     DatasetRequirement,
     Entity,
-    FilterRequirement,
-    GrowthRequirement,
     JoinRequirement,
-    QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ShareOfRequirement,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -46,6 +40,15 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 from pydantic import TypeAdapter, ValidationError
+
+from ...support.requirement_builders import (
+    aggregate_of,
+    comparison_of,
+    filter_of,
+    growth_of,
+    quotient_of,
+    share_of,
+)
 
 OPERATIONS = TypeAdapter(list[Operation])
 
@@ -327,13 +330,7 @@ DATASET = DatasetRequirement(
 def test_mismatches_reports_kind_alone_when_the_kind_does_not_correspond() -> None:
     retrieve = RetrieveOperation(id="debt", requirement_id="annual_debt_service")
 
-    aggregate_requirement = AggregateRequirement(
-        id="annual_totals",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    aggregate_requirement = aggregate_of("annual_totals", "annual_debt_service", GroupBy.PERIOD)
 
     assert mismatches(aggregate_requirement, retrieve, SATISFIED_BY) == ["kind"]
 
@@ -345,13 +342,7 @@ def test_mismatches_is_empty_for_a_dataset_requirement_and_its_retrieval() -> No
 
 
 def test_mismatches_checks_an_aggregates_reduction_group_by_and_input() -> None:
-    requirement = AggregateRequirement(
-        id="annual_totals",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    requirement = aggregate_of("annual_totals", "annual_debt_service", GroupBy.PERIOD)
     matching = AggregateOperation(
         id="totals",
         requirement_id="annual_totals",
@@ -372,13 +363,7 @@ def test_mismatches_checks_an_aggregates_reduction_group_by_and_input() -> None:
 
 
 def test_mismatches_checks_a_growths_window_and_input() -> None:
-    requirement = GrowthRequirement(
-        id="growth_of_debt",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        window_start=2015,
-        window_end=2023,
-    )
+    requirement = growth_of("growth_of_debt", "annual_debt_service", 2015, 2023)
     matching = GrowthOperation(
         id="change",
         requirement_id="growth_of_debt",
@@ -471,11 +456,8 @@ def test_a_rank_operations_limit_is_bounded(limit: int) -> None:
 
 
 def test_mismatches_checks_a_comparisons_sides() -> None:
-    requirement = ComparisonRequirement(
-        id="gap",
-        decision_ids=["measure"],
-        minuend=RequirementSide(input_id="annual_gdp"),
-        subtrahend=RequirementSide(input_id="annual_debt_service", entity="Kenya"),
+    requirement = comparison_of(
+        "gap", "annual_gdp", RequirementSide(input_id="annual_debt_service", entity="Kenya")
     )
     matching = CompareOperation(
         id="gap_op",
@@ -493,12 +475,7 @@ def test_mismatches_checks_a_comparisons_sides() -> None:
 
 
 def test_mismatches_checks_a_share_ofs_sides() -> None:
-    requirement = ShareOfRequirement(
-        id="share",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="annual_debt_service"),
-        denominator=RequirementSide(input_id="annual_gdp"),
-    )
+    requirement = share_of("share", "annual_debt_service", "annual_gdp")
     matching = ShareOfOperation(
         id="share_op",
         requirement_id="share",
@@ -526,11 +503,10 @@ def test_mismatches_checks_a_share_ofs_sides() -> None:
     ],
 )
 def test_mismatches_checks_each_field_of_a_quotient_of(field: str, proposed: object) -> None:
-    requirement = QuotientRequirement(
-        id="per_head",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="annual_debt_service", entity="Kenya"),
-        denominator=RequirementSide(input_id="annual_gdp"),
+    requirement = quotient_of(
+        "per_head",
+        RequirementSide(input_id="annual_debt_service", entity="Kenya"),
+        "annual_gdp",
         axis="debtor",
         denominator_axis="country",
     )
@@ -563,12 +539,7 @@ def test_mismatches_checks_a_joins_left_and_right() -> None:
 
 
 def test_mismatches_checks_a_filters_predicates_and_input() -> None:
-    requirement = FilterRequirement(
-        id="filtered",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        predicates=(ValueThreshold(op="gt", value=0),),
-    )
+    requirement = filter_of("filtered", "annual_debt_service", ValueThreshold(op="gt", value=0))
     matching = FilterOperation(
         id="filtered_op",
         requirement_id="filtered",

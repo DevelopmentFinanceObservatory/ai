@@ -17,14 +17,10 @@ from harness.plan.model import phrasing
 from harness.plan.model.decisions import Decision, DecisionFixes
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
-    AggregateRequirement,
     DatasetRequirement,
     Entity,
-    FilterRequirement,
-    QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ShareOfRequirement,
 )
 from harness.plan.terms.records import (
     DenominatorScope,
@@ -37,6 +33,8 @@ from harness.plan.terms.records import (
     ValueThreshold,
 )
 from harness.plan_display import requirement_rows
+
+from ...support.requirement_builders import aggregate_of, filter_of, quotient_of, share_of
 
 DecisionFactory = Callable[..., Decision]
 
@@ -322,12 +320,7 @@ def test_datasets_of_walks_a_derived_requirement_back_to_its_dataset(
         among=RankAmong.POPULATION,
     )
     population = dataset.model_copy(update={"id": "population", "measure": "population"})
-    per_head = QuotientRequirement(
-        id="per_head",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="dataset_a"),
-        denominator=RequirementSide(input_id="population"),
-    )
+    per_head = quotient_of("per_head", "dataset_a", "population")
     plan = Plan(
         question="q",
         decisions=[
@@ -352,13 +345,7 @@ def test_narrowing_step_walks_past_an_unlimited_rank_and_through_a_numerator(
         entities=[Entity(name="UK", role="donor"), Entity(name="Kenya", role="recipient")],
         period=Period(start=2015, end=2024),
     )
-    totals = AggregateRequirement(
-        id="totals",
-        decision_ids=["measure"],
-        input_id="dataset",
-        reduction=Reduction.SUM,
-        group_by=(GroupBy.PERIOD,),
-    )
+    totals = aggregate_of("totals", "dataset", GroupBy.PERIOD)
     ranked = RankRequirement(
         id="ranked",
         decision_ids=["measure"],
@@ -369,29 +356,13 @@ def test_narrowing_step_walks_past_an_unlimited_rank_and_through_a_numerator(
         reduction=Reduction.SUM,
         per_period=True,
     )
-    whole = ShareOfRequirement(
-        id="whole",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="dataset"),
-        denominator=RequirementSide(input_id="totals"),
-    )
+    whole = share_of("whole", "dataset", "totals")
     limited = ranked.model_copy(update={"id": "limited", "limit": 3})
     kenya = whole.model_copy(
         update={"id": "kenya", "numerator": RequirementSide(input_id="dataset", entity="Kenya")}
     )
-    big = FilterRequirement(
-        id="big",
-        decision_ids=["measure"],
-        input_id="dataset",
-        predicates=(ValueThreshold(op="gt", value=1e9),),
-    )
-    per_total = QuotientRequirement(
-        id="per_total",
-        decision_ids=["measure"],
-        numerator=RequirementSide(input_id="dataset"),
-        denominator=RequirementSide(input_id="totals"),
-        axis="recipient",
-    )
+    big = filter_of("big", "dataset", ValueThreshold(op="gt", value=1e9))
+    per_total = quotient_of("per_total", "dataset", "totals", axis="recipient")
     kenya_per_total = per_total.model_copy(
         update={
             "id": "kenya_per_total",
@@ -475,11 +446,11 @@ def test_a_rank_and_a_keyed_share_state_their_population_claims_on_the_card(
         entities=[Entity(name="Kenya", role="debtor")],
         period=Period(start=2015, end=2024),
     )
-    share_req = ShareOfRequirement(
-        id="share_a",
+    share_req = share_of(
+        "share_a",
+        "dataset_b",
+        "dataset_c",
         decision_ids=["measure", "share_scope"],
-        numerator=RequirementSide(input_id="dataset_b"),
-        denominator=RequirementSide(input_id="dataset_c"),
         axis="creditor",
         denominator_scope=DenominatorScope.POOLED,
     )
