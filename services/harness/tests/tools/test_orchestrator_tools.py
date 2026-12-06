@@ -118,7 +118,7 @@ from harness.plan.terms.records import EvidenceIssueCode, Period
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor, _presentation_refusal_outcome
 from harness.studio.edit.change import _record_revision
-from harness.studio.store.store import keep_turn_records
+from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.recording import _RecordingExecutor, current_segment
 from harness.studio.translate.translator import _Translator
 from harness.tools import budgets

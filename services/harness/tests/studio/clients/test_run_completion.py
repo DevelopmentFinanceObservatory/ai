@@ -33,7 +33,7 @@ from harness.scripted import ScriptedSurface
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.store.store import ConversationStale
+from harness.studio.store.standing import ConversationStale
 from harness.studio.translate.recording import _RecordingSurface
 from sqlalchemy.ext.asyncio import AsyncEngine
 

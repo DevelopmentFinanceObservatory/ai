@@ -51,7 +51,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import Period
 from harness.studio.answers import _turn_opening
-from harness.studio.store.store import keep_turn_records
+from harness.studio.store.writes import keep_turn_records
 from harness.turn.conversation.state import ConversationState
 from harness.wire.requests import TurnRequest
 

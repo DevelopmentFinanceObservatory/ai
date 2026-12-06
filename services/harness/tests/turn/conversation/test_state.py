@@ -56,16 +56,16 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, _resume_answer
 from harness.studio.edit.change import _record_revision, _refresh_block
+from harness.studio.store import serialize, turn_lines, writes
 from harness.studio.store import store as studio_store
-from harness.studio.store.store import (
-    SEQ_BLOCK,
+from harness.studio.store.standing import (
     ConversationStale,
     Renewal,
     SegmentClose,
     StopPending,
-    StudioStore,
     TurnMoved,
 )
+from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.turn.conversation import digest as digest_
 from harness.turn.conversation import segment
 from harness.turn.conversation import state as studio_state
@@ -167,7 +167,7 @@ def _spy_outcomes(monkeypatch) -> list[dict[str, Any]]:
     arguments of every outcome written."""
     written: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        studio_store,
+        turn_lines,
         "record_turn_outcome",
         lambda trace_id, **kwargs: written.append({"trace_id": trace_id, **kwargs}),
     )
@@ -2120,8 +2120,8 @@ def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) ->
     card = PlanProposed.model_validate({**raw, "new_plan": new_plan})
     pending = _PendingInterrupt(adk_id="adk_1", kind="plan", card=card)
 
-    entry = studio_store._serialize_pending({"int_1": pending})["int_1"]
-    restored = studio_store._deserialize_entry(json.loads(json.dumps(entry)))
+    entry = serialize._serialize_pending({"int_1": pending})["int_1"]
+    restored = serialize._deserialize_entry(json.loads(json.dumps(entry)))
 
     assert "new_plan" not in entry["card"]
     assert restored.card is not None
@@ -2145,8 +2145,8 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
     note = MessageComplete(event="message.complete", seq=8, text="Version 1 is still there.")
     pending = _PendingInterrupt(adk_id="adk_1", kind="plan", card=card, frames=(note, card))
 
-    entry = studio_store._serialize_pending({"int_1": pending})["int_1"]
-    restored = studio_store._deserialize_entry(json.loads(json.dumps(entry)))
+    entry = serialize._serialize_pending({"int_1": pending})["int_1"]
+    restored = serialize._deserialize_entry(json.loads(json.dumps(entry)))
 
     stored = [entry["card"], *entry["frames"]]
     assert all("unit" not in d for frame in stored for d in frame.get("decisions") or ())
@@ -2166,11 +2166,11 @@ def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -
     pending = _PendingInterrupt(
         adk_id="adk_1", kind="plan", card=PlanProposed.model_validate(raw), frames=(note,)
     )
-    entry = json.loads(json.dumps(studio_store._serialize_pending({"int_1": pending})["int_1"]))
+    entry = json.loads(json.dumps(serialize._serialize_pending({"int_1": pending})["int_1"]))
     entry["card"]["later_member"] = True
     entry["frames"] = [{**entry["card"]}, *entry["frames"]]
 
-    restored = studio_store._deserialize_entry(entry)
+    restored = serialize._deserialize_entry(entry)
 
     assert (restored.card, restored.frames) == (None, (note,))
 
@@ -2301,9 +2301,9 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     state.record_approved(approved)
     state.turns = [{"user": "q", "approved": list(state.turn_approved)}]
 
-    stored = json.loads(json.dumps(studio_store._serialize_durable(state)))
+    stored = json.loads(json.dumps(serialize._serialize_durable(state)))
     reloaded = ConversationState(conversation_id=CONVERSATION)
-    studio_store._apply_delta(reloaded, stored)
+    serialize._apply_delta(reloaded, stored)
 
     entry = stored["pending"]["int_1"]
     record = stored["turn:0"]
@@ -2350,16 +2350,16 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     state.turn_approved = [
         {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
     ]
-    changed = studio_store._changed_since(
-        json.loads(json.dumps(studio_store._serialize_durable(state))), stored
+    changed = serialize._changed_since(
+        json.loads(json.dumps(serialize._serialize_durable(state))), stored
     )
-    studio_store._apply_delta(reloaded, changed)
+    serialize._apply_delta(reloaded, changed)
     assert reloaded.turn_approved == state.turn_approved
     # A rolled-back release that approves another plan rewrites the approved
     # plans and leaves the members kept beside them, which stay off its plan.
     other = {**stored["turn_approved"][0], "revision": "rev_other"}
     after_rollback = ConversationState(conversation_id=CONVERSATION)
-    studio_store._apply_delta(after_rollback, {**stored, "turn_approved": [other]})
+    serialize._apply_delta(after_rollback, {**stored, "turn_approved": [other]})
     assert after_rollback.turn_approved == [other]
 
 
@@ -2393,8 +2393,8 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
         skippable=True,
     )
 
-    entry = studio_store._serialize_pending({"int_1": pending})["int_1"]
-    restored = studio_store._deserialize_entry(json.loads(json.dumps(entry)))
+    entry = serialize._serialize_pending({"int_1": pending})["int_1"]
+    restored = serialize._deserialize_entry(json.loads(json.dumps(entry)))
 
     whole = list(whole_units(asked.questions[0].unit))
     (framed,) = [q for frame in entry["frames"] for q in frame.get("questions") or ()]
@@ -2711,7 +2711,7 @@ async def test_save_appends_only_the_keys_that_changed(new_store) -> None:
     await store.save("principal", CONVERSATION)
 
     assert len(calls) == 2
-    assert calls[1] == {studio_store._KEY_TURN_INDEX: 2}
+    assert calls[1] == {serialize._KEY_TURN_INDEX: 2}
 
     # a save with nothing changed appends no event at all
     await store.save("principal", CONVERSATION)
@@ -3292,7 +3292,7 @@ async def test_a_closing_write_saves_the_segment_and_closes_a_turn_a_stop_is_liv
     assert await _computing_runs(pg_engine) == (0 if stopped else 1)
     assert not await new_store(clock=clock).stop_live("principal", CONVERSATION)
     assert not (await store.renew("principal", CONVERSATION, segment_id)).held
-    assert studio_store._serialize_durable(state) == studio_store._serialize_durable(stored)
+    assert serialize._serialize_durable(state) == serialize._serialize_durable(stored)
 
 
 @pytest.mark.parametrize(
@@ -3425,7 +3425,7 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
     and opens with no second line. While the lease is live its holder
     records the turn, so a load leaves the record open and writes no
     line."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store.store")
+    caplog.set_level(logging.INFO, logger="harness.studio.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3797,11 +3797,11 @@ async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
         )
     else:
         monkeypatch.setattr(
-            studio_store, "_INSERT_CARD_LINEAGE", text("INSERT INTO no_such_table VALUES (:pk)")
+            writes, "_INSERT_CARD_LINEAGE", text("INSERT INTO no_such_table VALUES (:pk)")
         )
 
     inserts: list[object] = []
-    insert = studio_store._insert_card_lineage
+    insert = writes._insert_card_lineage
 
     async def counted(*args: Any) -> None:
         inserts.append(args)
@@ -3809,7 +3809,7 @@ async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
 
     monkeypatch.setattr(studio_store, "_insert_card_lineage", counted)
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.store"):
         landed = await store.change_canvas(
             "principal", CONVERSATION, _landing("cmp_two"), lineage=lineage
         )
@@ -3981,7 +3981,7 @@ async def test_a_card_write_that_meets_a_dropped_connection_lands_the_card_once(
     """A dropped connection during a card's write is retried. A retry after a
     commit whose acknowledgement was lost reads the block that commit wrote,
     so the card still has one block and one turn line."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4080,7 +4080,7 @@ async def test_a_card_write_retries_a_lost_connection_alone(
     """A write retries a fault the harness's classifier calls transient (a
     connection ended or invalidated, a network that cannot reach the
     database), and raises anything else at once."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4151,7 +4151,7 @@ async def test_a_write_retries_a_connection_checkout_that_failed_alone(
 ) -> None:
     """The connection checkout sits inside the retried attempt: a transient
     fault there is retried, and a permanent one raises at once."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4179,7 +4179,7 @@ async def test_a_card_lineage_read_makes_one_attempt_and_leaves_the_lease_alone(
     """The read a write makes before it is sent is best effort: a transient
     fault raises at once, with no retry and no early lease renewal, and the
     caller goes on without the lineage."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4207,7 +4207,7 @@ async def test_a_lineage_read_on_a_stalled_statement_gives_the_one_connection_ba
     and nobody waits for it. The statement bound ends A, so read B, waiting
     for the connection, gets it and reads the card's lineage."""
     monkeypatch.setattr(engine_module, "_LINEAGE_COMMAND_TIMEOUT_S", 0.3)
-    stalling = studio_store._SELECT_CARD_LINEAGE.text.replace(
+    stalling = writes._SELECT_CARD_LINEAGE.text.replace(
         "SELECT component_id",
         "WITH stall AS (SELECT pg_sleep(CASE WHEN CAST(:spec_id AS text) = 'stall' "
         "THEN 30 ELSE 0 END)) SELECT component_id",
@@ -4273,7 +4273,7 @@ async def test_a_removal_whose_commit_lost_its_acknowledgement_reports_the_cards
 ) -> None:
     """The retry reads a canvas the card is already off. It still reports the
     card removed, and the stream still owes its `composition.updated`."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4336,7 +4336,7 @@ async def test_a_retried_removal_of_every_card_keeps_a_card_the_user_added_meanw
     the user adds a card through another instance. The retry finds its own
     write recorded, takes nothing more off, and reports what the commit
     removed."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store_a, store_b = new_store(), new_store()
     state = await store_a.create("principal", CONVERSATION)
     store_a.claim_segment("principal", CONVERSATION)
@@ -4386,7 +4386,7 @@ async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its
     its acknowledgement is lost; B lands a card before A retries. A's retry
     finds its own write recorded beside B's and takes B's card off no
     second time."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4472,7 +4472,7 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
     card before A retries. B builds on A's commit, so the row and the live
     state each hold both changes' digest entries and turn lines, and the
     baseline equals the row."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4534,13 +4534,13 @@ async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
     the row's items, which settles the landed write, meets a dropped
     connection too. The next retry settles it: the card has one turn line,
     and its write id is recorded once."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
     await store.save("principal", CONVERSATION)
     faults = _dropping_connection(store, acknowledged=True)
-    real_select = studio_store._ItemTable.select
+    real_select = writes._ItemTable.select
     select_faults: list[int] = []
 
     def failing_once(self: Any) -> Any:
@@ -4549,7 +4549,7 @@ async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
             raise _connection_reset("SELECT")
         return real_select(self)
 
-    monkeypatch.setattr(studio_store._ItemTable, "select", failing_once)
+    monkeypatch.setattr(writes._ItemTable, "select", failing_once)
 
     await store.change_canvas("principal", CONVERSATION, lambda work: land_component(work, _CARD))
 
@@ -4627,7 +4627,7 @@ async def test_a_block_refresh_whose_commit_lost_its_acknowledgement_mints_one_r
 ) -> None:
     """The retry finds the block already at the revision and title, and
     leaves the canvas as the lost commit wrote it."""
-    monkeypatch.setattr(studio_store, "_RETRY_FIRST_DELAY_S", 0)
+    monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     store.claim_segment("principal", CONVERSATION)
@@ -4841,7 +4841,7 @@ async def test_a_write_whose_caller_is_cancelled_ends_in_the_cancellation_whatev
 def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> None:
     entry = {"adk_id": "adk_1", "kind": "plan", "step_order": ["step_a"]}
 
-    pending = studio_store._deserialize_pending({"int_1": entry})["int_1"]
+    pending = serialize._deserialize_pending({"int_1": entry})["int_1"]
 
     assert pending.step_order == ("step_a",)
     assert (pending.step_labels, pending.card_steps) == ({}, {})
@@ -4855,7 +4855,7 @@ def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     state.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
     reloaded = ConversationState(conversation_id=CONVERSATION)
 
-    studio_store._apply_delta(reloaded, studio_store._serialize_durable(state))
+    serialize._apply_delta(reloaded, serialize._serialize_durable(state))
 
     assert reloaded.turn_choice_baseline == state.turn_choice_baseline
 
@@ -4994,7 +4994,7 @@ async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
     follow, carrying the turn's question and answer and no error."""
     written = _spy_outcomes(monkeypatch)
     flushes: list[str] = []
-    monkeypatch.setattr(studio_store, "start_telemetry_flush", lambda: flushes.append("flush"))
+    monkeypatch.setattr(turn_lines, "start_telemetry_flush", lambda: flushes.append("flush"))
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     segment_id = (
@@ -5036,7 +5036,7 @@ async def test_a_closed_turn_writes_its_outcome_once_its_write_commits(
 def test_a_closed_line_s_reply_joins_only_the_parts_its_record_holds() -> None:
     """A record with no answer gives the code's notes alone as the reply,
     with no blank paragraph before them."""
-    line = studio_store._closed_line(
+    line = turn_lines._closed_line(
         {
             "trace_id": "tr_1",
             "user": "q",
@@ -5156,7 +5156,7 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
     for use, spec_id in [("fetched", "spec_a"), ("fetched", "spec_a"), ("drawn", "spec_b")]:
         state.note_spec_use(use, spec_id)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         state.close_turn(final_text="done", error="cancelled")
         state.close_turn(final_text="done again")
         assert _turn_log_lines(caplog, status=None) == []
@@ -5208,12 +5208,12 @@ async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_wri
     state.turn_user_message = "aid to kenya"
     await store.save("principal", CONVERSATION)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         state.turn_final_text = "Here is a plan."
         state.pending["int_1"] = _pending()
         await store.save("principal", CONVERSATION)
         assert _turn_log_lines(caplog, status=None) == []
-        studio_store.write_pause_line(CONVERSATION, state)
+        turn_lines.write_pause_line(CONVERSATION, state)
         state.pending["int_2"] = _pending()
         state.close_turn(final_text="done")
         await store.close_segment("principal", CONVERSATION, segment_id)
@@ -5244,7 +5244,7 @@ async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, ca
     store._write = unavailable
     state.close_turn(final_text="done")
     with (
-        caplog.at_level(logging.INFO, logger="harness.studio.store.store"),
+        caplog.at_level(logging.INFO, logger="harness.studio.store"),
         pytest.raises(RuntimeError, match="database unavailable"),
     ):
         await store.save("principal", CONVERSATION)
@@ -5270,7 +5270,7 @@ async def test_a_write_cancelled_during_its_commit_still_logs_the_record_it_comm
     committing, proceed = _slow_commit(store)
     state.close_turn(final_text="done")
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         if cancelled_by == "caller":
             state.segment = None
             task = asyncio.ensure_future(store.save("principal", CONVERSATION))
@@ -5335,7 +5335,7 @@ async def test_a_closing_write_that_meets_a_dropped_connection_logs_its_close_on
     state.close_turn(final_text="done")
     faults = _dropping_connection(store, acknowledged=acknowledged)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
         at_close = [(line["trace_id"], line["error"]) for line in _turn_log_lines(caplog)]
         await clock.advance(segment.SEGMENT_TTL_S + 1)
@@ -5382,7 +5382,7 @@ async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_
         raise RuntimeError("the bookkeeping failed")
 
     monkeypatch.setattr(studio_store, "_assign_changed", assign_raising)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert closed is SegmentClose.SAVED
@@ -5453,7 +5453,7 @@ async def test_a_closing_write_is_read_back_by_its_own_transaction(
         monkeypatch.setattr(store, "_xact_status", status)
     elif between == "unreadable":
         monkeypatch.setattr(store, "_xact_status", unreadable)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert faults == [1]
@@ -5583,7 +5583,7 @@ async def test_a_close_and_a_pause_read_a_raised_commit_back_for_their_own_limit
     state.close_turn(final_text="done")
     faults = _dropping_connection(store, acknowledged=True)
     monkeypatch.setattr(store, "_xact_status", settling(store._xact_status))
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert faults == [1]
@@ -5601,7 +5601,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
     it `cancelled`, and `load`'s record of a turn whose cursor closed. The
     call returns as for a COMMIT that returned, with the turn's one line,
     and a fresh instance's load finds the turn recorded and writes none."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store.store")
+    caplog.set_level(logging.INFO, logger="harness.studio.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5678,7 +5678,7 @@ async def test_a_closing_write_whose_commit_raises_after_its_timeout_still_reads
         raise _connection_reset("COMMIT")
 
     store._transaction = late_lost_ack
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id, timeout=0.1)
 
     assert closed is SegmentClose.SAVED
@@ -5784,7 +5784,7 @@ async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_it
     async def unavailable(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("database unavailable")
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         if failure == "taken-over":
             await clock.advance(segment.SEGMENT_TTL_S + 1)
             await store_b.load("principal", CONVERSATION)
@@ -5825,7 +5825,7 @@ async def test_two_claims_over_an_open_turn_log_one_abandoned_line(new_store, ca
     await store_a.load("principal", CONVERSATION)
     await store_b.load("principal", CONVERSATION)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         claim_a = store_a.draft("principal", CONVERSATION)
         claim_b = store_b.draft("principal", CONVERSATION)
         claim_a.begin_turn()
@@ -5859,7 +5859,7 @@ async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_take
     work.take_identity(account=_ACCOUNT, visitor=None, caller="conversation:" + "c" * 32)
     await other.save("principal", CONVERSATION, work)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         state.close_turn(final_text="done")
         await other.close_segment("principal", CONVERSATION, segment_id)
 
@@ -5908,7 +5908,7 @@ def test_a_stored_usage_reads_only_for_the_turn_it_names(
     }
     state = ConversationState(conversation_id=CONVERSATION)
 
-    studio_store._apply_delta(state, stored)
+    serialize._apply_delta(state, stored)
 
     assert state.turn_usage == TurnUsage(
         trace_id="tr_current", caller=caller, started_at=started_at

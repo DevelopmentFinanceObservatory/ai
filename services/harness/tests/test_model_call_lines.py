@@ -147,7 +147,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
         engine=pg_engine,
     )
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         async with studio_client(app) as client:
             drawn = await stream(client, "/api/studio/turn", _body("Aid to Kenya"))
             assert drawn[-1]["event"] == "done"
@@ -217,7 +217,7 @@ async def test_a_turn_resumed_on_another_instance_sums_both_segments_once(
         engine=pg_engine,
     )
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store.store"):
+    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
         async with studio_client(first) as client:
             paused = await stream(client, "/api/studio/turn", _body("Compare them"))
         assert paused[-1]["event"] == "elicitation.request"

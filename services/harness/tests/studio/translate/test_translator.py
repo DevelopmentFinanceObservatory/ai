@@ -98,7 +98,7 @@ from harness.studio.answers import _chip_label
 from harness.studio.clients.executor import _held_periods
 from harness.studio.routes import _closed_turn
 from harness.studio.runner import _close_work
-from harness.studio.store import store as studio_store
+from harness.studio.store import serialize
 from harness.studio.store.store import StudioStore
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
@@ -1604,7 +1604,7 @@ async def test_a_plan_stored_without_card_steps_links_its_copies_to_no_step() ->
         "step_order": ["debt_history", "debt"],
         "step_labels": {"debt": "Fetch debt"},
     }
-    pending = studio_store._deserialize_pending({"int_1": entry})["int_1"]
+    pending = serialize._deserialize_pending({"int_1": entry})["int_1"]
     assert pending.card_steps == {}
     translator, surface_recorder = _progress_translator()
     surface_recorder.set_step_labels("c1", pending.step_labels, pending.card_steps)
@@ -3087,7 +3087,7 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
             )
         )
     reloaded = ConversationState(conversation_id="c1")
-    studio_store._apply_delta(reloaded, studio_store._serialize_durable(conversation))
+    serialize._apply_delta(reloaded, serialize._serialize_durable(conversation))
     recorder = _RecordingExecutor(_dummy_executor, store=unconnected_store())
     translator = _Translator(conversation=reloaded, recorder=recorder)
     ref = {"spec_id": "spec_total", "content_version": "cv_1"}

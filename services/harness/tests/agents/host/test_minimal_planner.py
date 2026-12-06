@@ -93,7 +93,7 @@ from harness.plan.state.plan_slots import (
     save_plan_rounds,
     windowed_origins,
 )
-from harness.studio.store.store import keep_turn_records
+from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.questions import _planner_question
 from harness.studio.translate.recording import _RecordingExecutor
 from harness.studio.translate.translator import _Translator

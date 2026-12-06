@@ -35,7 +35,8 @@ from harness.pipeline.execution.ledger import (
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.scripted import ScriptedSurface
-from harness.studio.store.store import SegmentClose, StudioStore
+from harness.studio.store.standing import SegmentClose
+from harness.studio.store.store import StudioStore
 from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.slots.keys import frame_id_for
