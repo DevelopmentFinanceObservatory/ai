@@ -43,6 +43,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from common.mcp.refusal import RetryMode
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.pipeline.contracts import HarnessCode, harness_refusal
@@ -75,17 +76,15 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.loop import Outcome, Segment
 from harness.turn.store import Cursor, TurnStatus
+from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import (
     ActivityStep,
     Done,
-    ErrorCode,
     ErrorFrame,
     MessageDelta,
     PlanApproved,
     PlanProposed,
-    RetryMode,
     StepStatus,
-    ToolError,
 )
 from pydantic import BaseModel
 from starlette.types import Message

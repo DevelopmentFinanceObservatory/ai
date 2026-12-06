@@ -32,7 +32,7 @@ from harness.studio.store.store import (
 )
 from harness.turn.conversation.state import ConversationState, TurnUsage, _next_manifest
 from harness.turn.ledger import StudioRunLedger
-from harness.wire.frames import (
+from harness.wire.cards import (
     ComponentType,
     CompositionActor,
     CompositionBlock,

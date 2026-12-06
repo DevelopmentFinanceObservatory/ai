@@ -21,6 +21,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
+from common.mcp.refusal import RetryMode
 from data_mcp.definitions.writes import windowed_identity
 from pydantic import ValidationError
 
@@ -88,7 +89,7 @@ from harness.turn.slots.keys import (
     stored_mapping,
     unit_defaults,
 )
-from harness.wire.frames import RetryMode, UnitChoice
+from harness.wire.units import UnitChoice
 
 logger = logging.getLogger(__name__)
 

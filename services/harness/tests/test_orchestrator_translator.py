@@ -58,7 +58,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
 )
-from harness.wire.frames import ActivityStep, CompositionActor, CompositionManifest, StepStatus
+from harness.wire.cards import CompositionActor, CompositionManifest
+from harness.wire.frames import ActivityStep, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .failure_text import classed_sentence, is_user_sentence

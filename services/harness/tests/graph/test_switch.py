@@ -128,7 +128,7 @@ from harness.turn.slots.keys import (
     user_prices,
 )
 from harness.turn.store import Cursor, TurnStatus
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.clock import until

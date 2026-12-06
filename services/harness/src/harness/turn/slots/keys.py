@@ -66,7 +66,7 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.settings import StudioHistory
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY, FrameKey, FrameKeys
-from harness.wire.frames import UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
 

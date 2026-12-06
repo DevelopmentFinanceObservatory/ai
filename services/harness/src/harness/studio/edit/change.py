@@ -44,7 +44,7 @@ from enum import Enum
 from typing import Any, get_args
 
 from common.materialisation.records.record_verdict import lookups_for_call
-from common.mcp.refusal import internal_error_message
+from common.mcp.refusal import RetryMode, internal_error_message
 from common.reading.lists import joined
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from mcp import MCPError
@@ -196,21 +196,17 @@ from harness.turn.slots.keys import (
     frame_store_ref,
     store_search,
 )
+from harness.wire.cards import CompositionActor
 from harness.wire.frames import (
     ActivityStep,
-    CardChanges,
     ComponentCreated,
-    CompositionActor,
     CompositionUpdated,
-    PlacesChange,
-    RetryMode,
     StepProduced,
     StepStatus,
-    UnitChoice,
-    WindowChange,
     component_created,
     component_revised,
 )
+from harness.wire.units import CardChanges, PlacesChange, UnitChoice, WindowChange
 
 logger = logging.getLogger(__name__)
 

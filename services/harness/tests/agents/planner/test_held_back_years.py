@@ -53,7 +53,7 @@ from harness.plan.terms.records import Period
 from harness.studio.routes import _turn_opening
 from harness.studio.store.store import keep_turn_records
 from harness.turn.conversation.state import ConversationState
-from harness.wire.frames import TurnRequest
+from harness.wire.requests import TurnRequest
 
 from ...decision_drafts import drafts
 from ...planner_tools import call_planner_tool, planner_tools

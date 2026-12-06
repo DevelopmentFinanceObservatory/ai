@@ -128,10 +128,8 @@ from harness.turn.slots.keys import (
     save_card_unit_offers,
 )
 from harness.turn.store import AgentRecord
+from harness.wire.cards import CompositionActor, CompositionManifest
 from harness.wire.frames import (
-    ApplyChoice,
-    CompositionActor,
-    CompositionManifest,
     MessageComplete,
     MessageDelta,
     PlanAction,
@@ -144,12 +142,9 @@ from harness.wire.frames import (
     StepStatus,
     SuggestionItem,
     Suggestions,
-    UnitChoice,
-    UnitCurrency,
-    UnitOffer,
-    UnitPrices,
     component_created,
 )
+from harness.wire.units import ApplyChoice, UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR
 from pydantic import BaseModel, ConfigDict, ValidationError

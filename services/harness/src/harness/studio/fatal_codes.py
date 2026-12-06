@@ -12,8 +12,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from common.mcp.refusal import RetryMode
+
 from harness.pipeline.execution.classify import internal_fault
-from harness.wire.frames import ErrorCode, RetryMode
+from harness.wire.base import ErrorCode
 
 
 def stated_refusal(refusal: Mapping[str, Any] | None, *, transient: bool) -> Mapping[str, Any]:

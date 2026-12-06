@@ -99,6 +99,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
+from common.mcp.refusal import RetryMode
 from data_mcp.search.scope import ScopeEntry
 from pydantic import ValidationError
 
@@ -198,7 +199,7 @@ from harness.turn.slots.keys import (
     units_served,
     user_prices,
 )
-from harness.wire.frames import RetryMode, UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
 

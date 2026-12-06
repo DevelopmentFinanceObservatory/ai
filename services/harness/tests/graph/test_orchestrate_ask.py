@@ -50,7 +50,7 @@ from harness.turn.slots.keys import (
     user_prices,
 )
 from harness.turn.transcript import Transcript
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ..graph_turns import agent_read, given, no_carried, opening_graph, opening_nodes, visited

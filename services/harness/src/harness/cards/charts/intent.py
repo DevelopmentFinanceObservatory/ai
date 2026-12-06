@@ -65,7 +65,7 @@ from harness.cards.frames.rows import (
     drawn_at_one,
 )
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.wire.frames import ErrorCode
+from harness.wire.base import ErrorCode
 
 logger = logging.getLogger(__name__)
 

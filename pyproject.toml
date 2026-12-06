@@ -229,6 +229,9 @@ unfixable = []
 "**/tests/**/*.py" = ["ANN", "PLR2004"]
 # Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
+# Every Studio wire model is a pydantic model through `harness.wire.base._WireModel`,
+# which ruff cannot follow across modules, so list defaults read as mutable class attributes.
+"services/harness/src/harness/wire/*.py" = ["RUF012"]
 
 # The harness runs its agents on Pydantic AI and its turns on its own tables;
 # nothing in the workspace imports google-adk.

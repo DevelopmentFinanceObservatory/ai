@@ -53,7 +53,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, TypedDict, cast, get_args
 
-from common.mcp.refusal import refusal_code
+from common.mcp.refusal import RetryMode, refusal_code
 from common.reading.period_note import period_note
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import record_event, record_span
@@ -165,10 +165,10 @@ from harness.turn.slots.keys import (
     PlanStepRef,
     card_unit_offers,
 )
+from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import (
     ActivityStep,
     ApplyChoiceSuggestion,
-    ClientFeature,
     ComingCard,
     ComponentCreated,
     CompositionUpdated,
@@ -177,7 +177,6 @@ from harness.wire.frames import (
     ElicitationOption,
     ElicitationQuestion,
     ElicitationRequest,
-    ErrorCode,
     ErrorFrame,
     MessageComplete,
     MessageDelta,
@@ -196,15 +195,14 @@ from harness.wire.frames import (
     PlanStep,
     PlanSwitchFailed,
     PlanVersioned,
-    RetryMode,
     StepProduced,
     StepStatus,
     Suggestions,
-    ToolError,
-    UnitOffer,
     component_created,
     log_unreadable_card,
 )
+from harness.wire.requests import ClientFeature
+from harness.wire.units import UnitOffer
 
 logger = logging.getLogger(__name__)
 

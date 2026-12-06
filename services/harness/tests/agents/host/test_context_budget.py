@@ -81,7 +81,7 @@ from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
-from harness.wire.frames import MAX_INTERRUPT_TEXT_CHARS
+from harness.wire.requests import MAX_INTERRUPT_TEXT_CHARS
 
 from ...context_probe import (
     BRIEF_BUCKET,

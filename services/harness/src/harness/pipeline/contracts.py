@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
+from common.mcp.refusal import RetryMode
 from common.mcp.skills import ordered_skill_ids
 from common.reading.held_note import held_fact_line, reached_runs
 from data_mcp.search.answer import source_codes
@@ -31,7 +32,6 @@ from harness.plan.search.envelope import bound_refs, resolved_source_mentions, w
 from harness.plan.search.families import DESCRIBED_SHAPE_KIND, open_entity_axes_of
 from harness.plan.search.groups import readable_groups, readable_wire_groups, total_reading
 from harness.plan.search.scope_choices import PartScope, planner_axes
-from harness.wire.frames import RetryMode
 
 logger = logging.getLogger(__name__)
 

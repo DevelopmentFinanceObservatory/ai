@@ -22,7 +22,7 @@ from harness.cards.units.price_decisions import part_key
 from harness.cards.units.series import series_identity, sibling_identity
 from harness.pipeline.prices import source_unit
 from harness.plan.search.envelope import source_from_spec_block
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 
 from ...support.orchestrator_tools import _sibling_part
 

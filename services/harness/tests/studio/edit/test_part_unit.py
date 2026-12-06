@@ -24,7 +24,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     price_decision,
 )
-from harness.wire.frames import UnitChoice, WindowChange
+from harness.wire.units import UnitChoice, WindowChange
 
 from ...support.orchestrator_tools import (
     _CONSTANT_2024,

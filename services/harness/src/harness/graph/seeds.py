@@ -33,10 +33,7 @@ from harness.pipeline.translation.discovery.pins import (
 )
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.terms.workflow import ResolvedGroup
-from harness.wire.frames import (
-    Seed,
-    SpecBlock,
-)
+from harness.wire.seed import Seed, SpecBlock
 
 # The tool name `seed`'s steps carry on the Activity feed. `seed` resolves
 # each seed's identity again through data-mcp's `resolve_definition`

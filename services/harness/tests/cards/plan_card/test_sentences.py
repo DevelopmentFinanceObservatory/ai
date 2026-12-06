@@ -12,6 +12,7 @@ from typing import get_args
 import dfo_spec_kit
 import pytest
 from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
+from common.mcp.refusal import RetryMode
 from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
@@ -55,7 +56,7 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.tools.build import TOOL_NAMES
-from harness.wire.frames import ErrorCode, RetryMode
+from harness.wire.base import ErrorCode
 
 
 @pytest.mark.parametrize(
