@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from common.mcp.refusal import RetryMode
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -78,32 +79,27 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import alternative_definitions
 from harness.settings import DIGEST_HISTORY, HistorySettings, StudioHistory
 from harness.turn.conversation.approval import ApprovalRecord
-from harness.wire.frames import (
-    AddOp,
-    ClientFeature,
+from harness.wire.base import ErrorCode, ToolError
+from harness.wire.cards import (
     ComponentType,
     CompositionActor,
     CompositionBlock,
     CompositionCounts,
     CompositionManifest,
-    ElicitationInput,
-    ErrorCode,
     LayoutHint,
     LayoutHintType,
+)
+from harness.wire.frames import ElicitationInput, PlanApproved, PlanLink, PlanProposed, StudioFrame
+from harness.wire.requests import (
+    AddOp,
+    ClientFeature,
     PinOp,
-    PlanApproved,
-    PlanLink,
-    PlanProposed,
     RemoveOp,
     ReorderOp,
-    RetryMode,
     SetCardMetaOp,
     SetLayoutHintsOp,
-    StudioFrame,
-    ToolError,
-    UnitChoice,
-    UnitOffer,
 )
+from harness.wire.units import UnitChoice, UnitOffer
 
 if TYPE_CHECKING:
     from harness.cards.frames.provenance import CardLineage

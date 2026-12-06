@@ -84,6 +84,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final, Protocol
 
+from common.mcp.refusal import RetryMode
 from common.telemetry.tracing import (
     EventLevel,
     end_turn_segment,
@@ -103,17 +104,15 @@ from harness.turn.conversation.state import (
     SegmentLost,
 )
 from harness.turn.loop import Outcome, pending_owed_work
+from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import (
     TURN_INDEX_HEADER,
     ActivityStep,
     Done,
     ElicitationRequest,
-    ErrorCode,
     ErrorFrame,
     PlanProposed,
-    RetryMode,
     StepStatus,
-    ToolError,
 )
 
 logger = logging.getLogger(__name__)

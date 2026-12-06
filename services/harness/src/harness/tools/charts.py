@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from analysis_mcp.runner.derived import read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
+from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from pydantic import BaseModel, BeforeValidator, Field
 from pydantic_core import PydanticKnownError
@@ -87,7 +88,6 @@ from harness.turn.slots.keys import (
     frame_store_ref,
     stored_mapping,
 )
-from harness.wire.frames import RetryMode
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

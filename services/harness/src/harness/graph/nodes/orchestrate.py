@@ -78,7 +78,7 @@ from harness.turn.slots.keys import (
     units_served,
     user_prices,
 )
-from harness.wire.frames import UnitChoice, UnitOffer
+from harness.wire.units import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
 

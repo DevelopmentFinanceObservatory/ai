@@ -84,6 +84,7 @@ from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
 from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
+from common.mcp.refusal import RetryMode as WireRetryMode
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -175,7 +176,6 @@ from harness.plan.search.scope_choices import served_facts
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 from harness.wire.frames import STREAM_PERIOD_KEY, log_unreadable_card, stored_card_fault
-from harness.wire.frames import RetryMode as WireRetryMode
 
 logger = logging.getLogger(__name__)
 

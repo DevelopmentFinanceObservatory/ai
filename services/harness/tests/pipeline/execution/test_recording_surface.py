@@ -55,7 +55,7 @@ from harness.scripted import ScriptedSurface as ScriptedToolSurface
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor, _envelope_partial_period, _wire_provenance
 from harness.studio.translate.translator import _RecordingSurface
-from harness.wire.frames import Freshness, HeldPeriod
+from harness.wire.base import Freshness, HeldPeriod
 
 from ...resolved_revision import resolved_revision
 from ...support.requirement_builders import filter_of

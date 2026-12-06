@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx2
 from analysis_mcp.opspec.identity import OP_SPEC_HASH_PREFIX
+from common.mcp.refusal import RetryMode
 from common.reading.held_note import held_lines
 from mcp import MCPError
 
@@ -34,7 +35,6 @@ from harness.turn.slots.keys import (
     stated_store_ref,
     turn_budgets,
 )
-from harness.wire.frames import RetryMode
 
 logger = logging.getLogger(__name__)
 

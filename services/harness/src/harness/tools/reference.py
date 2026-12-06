@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any
 
-from common.mcp.refusal import refusal_code
+from common.mcp.refusal import RetryMode, refusal_code
 from data_mcp.upstream.catalogue_counts import (
     COUNTS_UNAVAILABLE,
     counts_sentence,
@@ -35,7 +35,6 @@ from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID, GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.tools.budgets import _failed, _service_failed, _spend
 from harness.tools.call import OrchestratorCall
-from harness.wire.frames import RetryMode
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext

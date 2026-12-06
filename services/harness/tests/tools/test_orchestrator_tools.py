@@ -165,15 +165,10 @@ from harness.turn.slots.keys import (
     units_served,
     user_prices,
 )
-from harness.wire.frames import (
-    AddOp,
-    CompositionActor,
-    MutationOp,
-    StepStatus,
-    UnitChoice,
-    UnitPrices,
-    component_revised,
-)
+from harness.wire.cards import CompositionActor
+from harness.wire.frames import StepStatus, component_revised
+from harness.wire.requests import AddOp, MutationOp
+from harness.wire.units import UnitChoice, UnitPrices
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools

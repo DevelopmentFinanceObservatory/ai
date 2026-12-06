@@ -32,7 +32,7 @@ from harness.turn.slots.keys import (
     save_card_unit_offers,
     unit_row_offers,
 )
-from harness.wire.frames import UnitOffer
+from harness.wire.units import UnitOffer
 
 logger = logging.getLogger(__name__)
 

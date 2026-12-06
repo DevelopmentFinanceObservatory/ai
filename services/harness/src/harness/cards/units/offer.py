@@ -18,7 +18,7 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from harness.pipeline.evidence.units import read_unit_dcid
-from harness.wire.frames import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
+from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 logger = logging.getLogger(__name__)
 

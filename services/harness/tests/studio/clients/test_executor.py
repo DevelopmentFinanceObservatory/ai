@@ -101,9 +101,9 @@ from harness.studio.clients.executor import (
     _withheld_card,
 )
 from harness.turn.conversation.state import ConversationState, DatabaseUnavailable, land_component
+from harness.wire.cards import FactSummary
 from harness.wire.frames import (
     STREAM_PERIOD_KEY,
-    FactSummary,
     component_created,
     component_fault,
     component_revised,

@@ -178,15 +178,11 @@ from harness.turn.store import (
     cursor_at,
     finish_on,
 )
-from harness.wire.frames import (
-    STUDIO_FRAME_ADAPTER,
-    CompositionManifest,
-    ElicitationInput,
-    ErrorCode,
-    PlanProposed,
-    UnitOffer,
-    declared_features,
-)
+from harness.wire.base import ErrorCode
+from harness.wire.cards import CompositionManifest
+from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed
+from harness.wire.requests import declared_features
+from harness.wire.units import UnitOffer
 
 logger = logging.getLogger(__name__)
 

@@ -292,7 +292,7 @@ from harness.turn.slots.keys import (
     store_search,
 )
 from harness.turn.store import AgentRecord
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 

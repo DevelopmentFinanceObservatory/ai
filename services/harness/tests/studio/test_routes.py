@@ -168,7 +168,9 @@ from harness.turn.slots.keys import (
     frame_id_for,
 )
 from harness.turn.store import CursorStale, TurnStatus, TurnStore
-from harness.wire.frames import (
+from harness.wire.cards import ComponentType, CompositionActor, CompositionBlock
+from harness.wire.frames import PlanDecision, PlanDecisionOption
+from harness.wire.requests import (
     MAX_CANCEL_REQUEST_BYTES,
     MAX_CLIENT_FEATURES,
     MAX_COMPOSITION_REQUEST_BYTES,
@@ -177,12 +179,7 @@ from harness.wire.frames import (
     MAX_RESUME_REQUEST_BYTES,
     MAX_SEED_SPEC_BYTES,
     MAX_TURN_REQUEST_BYTES,
-    ComponentType,
-    CompositionActor,
-    CompositionBlock,
     InterruptResponse,
-    PlanDecision,
-    PlanDecisionOption,
     TurnRequest,
 )
 from mcp import MCPError

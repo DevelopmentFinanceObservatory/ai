@@ -20,37 +20,19 @@ from typing import Any
 
 import pytest
 from harness.cards.units.offer import unit_option_id, unit_words, whole_units
+from harness.wire.base import SpecRef
 from harness.wire.frames import (
-    MAX_OPERATION_PHRASE_CHARS,
-    MAX_SEED_COUNT,
-    MAX_SEED_ENTITIES,
-    MAX_SEED_LIST_ITEMS,
-    MAX_SEED_OPERATIONS,
-    MAX_SEED_ROLES,
-    MAX_SEED_SENTENCE_CHARS,
-    MAX_SEED_SPEC_BYTES,
-    MAX_SEED_TEXT_CHARS,
     STUDIO_FRAME_ADAPTER,
-    STUDIO_REQUEST_ADAPTER,
     ActivityStep,
-    CancelRequest,
-    CardChanges,
-    ClientFeature,
     ComponentCreated,
     ComponentRevised,
-    CompositionMutation,
     CompositionUpdated,
     ConversationRead,
     Done,
     ElicitationRequest,
     ErrorFrame,
-    InterruptResponse,
     MessageComplete,
     MessageDelta,
-    OperationAxis,
-    OperationVerb,
-    OptionAnswer,
-    PlacesOptions,
     PlanApproved,
     PlanDecision,
     PlanOperation,
@@ -58,20 +40,40 @@ from harness.wire.frames import (
     PlanRequirement,
     PlanStep,
     PlanVersioned,
-    ResumeRequest,
-    Seed,
-    SkippedAnswer,
-    SpecBlock,
-    SpecRef,
     Suggestions,
+    component_fault,
+)
+from harness.wire.requests import (
+    MAX_SEED_SPEC_BYTES,
+    STUDIO_REQUEST_ADAPTER,
+    CancelRequest,
+    ClientFeature,
+    CompositionMutation,
+    InterruptResponse,
+    OptionAnswer,
+    ResumeRequest,
+    SkippedAnswer,
     Surface,
     TextAnswer,
     TurnRequest,
-    UnitOffer,
-    check_resolved_bounds,
-    component_fault,
     declared_features,
 )
+from harness.wire.seed import (
+    MAX_OPERATION_PHRASE_CHARS,
+    MAX_SEED_COUNT,
+    MAX_SEED_ENTITIES,
+    MAX_SEED_LIST_ITEMS,
+    MAX_SEED_OPERATIONS,
+    MAX_SEED_ROLES,
+    MAX_SEED_SENTENCE_CHARS,
+    MAX_SEED_TEXT_CHARS,
+    OperationAxis,
+    OperationVerb,
+    Seed,
+    SpecBlock,
+    check_resolved_bounds,
+)
+from harness.wire.units import CardChanges, PlacesOptions, UnitOffer
 from pydantic import ValidationError
 
 FIXTURES = Path(__file__).parents[1] / "wire_fixtures" / "studio"
@@ -1599,14 +1601,14 @@ def test_a_set_search_would_not_take_is_dropped_and_the_seed_stands(
     block = _region_members_block()
     block["resolved"]["entity_groups"] = {"observationAbout": group}
 
-    with caplog.at_level(logging.WARNING, logger="harness.wire.frames"):
+    with caplog.at_level(logging.WARNING, logger="harness.wire.seed"):
         seed = Seed.model_validate({"spec": block, "operations": []})
 
     assert seed.spec.entity_groups is None
     assert seed.spec.definition.spec_id == block["spec_id"]
-    assert [
-        record.args[0] for record in caplog.records if record.name == "harness.wire.frames"
-    ] == ["observationAbout"]
+    assert [record.args[0] for record in caplog.records if record.name == "harness.wire.seed"] == [
+        "observationAbout"
+    ]
 
 
 def test_a_set_on_a_role_the_identity_binds_nothing_on_is_dropped() -> None:

@@ -30,7 +30,7 @@ from harness.pipeline.prices import (
     source_measure_key,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 
 type PriceSource = Literal["default", "default_refused", "user"]
 

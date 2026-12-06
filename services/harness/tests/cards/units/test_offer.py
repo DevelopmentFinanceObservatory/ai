@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from harness.cards.units.offer import served_unit, unit_offer, unit_phrase, unit_words, whole_units
-from harness.wire.frames import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
+from harness.wire.units import UnitChoice, UnitCurrency, UnitOffer, UnitPrices
 
 
 def _currency(code: str, noun: str, *, low: int = 2000, high: int = 2023) -> dict[str, Any]:

@@ -42,7 +42,7 @@ from harness.pipeline.translation.discovery.pins import (
 from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.state.plan_slots import scope_unread
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 
 logger = logging.getLogger(__name__)
 

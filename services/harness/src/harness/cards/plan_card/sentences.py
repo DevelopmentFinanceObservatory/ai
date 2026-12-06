@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED
+from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED, RetryMode
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.pipeline.compilation.issues import CompileIssueCode
@@ -57,7 +57,6 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.search.scope_choices import option_axis
 from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
-from harness.wire.frames import RetryMode
 
 logger = logging.getLogger(__name__)
 

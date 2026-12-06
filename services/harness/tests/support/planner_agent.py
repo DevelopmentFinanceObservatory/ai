@@ -70,7 +70,7 @@ from harness.turn.slots.keys import (
     record_unit_served,
 )
 from harness.turn.store import AgentRecord
-from harness.wire.frames import UnitChoice
+from harness.wire.units import UnitChoice
 
 from ..basis_alignment import (
     dac1_multilateral,

@@ -86,7 +86,7 @@ from harness.cards.units.place_options import (
     peers_listable,
     read_role_places,
 )
-from harness.wire.frames import (
+from harness.wire.units import (
     ApplyChange,
     ApplyUnit,
     CardChanges,

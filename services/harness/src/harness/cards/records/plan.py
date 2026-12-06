@@ -84,7 +84,8 @@ from harness.plan.terms.records import (
     StrictModel,
 )
 from harness.plan.terms.workflow import ElectedMeasure, MeasureAlternative, ResolvedGroup
-from harness.wire.frames import SuggestionItem, UnitChoice, UnitPrices
+from harness.wire.frames import SuggestionItem
+from harness.wire.units import UnitChoice, UnitPrices
 
 # Where a source or reading came from: the orchestrator's `search`, the
 # translator's own discovery, or a dataset the user brought from Search
