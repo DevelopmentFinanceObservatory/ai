@@ -52,7 +52,7 @@ from harness.pipeline.translation.discovery.discover_source import (
     resolve_definition_at,
 )
 from harness.plan.model.plan import AlignedPin, held_sources, load_plan, windowed_pins
-from harness.plan.search.envelope import readable_wire_groups
+from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
     ScopeChoice,

@@ -13,7 +13,7 @@ from data_mcp.search.answer import _dropped_cause_words
 from data_mcp.search.tool import SearchContext
 from data_mcp.sources.render import MAX_NAMED_SOURCES
 from harness.pipeline.contracts import CATALOGUE_POINTER, graph_envelope, reading_facts
-from harness.plan.search.envelope import block_groups, wire_groups
+from harness.plan.search.groups import block_groups, wire_groups
 from harness.plan.search.scope_choices import REASON_COPY, PartScope, ScopeEntry, ScopeReasonCode
 from harness.plan.terms.workflow import ResolvedGroup
 from pydantic import ValidationError

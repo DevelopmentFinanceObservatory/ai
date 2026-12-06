@@ -112,7 +112,7 @@ from harness.plan.model.plan import (
     SpecId,
     Unit,
 )
-from harness.plan.search.envelope import member_digest
+from harness.plan.search.families import member_digest
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.settings import Settings
 from harness.studio_translate import _Records, current_segment

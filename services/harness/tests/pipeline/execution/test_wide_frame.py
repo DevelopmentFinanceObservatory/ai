@@ -63,7 +63,7 @@ from harness.plan.model.plan import (
     SumOfRequirement,
     plan_revision,
 )
-from harness.plan.search.envelope import member_digest, pinned_stat_var
+from harness.plan.search.families import member_digest, pinned_stat_var
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

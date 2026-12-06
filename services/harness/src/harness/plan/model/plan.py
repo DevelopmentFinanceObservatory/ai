@@ -58,12 +58,8 @@ from data_mcp.search.scope import ChoiceProvenance, ScopeAxis
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from pydantic import Field, ValidationError, field_validator, model_validator
 
-from harness.plan.search.envelope import (
-    named_by_part,
-    open_side_column,
-    source_from_spec_block,
-    warning_code,
-)
+from harness.plan.search.envelope import source_from_spec_block, warning_code
+from harness.plan.search.groups import named_by_part, open_side_column
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, WholeAxis
 from harness.plan.shapes.roles import (
     aggregated,

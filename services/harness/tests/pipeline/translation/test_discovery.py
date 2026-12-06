@@ -113,9 +113,9 @@ from harness.plan.model.plan import (
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
-    pinned_stat_var,
     source_from_spec_block,
 )
+from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.terms.records import (
     Breakdown,
