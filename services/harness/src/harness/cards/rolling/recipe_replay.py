@@ -94,7 +94,7 @@ from common.materialisation.store import (
     MaterialisationStore,
 )
 from common.service.call_limit import CallDeadline
-from common.service.caller import in_shared_work, shared_work_context
+from common.service.caller import current_shared_surface, in_shared_work, shared_work_context
 from data_mcp.get_data.mint import RootMint, mint_recorded_root
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
@@ -603,7 +603,8 @@ class _Replay:
 
         A node is known by its RFC 8785 form, since a tree the runner stored names
         no frame on its nodes: two slots reaching the same op-spec over the same
-        inputs reach one frame."""
+        inputs reach one frame.
+        """
         if "root" in node:
             return self.root_frames[node["root"]]
         key = rfc8785.dumps(node).decode()
@@ -906,9 +907,17 @@ async def replay_recipe(
 
     Raises:
         LiveApisNotConfigured: `apis` has no datasets principal.
-        ValueError: `minted` is neither empty nor one entry for each root.
+        ValueError: `minted` is neither empty nor one entry for each root, or the
+            replay runs inside shared work of another surface than `surface`.
         Exception: Whatever `call_tool` raises when a call does not complete.
     """
+    # Its calls would be logged under a surface it does not serve, so it raises
+    # before it mints a root or calls a verb.
+    if in_shared_work() and current_shared_surface() != surface:
+        raise ValueError(
+            f"a replay for the surface {surface!r} inside shared work of "
+            f"{current_shared_surface()!r}"
+        )
     try:
         tree, roots = _parsed(recipe)
         if minted and len(minted) != len(roots):

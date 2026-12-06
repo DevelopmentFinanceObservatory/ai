@@ -165,6 +165,26 @@ async def test_a_replays_verbs_name_no_caller_or_turn_of_the_request_that_starte
     assert traces == [work, work]
 
 
+async def test_a_replay_inside_shared_work_of_another_surface_is_refused(
+    scene: Scene,
+) -> None:
+    """A replay's verbs run in the work its callers join, so a replay for one surface
+    inside work for another raises before any root is minted or verb called: its
+    calls would be logged under a surface it does not serve."""
+    _, recipe = await scene.fixed()
+    scene.dataset.move(SECOND_VALUES)
+    minted_before = list(scene.dataset.minted)
+
+    with pytest.raises(ValueError, match="website"):
+        await asyncio.create_task(
+            scene.replay(recipe, surface="website"),
+            context=shared_work_context(surface="studio"),
+        )
+
+    assert scene.dataset.minted == minted_before
+    assert "filter" not in scene.tools.names
+
+
 @pytest.mark.parametrize(
     "recorded",
     [

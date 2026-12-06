@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
+from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
+from common.service.caller import in_shared_work
 from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
@@ -43,6 +45,7 @@ from harness.wire.units import (
     UnitPrices,
     WindowOffer,
 )
+from opentelemetry import trace
 from presentation_mcp.assembler.contract import ChartLimits
 from pydantic import ValidationError
 from testkit.harness.chart_limits import LIMITS, admit
@@ -675,6 +678,29 @@ async def test_a_404_with_the_options_door_listed_is_refused_to_retry() -> None:
 
     assert not isinstance(refused.value, place_options.PlacesNotServedError)
     assert place_options.places_offered(reader)
+
+
+async def test_a_lookup_reads_join_holds_nothing_of_the_read_that_started_it() -> None:
+    """Reads of every conversation join one lookup, so it runs on no caller's deadline,
+    in shared work, and on no turn's trace."""
+    seen: list[tuple[bool, object, bool]] = []
+
+    class Seen(_Client):
+        async def read_entity_options(
+            self, *, identity: Mapping[str, Any], role: str
+        ) -> tuple[tuple[tuple[str, str], ...], bool]:
+            span = trace.get_current_span().get_span_context()
+            seen.append((in_shared_work(), current_call_deadline(), span.is_valid))
+            return await super().read_entity_options(identity=identity, role=role)
+
+    reader = _reader(Seen(), [0.0])
+    with (
+        use_call_deadline(CallDeadline.after(30.0)),
+        trace.get_tracer(__name__).start_as_current_span("turn"),
+    ):
+        await reader(identity=_BASE_IDENTITY, role="destination")
+
+    assert seen == [(True, None, False)]
 
 
 def test_a_roles_places_are_read_once_a_minute() -> None:
