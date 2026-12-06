@@ -9,7 +9,9 @@ from typing import Any
 
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 
-from .cards.records.test_turn_records import _switchable_scope
+from .support.turn_records import (
+    switchable_scope,
+)
 
 
 def _hashed_scope() -> dict[str, Any]:
@@ -17,7 +19,7 @@ def _hashed_scope() -> dict[str, Any]:
     spec_id its identity hashes to, so data-mcp takes it as posted: health as
     CRS 120 alone from the user's words, Africa's countries only carried,
     gross disbursements by default."""
-    scope = _switchable_scope()
+    scope = switchable_scope()
     base = spec_id_for(canonicalize(scope["base"]["identity"]))
     scope["id"] = scope["base"]["spec_id"] = base
     for choice in scope["choices"]:

@@ -71,12 +71,17 @@ from ..studio_routes import (
     studio_client,
     turn_body,
 )
+from ..support.studio_resume import (
+    DEADLINE_S,
+    decoded_frames,
+    leave_once,
+    post_then_leave,
+    resume_body,
+)
 from ..turn_driver import CONVERSATION
 
 # The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
-# Every wait in this file is bounded by this, so a turn that hangs fails.
-_DEADLINE_S = 10.0
 
 
 def _text(text: str) -> types.Part:
@@ -119,80 +124,6 @@ class _StepHangsOnce(ScriptedSurface):
         return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
-def _frames(chunks: list[bytes]) -> list[dict[str, Any]]:
-    return [
-        json.loads(line.removeprefix("data: "))
-        for chunk in chunks
-        for line in chunk.decode().splitlines()
-        if line.startswith("data: ")
-    ]
-
-
-async def _post_then_leave(
-    app: FastAPI, path: str, body: Mapping[str, Any], leave: asyncio.Event
-) -> list[dict[str, Any]]:
-    """POST `body` to `path` over the ASGI interface and read the stream
-    until `leave` is set, when the client disconnects. Returns the frames
-    read once the response has returned, which it does only after the
-    stream's owner has made its closing write."""
-    chunks: list[bytes] = []
-    sent = False
-
-    async def receive() -> dict[str, Any]:
-        nonlocal sent
-        if not sent:
-            sent = True
-            return {"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}
-        await leave.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message: dict[str, Any]) -> None:
-        if message["type"] == "http.response.body":
-            chunks.append(message.get("body", b""))
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": "POST",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "root_path": "",
-        "headers": [
-            (b"host", b"studio.test"),
-            (b"content-type", b"application/json"),
-            (b"authorization", AUTH["Authorization"].encode()),
-        ],
-        "client": ("127.0.0.1", 1),
-        "server": ("studio.test", 80),
-    }
-    await asyncio.wait_for(app(scope, receive, send), timeout=_DEADLINE_S)
-    return _frames(chunks)
-
-
-async def _leave_once(
-    app: FastAPI, path: str, body: Mapping[str, Any], entered: asyncio.Event
-) -> list[dict[str, Any]]:
-    """POST `body` and leave once `entered` is set: the client closes the page
-    while the turn waits on a call."""
-    leave = asyncio.Event()
-    posting = asyncio.ensure_future(_post_then_leave(app, path, body, leave))
-    await asyncio.wait_for(entered.wait(), timeout=_DEADLINE_S)
-    leave.set()
-    return await posting
-
-
-def _resume_body(turn_index: int, conversation_id: str = CONVERSATION) -> dict[str, Any]:
-    return {
-        "kind": "turn.resume",
-        "schema_version": 1,
-        "conversation_id": conversation_id,
-        "turn_index": turn_index,
-    }
-
-
 async def _state(client: httpx2.AsyncClient, **params: Any) -> httpx2.Response:
     return await client.get(
         "/api/studio/state",
@@ -218,7 +149,7 @@ async def test_a_resume_carries_a_turn_its_client_left_on_to_its_pause(
         search_call("aid to Kenya"), plan_call("q with forks"), resolver=searching, engine=pg_engine
     )
 
-    left = await _leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
+    left = await leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
     assert "plan.proposed" not in _events(left)
 
     async with studio_client(app) as client:
@@ -233,7 +164,7 @@ async def test_a_resume_carries_a_turn_its_client_left_on_to_its_pause(
         }
         assert "pause" not in before.json()
 
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
         assert _events(resumed)[-1] == "plan.proposed"
         plan = resumed[-1]
 
@@ -266,7 +197,7 @@ async def test_a_resume_drops_the_answer_its_departed_client_left_resuming(
     plan = first[-1]
     assert plan["event"] == "plan.proposed"
 
-    await _leave_once(
+    await leave_once(
         app,
         "/api/studio/interrupt",
         {
@@ -280,7 +211,7 @@ async def test_a_resume_drops_the_answer_its_departed_client_left_resuming(
     )
 
     async with studio_client(app) as client:
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
         read = (await _state(client, since=0)).json()
 
     assert _events(resumed)[-1] == "done"
@@ -313,7 +244,7 @@ async def test_an_approval_the_turn_took_before_its_client_left_reaches_the_page
     async with studio_client(app) as client:
         plan = (await stream(client, "/api/studio/turn", turn_body("q with forks")))[-1]
     assert plan["event"] == "plan.proposed"
-    await _leave_once(app, "/api/studio/interrupt", _approve(plan["interrupt_id"]), surface.entered)
+    await leave_once(app, "/api/studio/interrupt", _approve(plan["interrupt_id"]), surface.entered)
     if not recorded:
         async with pg_engine.begin() as conn:
             await conn.execute(
@@ -323,7 +254,7 @@ async def test_an_approval_the_turn_took_before_its_client_left_reaches_the_page
 
     async with studio_client(app) as client:
         before = (await _state(client)).json()
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
         read = (await _state(client, since=0)).json()
 
     assert [frame["revision"] for frame in before["turn"].get("approved", [])] == (
@@ -348,13 +279,13 @@ async def test_the_state_read_shows_a_live_lease_and_resume_waits_for_it(
     app, _ = orchestrator_app(search_call("aid to Kenya"), resolver=searching, engine=pg_engine)
     leave = asyncio.Event()
     posting = asyncio.ensure_future(
-        _post_then_leave(app, "/api/studio/turn", turn_body("aid to Kenya"), leave)
+        post_then_leave(app, "/api/studio/turn", turn_body("aid to Kenya"), leave)
     )
     try:
-        await asyncio.wait_for(searching.entered.wait(), timeout=_DEADLINE_S)
+        await asyncio.wait_for(searching.entered.wait(), timeout=DEADLINE_S)
         async with studio_client(app) as client:
             read = (await _state(client)).json()
-            busy = await client.post("/api/studio/resume", json=_resume_body(1), headers=AUTH)
+            busy = await client.post("/api/studio/resume", json=resume_body(1), headers=AUTH)
     finally:
         leave.set()
         await posting
@@ -413,7 +344,7 @@ async def test_an_unknown_conversation_is_not_found(pg_engine: AsyncEngine, rout
         if route == "state":
             response = await _state(client)
         else:
-            response = await client.post("/api/studio/resume", json=_resume_body(1), headers=AUTH)
+            response = await client.post("/api/studio/resume", json=resume_body(1), headers=AUTH)
 
     assert response.status_code == 404
     assert response.json()["error"] == "not_found"
@@ -434,7 +365,7 @@ async def test_a_resume_of_a_turn_that_is_not_open_and_running_is_refused(
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("q with forks"))
         refused = await client.post(
-            "/api/studio/resume", json=_resume_body(turn_index), headers=AUTH
+            "/api/studio/resume", json=resume_body(turn_index), headers=AUTH
         )
         read = (await _state(client)).json()
 
@@ -472,7 +403,7 @@ async def test_a_resume_sends_the_approved_plan_its_departed_client_never_got(
         return cursor
 
     turns.record_answer = accept_then_hang
-    left = await _leave_once(
+    left = await leave_once(
         app,
         "/api/studio/interrupt",
         {
@@ -488,7 +419,7 @@ async def test_a_resume_sends_the_approved_plan_its_departed_client_never_got(
     assert "plan.approved" not in _events(left)
 
     async with studio_client(app) as client:
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
 
     assert _events(resumed).count("plan.approved") == 1
     assert next(f for f in resumed if f["event"] == "plan.approved")["revision"] == plan["revision"]
@@ -524,7 +455,7 @@ async def test_a_resume_carries_on_an_answer_its_client_left_before_the_turn_too
         return await record_answer(*args, **kwargs)
 
     turns.record_answer = hang_before_accepting
-    await _leave_once(
+    await leave_once(
         app,
         "/api/studio/interrupt",
         {
@@ -540,7 +471,7 @@ async def test_a_resume_carries_on_an_answer_its_client_left_before_the_turn_too
 
     async with studio_client(app) as client:
         read = (await _state(client)).json()
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
 
     assert read["turn"]["status"] == "running"
     assert read["turn"]["lease_live"] is False
@@ -705,7 +636,7 @@ async def test_a_resume_sends_a_pause_whose_entry_was_never_stored(pg_engine: As
         assert first[-1]["event"] == "error"
         await clock.advance(SEGMENT_TTL_S + 1)
         before = (await _state(client)).json()
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
         after = (await _state(client)).json()
 
     assert before["turn"]["status"] == "running"
@@ -738,7 +669,7 @@ async def test_a_pause_stored_without_its_frames_is_sent_again_on_resume(
 
     async with studio_client(app) as client:
         before = (await _state(client)).json()
-        resumed = await stream(client, "/api/studio/resume", _resume_body(1))
+        resumed = await stream(client, "/api/studio/resume", resume_body(1))
         after = (await _state(client)).json()
 
     assert before["turn"]["status"] == "running"
@@ -959,9 +890,9 @@ async def _held(engine: AsyncEngine) -> tuple[FastAPI, Callable[[], Awaitable[No
     app, _ = orchestrator_app(search_call("aid to Kenya"), resolver=searching, engine=engine)
     leave = asyncio.Event()
     posting = asyncio.ensure_future(
-        _post_then_leave(app, "/api/studio/turn", turn_body("aid to Kenya"), leave)
+        post_then_leave(app, "/api/studio/turn", turn_body("aid to Kenya"), leave)
     )
-    await asyncio.wait_for(searching.entered.wait(), timeout=_DEADLINE_S)
+    await asyncio.wait_for(searching.entered.wait(), timeout=DEADLINE_S)
 
     async def release() -> None:
         leave.set()
@@ -975,7 +906,7 @@ async def _left_running(engine: AsyncEngine) -> tuple[FastAPI, Callable[[], Awai
     app, _ = orchestrator_app(
         search_call("aid to Kenya"), plan_call("q with forks"), resolver=searching, engine=engine
     )
-    await _leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
+    await leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
     return app, _nothing
 
 
@@ -1005,7 +936,7 @@ async def _answer_left(engine: AsyncEngine) -> tuple[FastAPI, Callable[[], Await
         return await record_answer(*args, **kwargs)
 
     turns.record_answer = hang_before_accepting
-    await _leave_once(app, "/api/studio/interrupt", _approve(plan["interrupt_id"]), reached)
+    await leave_once(app, "/api/studio/interrupt", _approve(plan["interrupt_id"]), reached)
     turns.record_answer = record_answer
     return app, _nothing
 
@@ -1087,7 +1018,7 @@ async def test_the_state_read_and_resume_agree_on_each_standing(
         )
         async with studio_client(app) as client:
             read = (await _state(client)).json()
-            response = await client.post("/api/studio/resume", json=_resume_body(1), headers=AUTH)
+            response = await client.post("/api/studio/resume", json=resume_body(1), headers=AUTH)
     finally:
         await release()
 
@@ -1095,7 +1026,7 @@ async def test_the_state_read_and_resume_agree_on_each_standing(
     assert read["turn"]["status"] == status
     assert read["turn"]["lease_live"] is lease_live
     if response.status_code == 200:
-        assert _events(_frames([response.content]))[-1] == resumed
+        assert _events(decoded_frames([response.content]))[-1] == resumed
     else:
         assert response.status_code == 409
         assert response.json()["error"] == resumed
@@ -1147,7 +1078,7 @@ async def test_every_stream_names_the_turn_it_carries(pg_engine: AsyncEngine) ->
     async def posted(client: httpx2.AsyncClient, path: str, body: Mapping[str, Any]) -> Any:
         response = await client.post(path, json=body, headers=AUTH)
         assert response.status_code == 200
-        return response.headers[TURN_INDEX_HEADER], _frames([response.content])
+        return response.headers[TURN_INDEX_HEADER], decoded_frames([response.content])
 
     async with studio_client(app) as client:
         first, _ = await posted(client, "/api/studio/turn", turn_body("first"))
@@ -1155,9 +1086,9 @@ async def test_every_stream_names_the_turn_it_carries(pg_engine: AsyncEngine) ->
         answered, _ = await posted(
             client, "/api/studio/interrupt", _approve(plan[-1]["interrupt_id"])
         )
-    await _leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
+    await leave_once(app, "/api/studio/turn", turn_body("q with forks"), searching.entered)
     async with studio_client(app) as client:
-        resumed, frames = await posted(client, "/api/studio/resume", _resume_body(3))
+        resumed, frames = await posted(client, "/api/studio/resume", resume_body(3))
         read = (await _state(client)).json()
 
     assert (first, second, answered, resumed) == ("1", "2", "2", "3")

@@ -24,6 +24,15 @@ from harness.turn.slots.keys import ORCHESTRATOR_PRICE_DECISIONS_KEY, ORCHESTRAT
 from harness.turn.slots.units import price_decision
 from harness.wire.units import UnitChoice, WindowChange
 
+from ...support.apply_unit import (
+    CONSTANT_2023,
+    ENVELOPE,
+    SPEC,
+    Changer,
+    Search,
+    change_move,
+    default_series,
+)
 from ...support.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -31,15 +40,6 @@ from ...support.orchestrator_tools import (
     _US_TOTAL_ID,
     _unit_requests,
     _UnitSearch,
-)
-from .test_apply_unit import (
-    _CONSTANT_2023,
-    _ENVELOPE,
-    _SPEC,
-    _Changer,
-    _default_series,
-    _move,
-    _Search,
 )
 
 _CURRENT = UnitChoice.model_validate({"currency": "USD", "prices": "current"})
@@ -153,15 +153,15 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
     its years; an earlier turn holds the user's pick of constant 2023 US
     dollars under the part's spec_id. The change fetches the part's series
     in that unit."""
-    part = _ENVELOPE["parts"][0]["spec"]
+    part = ENVELOPE["parts"][0]["spec"]
     conversation = ConversationState(conversation_id="c1")
-    decision = decided(UnitChoice.model_validate(_CONSTANT_2023), source="user")
-    conversation.turns = [{"specs": {_SPEC: part}, "price_decisions": {_SPEC: decision}}]
-    move = _move(
+    decision = decided(UnitChoice.model_validate(CONSTANT_2023), source="user")
+    conversation.turns = [{"specs": {SPEC: part}, "price_decisions": {SPEC: decision}}]
+    move = change_move(
         "France's aid to Kenya", WindowChange(kind="window", start_year=2010, end_year=2022)
     )
-    search = _Search()
-    changer = _Changer(search=search)
+    search = Search()
+    changer = Changer(search=search)
     read = await gate._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
     assert isinstance(read, reads_._Read)
 
@@ -177,7 +177,7 @@ async def test_a_card_change_reads_a_pick_held_under_the_parts_spec_id() -> None
 
     assert not isinstance(gated, str)
     (fetched,) = changer.fetched()
-    assert fetched["spec_id"] == _default_series()
+    assert fetched["spec_id"] == default_series()
 
 
 async def test_a_part_whose_block_states_no_identity_is_decided_under_its_spec_id() -> None:

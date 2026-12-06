@@ -112,10 +112,19 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ... import drawn_cards
-from ...cards.records.test_turn_records import _scoped_part, _top_donors
 from ...resolved_revision import resolved_revision
 from ...store_clock import StoreClock
-from ..test_store import ADMITTED_RUN
+from ...support.conversation_state import (
+    connection_reset,
+    driver_error,
+)
+from ...support.turn_records import (
+    scoped_part,
+    top_donors_plan,
+)
+from ...support.turn_store import (
+    ADMITTED_RUN,
+)
 
 CONVERSATION = "conv_01test0000"
 
@@ -1324,7 +1333,7 @@ def test_recall_serves_the_uncut_canvas_entries():
     assert state.components["cmp_01"] == _entry(title, summary)  # the digest cuts a copy
 
 
-_PLAN = _top_donors()[1]
+_PLAN = top_donors_plan()[1]
 _PLAN_JSON = _PLAN.model_dump(mode="json")
 _READING_JSON = SearchReading.from_part(
     {"variable": "aid to Guatemala", "status": "definite", "spec_id": "spec_" + "a" * 32}
@@ -1517,7 +1526,7 @@ def test_a_source_a_turn_only_fetched_keeps_its_identity_and_nothing_else_of_its
 
 def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
     """The record of `_PLAN`'s plan retrieving `source` in place of its own."""
-    plan = _top_donors()[0]
+    plan = top_donors_plan()[0]
     assert plan.workflow is not None
     (binding,) = plan.workflow.evidence_bindings
     workflow = plan.workflow.model_copy(
@@ -1533,7 +1542,7 @@ def _plan_json_retrieving(source: SelectedSource) -> dict[str, Any]:
 def _gdp_plan_json() -> dict[str, Any]:
     """`_PLAN`'s plan retrieving instead the 1960 to 2024 GDP definition its
     translator found, which serves one StatVar, the family's root."""
-    (source,) = _top_donors()[0].workflow.sources
+    (source,) = top_donors_plan()[0].workflow.sources
     return _plan_json_retrieving(
         source.model_copy(
             update={
@@ -2532,7 +2541,7 @@ async def test_a_readings_scope_choices_survive_the_turns_close_and_a_reload(
 ) -> None:
     """A later turn on another instance reads the scope choices a search stored,
     which its searches carry."""
-    scoped = SearchReading.from_part(_scoped_part())
+    scoped = SearchReading.from_part(scoped_part())
     store_a = new_store()
     state = await store_a.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3935,19 +3944,6 @@ async def test_a_canvas_write_that_fails_leaves_the_live_state_as_it_was(new_sto
     assert state.turn_components == []
 
 
-def _driver_error(wrapper: DBAPIError, orig: BaseException) -> DBAPIError:
-    """`wrapper` raised from `orig`, as SQLAlchemy raises a driver's error."""
-    wrapper.__cause__ = orig
-    return wrapper
-
-
-def _connection_reset(statement: str) -> DBAPIError:
-    """The error SQLAlchemy raises when the connection resets under
-    `statement`."""
-    reset = ConnectionResetError("connection reset")
-    return _driver_error(OperationalError(statement, {}, reset), reset)
-
-
 def _dropping_connection(store: StudioStore, *, acknowledged: bool) -> list[int]:
     """Make the next transaction `store` opens fail as a dropped connection
     does: before its commit, or after it with the acknowledgement lost.
@@ -3957,7 +3953,7 @@ def _dropping_connection(store: StudioStore, *, acknowledged: bool) -> list[int]
 
     def fault() -> OperationalError:
         faults.append(1)
-        return _connection_reset("COMMIT")
+        return connection_reset("COMMIT")
 
     @asynccontextmanager
     async def dropping() -> Any:
@@ -4016,7 +4012,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
     await clock.set(deadline)
 
     async def dropped(*args: Any, **kwargs: Any) -> None:
-        raise _connection_reset("UPDATE")
+        raise connection_reset("UPDATE")
 
     store._write_composition = dropped
 
@@ -4034,7 +4030,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
     ("fault", "retried"),
     [
         pytest.param(
-            _driver_error(
+            driver_error(
                 OperationalError("UPDATE", {}, Exception("terminating connection")),
                 asyncpg.AdminShutdownError("terminating connection due to administrator command"),
             ),
@@ -4048,7 +4044,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
         ),
         pytest.param(OSError(errno.EHOSTUNREACH, "No route to host"), True, id="raw-os-error"),
         pytest.param(
-            _driver_error(
+            driver_error(
                 OperationalError("connect", {}, Exception("password authentication failed")),
                 asyncpg.InvalidAuthorizationSpecificationError("password authentication failed"),
             ),
@@ -4061,7 +4057,7 @@ async def test_a_card_write_failing_past_the_lease_deadline_reports_the_database
             id="unverified-certificate",
         ),
         pytest.param(
-            _driver_error(
+            driver_error(
                 OperationalError(
                     "UPDATE", {}, Exception("canceling statement due to lock timeout")
                 ),
@@ -4363,7 +4359,7 @@ async def test_a_retried_removal_of_every_card_keeps_a_card_the_user_added_meanw
             await store_b.mutate_composition(
                 "principal", CONVERSATION, _user_adds("cmp_one"), component_ids={"cmp_one"}
             )
-            raise _connection_reset("COMMIT")
+            raise connection_reset("COMMIT")
 
     store_a._transaction = losing_the_ack
 
@@ -4411,7 +4407,7 @@ async def test_overlapping_canvas_changes_each_land_once_when_the_first_lost_its
                 )
             )
             await asyncio.sleep(0)
-            raise _connection_reset("COMMIT")
+            raise connection_reset("COMMIT")
 
     store._transaction = losing_the_ack
 
@@ -4497,7 +4493,7 @@ async def test_a_canvas_change_after_a_lost_acknowledgement_builds_on_the_commit
                 )
             )
             await asyncio.sleep(0)
-            raise _connection_reset("COMMIT")
+            raise connection_reset("COMMIT")
 
     store._transaction = losing_the_ack
 
@@ -4544,7 +4540,7 @@ async def test_a_landed_canvas_write_whose_settling_read_failed_is_applied_once(
     def failing_once(self: Any) -> Any:
         if faults and not select_faults:
             select_faults.append(1)
-            raise _connection_reset("SELECT")
+            raise connection_reset("SELECT")
         return real_select(self)
 
     monkeypatch.setattr(writes._ItemTable, "select", failing_once)
@@ -4664,7 +4660,7 @@ async def test_a_removal_that_cannot_reach_the_database_ends_the_stream_as_lost(
     await clock.set(store.lease_deadline("principal", CONVERSATION))
 
     async def dropped(*args: Any, **kwargs: Any) -> None:
-        raise _connection_reset("UPDATE")
+        raise connection_reset("UPDATE")
 
     store._write_composition = dropped
     state.renew_now = asyncio.Event()
@@ -5443,7 +5439,7 @@ async def test_a_closing_write_is_read_back_by_its_own_transaction(
     async def unreadable(xact: str) -> str | None:
         statuses.append("raised")
         if len(statuses) < 3:
-            raise _connection_reset("SELECT")
+            raise connection_reset("SELECT")
         return await real_status(xact)
 
     monkeypatch.setattr(store, "_transaction_committed", read_back)
@@ -5517,7 +5513,7 @@ class _LostAck:
     async def _lost(self) -> Any:
         async with self._engine.begin() as conn:
             yield conn
-        raise _connection_reset("COMMIT")
+        raise connection_reset("COMMIT")
 
 
 async def test_a_close_and_a_pause_read_a_raised_commit_back_for_their_own_limits(
@@ -5673,7 +5669,7 @@ async def test_a_closing_write_whose_commit_raises_after_its_timeout_still_reads
         async with real_transaction() as conn:
             yield conn
         await asyncio.sleep(0.3)
-        raise _connection_reset("COMMIT")
+        raise connection_reset("COMMIT")
 
     store._transaction = late_lost_ack
     with caplog.at_level(logging.INFO, logger="harness.studio.store"):

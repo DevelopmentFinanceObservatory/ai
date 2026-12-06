@@ -159,20 +159,21 @@ from ...share_plan import (
     us_share_per_recipient,
 )
 from ...split_plan import SPEC_DEBT, SPEC_DEBT_HISTORY, split_draft, stored_split_plan
+from ...support.plan_display import (
+    CRS_TABLES,
+    HEALTH_SOURCE_SENTENCE,
+    SPEC_A,
+    DecisionFactory,
+    donor_rank_plan,
+    fixing_measure,
+    open_axis_rank_plan,
+    population_decision,
+    recorded_payload,
+    recorded_plan,
+    retrieve_then_aggregate_plan,
+)
 
-# The `decision` fixture, from `services/harness/tests/conftest.py`. Annotated
-# structurally rather than imported, the same discipline `tests/plan/model/test_plan.py`
-# uses, since a test module importing a conftest by name is ambiguous when the
-# workspace root has one too.
-DecisionFactory = Callable[..., Decision]
-
-_SPEC_A = "spec_" + "a" * 32
 _SPEC_B = "spec_" + "b" * 32
-
-
-def _population_decision(decision: DecisionFactory, **overrides: object) -> Decision:
-    """A `measure` decision that also fixes `among='population'`, for a population rank."""
-    return decision(fixes=DecisionFixes(among=RankAmong.POPULATION), **overrides)
 
 
 # --- A plan stating one requirement of every kind, wired into a valid DAG -----
@@ -288,7 +289,7 @@ def _every_kind_plan(decision: DecisionFactory) -> Plan:
     """The DAG above, as a `DRAFT` plan -- enough for `requirement_rows`."""
     return Plan(
         question="How dependent is Kenya on Chinese lending?",
-        decisions=[_population_decision(decision)],
+        decisions=[population_decision(decision)],
         evidence_requirements=_every_kind_requirements(),
     )
 
@@ -296,7 +297,7 @@ def _every_kind_plan(decision: DecisionFactory) -> Plan:
 def _every_kind_translation() -> Translation:
     return Translation(
         operations=[
-            RetrieveOperation(id="dataset_a", requirement_id="dataset_a", spec_id=_SPEC_A),
+            RetrieveOperation(id="dataset_a", requirement_id="dataset_a", spec_id=SPEC_A),
             RetrieveOperation(id="dataset_b", requirement_id="dataset_b", spec_id=_SPEC_B),
             AggregateOperation(
                 id="totals_a",
@@ -389,7 +390,7 @@ def _every_kind_workflow() -> Workflow:
 
     return Workflow(
         steps=[
-            _step("dataset_a", tool="get_data", server="data-mcp", args={"spec_id": _SPEC_A}),
+            _step("dataset_a", tool="get_data", server="data-mcp", args={"spec_id": SPEC_A}),
             _step("dataset_b", tool="get_data", server="data-mcp", args={"spec_id": _SPEC_B}),
             _step("totals_a", tool="aggregate", from_steps=("dataset_a",)),
             _step("growth_a", tool="growth", from_steps=("totals_a",)),
@@ -402,11 +403,11 @@ def _every_kind_workflow() -> Workflow:
             _step("sum_a", tool="sum_of", from_steps=("totals_a", "filtered_b")),
         ],
         sources=[
-            SelectedSource(spec_id=_SPEC_A, sentence="external debt service paid", has_data=True),
+            SelectedSource(spec_id=SPEC_A, sentence="external debt service paid", has_data=True),
             SelectedSource(spec_id=_SPEC_B, sentence="government revenue", has_data=True),
         ],
         evidence_bindings=[
-            EvidenceBinding(requirement_id="dataset_a", step_id="dataset_a", spec_id=_SPEC_A),
+            EvidenceBinding(requirement_id="dataset_a", step_id="dataset_a", spec_id=SPEC_A),
             EvidenceBinding(requirement_id="dataset_b", step_id="dataset_b", spec_id=_SPEC_B),
         ],
         terminal_steps=[
@@ -543,9 +544,9 @@ def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
     Each requirement cites the row standing for its own decision. A row's id
     is the first requirement pinning one of its sources and the axis,
     whichever decision of the row is listed, and names that decision."""
-    sector_a = _scope_decision(_SPEC_A, "sector")
+    sector_a = _scope_decision(SPEC_A, "sector")
     sector_b = _scope_decision(_SPEC_B, "sector", resolved_by=ResolvedBy.USER)
-    basis_a = _scope_decision(_SPEC_A, "measure_basis")
+    basis_a = _scope_decision(SPEC_A, "measure_basis")
     basis_b = _scope_decision(_SPEC_B, "measure_basis", other="unavailable")
 
     def dataset(id: str, pin: str, *cited: Decision) -> DatasetRequirement:
@@ -562,7 +563,7 @@ def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
         question="Health aid to Africa from two donors",
         decisions=[decision(), sector_a, basis_a, sector_b, basis_b],
         evidence_requirements=[
-            dataset("aid_a", _SPEC_A, sector_a, basis_a),
+            dataset("aid_a", SPEC_A, sector_a, basis_a),
             dataset("aid_b", _SPEC_B, sector_b, basis_b),
         ],
     )
@@ -587,7 +588,7 @@ def test_sources_counted_alike_share_one_scope_row_and_others_keep_their_own(
     assert chosen_scope_decision(plan, "aid_a:sector") == sector_b
     # A card sent before these ids names the listed row by Search's own id.
     assert chosen_scope_decision(plan, f"{_SPEC_B}:sector") == sector_b
-    assert chosen_scope_decision(plan, f"{_SPEC_A}:sector") is None
+    assert chosen_scope_decision(plan, f"{SPEC_A}:sector") is None
 
 
 @pytest.mark.parametrize("merged", [False, True], ids=["apart", "merged"])
@@ -599,7 +600,7 @@ def test_a_share_sides_basis_rows_keep_their_ids_as_they_merge_and_split(
     same option they become one row, which takes the first requirement's id
     in plan order and stands for both, so a switch of it moves both; apart
     again, each row has its own id back."""
-    numerator = _scope_decision(_SPEC_A, "measure_basis")
+    numerator = _scope_decision(SPEC_A, "measure_basis")
     denominator = _scope_decision(_SPEC_B, "measure_basis")
     if not merged:
         denominator = denominator.model_copy(update={"chosen": "measure_basis:net label"})
@@ -618,7 +619,7 @@ def test_a_share_sides_basis_rows_keep_their_ids_as_they_merge_and_split(
         question="US health aid as a share of US aid",
         decisions=[decision(), numerator, denominator],
         evidence_requirements=[
-            dataset("health_aid", _SPEC_A, numerator),
+            dataset("health_aid", SPEC_A, numerator),
             dataset("total_aid", _SPEC_B, denominator),
         ],
     )
@@ -671,7 +672,7 @@ def _one_requirement_compiled_plan(
     )
     translation = Translation(
         operations=[
-            RetrieveOperation(id="dataset_a", requirement_id="dataset_a", spec_id=_SPEC_A),
+            RetrieveOperation(id="dataset_a", requirement_id="dataset_a", spec_id=SPEC_A),
             AggregateOperation(
                 id="totals_a",
                 requirement_id="totals_a",
@@ -688,7 +689,7 @@ def _one_requirement_compiled_plan(
                 id="dataset_a",
                 operation_id="dataset_a",
                 tool=ToolId(server="data-mcp", name="get_data"),
-                args={"spec_id": _SPEC_A},
+                args={"spec_id": SPEC_A},
                 input_schema_hash="hash",
             ),
             WorkflowStep(
@@ -703,7 +704,7 @@ def _one_requirement_compiled_plan(
         ],
         sources=[
             SelectedSource(
-                spec_id=_SPEC_A,
+                spec_id=SPEC_A,
                 sentence=_SOURCE_SENTENCE,
                 has_data=True,
                 definition=definition,
@@ -711,7 +712,7 @@ def _one_requirement_compiled_plan(
             )
         ],
         evidence_bindings=[
-            EvidenceBinding(requirement_id="dataset_a", step_id="dataset_a", spec_id=_SPEC_A)
+            EvidenceBinding(requirement_id="dataset_a", step_id="dataset_a", spec_id=SPEC_A)
         ],
         terminal_steps=["totals_a"],
     )
@@ -753,84 +754,12 @@ def test_operation_rows_carries_id_kind_requirement_id_and_sentence(
 # --- A minimal retrieve-then-aggregate plan ------------------------------------
 
 
-def _retrieve_then_aggregate_plan(
-    decision: DecisionFactory, group_by: tuple[GroupBy, ...] = (GroupBy.PERIOD,)
-) -> Plan:
-    dataset = DatasetRequirement(
-        id="annual_debt_service",
-        decision_ids=["measure"],
-        measure="external debt service paid",
-        entities=[Entity(name="Kenya", role="debtor")],
-        period=Period(start=2015, end=2024),
-    )
-    totals = AggregateRequirement(
-        id="annual_totals",
-        decision_ids=["measure"],
-        input_id="annual_debt_service",
-        reduction=Reduction.SUM,
-        group_by=group_by,
-    )
-    draft = Plan(
-        question="How much has Kenya paid in debt service each year?",
-        decisions=[decision()],
-        evidence_requirements=[dataset, totals],
-    )
-    translation = Translation(
-        operations=[
-            RetrieveOperation(
-                id="annual_debt_service", requirement_id="annual_debt_service", spec_id=_SPEC_A
-            ),
-            AggregateOperation(
-                id="annual_totals",
-                requirement_id="annual_totals",
-                input="annual_debt_service",
-                reduction=Reduction.SUM,
-                group_by=group_by,
-            ),
-        ],
-        terminal=["annual_totals"],
-    )
-    workflow = Workflow(
-        steps=[
-            WorkflowStep(
-                id="annual_debt_service",
-                operation_id="annual_debt_service",
-                tool=ToolId(server="data-mcp", name="get_data"),
-                args={"spec_id": _SPEC_A},
-                input_schema_hash="hash",
-            ),
-            WorkflowStep(
-                id="annual_totals",
-                operation_id="annual_totals",
-                tool=ToolId(server="analysis-mcp", name="aggregate"),
-                args={"aggregation": "sum", "group_by": ["time_period"]},
-                bindings={
-                    "frame_ref": Binding(
-                        from_step="annual_debt_service", output=ArtifactKind.FRAME_REF
-                    )
-                },
-                input_schema_hash="hash",
-            ),
-        ],
-        sources=[
-            SelectedSource(spec_id=_SPEC_A, sentence="external debt service paid", has_data=True)
-        ],
-        evidence_bindings=[
-            EvidenceBinding(
-                requirement_id="annual_debt_service", step_id="annual_debt_service", spec_id=_SPEC_A
-            )
-        ],
-        terminal_steps=["annual_totals"],
-    )
-    return draft.with_translation(translation=translation, workflow=workflow)
-
-
 def test_steps_that_read_alike_are_numbered_in_the_order_the_plan_states_them(
     decision: DecisionFactory,
 ) -> None:
     # The plan states `first_totals` first, so it takes "(1)", though the workflow
     # runs `second_totals` first and the card lists it first.
-    plan = _retrieve_then_aggregate_plan(decision)
+    plan = retrieve_then_aggregate_plan(decision)
     assert plan.translation is not None and plan.workflow is not None
     dataset, totals = plan.evidence_requirements
     total_op = plan.translation.operations[1]
@@ -901,7 +830,7 @@ def test_steps_that_read_alike_are_numbered_in_the_order_the_plan_states_them(
 def test_a_retrieve_then_aggregate_plan_produces_two_labelled_steps(
     decision: DecisionFactory, group_by: tuple[GroupBy, ...], label: str, sentence: str
 ) -> None:
-    plan = _retrieve_then_aggregate_plan(decision, group_by)
+    plan = retrieve_then_aggregate_plan(decision, group_by)
 
     rows = step_rows(plan)
 
@@ -987,7 +916,7 @@ def test_a_decision_names_the_steps_of_the_requirements_citing_it_and_their_read
 ) -> None:
     """`measure` is cited by the retrieval, which the total reads; `window` by
     the total alone; `chart` by no requirement, so it applies to the whole plan."""
-    plan = _retrieve_then_aggregate_plan(decision)
+    plan = retrieve_then_aggregate_plan(decision)
     dataset, totals = plan.evidence_requirements
     plan = plan.model_copy(
         update={
@@ -1013,13 +942,13 @@ def test_a_decision_names_the_steps_of_the_requirements_citing_it_and_their_read
 def test_a_steps_args_are_the_workflow_steps_args_dict_unchanged(
     decision: DecisionFactory,
 ) -> None:
-    plan = _retrieve_then_aggregate_plan(decision)
+    plan = retrieve_then_aggregate_plan(decision)
 
     rows = step_rows(plan)
 
     retrieve_row = next(row for row in rows if row["id"] == "annual_debt_service")
     aggregate_row = next(row for row in rows if row["id"] == "annual_totals")
-    assert retrieve_row["args"] == {"spec_id": _SPEC_A}
+    assert retrieve_row["args"] == {"spec_id": SPEC_A}
     assert aggregate_row["args"] == {"aggregation": "sum", "group_by": ["time_period"]}
 
 
@@ -1070,13 +999,13 @@ def _rank_chain_plan(
     terminal = ["growth" if grow else "named_entities"]
     draft = Plan(
         question="How has Kenya's rank among debtors moved?",
-        decisions=[_population_decision(decision)],
+        decisions=[population_decision(decision)],
         evidence_requirements=[dataset, rank, narrowed, growth][:steps],
     )
     translation = Translation(
         operations=[
             RetrieveOperation(
-                id="annual_debt_service", requirement_id="annual_debt_service", spec_id=_SPEC_A
+                id="annual_debt_service", requirement_id="annual_debt_service", spec_id=SPEC_A
             ),
             RankOperation(
                 id="ranked",
@@ -1109,7 +1038,7 @@ def _rank_chain_plan(
                 id="annual_debt_service",
                 operation_id="annual_debt_service",
                 tool=ToolId(server="data-mcp", name="get_data"),
-                args={"spec_id": _SPEC_A},
+                args={"spec_id": SPEC_A},
                 input_schema_hash="hash",
             ),
             WorkflowStep(
@@ -1144,11 +1073,11 @@ def _rank_chain_plan(
             ),
         ][:steps],
         sources=[
-            SelectedSource(spec_id=_SPEC_A, sentence="external debt service paid", has_data=True)
+            SelectedSource(spec_id=SPEC_A, sentence="external debt service paid", has_data=True)
         ],
         evidence_bindings=[
             EvidenceBinding(
-                requirement_id="annual_debt_service", step_id="annual_debt_service", spec_id=_SPEC_A
+                requirement_id="annual_debt_service", step_id="annual_debt_service", spec_id=SPEC_A
             )
         ],
         terminal_steps=terminal,
@@ -1876,126 +1805,13 @@ def test_a_share_quotes_the_one_step_whose_label_it_shares_by_its_place(
 # --- A requirement covering every member of a party ---------------------------
 
 
-_EVERY_COUNTRY = DatasetRequirement(
-    id="health_spending",
-    decision_ids=["measure"],
-    measure="health spending per person",
-    across=("country",),
-    period=Period(start=2022, end=2022),
-)
-_COUNTRIES = OpenEntityAxis(column="observationAbout", member_count=193)
 _DONORS = OpenEntityAxis(column="origin", member_count=55)
-# Search's sentence for the health spending source, over every place it holds.
-_HEALTH_SOURCE_SENTENCE = "Current health expenditure per capita in 193 places, 2022."
-
-
-def _open_axis_rank_plan(
-    decision: DecisionFactory,
-    dataset: DatasetRequirement = _EVERY_COUNTRY,
-    *,
-    axis: str | None = None,
-    reduction: Reduction | None = None,
-    source: dict[str, Any] | None = None,
-    level: PlaceType = PlaceType.COUNTRY,
-    limit: int | None = None,
-) -> Plan:
-    """A compiled rank over the party `dataset` covers, its source stating `source`'s fields.
-
-    By default "top countries by health spending per person": no place
-    named, over a source that leaves its 193 places open, with a filter
-    keeping `level` between the retrieval and the rank. A `dataset` that
-    names its places, or covers a flow party, is ranked directly.
-    """
-    levelled = "country" in dataset.across
-    ranks = "kept" if levelled else "health_spending"
-    predicates = (PlaceLevel(level=level),)
-    rank = RankRequirement(
-        id="ranked",
-        decision_ids=["measure"],
-        input_id=ranks,
-        direction=RankDirection.HIGHEST_FIRST,
-        among=RankAmong.POPULATION,
-        axis=axis,
-        reduction=reduction,
-        limit=limit,
-    )
-    keep = FilterRequirement(
-        id="kept", decision_ids=["measure"], input_id="health_spending", predicates=predicates
-    )
-    draft = Plan(
-        question="Which countries spend the most on health per person?",
-        decisions=[_population_decision(decision)],
-        evidence_requirements=[dataset, *([keep] if levelled else []), rank],
-    )
-    keep_operation = FilterOperation(
-        id="kept", requirement_id="kept", input="health_spending", predicates=predicates
-    )
-    translation = Translation(
-        operations=[
-            RetrieveOperation(
-                id="health_spending", requirement_id="health_spending", spec_id=_SPEC_A
-            ),
-            *([keep_operation] if levelled else []),
-            RankOperation(
-                id="ranked",
-                requirement_id="ranked",
-                input=ranks,
-                direction=RankDirection.HIGHEST_FIRST,
-                among=RankAmong.POPULATION,
-                axis=axis,
-                reduction=reduction,
-                limit=limit,
-            ),
-        ],
-        terminal=["ranked"],
-    )
-    keep_step = WorkflowStep(
-        id="kept",
-        operation_id="kept",
-        tool=ToolId(server="analysis-mcp", name="filter"),
-        bindings={"frame_ref": Binding(from_step="health_spending", output=ArtifactKind.FRAME_REF)},
-        input_schema_hash="hash",
-    )
-    workflow = Workflow(
-        steps=[
-            WorkflowStep(
-                id="health_spending",
-                operation_id="health_spending",
-                tool=ToolId(server="data-mcp", name="get_data"),
-                args={"spec_id": _SPEC_A},
-                input_schema_hash="hash",
-            ),
-            *([keep_step] if levelled else []),
-            WorkflowStep(
-                id="ranked",
-                operation_id="ranked",
-                tool=ToolId(server="analysis-mcp", name="rank"),
-                bindings={"frame_ref": Binding(from_step=ranks, output=ArtifactKind.FRAME_REF)},
-                input_schema_hash="hash",
-            ),
-        ],
-        sources=[
-            SelectedSource(
-                spec_id=_SPEC_A,
-                sentence=_HEALTH_SOURCE_SENTENCE,
-                has_data=True,
-                **({"open_entity_axes": (_COUNTRIES,)} if source is None else source),
-            )
-        ],
-        evidence_bindings=[
-            EvidenceBinding(
-                requirement_id="health_spending", step_id="health_spending", spec_id=_SPEC_A
-            )
-        ],
-        terminal_steps=["ranked"],
-    )
-    return draft.with_translation(translation=translation, workflow=workflow)
 
 
 def test_an_open_axis_rank_states_the_party_it_covers_on_every_row(
     decision: DecisionFactory,
 ) -> None:
-    plan = _open_axis_rank_plan(decision)
+    plan = open_axis_rank_plan(decision)
 
     labels = [row["label"] for row in step_rows(plan)]
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
@@ -2009,7 +1825,7 @@ def test_an_open_axis_rank_states_the_party_it_covers_on_every_row(
         "Rank countries by health spending per person",
     ]
     assert sentences == {
-        "health_spending": _HEALTH_SOURCE_SENTENCE,
+        "health_spending": HEALTH_SOURCE_SENTENCE,
         "kept": "Keeps rows where the place is a country.",
         "ranked": (
             "Ranks by health spending per person: ranks every country the source holds; "
@@ -2034,7 +1850,7 @@ def test_an_open_axis_rank_states_the_party_it_covers_on_every_row(
 def test_the_card_names_the_level_of_place_a_filter_keeps(
     decision: DecisionFactory, level: PlaceType, label: str, kept: str, ranked: str
 ) -> None:
-    plan = _open_axis_rank_plan(decision, level=level, limit=5)
+    plan = open_axis_rank_plan(decision, level=level, limit=5)
 
     labels = [row["label"] for row in step_rows(plan)]
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
@@ -2103,7 +1919,7 @@ def test_an_open_axis_rank_states_how_many_donors_the_source_holds(
         period=Period(start=2015, end=2023),
     )
     kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
-    plan = _open_axis_rank_plan(
+    plan = open_axis_rank_plan(
         decision,
         dataset,
         axis="donors",
@@ -2140,7 +1956,7 @@ def test_an_open_axis_rank_states_a_count_in_the_thousands_with_a_separator(
     )
     kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
     donors = OpenEntityAxis(column="origin", member_count=1234)
-    plan = _open_axis_rank_plan(
+    plan = open_axis_rank_plan(
         decision,
         dataset,
         axis="donor",
@@ -2166,7 +1982,7 @@ def test_a_rank_over_one_of_two_open_parties_states_that_partys_count(
         period=Period(start=2022, end=2022),
     )
     recipients = OpenEntityAxis(column="destination", member_count=140)
-    plan = _open_axis_rank_plan(
+    plan = open_axis_rank_plan(
         decision,
         dataset,
         axis="donor",
@@ -2182,42 +1998,6 @@ def test_a_rank_over_one_of_two_open_parties_states_that_partys_count(
     assert "ranks all 55 donors the source holds" in sentences["ranked"]
 
 
-def _among_decision(decision: DecisionFactory) -> DecisionFactory:
-    """`decision` with the options a planner writes as `among`'s own values."""
-
-    def _decision(**overrides: Any) -> Decision:
-        written = {
-            "description": "Whether to rank across all reporting donors or a restricted set.",
-            "options": ["population", "named"],
-            "chosen": "population",
-        }
-        return decision(**(written | overrides))
-
-    return _decision
-
-
-def _donor_rank_plan(decision: DecisionFactory) -> Plan:
-    """The top donors to Kenya, ranked among every donor DAC2a holds, by a
-    decision whose options the planner wrote as `among`'s values."""
-    dataset = DatasetRequirement(
-        id="health_spending",
-        decision_ids=["measure"],
-        measure="education aid",
-        entities=[Entity(name="Kenya", role="recipient")],
-        across=("donor",),
-        period=Period(start=2022, end=2022),
-    )
-    kenya = ResolvedEntity(role="destination", ref="country/KEN", label="Kenya")
-    donors = OpenEntityAxis(column="origin", member_count=32)
-    return _open_axis_rank_plan(
-        _among_decision(decision),
-        dataset,
-        axis="donor",
-        reduction=Reduction.SUM,
-        source={"entities": (kenya,), "open_entity_axes": (donors,), "published_tables": "DAC2a"},
-    )
-
-
 def test_a_rank_option_written_as_its_value_reads_as_who_the_rank_compares(
     decision: DecisionFactory,
 ) -> None:
@@ -2226,7 +2006,7 @@ def test_a_rank_option_written_as_its_value_reads_as_who_the_rank_compares(
     # which compiles only behind a filter naming its entities, as donors picked
     # by name. A chosen text naming a value the decision does not fix keeps
     # the planner's words.
-    plan = _donor_rank_plan(decision)
+    plan = donor_rank_plan(decision)
     (among,) = plan.decisions
     contradicted = among.model_copy(update={"chosen": "named"})
 
@@ -2284,7 +2064,7 @@ def _compiled_donor_ranks(decision: DecisionFactory, sources: dict[str, tuple[st
     """`_two_donor_ranks` over every donor, compiled: each flow retrieved from
     the source `sources` gives it, by its published tables and donor count."""
     draft = _two_donor_ranks(decision, RankAmong.POPULATION)
-    specs = {"oda": _SPEC_A, "private": _SPEC_B}
+    specs = {"oda": SPEC_A, "private": _SPEC_B}
     operations: list[Operation] = []
     steps: list[WorkflowStep] = []
     for flow, spec in specs.items():
@@ -2717,7 +2497,7 @@ def test_a_rank_whose_source_does_not_answer_its_party_states_no_count(
     # an open axis of the selected source. A source leaving both its donors
     # and its recipients open holds no one population of countries.
     recipients = OpenEntityAxis(column="destination", member_count=140)
-    plan = _open_axis_rank_plan(decision, source={"open_entity_axes": (recipients, _DONORS)})
+    plan = open_axis_rank_plan(decision, source={"open_entity_axes": (recipients, _DONORS)})
 
     sentences = {row["id"]: row["sentence"] for row in requirement_rows(plan)}
 
@@ -2747,7 +2527,7 @@ def test_a_named_entity_beside_an_open_party_reads_as_both(decision: DecisionFac
     )
     plan = Plan(
         question="Who are the top donors of education aid to Kenya?",
-        decisions=[_population_decision(decision)],
+        decisions=[population_decision(decision)],
         evidence_requirements=[dataset, rank],
     )
 
@@ -2789,7 +2569,7 @@ def test_a_plural_party_reads_in_the_singular_after_every_and_for_one_kept(
     )
     plan = Plan(
         question="Which country spends the most on health per person?",
-        decisions=[_population_decision(decision)],
+        decisions=[population_decision(decision)],
         evidence_requirements=[dataset, keep, rank],
     )
 
@@ -2831,7 +2611,7 @@ def test_a_rank_over_a_named_role_keeps_the_named_entities_as_its_focus(
     )
     plan = Plan(
         question="q",
-        decisions=[_population_decision(decision)],
+        decisions=[population_decision(decision)],
         evidence_requirements=[dataset, rank],
     )
 
@@ -3154,7 +2934,7 @@ def test_each_workflow_step_runs_for_a_step_the_card_shows(
     itself, and the rolling copy `debt_history`, which has no row, for `debt`,
     the step it copies. The plans checked are the split plan and the three
     plans a live harness proposed (`_recorded_plan`)."""
-    plan = stored_split_plan(decision) if name == "split" else _recorded_plan(name)
+    plan = stored_split_plan(decision) if name == "split" else recorded_plan(name)
     assert plan.workflow is not None
 
     steps = card_steps(plan)
@@ -3321,9 +3101,9 @@ def test_a_step_reading_a_scoped_dataset_names_its_measure_as_search_counts_it(
     decision settles names the source's measure and the sector chosen, so its
     label and sentence follow the pin; with no such decision they keep the
     planner's words."""
-    compiled = _retrieve_then_aggregate_plan(decision)
+    compiled = retrieve_then_aggregate_plan(decision)
     assert compiled.workflow is not None
-    scoped = [_scope_decision(_SPEC_A, axis) for axis in axes]
+    scoped = [_scope_decision(SPEC_A, axis) for axis in axes]
     dataset, totals = compiled.evidence_requirements
     assert isinstance(dataset, DatasetRequirement)
     plan = compiled.model_copy(
@@ -3864,10 +3644,6 @@ def test_a_numerator_population_is_the_denominators_by_its_identity_not_its_word
     assert wholes == ({} if whole_words is None else {"share": whole_words})
 
 
-# Three plans a live harness proposed for US health aid, as the planner node's
-# payloads carried them: one retrieval and its total; a health share of all
-# US aid; and that share after the user switched its basis to net.
-_RECORDED_PLANS = Path(__file__).parents[2] / "fixtures" / "plan_card_recorded.json"
 # Search's parts and the wholes it derives from them, as dfo-apis answered the `whole`
 # request.
 _SEARCH_WHOLES: dict[str, Any] = json.loads(
@@ -3875,47 +3651,6 @@ _SEARCH_WHOLES: dict[str, Any] = json.loads(
 )
 
 
-def _recorded_payload(name: str, *, search_labels: bool = True) -> dict[str, Any]:
-    """The planner node's recorded payload `name`. The recording predates Search's
-    `concept_label` and `published_tables`, so with `search_labels` each source
-    carries them as Search sends them for these CRS sources: the health
-    part's sector concept ("health" for ONE's grouping of CRS 120 and 130), the
-    total's measure noun and the CRS table. Without, each source is as stored
-    before them."""
-    payload = json.loads(_RECORDED_PLANS.read_text())[name]
-    if search_labels:
-        sectors = {
-            decision["slot"]
-            for decision in payload["decisions"]
-            if (decision.get("scope") or {}).get("axis") == "sector"
-        }
-        sectored = {
-            requirement["source_spec_id"]
-            for requirement in payload["evidence_requirements"]
-            if sectors & set(requirement.get("decision_ids", ()))
-        }
-        for source in payload["workflow"]["sources"]:
-            concept = (
-                "health" if source["spec_id"] in sectored else "official development assistance"
-            )
-            source.update(concept_label=concept, published_tables=_CRS_TABLES)
-    return payload
-
-
-def _recorded_plan(name: str, *, search_labels: bool = True) -> Plan:
-    """The recorded plan `name` (`_recorded_payload`)."""
-    payload = _recorded_payload(name, search_labels=search_labels)
-    return Plan.model_validate(
-        {
-            key: value
-            for key, value in payload.items()
-            if key not in ("summary", "revision", "moved")
-        }
-    )
-
-
-# The tables Search names for a CRS source (`resolved.published_tables`).
-_CRS_TABLES = "OECD Creditor Reporting System (CRS)"
 _HEALTH = "health"
 # The sector option the recorded plans hold, as Search labelled it without its codes.
 _RECORDED_SECTOR = "health incl. population and reproductive health"
@@ -3967,7 +3702,7 @@ def test_the_card_states_a_recorded_plan_once_in_short_labels(
     leaving the basis and the sector codes to the summary and the choices,
     so a one-year total says no "by year" and a switch to net leaves every
     label as it was."""
-    plan = _recorded_plan(name)
+    plan = recorded_plan(name)
 
     rows = card_rows(plan)
 
@@ -3997,12 +3732,12 @@ def test_a_retrieval_is_named_by_the_concept_search_states_for_its_sector(
     grouping (CRS 120 and 130) or on CRS 130 alone: the card names the retrieval
     by the concept Search states for the source, with no codes, and a source
     stored before Search stated one by the sector option as Search labelled it."""
-    payload = _recorded_payload("short", search_labels=False)
+    payload = recorded_payload("short", search_labels=False)
     (sector,) = [d for d in payload["decisions"] if d["slot"].startswith("scope_sector_")]
     sector["chosen"] = sector["options"][option]
     (source,) = payload["workflow"]["sources"]
     if concept is not None:
-        source.update(concept_label=concept, published_tables=_CRS_TABLES)
+        source.update(concept_label=concept, published_tables=CRS_TABLES)
     plan = Plan.model_validate(
         {k: v for k, v in payload.items() if k not in ("summary", "revision", "moved")}
     )
@@ -4019,7 +3754,7 @@ def test_a_recorded_plan_from_before_searchs_labels_reads_the_labels_search_comp
     `published_tables`: the health part is named by its sector option as Search
     labelled it, codes and all, and the total by Search's measure label, each as
     written; the summary names the dataset by its provenance label."""
-    plan = _recorded_plan("long", search_labels=False)
+    plan = recorded_plan("long", search_labels=False)
 
     rows = card_rows(plan)
 
@@ -4442,7 +4177,7 @@ def test_retrievals_named_alike_name_their_parties_once(
 
 
 def test_a_card_answering_an_ask_of_only_whitespace_takes_the_plans_title() -> None:
-    plan = _recorded_plan("short")
+    plan = recorded_plan("short")
     plan = Plan.model_validate({**plan.model_dump(), "asks": [" \n "]})
 
     assert card_title(plan) == "Research plan"
@@ -4452,7 +4187,7 @@ def test_a_card_answering_an_ask_of_only_whitespace_takes_the_plans_title() -> N
 def test_the_one_step_answering_the_ask_gives_the_answer(name: str) -> None:
     """Exactly one step gives the answer: the last step the ask's answer
     names, whose description ends with the result's scope."""
-    plan = _recorded_plan(name)
+    plan = recorded_plan(name)
 
     rows = card_rows(plan)
 
@@ -4464,7 +4199,7 @@ def test_the_one_step_answering_the_ask_gives_the_answer(name: str) -> None:
 
 
 def test_a_retrievals_description_is_searchs_account_of_its_source() -> None:
-    plan = _recorded_plan("long_switched_to_net")
+    plan = recorded_plan("long_switched_to_net")
 
     fetch = card_rows(plan)[2]
 
@@ -4485,7 +4220,7 @@ def test_a_retrievals_description_is_searchs_account_of_its_source() -> None:
     ],
 )
 def test_a_choice_shows_no_planner_slug_or_option_id(text: str, shown: str) -> None:
-    assert card_choice_text(text, _recorded_plan("long"), options=(text,)) == shown
+    assert card_choice_text(text, recorded_plan("long"), options=(text,)) == shown
 
 
 def test_options_one_label_would_read_alike_keep_the_planners_words() -> None:
@@ -4493,7 +4228,7 @@ def test_options_one_label_would_read_alike_keep_the_planners_words() -> None:
     both read as that option's label alone, so each keeps the planner's words
     after the id, the chosen one included; an option no other reads alike
     with still reads as the label alone."""
-    plan = _recorded_plan("long")
+    plan = recorded_plan("long")
     numerator, total = (
         "sector:120+130 health for the numerator",
         "sector:120+130 health for the total",
@@ -4532,7 +4267,7 @@ def test_a_decisions_reason_keeps_its_words_after_the_option_id(text: str, shown
     """A reason, question or caveat opening with an option's id reads that id
     as the option's label and keeps the planner's words after it as written,
     including words that repeat the label."""
-    payload = _recorded_payload("long")
+    payload = recorded_payload("long")
     for decision in payload["decisions"]:
         if (decision.get("scope") or {}).get("axis") == "sector":
             decision["options"][0] = decision["chosen"] = _RECORDED_SECTOR_LABEL
@@ -4566,7 +4301,7 @@ def test_an_option_id_two_decisions_label_apart_never_shows_raw(
     decision it is of where that decision offers it, else of the first
     decision offering it in plan order, so the id never shows, including in
     the reason of the sector decision, which offers no basis option."""
-    payload = _recorded_payload("long")
+    payload = recorded_payload("long")
     for held in payload["decisions"]:
         if held["slot"] == "scope_measure_basis_spec_a85874f71d3d96e35c368b9454e051ca":
             held["options"][1] = _RELABELLED_NET
@@ -4690,7 +4425,7 @@ def test_namesakes_holding_different_scope_options_are_told_apart_by_the_option(
     number. The card's plan and the caveats `propose_plan` writes
     (`_card_names`) name them alike, and both report that each name states
     the option on that axis (`PlanWords.options`)."""
-    pins = (_SPEC_A, _SPEC_B)
+    pins = (SPEC_A, _SPEC_B)
     scopes = {
         pin: Decision(
             slot=scope_choice_slot(pin, axis),
@@ -4880,7 +4615,7 @@ def test_a_revisions_retrieval_changing_its_option_is_told_apart_from_a_numbered
     keeps its card name, and the second, a namesake of it by concept,
     parties and period whatever number the card's name holds, reads by the
     option it now holds."""
-    pins = (_SPEC_A, _SPEC_B)
+    pins = (SPEC_A, _SPEC_B)
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
 
     def scope(pin: str, chosen: str) -> Decision:
@@ -4947,15 +4682,15 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
     name; the new one, whose own facets read as that name, takes a number."""
     held = ("bilateral flows only", "bilateral plus imputed multilateral")
     provider = Decision(
-        slot=scope_choice_slot(_SPEC_A, "provider"),
+        slot=scope_choice_slot(SPEC_A, "provider"),
         description="How provider is counted.",
         options=held,
         chosen=held[0],
         resolved_by=ResolvedBy.PLANNER_DEFAULT,
         rationale="Search's default for this question.",
-        fixes=DecisionFixes(source_spec_id=_SPEC_A),
+        fixes=DecisionFixes(source_spec_id=SPEC_A),
         scope=DecisionScope(
-            choice_id=f"{_SPEC_A}:provider",
+            choice_id=f"{SPEC_A}:provider",
             axis="provider",
             options=(
                 ScopeOptionState(option_id="provider:first", status="available"),
@@ -4971,7 +4706,7 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
             measure="health",
             entities=[Entity(name=recipient, role="recipient")],
             period=Period(start=2023, end=2023),
-            source_spec_id=_SPEC_A if scopes else None,
+            source_spec_id=SPEC_A if scopes else None,
         )
 
     kenya = dataset("kenya", "Kenya", provider.slot)
@@ -5043,7 +4778,7 @@ def test_a_revision_not_compiled_names_what_the_card_holds_by_the_cards_names() 
     and so holds no workflow, here one rewording the question: each retrieval
     it holds unchanged reads the source the card's was compiled from, so it
     keeps the card's name."""
-    prior = _recorded_plan("long")
+    prior = recorded_plan("long")
     revision = prior.amend(question=f"{prior.question} Show it as a share.")
     assert revision.workflow is None
 
@@ -5068,7 +4803,7 @@ def test_a_retrieval_a_revision_repins_is_named_by_searchs_answer_for_its_pin(
     """A revision, not compiled, that pins the recorded plan's health retrieval
     to another dataset is named by the concept Search's answer for that pin
     states, and with none stated by the sector option's label."""
-    prior = _recorded_plan("long")
+    prior = recorded_plan("long")
     moved = f"spec_{'e' * 32}"
     revision = prior.model_copy(
         update={
@@ -5279,7 +5014,7 @@ def test_a_step_over_a_share_keeps_the_shares_summary(over: EvidenceRequirement)
     """The answer is a total, growth, rank or filter over the recorded share: the
     summary still says what the share divides, "as a share of" its denominator and
     from which source."""
-    plan = _recorded_plan("long")
+    plan = recorded_plan("long")
     plan = plan.model_copy(
         update={
             "evidence_requirements": [
@@ -5290,7 +5025,7 @@ def test_a_step_over_a_share_keeps_the_shares_summary(over: EvidenceRequirement)
         }
     )
 
-    assert card_summary(plan) == card_summary(_recorded_plan("long"))
+    assert card_summary(plan) == card_summary(recorded_plan("long"))
 
 
 @pytest.mark.parametrize(
@@ -5312,7 +5047,7 @@ def test_a_step_over_a_share_keeps_the_shares_summary(over: EvidenceRequirement)
 def test_a_calculation_over_two_shares_has_no_summary(over: EvidenceRequirement) -> None:
     """The answer is a comparison or sum of two shares: naming either share's
     numerator alone would read as a plain amount, so the card shows its title only."""
-    plan = _recorded_plan("long")
+    plan = recorded_plan("long")
     share = plan.requirement("health_share")
     plan = plan.model_copy(
         update={
@@ -5331,7 +5066,7 @@ def test_a_calculation_over_two_shares_has_no_summary(over: EvidenceRequirement)
 def test_a_share_whose_sides_read_one_retrieval_still_says_as_a_share_of() -> None:
     """Both sides of the share total the same retrieval: the summary keeps
     each side, joined by "as a share of", and does not read as one figure."""
-    plan = _recorded_plan("long")
+    plan = recorded_plan("long")
     plan = plan.model_copy(
         update={
             "evidence_requirements": [
@@ -5371,7 +5106,7 @@ def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decisi
     chose for a part, under `slot`, the part's prices slot unless given, as
     `submission.prices_choice.prices_decisions` words it."""
     return Decision(
-        slot=slot or prices_slot(_SPEC_A),
+        slot=slot or prices_slot(SPEC_A),
         description="Which prices the figures are in.",
         options=tuple(
             choice.words if label == choice.label else label
@@ -5390,10 +5125,10 @@ def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decisi
         (_planner_decision(), True),
         (_planner_decision(fixes=None), False),
         (
-            _planner_decision(slot=search_pin_slot(_SPEC_A), fixes={"source_spec_id": _SPEC_A}),
+            _planner_decision(slot=search_pin_slot(SPEC_A), fixes={"source_spec_id": SPEC_A}),
             False,
         ),
-        (_scope_decision(_SPEC_A, "sector"), False),
+        (_scope_decision(SPEC_A, "sector"), False),
         (_planner_decision(caveat="providers_differ"), False),
         (_prices_decision(PricesChoice("current")), True),
         (
@@ -5411,7 +5146,7 @@ def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decisi
         (
             _prices_decision(
                 PricesChoice("current", unit=Unit(currency="EUR", prices="current")),
-                slot=unit_slot(_SPEC_A),
+                slot=unit_slot(SPEC_A),
             ),
             False,
         ),
@@ -5445,28 +5180,13 @@ def test_a_planner_decisions_row_id_never_names_a_scope_choice() -> None:
     dumped = scripted_plan("kenya life expectancy", spec_id=None).model_dump()
     for requirement in dumped["evidence_requirements"]:
         if requirement["id"] == "life_expectancy":
-            requirement.update(id="decision", source_spec_id=_SPEC_A)
+            requirement.update(id="decision", source_spec_id=SPEC_A)
         if requirement.get("input_id") == "life_expectancy":
             requirement["input_id"] = "decision"
     plan = Plan.model_validate(dumped | {"translation": None, "workflow": None})
 
     assert decision_choice_id(_planner_decision(slot="sector")) != pinned_choice_id(
-        plan, {_SPEC_A}, "sector"
-    )
-
-
-def _fixing_measure(plan: Plan) -> Plan:
-    """`plan` (the scripted Kenya life expectancy plan) with its measure
-    decision fixing the measure its dataset reads."""
-    dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
-    return Plan.model_validate(
-        {
-            **plan.model_dump(),
-            "decisions": [
-                d.model_copy(update={"fixes": DecisionFixes(measure=dataset.measure)})
-                for d in plan.decisions
-            ],
-        }
+        plan, {SPEC_A}, "sector"
     )
 
 
@@ -5475,7 +5195,7 @@ def test_a_switch_of_a_planner_decision_picks_the_option_as_the_plan_states_it()
     the decision as the plan states it. A row or option the card does not
     offer picks nothing, and nor does the option the decision has chosen."""
     unfixed = scripted_plan("kenya life expectancy", spec_id=None)
-    plan = _fixing_measure(unfixed)
+    plan = fixing_measure(unfixed)
     (measure,) = plan.decisions
     birth, healthy = measure.options
     assert (birth, healthy) == ("life expectancy at birth", "healthy life expectancy")

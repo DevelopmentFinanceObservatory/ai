@@ -47,8 +47,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ..graph_turns import agent_read
 from ..scripted_tools import chart, make_charts_call, plan_call
 from ..store_clock import StoreClock
-from ..studio.clients.test_run_completion import _FlakyPublisher
 from ..studio_routes import AUTH, orchestrator_app, stream, studio_client, turn_body
+from ..support.run_completion import (
+    FlakyPublisher,
+)
 from ..turn_driver import CONVERSATION
 
 # The principal `tests.studio_routes.AUTH`'s token names.
@@ -71,7 +73,7 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
     monkeypatch.setattr(answer_module, "_stat_var_totals", lambda *a, **k: [total])
     store = StudioStore(pg_engine)
     ledger = StudioRunLedger(store)
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     app, model = orchestrator_app(
         plan_call("Kenya's debt service since 2015"),
         types.Part.from_text(text="Handed to the planner."),
@@ -129,7 +131,7 @@ async def test_a_studio_run_left_pending_is_carried_on_from_the_conversation_led
 async def test_the_default_ledger_keeps_one_conversations_runs_from_another(
     pg_engine: AsyncEngine,
 ) -> None:
-    publisher = _FlakyPublisher()
+    publisher = FlakyPublisher()
     app, model = orchestrator_app(
         plan_call("Kenya's debt service since 2015"),
         types.Part.from_text(text="Handed to the planner."),

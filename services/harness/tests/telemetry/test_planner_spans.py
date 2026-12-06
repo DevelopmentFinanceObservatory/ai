@@ -35,8 +35,6 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from ..agents.models.test_gemini_model import MODEL as _PLANNER_MODEL
-from ..agents.models.test_gemini_model import _pai
 from ..planner_expectations import expect, expectation_name, shared
 from ..planner_host import KEY, ask_call
 from ..scripted_genai import (
@@ -47,13 +45,19 @@ from ..scripted_genai import (
     reply,
     thought_part,
 )
-from ..test_planner_node import (
-    _STREAMED,
-    _UNREAD,
-    _USAGE,
-    _entry,
-    _refused_plan,
-    _texts,
+from ..support.gemini_model import (
+    MODEL as _PLANNER_MODEL,
+)
+from ..support.gemini_model import (
+    pai,
+)
+from ..support.planner_node import (
+    STREAMED,
+    UNREAD,
+    USAGE,
+    refused_plan,
+    run_planner_entry,
+    texts,
 )
 
 _SESSION = "conv_01planner_spans"
@@ -225,7 +229,7 @@ async def _spans(
     """What Langfuse shows of the planner's spans in the entry that `replies` script,
     in the order they started."""
     exporter.clear()
-    await _entry(replies, budget=_budget, surface=surface)
+    await run_planner_entry(replies, budget=_budget, surface=surface)
     spans = sorted(exporter.get_finished_spans(), key=lambda span: span.start_time or 0)
     session = KEY.conversation_id
     return [
@@ -236,7 +240,7 @@ async def _spans(
 
 
 def _ask(id: str) -> Reply:
-    return reply(ask_call("Which donor do you mean?", id=id), usage=_USAGE)
+    return reply(ask_call("Which donor do you mean?", id=id), usage=USAGE)
 
 
 class _Raising:
@@ -252,10 +256,10 @@ class _Raising:
 # The replies of each entry whose spans are stored, and the surface it runs over.
 _ENTRIES: dict[str, tuple[list[Reply], Any]] = {
     # A refused plan, then a question that ends the run.
-    "refused-then-ask": ([reply(_refused_plan("p1"), usage=_USAGE), _ask("a1")], None),
+    "refused-then-ask": ([reply(refused_plan("p1"), usage=USAGE), _ask("a1")], None),
     # A tool that raises ends the run on a refusal.
     "tool-raises": (
-        [reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"), usage=_USAGE)],
+        [reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"), usage=USAGE)],
         _Raising(),
     ),
 }
@@ -285,7 +289,7 @@ async def test_a_reply_streamed_in_chunks_is_one_merged_message(
     chunks, a call and a usage-only chunk is one output message: the thoughts
     merged as one thinking part, the text as one text part, the call, and the
     finish reason `stop`."""
-    shown = await _spans([_STREAMED["thoughts-text-and-call"], *_texts()], exported_spans)
+    shown = await _spans([STREAMED["thoughts-text-and-call"], *texts()], exported_spans)
 
     generation = next(seen for seen in shown if seen["type"] == "generation")
     assert generation["output"] == [
@@ -294,7 +298,7 @@ async def test_a_reply_streamed_in_chunks_is_one_merged_message(
             "parts": [
                 {"type": "thinking", "content": "Weighing the sources and the years."},
                 {"type": "text", "content": "Planning now."},
-                {"type": "tool_call", "id": "p1", "name": "plan", "arguments": _UNREAD},
+                {"type": "tool_call", "id": "p1", "name": "plan", "arguments": UNREAD},
             ],
             "finish_reason": "stop",
         }
@@ -308,8 +312,8 @@ async def test_each_calls_usage_is_counted_once(exported_spans: InMemorySpanExpo
     cached and thought tokens twice."""
     shown = await _spans(
         [
-            reply(_refused_plan("p1"), usage=_USAGE),
-            reply(_refused_plan("p2"), usage=_USAGE),
+            reply(refused_plan("p1"), usage=USAGE),
+            reply(refused_plan("p2"), usage=USAGE),
             _ask("a1"),
         ],
         exported_spans,
@@ -340,7 +344,7 @@ async def test_a_resent_calls_span_carries_both_attempts_usage(
     the request sent again within one call. The call's span carries the usage
     summed over both replies and counts the one discarded attempt."""
     exported_spans.clear()
-    await _entry([malformed_call_reply(usage=_USAGE), _ask("a1")], budget=_budget)
+    await run_planner_entry([malformed_call_reply(usage=USAGE), _ask("a1")], budget=_budget)
     (call,) = [
         span.attributes or {}
         for span in exported_spans.get_finished_spans()
@@ -372,7 +376,7 @@ async def test_a_call_closed_unsent_after_a_sent_attempt_without_usage_stays_a_g
     )
 
     with trace.get_tracer(__name__).start_as_current_span("chat"):
-        await _pai(model)
+        await pai(model)
 
     (span,) = exported_spans.get_finished_spans()
     assert len(scripted.requests) == 1
@@ -399,11 +403,11 @@ async def test_a_dropped_thought_summary_reaches_a_span_only_with_span_content(
         reply(
             thought_part(thought, signature=None),
             ask_call("Which donor do you mean?", id="a1"),
-            usage=_USAGE,
+            usage=USAGE,
         )
     ]
     exported_spans.clear()
-    await _entry(replies, budget=_budget)
+    await run_planner_entry(replies, budget=_budget)
     spans = exported_spans.get_finished_spans()
     (call,) = [
         span.attributes or {}
@@ -441,7 +445,7 @@ async def test_the_turns_session_and_trace_name_reach_the_planners_spans(
     init_telemetry(service_name="harness")
     fake_langfuse.exports.clear()
     with turn_segment("trace-planner", session_id=_SESSION):
-        await _entry(_ENTRIES["refused-then-ask"][0], budget=_budget)
+        await run_planner_entry(_ENTRIES["refused-then-ask"][0], budget=_budget)
     await flush_telemetry()
     exported = [
         (scope, span)

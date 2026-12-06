@@ -90,6 +90,7 @@ from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
 from data_mcp.definitions.holder import set_store as set_definition_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
 from data_mcp.upstream.graph_wire import NotHeldEntry
@@ -661,3 +662,11 @@ async def pg_database_url(_pg_template_database: str) -> AsyncIterator[str]:
         yield database_url(base, name)
     finally:
         await drop_database(base, name)
+
+
+@pytest.fixture
+def definition_store() -> Any:
+    store = InMemoryDefinitionStore()
+    set_definition_store(store)
+    yield store
+    set_definition_store(None)

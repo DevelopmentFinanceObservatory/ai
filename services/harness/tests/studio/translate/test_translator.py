@@ -151,20 +151,6 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...cards.plan_card.test_display import (
-    _donor_rank_plan,
-    _fixing_measure,
-    _recorded_payload,
-    _recorded_plan,
-)
-from ...cards.records.test_turn_records import (
-    _EXAMPLE_LINE,
-    _example_part,
-    _fetched,
-    _scoped_part,
-    _served_identity,
-    _switchable_scope,
-)
 from ...failure_text import classed_sentence, is_user_sentence
 from ...graph_turns import opening_graph
 from ...plan_turns import approve_answer, plan_nodes
@@ -173,7 +159,23 @@ from ...resolved_revision import resolved_revision
 from ...scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
 from ...scripted_genai import held as held_until
 from ...scripted_tools import plan_call, scripted_orchestrator
-from ...test_plan_path import describes
+from ...support.plan_display import (
+    donor_rank_plan,
+    fixing_measure,
+    recorded_payload,
+    recorded_plan,
+)
+from ...support.plan_path import (
+    describes,
+)
+from ...support.turn_records import (
+    EXAMPLE_LINE,
+    example_part,
+    fetched_part,
+    scoped_part,
+    served_identity,
+    switchable_scope,
+)
 from ...translating import Relay, translated
 from ...turn_driver import TurnDriver, scripted_models, unconnected_store
 
@@ -452,7 +454,7 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
     plan = scripted_plan("kenya life expectancy", spec_id=None)
     dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
     pin = "spec_" + "e" * 32
-    scope = _switchable_scope()
+    scope = switchable_scope()
     grant = scope["choices"][2]["options"][2]
     grant["availability"] = {
         "status": "partial",
@@ -550,7 +552,7 @@ def test_a_planner_decision_the_server_cannot_restate_is_a_row_with_no_switch() 
     stored with no program: the server cannot restate a pick of it
     (`harness.switch_outcome.picked_revision`), and no redraft holds it, so the row
     shows the decision with no switch, as a rationale-only decision does."""
-    plan = _fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
+    plan = fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
     rationale = Decision(
         slot="rounding",
@@ -742,7 +744,7 @@ def test_a_rank_decision_on_among_is_a_row_with_no_switch(
     pick of `among` (`harness.switch_outcome.picked_revision`), and no redraft holds
     it, so the card shows the row with no switch, and the approval node sends no pick
     of it."""
-    plan = _donor_rank_plan(decision)
+    plan = donor_rank_plan(decision)
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
 
     (frame,) = _translator()._interrupt_frames(_card(payload))
@@ -863,7 +865,7 @@ def test_a_plan_card_states_the_decisions_that_qualify_its_answer_as_caveats() -
 def _us_health_share(**updates: Any) -> Plan:
     """The recorded US health share of US ODA in 2023 (`_recorded_plan`), each
     field of `updates` set on it."""
-    plan = _recorded_plan("long")
+    plan = recorded_plan("long")
     return Plan.model_validate({**plan.model_dump(), **updates})
 
 
@@ -4590,7 +4592,7 @@ async def test_the_answer_closes_with_the_code_text_and_the_next_turns_history_l
     monkeypatch.setattr(
         studio_translate_module, "loose_match_notes", lambda *_, **__: [note] if noted else []
     )
-    translator, frames = await _answered([_fetched(_example_part())])
+    translator, frames = await _answered([fetched_part(example_part())])
     conversation = translator._conversation
 
     deltas = [frame.text for frame in frames if isinstance(frame, MessageDelta)]
@@ -4598,14 +4600,14 @@ async def test_the_answer_closes_with_the_code_text_and_the_next_turns_history_l
     digest = conversation.conversation_digest_state()
 
     notes = f"\n\n{note}" if noted else ""
-    assert complete.text == f"The US gave $7.9bn.{notes}\n\n{_EXAMPLE_LINE}"
+    assert complete.text == f"The US gave $7.9bn.{notes}\n\n{EXAMPLE_LINE}"
     assert "The US gave $7.9bn." + "".join(deltas) == complete.text
     assert conversation.turn_final_text == complete.text
     stored = conversation.turns[-1]
     assert (stored["assistant"], stored.get("match_notes"), stored["basis_line"]) == (
         "The US gave $7.9bn.",
         note if noted else None,
-        _EXAMPLE_LINE,
+        EXAMPLE_LINE,
     )
     assert digest is not None
     assert digest["turns"][-1]["assistant"] == "The US gave $7.9bn."
@@ -4637,7 +4639,7 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
     too. A later turn's model reads that the cards answered it, naming them by title."""
     note = "The series used for health aid is a close match only."
     monkeypatch.setattr(studio_translate_module, "loose_match_notes", lambda *_, **__: [note])
-    readings = [_fetched(_example_part())]
+    readings = [fetched_part(example_part())]
     _, worded = await _answered(readings)
     translator, frames = await _answered(readings, text=text, narrations=narrations, cards=True)
     conversation = translator._conversation
@@ -4646,11 +4648,11 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
     deltas = "".join(frame.text for frame in frames if isinstance(frame, MessageDelta))
     chips = next(frame for frame in frames if isinstance(frame, Suggestions))
     worded_chips = next(frame for frame in worded if isinstance(frame, Suggestions))
-    assert complete.text == "\n\n".join(block for block in (shown, note, _EXAMPLE_LINE) if block)
+    assert complete.text == "\n\n".join(block for block in (shown, note, EXAMPLE_LINE) if block)
     if not text:
         assert deltas == complete.text
     stored = conversation.turns[-1]
-    assert (stored.get("match_notes"), stored["basis_line"]) == (note, _EXAMPLE_LINE)
+    assert (stored.get("match_notes"), stored["basis_line"]) == (note, EXAMPLE_LINE)
     assert "Aid to Kenya" in stored["assistant"]
     assert "cmp_1" not in stored["assistant"]
     assert _closed_turn(len(conversation.turns), conversation).reply == complete.text
@@ -4668,7 +4670,7 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
 
 
 async def test_an_answer_using_no_part_with_scope_choices_states_no_basis_line() -> None:
-    unscoped = _fetched({**_example_part(), "scope": None})
+    unscoped = fetched_part({**example_part(), "scope": None})
 
     _, frames = await _answered([unscoped])
 
@@ -4766,7 +4768,7 @@ async def test_a_two_card_turn_says_each_cards_runs_once_and_offers_one_chip() -
     the line apart from the answer, and the digest a later turn's model reads
     holds no run."""
     translator, frames = await _answered(
-        [_fetched(_example_part())],
+        [fetched_part(example_part())],
         held=[[_PARTIAL_DRAWN], [_PROJECTED_LEFT], [_PROJECTED_LEFT]],
     )
 
@@ -5125,10 +5127,10 @@ async def test_a_later_search_carries_the_stored_scope_choices_and_not_the_basis
     """A fetch that left out the regional buckets makes the line say so, but
     the region choice stored is the declared default, which carries nothing: the next search carries the entries of the stored
     choices, whatever the stored answer says."""
-    part = _scoped_part()
+    part = scoped_part()
     region = next(c for c in part["scope"]["choices"] if c["axis"] == "region")
     region |= {"active": "region:members_and_residuals", "provenance": "default"}
-    reading = _fetched(part, _served_identity(residuals=False))
+    reading = fetched_part(part, served_identity(residuals=False))
     translator, _ = await _answered([reading])
     conversation = translator._conversation
     scope = PartScope.model_validate(reading["scope"])
@@ -5158,7 +5160,7 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
     ask and summed up in one sentence, its step labels name no basis, one
     step gives the answer, each scope choice goes by its short name, a
     default gives no reason, and the planner's slug reads as words."""
-    payload = _recorded_payload("long_switched_to_net")
+    payload = recorded_payload("long_switched_to_net")
 
     frame = _translator()._interrupt_frames(_card(payload))[-1]
 

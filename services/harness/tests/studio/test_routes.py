@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import copy
 import gc
-import hashlib
 import io
 import itertools
 import json
@@ -182,7 +181,6 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
 
-from ..cards.records.test_turn_records import _top_donors
 from ..data_mcp_definitions import DataMcpDefinitions, SearchStub
 from ..failure_text import classed_sentence, is_user_sentence
 from ..graph_turns import agent_read
@@ -210,79 +208,51 @@ from ..stand_in_child import serve_children
 from ..store_clock import StoreClock
 from ..studio_routes import (
     AUTH,
-    CLIENT_FEATURES,
     ScriptLlm,
-    orchestrator_app,
-    stream,
-    studio_client,
-    turn_body,
 )
 from ..support.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ..support.studio_app import (
+    COMPONENT,
+    FRAME_A,
+    PRINCIPAL,
+    REF_A,
+    SPEC_A,
+    STOP,
+    STORED_INTENT,
+    VIEW,
+    WRITE_TOKEN,
+    Database,
+    ScriptedExecutor,
+    app_client,
+    build_app,
+    canned_search,
+    card_parts,
+    card_results,
+    chip_body,
+    described_view,
+    edit_body,
+    frame_events,
+    frame_of,
+    france_kenya_converted,
+    interrupt_body,
+    leave,
+    mutation_body,
+    plain_text_part,
+    post_stop,
+    scoped_envelope,
+    shared_engine,
+    stream_frames,
+    studio_turn_body,
+    turn_endpoint,
+    view_with,
+)
+from ..support.turn_records import (
+    top_donors_plan,
+)
 from ..turn_driver import CONVERSATION
 
-SPEC_A = "spec_" + "a" * 32
-REF_A = {"spec_id": SPEC_A, "content_version": "cv_" + "1" * 32}
-# The frame a `fetch` of SPEC_A registers when `get_data` answers with REF_A.
-FRAME_A = frame_id_for(REF_A)
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
-# The PRINCIPAL `AUTH`'s bearer token resolves to.
-PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
-# A write token as the platform issues one on a create: the grant a later
-# revise of that component must present.
-WRITE_TOKEN = "cmw_" + "t" * 22
-
-# A platform-shaped component reply, the wire fields of component.created
-# minus event/seq, as write_component's executor returns it.
-COMPONENT = {
-    "component_id": "cmp_01test0001",
-    "revision": 1,
-    "type": "stat_card",
-    "catalog_version": "2026.8.0",
-    "min_catalog_version": "2026.8.0",
-    "payload": resolved_revision(
-        "stat_card",
-        component_id="cmp_01test0001",
-        revision=1,
-        frame_ref=REF_A,
-        title="Aid to Kenya",
-    ),
-    "fact_summary": {
-        "component_id": "cmp_01test0001",
-        "revision": 1,
-        "series": [{"id": "ken", "label": "Kenya", "point_count": 9}],
-        "attribution": {
-            "label": "Test source · 1 indicator",
-            "source_count": 1,
-            "indicator_count": 1,
-        },
-    },
-    "provenance": {
-        "inputs": [REF_A],
-        "sources": [{"id": "src_test", "name": "Test source", "licence": "CC BY 4.0"}],
-        "freshness": {
-            "data_through": "2024",
-            "last_refreshed": "2026-06-30",
-            "partial_period": False,
-        },
-        "warnings": [],
-        "generated_at": "2026-08-28T00:00:00Z",
-        "citation": "Test source (2026).",
-    },
-}
-
-_VIEW = {
-    "outcome": "ok",
-    "frame_refs": [],
-    "view": {"dimensions": [{"name": "stat_var", "values": ["dcid:Aid"], "plural": False}]},
-}
-
-
-def _view_with(name: str, value: str) -> dict[str, Any]:
-    """`_VIEW` with a dimension `name` holding the one `value`, which an edit selects."""
-    dimension = {"name": name, "values": [value], "plural": False}
-    view = {"dimensions": [*_VIEW["view"]["dimensions"], dimension]}
-    return {**_VIEW, "view": view}
 
 
 def _get_data_manifest(*, spec_id: str = SPEC_A) -> dict[str, Any]:
@@ -366,70 +336,6 @@ def _fixture_surface(schemas: list[ToolSchema], *, analysis_tool: str) -> ToolSu
     )
 
 
-class ScriptedExecutor:
-    """Answers each call with the next of `results`, then by tool: `get_data`
-    with REF_A, `describe_frame` with `_VIEW`, a create with a copy of
-    COMPONENT, anything else with REF_A. `strict=True` fails the test on a
-    call past `results`, so a route making calls the script never
-    anticipated cannot pass unnoticed."""
-
-    def __init__(
-        self, results: list[dict[str, Any]] | None = None, *, strict: bool = False
-    ) -> None:
-        self.results = results or []
-        self.strict = strict
-        self.calls: list[dict[str, Any]] = []
-
-    async def __call__(
-        self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
-    ) -> dict[str, Any]:
-        self.calls.append({"tool": tool, "args": args})
-        if len(self.calls) <= len(self.results):
-            result = self.results[len(self.calls) - 1]
-            if isinstance(result, BaseException):
-                raise result
-            return result
-        if self.strict:
-            raise AssertionError(f"unscripted executor call #{len(self.calls)}: {tool}({args})")
-        if tool == "describe_frame":
-            return _VIEW
-        if tool == "write_component":
-            return {"outcome": "ok", "frame_refs": [], "component": copy.deepcopy(COMPONENT)}
-        return {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"}
-
-
-def _card_results(component: Mapping[str, Any] = COMPONENT, **write: Any) -> list[dict[str, Any]]:
-    """The executor's answers to one `_card` turn: the fetch, the chart's
-    frame description, and the write landing `component` (with `write`'s
-    extra keys, e.g. a `write_token`)."""
-    return [
-        {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"},
-        _VIEW,
-        {"outcome": "ok", "frame_refs": [], "component": copy.deepcopy(dict(component)), **write},
-    ]
-
-
-def _text(text: str) -> types.Part:
-    return types.Part.from_text(text=text)
-
-
-def _card(
-    *, title: str = "Aid to Kenya", type_: str = "stat_card", charts: int = 1
-) -> tuple[types.Part, ...]:
-    """A turn that searches, fetches SPEC_A and draws `charts` cards on its
-    frame. Its search needs a `_search()` envelope."""
-    drawn = [
-        chart(FRAME_A, type_=type_, title=title if index == 0 else f"{title} ({index + 1})")
-        for index in range(charts)
-    ]
-    return (
-        search_call("aid to Kenya"),
-        fetch_call(SPEC_A),
-        make_charts_call(*drawn),
-        _text("Here is the card."),
-    )
-
-
 def _plan(brief: str = "q with forks", *after: types.Part) -> tuple[types.Part, ...]:
     """A turn that hands `brief` to the planner and pauses on its plan;
     `after` is what the agent does once an approved plan is handed back."""
@@ -441,7 +347,7 @@ def _charts_the_plan() -> tuple[types.Part, ...]:
     its frame, then its answer."""
     return (
         make_charts_call(chart(PLAN_FRAME, type_="stat_card", title="Aid to Kenya")),
-        _text("Charted."),
+        plain_text_part("Charted."),
     )
 
 
@@ -469,11 +375,6 @@ def _pick(option_id: str) -> dict[str, Any]:
     return {"kind": "option", "option_id": option_id}
 
 
-def _search(turns: int = 1) -> CannedSearch:
-    """Search answering `turns` searches with one definite part reading SPEC_A."""
-    return CannedSearch(*[definite_envelope(spec_id=SPEC_A) for _ in range(turns)])
-
-
 class _HangingResolver:
     """Never answers, so a `/turn` stream that searches stays open
     indefinitely. The cancel and cross-instance tests hold A's stream open
@@ -488,117 +389,16 @@ class _HangingResolver:
         raise AssertionError("unreachable")
 
 
-def _engine() -> AsyncEngine:
-    """The engine every store in the running test is built on, so two stores
-    stand for two instances sharing one database."""
-    assert _Database.engine is not None
-    return _Database.engine
-
-
-class _Database:
-    """The running test's Postgres engine (`database`)."""
-
-    engine: AsyncEngine | None = None
-
-
 @pytest.fixture(autouse=True)
 def database(monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine) -> AsyncEngine:
     """Every studio-door test in this file stores its conversations and
     turns on the test's own Postgres database."""
-    monkeypatch.setattr(_Database, "engine", pg_engine)
+    monkeypatch.setattr(Database, "engine", pg_engine)
     return pg_engine
-
-
-def _app(
-    *script: types.Part,
-    resolver: Any = None,
-    executor: Any = None,
-    planner: Any = None,
-    tool_surface: ToolSurface | None = None,
-    settings: Settings | None = None,
-    edit_model: Any | None = None,
-    engine: AsyncEngine | None = None,
-    store: StudioStore | None = None,
-    served: Sequence[Mapping[str, Any]] = (),
-    definition_surface: Any = None,
-    early_mints: EarlyMints | None = None,
-    heartbeat_seconds: float | None = None,
-    provenance: ProvenanceStore | None = None,
-    stated_scope: Any = None,
-) -> FastAPI:
-    """`orchestrator_app` on this test's database, its agent's model
-    answering from `script` and kept as `app.state.model`. The executor
-    defaults to this module's `ScriptedExecutor`; the planner to
-    `ScriptedPlannerModel`. A cross-instance test passes a second `store`
-    on the same engine; a segment TTL scenario passes its own `store` with
-    its own clock. A module outside this one, where `database` does not
-    run, passes the `engine` of its own `pg_engine`. The turn store keeps
-    the lineage `provenance` holds of each frame a turn names."""
-    app, model = orchestrator_app(
-        *script,
-        resolver=resolver,
-        executor=executor or ScriptedExecutor(),
-        planner=planner,
-        tool_surface=tool_surface,
-        engine=engine or _engine(),
-        store=store,
-        settings=settings,
-        edit_model=edit_model,
-        served=served,
-        definition_surface=definition_surface,
-        early_mints=early_mints,
-        heartbeat_seconds=heartbeat_seconds,
-        provenance=provenance,
-        stated_scope=stated_scope,
-    )
-    app.state.model = model
-    return app
 
 
 def _model(app: FastAPI) -> ScriptLlm:
     return app.state.model
-
-
-def _client(app: FastAPI) -> httpx2.AsyncClient:
-    return studio_client(app)
-
-
-def _turn_body(message: str = "kenya oda 2023") -> dict[str, Any]:
-    return turn_body(message)
-
-
-def _interrupt_body(
-    interrupt_id: str,
-    decision: str,
-    payload: Any = None,
-    *,
-    answers: dict[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    body: dict[str, Any] = {
-        "kind": "interrupt.response",
-        "schema_version": 1,
-        "conversation_id": CONVERSATION,
-        "interrupt_id": interrupt_id,
-        "decision": decision,
-        "client_features": CLIENT_FEATURES,
-    }
-    if payload is not None:
-        body["payload"] = payload
-    if answers is not None:
-        body["answers"] = answers
-    return body
-
-
-async def _stream(
-    client: httpx2.AsyncClient, path: str, body: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """POST and read the SSE stream to its end; every frame must be
-    contract-valid."""
-    return await stream(client, path, body)
-
-
-def _events(frames: list[dict[str, Any]]) -> list[str]:
-    return [frame["event"] for frame in frames]
 
 
 def _bare(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -619,34 +419,28 @@ def _turn_log_lines(caplog, status: str | None = "closed") -> list[dict[str, Any
     ]
 
 
-def _frame(frames: list[dict[str, Any]], event: str) -> dict[str, Any]:
-    matches = [frame for frame in frames if frame["event"] == event]
-    assert matches, f"no {event} frame in {_events(frames)}"
-    return matches[-1]
-
-
 async def _conversation_with_component(client: httpx2.AsyncClient) -> dict[str, Any]:
     """Run one `_card` turn; return the final manifest."""
-    frames = await _stream(client, "/api/studio/turn", _turn_body())
-    return _frame(frames, "done")["composition"]
+    frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+    return frame_of(frames, "done")["composition"]
 
 
 # --- auth ---------------------------------------------------------------------
 
 
 async def test_a_request_without_a_bearer_token_is_401() -> None:
-    async with _client(_app()) as client:
-        response = await client.post("/api/studio/turn", json=_turn_body())
+    async with app_client(build_app()) as client:
+        response = await client.post("/api/studio/turn", json=studio_turn_body())
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
 
 
 async def test_a_wrong_shared_secret_is_401() -> None:
-    app = _app(settings=Settings(studio_api_token="right"))
-    async with _client(app) as client:
+    app = build_app(settings=Settings(studio_api_token="right"))
+    async with app_client(app) as client:
         response = await client.post(
             "/api/studio/turn",
-            json=_turn_body(),
+            json=studio_turn_body(),
             headers={"Authorization": "Bearer wrong"},
         )
     assert response.status_code == 401
@@ -656,26 +450,26 @@ async def test_a_wrong_shared_secret_is_401() -> None:
 
 
 async def test_a_definite_turn_streams_steps_text_and_done() -> None:
-    executor = ScriptedExecutor(_card_results()[:2], strict=True)
-    app = _app(
+    executor = ScriptedExecutor(card_results()[:2], strict=True)
+    app = build_app(
         search_call("aid to Kenya"),
         fetch_call(SPEC_A),
-        _text("Kenya received aid."),
-        resolver=_search(),
+        plain_text_part("Kenya received aid."),
+        resolver=canned_search(),
         executor=executor,
     )
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     # One fetch, which describes its frame, and nothing else asked of the executor.
     assert [call["tool"] for call in executor.calls] == ["get_data", "describe_frame"]
-    events = _events(frames)
+    events = frame_events(frames)
     assert events[-1] == "done"
     assert "suggestions" in events
     fetch_step = [f for f in frames if f["event"] == "activity.step" and f.get("tool") == "fetch"]
     assert fetch_step[-1]["status"] == "complete"
-    assert _frame(frames, "message.complete")["text"] == "Kenya received aid."
-    done = _frame(frames, "done")
+    assert frame_of(frames, "message.complete")["text"] == "Kenya received aid."
+    done = frame_of(frames, "done")
     assert done["trace_id"].startswith("tr_")
     assert "composition" not in done  # nothing moved; null is elided
     seqs = [frame["seq"] for frame in frames]
@@ -688,20 +482,20 @@ async def test_a_turn_past_its_call_cap_ends_on_the_cap_sentence_with_no_further
     """The route makes the request's budget current, and a model call past
     its cap answers the cap's sentence (`harness.turn_budget.bounded_by`)
     without asking the model: the sentence is the turn's final message."""
-    app = _app(
+    app = build_app(
         fetch_call(SPEC_A),
-        _text("never sent"),
-        executor=ScriptedExecutor(_card_results()[:2], strict=True),
+        plain_text_part("never sent"),
+        executor=ScriptedExecutor(card_results()[:2], strict=True),
         settings=Settings(turn_model_calls_max=1),
     )
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     assert len(_model(app).requests) == 1
-    assert _frame(frames, "message.complete")["text"] == refusal_sentence(
+    assert frame_of(frames, "message.complete")["text"] == refusal_sentence(
         {"code": StopCode.TURN_MODEL_CALLS_SPENT}
     )
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
 
 
 async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line() -> None:
@@ -712,7 +506,7 @@ async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line
     refused one is named by no card as the call's line closes failed."""
     executor = ScriptedExecutor(
         [
-            *_card_results(),
+            *card_results(),
             {
                 "outcome": "refusal",
                 "refusal": {
@@ -723,9 +517,9 @@ async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line
             },
         ]
     )
-    app = _app(*_card(charts=2), resolver=_search(), executor=executor)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    app = build_app(*card_parts(charts=2), resolver=canned_search(), executor=executor)
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     writes = [c for c in executor.calls if c["tool"] == "write_component"]
     assert [w["args"]["intent"]["title"] for w in writes] == ["Aid to Kenya", "Aid to Kenya (2)"]
@@ -769,7 +563,7 @@ async def test_a_chart_call_writes_each_chart_and_a_refused_write_fails_its_line
     ]
     assert created["created_from"]["placeholder_id"] == f"{call['step_id']}.0"
     assert "coming" not in call
-    done = _frame(frames, "done")
+    done = frame_of(frames, "done")
     assert [b["component_id"] for b in done["composition"]["blocks"]] == ["cmp_01test0001"]
 
 
@@ -778,16 +572,18 @@ async def test_two_charts_of_one_title_and_type_each_name_their_own_placeholder(
     select, are two cards, and each names the entry it was asked as."""
     second = json.loads(json.dumps(COMPONENT).replace("cmp_01test0001", "cmp_01test0002"))
     executor = ScriptedExecutor(
-        [*_card_results(), {"outcome": "ok", "frame_refs": [], "component": second}]
+        [*card_results(), {"outcome": "ok", "frame_refs": [], "component": second}]
     )
     charts = [
         chart(FRAME_A, type_="stat_card", title="Aid to Kenya", select=select)
         for select in ({"stat_var": "dcid:LifeExpectancy_Person"}, {"stat_var": "dcid:Aid"})
     ]
     script = (search_call("aid to Kenya"), fetch_call(SPEC_A), make_charts_call(*charts))
-    app = _app(*script, _text("Here are the cards."), resolver=_search(), executor=executor)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    app = build_app(
+        *script, plain_text_part("Here are the cards."), resolver=canned_search(), executor=executor
+    )
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     (running,) = [
         f
@@ -825,9 +621,9 @@ async def test_a_planner_run_shows_working_on_a_plan_and_not_the_planners_late_r
                 on_progress({"agent": "dfo_planner", "tools": ["propose_plan"]})
             return await super().__call__(**kwargs)
 
-    app = _app(*_plan(), planner=ProgressPlanner(real_schemas))
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan(), planner=ProgressPlanner(real_schemas))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
     lines = [
         (index, frame["label"], frame["status"])
@@ -838,7 +634,7 @@ async def test_a_planner_run_shows_working_on_a_plan_and_not_the_planners_late_r
         ("Working on a plan", "running"),
         ("Working on a plan", "complete"),
     ]
-    assert lines[-1][0] < _events(frames).index("plan.proposed")
+    assert lines[-1][0] < frame_events(frames).index("plan.proposed")
 
 
 async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_turn(
@@ -870,18 +666,18 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
                 )
             raise RuntimeError("analysis-mcp went away")
 
-    app = _app(
+    app = build_app(
         *_plan(),
         planner=ScriptedPlanner(real_schemas),
         tool_surface=DiesOnTheSecondCall(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        failed = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        failed = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        second = await _stream(client, "/api/studio/turn", _turn_body("kenya oda 2023"))
+        second = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya oda 2023"))
 
     # The plan's own steps; "Starting the plan" is a status line with no tool.
     # Each step's line opens as it starts, and the step the crash cut off
@@ -891,9 +687,9 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
         if frame["event"] == "activity.step" and frame.get("tool"):
             lines.setdefault(frame["step_id"], []).append(frame["status"])
     assert list(lines.values()) == [["running", "complete"], ["running", "failed"]]
-    assert _events(failed)[-1] == "error"
-    assert "component.created" not in _events(second)
-    assert _events(second)[-1] == "done"
+    assert frame_events(failed)[-1] == "error"
+    assert "component.created" not in frame_events(second)
+    assert frame_events(second)[-1] == "done"
 
 
 async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
@@ -926,13 +722,13 @@ async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
             raise AssertionError("unreachable")
 
     surface = HangsOnTheSecondCall()
-    app = _app(*_plan(), planner=ScriptedPlanner(real_schemas), tool_surface=surface)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    app = build_app(*_plan(), planner=ScriptedPlanner(real_schemas), tool_surface=surface)
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         resume = asyncio.ensure_future(
-            _stream(
-                client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+            stream_frames(
+                client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
             )
         )
 
@@ -947,14 +743,14 @@ async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
             headers=AUTH,
         )
         cancelled = await asyncio.wait_for(resume, timeout=5)
-        second = await _stream(client, "/api/studio/turn", _turn_body("kenya oda 2023"))
+        second = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya oda 2023"))
 
     assert cancel.status_code == 204
-    assert _frame(cancelled, "error")["error"]["error"] == "cancelled"
-    assert "component.created" not in _events(second)
+    assert frame_of(cancelled, "error")["error"]["error"] == "cancelled"
+    assert "component.created" not in frame_events(second)
     step_tools = {f.get("tool") for f in second if f["event"] == "activity.step"}
     assert not step_tools & {"get_data", "growth"}
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
 
 
 async def test_a_malformed_drafted_plan_ends_the_turn_as_an_error_not_a_silent_success() -> None:
@@ -968,12 +764,12 @@ async def test_a_malformed_drafted_plan_ends_the_turn_as_an_error_not_a_silent_s
         return {"plan": {"decisions": "not-a-list"}, "summary": {}}
 
     executor = ScriptedExecutor(strict=True)
-    app = _app(*_plan(), executor=executor, planner=drafts_badly)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan(), executor=executor, planner=drafts_badly)
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
-    assert _events(frames)[-1] == "error"
-    assert "plan.proposed" not in _events(frames)
+    assert frame_events(frames)[-1] == "error"
+    assert "plan.proposed" not in frame_events(frames)
     assert executor.calls == []
 
 
@@ -1007,18 +803,18 @@ async def test_a_model_response_with_no_answer_ends_on_whether_the_turn_answered
         "narration-beside-a-call": (
             reply(text_part("Looking it up."), search_call("aid to Kenya")),
         ),
-        "a-card-drawn": _card()[:3],
+        "a-card-drawn": card_parts()[:3],
         "nothing": (search_call("aid to Kenya"),),
     }[shown]
-    app = _app(
-        *script, empty_reply(), resolver=_search(), executor=ScriptedExecutor(_card_results())
+    app = build_app(
+        *script, empty_reply(), resolver=canned_search(), executor=ScriptedExecutor(card_results())
     )
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
-    events = _events(frames)
+    events = frame_events(frames)
     if shown != "a-card-drawn":
-        error = _frame(frames, "error")["error"]
+        error = frame_of(frames, "error")["error"]
         assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
         assert "message.complete" not in events
         return
@@ -1043,29 +839,29 @@ async def test_an_approved_plans_empty_closing_response_ends_answered_only_on_it
             plan_call("q with forks"),
             make_charts_call(chart(PLAN_FRAME, type_="stat_card", title="Aid to Kenya")),
         )
-        app = _app(
+        app = build_app(
             *script, empty_reply(), executor=ScriptedExecutor(), tool_surface=ScriptedSurface()
         )
     else:
-        app = _app(
-            *_card()[:3],
+        app = build_app(
+            *card_parts()[:3],
             plan_call("q with forks"),
             empty_reply(),
-            resolver=_search(),
-            executor=ScriptedExecutor(_card_results()),
+            resolver=canned_search(),
+            executor=ScriptedExecutor(card_results()),
             tool_surface=ScriptedSurface(),
         )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    events = _events(second)
+    events = frame_events(second)
     if drawn == "before-the-plan":
-        assert "component.created" in _events(first)
-        error = _frame(second, "error")["error"]
+        assert "component.created" in frame_events(first)
+        error = frame_of(second, "error")["error"]
         assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
         return
     assert "component.created" in events
@@ -1078,10 +874,10 @@ async def test_the_stream_that_offers_a_card_closes_once_its_early_mints_are_pos
     card's early call is done and closes right after."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
-    app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
-    async with _client(app) as client:
+    app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
+    async with app_client(app) as client:
         streaming = asyncio.ensure_future(
-            _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+            stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         )
         for _ in range(500):
             if sends.sent:
@@ -1091,7 +887,7 @@ async def test_the_stream_that_offers_a_card_closes_once_its_early_mints_are_pos
         assert sends.sent and not streaming.done()
         sends.release.set()
         frames = await asyncio.wait_for(streaming, timeout=10)
-    assert _events(frames)[-1] == "plan.proposed"
+    assert frame_events(frames)[-1] == "plan.proposed"
 
 
 async def test_the_stream_that_waits_on_early_mints_flushes_telemetry_after_they_end(
@@ -1108,10 +904,10 @@ async def test_the_stream_that_waits_on_early_mints_flushes_telemetry_after_they
     monkeypatch.setattr(studio_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
-    app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
-    async with _client(app) as client:
+    app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
+    async with app_client(app) as client:
         streaming = asyncio.ensure_future(
-            _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+            stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         )
         for _ in range(500):
             if ended:
@@ -1128,16 +924,16 @@ async def test_an_approval_posted_while_the_cards_stream_waits_on_early_mints_is
     calls, so an approval posted while it still waits runs at once."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         tool_surface=ScriptedSurface(),
         early_mints=early,
     )
     store = app.state.studio.store
     try:
-        async with _client(app) as client:
+        async with app_client(app) as client:
             first = asyncio.ensure_future(
-                _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+                stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
             )
             # The in-process transport hands the stream over only once it has
             # ended, so the card's pause is read off the conversation instead.
@@ -1150,14 +946,16 @@ async def test_an_approval_posted_while_the_cards_stream_waits_on_early_mints_is
             assert not first.done()
 
             second = await asyncio.wait_for(
-                _stream(client, "/api/studio/interrupt", _interrupt_body(interrupt_id, "approve")),
+                stream_frames(
+                    client, "/api/studio/interrupt", interrupt_body(interrupt_id, "approve")
+                ),
                 timeout=10,
             )
 
-            assert "plan.approved" in _events(second)
+            assert "plan.approved" in frame_events(second)
             assert not first.done()
             sends.release.set()
-            assert _events(await asyncio.wait_for(first, timeout=10))[-1] == "plan.proposed"
+            assert frame_events(await asyncio.wait_for(first, timeout=10))[-1] == "plan.proposed"
     finally:
         await early.aclose()
 
@@ -1169,24 +967,28 @@ async def test_the_stream_waits_no_longer_than_the_bound_for_early_mints(
     stream carries the same frames as a stream with no early mints."""
     sends = _HeldSends()
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=0.2)
-    app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
+    app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
     try:
         with caplog.at_level("INFO", logger="harness.pipeline.early_mint"):
-            async with _client(app) as client:
+            async with app_client(app) as client:
                 started = time.monotonic()
                 frames = await asyncio.wait_for(
-                    _stream(client, "/api/studio/turn", _turn_body("q with forks")), timeout=10
+                    stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+                    timeout=10,
                 )
                 waited = time.monotonic() - started
         assert len(sends.sent) == 1
         assert any("outcome=unsent_at_stream_end" in r.getMessage() for r in caplog.records)
         assert waited < 5
-        plain = _app(*_plan("q with forks"), tool_surface=ScriptedSurface())
-        async with _client(plain) as client:
-            unwaited = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        assert _events(frames) == _events(unwaited)
+        plain = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface())
+        async with app_client(plain) as client:
+            unwaited = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("q with forks")
+            )
+        assert frame_events(frames) == frame_events(unwaited)
         assert (
-            _frame(frames, "plan.proposed")["steps"] == _frame(unwaited, "plan.proposed")["steps"]
+            frame_of(frames, "plan.proposed")["steps"]
+            == frame_of(unwaited, "plan.proposed")["steps"]
         )
     finally:
         await early.aclose()
@@ -1199,18 +1001,18 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     chart's `write_component`, since the plan's own steps run through
     `tool_surface`."""
     executor = ScriptedExecutor()
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=executor,
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
         # The pausing frame is terminal for its stream: no done, no steps yet.
-        assert _events(first)[-1] == "plan.proposed"
+        assert frame_events(first)[-1] == "plan.proposed"
         assert executor.calls == []
-        plan = _frame(first, "plan.proposed")
+        plan = frame_of(first, "plan.proposed")
         assert plan["version"] == 1
         assert plan["interrupt_id"].startswith("int_")
         assert plan["actions"] == ["approve", "amend", "reject"]
@@ -1222,8 +1024,8 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
         assert decision["resolved_by"] == "default"
         assert decision["chosen"] in decision["alternatives"]
 
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
         # A page that missed the stream reads the card and the approved plan
         # back, linked by the plan's version and step as the stream links them.
@@ -1237,12 +1039,12 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     (recovered,) = closed["cards"]
     (recovered_plan,) = closed["approved"]
 
-    events = _events(second)
+    events = frame_events(second)
     assert events[-1] == "done"
     # The approved plan leads the resumed stream, once, as the card showed it.
     assert events[0] == "plan.approved"
     assert events.count("plan.approved") == 1
-    approved = _frame(second, "plan.approved")
+    approved = frame_of(second, "plan.approved")
     assert approved["plan_version_id"] == plan["plan_version_id"]
     assert approved["version"] == plan["version"]
     assert approved["title"] == plan["title"]
@@ -1264,7 +1066,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     # The plan's own two steps ran through `tool_surface`, invisibly to this
     # `executor`: it saw the hand-back describe the plan's frame, then the chart.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
-    created = _frame(second, "component.created")
+    created = frame_of(second, "component.created")
     assert created["component_id"] == "cmp_01test0001"
     # The chart draws the frame of the plan's answering step.
     answering = next(step["id"] for step in plan["steps"] if step.get("gives_answer"))
@@ -1275,7 +1077,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
         answering,
     )
     assert answering in [step["id"] for step in recovered_plan["steps"]]
-    updated = _frame(second, "composition.updated")
+    updated = frame_of(second, "composition.updated")
     assert updated["manifest"]["counts"] == {
         "all": 1,
         "stats": 1,
@@ -1283,7 +1085,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
         "tables": 0,
         "notes": 0,
     }
-    done = _frame(second, "done")
+    done = frame_of(second, "done")
     assert done["composition"]["blocks"][0]["component_id"] == "cmp_01test0001"
     # seq is monotonic ACROSS the two segments (delta 2).
     seqs = [f["seq"] for f in first] + [f["seq"] for f in second]
@@ -1323,21 +1125,21 @@ async def test_a_plan_pause_whose_acknowledgement_was_lost_is_shown_and_approvab
     holds the pause, so the stream shows the plan card as for a pause that
     returned, and an approval on a new stream runs the plan to `done`."""
     _plan_pause_acknowledgement_lost(monkeypatch)
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=ScriptedExecutor(),
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        assert _events(first)[-1] == "plan.proposed"
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        assert frame_events(first)[-1] == "plan.proposed"
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    assert _events(second)[0] == "plan.approved"
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[0] == "plan.approved"
+    assert frame_events(second)[-1] == "done"
 
 
 async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_closes_failed(
@@ -1349,19 +1151,19 @@ async def test_a_plan_pause_whose_turn_cannot_be_read_back_ends_transient_and_cl
     closed `failed` in the same transaction, so the turn the client was told
     failed is not left paused."""
     failing = _plan_pause_acknowledgement_lost(monkeypatch, read_back_fails=True)
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=ScriptedExecutor(),
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
-    assert _events(first)[-1] == "error"
-    error = _frame(first, "error")["error"]
+    assert frame_events(first)[-1] == "error"
+    error = frame_of(first, "error")["error"]
     assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
     failing.clear()
-    assert await TurnStore(_engine()).open_cursor(PRINCIPAL, CONVERSATION) is None
+    assert await TurnStore(shared_engine()).open_cursor(PRINCIPAL, CONVERSATION) is None
     assert await _turn_statuses() == ["failed"]
 
 
@@ -1435,23 +1237,23 @@ async def test_a_turn_paused_for_approval_exports_a_span_per_segment(
                 record_event("executor.probed", metadata={"tool": tool})
                 return await super().__call__(tool=tool, args=args)
 
-    app = _app(
+    app = build_app(
         search_call("aid to Kenya"),
         *_plan("q with forks", *_charts_the_plan()),
         resolver=ProbingSearch(definite_envelope(spec_id=SPEC_A)),
         executor=ProbingExecutor(),
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     spans = list(otlp_spans.get_finished_spans())
     paused, resumed = [span for span in spans if span.name == "turn.segment"]
-    trace_id = _frame(second, "done")["trace_id"]
+    trace_id = frame_of(second, "done")["trace_id"]
     assert [(turn.attributes or {})["dfo.external_id"] for turn in (paused, resumed)] == [
         trace_id,
         trace_id,
@@ -1485,13 +1287,13 @@ async def test_every_stream_flushes_telemetry_before_the_response_ends(
 
     monkeypatch.setattr(studio_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
-    app = _app(*_plan())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert flushes == ["flush"]  # the stream that paused for approval
-        plan = _frame(first, "plan.proposed")
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        plan = frame_of(first, "plan.proposed")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
     assert flushes == ["flush", "flush"]  # the rejecting stream
@@ -1512,9 +1314,9 @@ async def test_stopping_a_paused_turn_ends_its_trace_as_cancelled(
 
     monkeypatch.setattr(studio_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
-    app = _app(*_plan())
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan())
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         live = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         assert live is not None
         trace_id = live.trace_id
@@ -1541,7 +1343,7 @@ async def test_cancelling_an_idle_conversation_flushes_nothing(
 
     monkeypatch.setattr(studio_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
-    async with _client(_app()) as client:
+    async with app_client(build_app()) as client:
         cancel = await client.post(
             "/api/studio/cancel",
             json={"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION},
@@ -1559,7 +1361,7 @@ async def test_a_paused_segment_s_span_ends_paused_and_the_answer_opens_its_own(
     exports it, with the pause's `turn.pause` outcome, before its stream
     ends. The answer's segment opens a span of its own on the same trace id
     and ends it `done`, and the close's `turn` outcome is exported with it."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     ended = _recording_span_ends(monkeypatch)
     exported_at_flush: list[list[tuple[str, str]]] = []
 
@@ -1569,15 +1371,15 @@ async def test_a_paused_segment_s_span_ends_paused_and_the_answer_opens_its_own(
     monkeypatch.setattr(studio_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         assert ended == [("paused", "DEFAULT")]
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
-    trace_id = _frame(second, "done")["trace_id"]
+    trace_id = frame_of(second, "done")["trace_id"]
     assert ended == [("paused", "DEFAULT"), ("done", "DEFAULT")]
     paused = [("turn.pause", trace_id), ("turn.segment", trace_id)]
     assert exported_at_flush == [
@@ -1595,11 +1397,13 @@ async def test_a_rejected_plan_s_stream_ends_its_span_and_reads_a_stop(
     the turn before its first frame, which ends any Stop for it, so a Stop
     before the stream's closing write changes nothing, and the stream still
     ends on `done`, as the span says."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     ended = _recording_span_ends(monkeypatch)
-    async with _client(app) as client:
-        plan = _frame(await _stream(client, "/api/studio/turn", _turn_body("q")), "plan.proposed")
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q")), "plan.proposed"
+        )
         closing, proceed = asyncio.Event(), asyncio.Event()
         real_close = store.close_segment
 
@@ -1611,13 +1415,13 @@ async def test_a_rejected_plan_s_stream_ends_its_span_and_reads_a_stop(
 
         store.close_segment = close  # type: ignore[method-assign]
         rejecting = asyncio.ensure_future(
-            _stream(
-                client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+            stream_frames(
+                client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
             )
         )
         if stopped:
             await asyncio.wait_for(closing.wait(), timeout=5)
-            await _post_stop(client)
+            await post_stop(client)
             proceed.set()
         frames = await asyncio.wait_for(rejecting, timeout=5)
 
@@ -1631,9 +1435,9 @@ async def test_a_pause_whose_closing_write_fails_leaves_no_plan_to_answer() -> N
     frame never goes out and nothing of the pause is stored: the answer to
     the plan the client never saw is a 404, the lease lapses by its TTL, and
     the next `/turn` after that streams."""
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
-    app = _app(*_plan(), _text("Next."), tool_surface=ScriptedSurface(), store=store)
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
+    app = build_app(*_plan(), plain_text_part("Next."), tool_surface=ScriptedSurface(), store=store)
     real_close = store.close_segment
     interrupt_ids: list[str] = []
 
@@ -1646,18 +1450,18 @@ async def test_a_pause_whose_closing_write_fails_leaves_no_plan_to_answer() -> N
         return await real_close(*args, **kwargs)
 
     store.close_segment = failing_once  # type: ignore[method-assign]
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        assert "plan.proposed" not in _events(first)
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        assert "plan.proposed" not in frame_events(first)
         (interrupt_id,) = interrupt_ids
         answer = await client.post(
-            "/api/studio/interrupt", json=_interrupt_body(interrupt_id, "approve"), headers=AUTH
+            "/api/studio/interrupt", json=interrupt_body(interrupt_id, "approve"), headers=AUTH
         )
         assert answer.status_code == 404
         await clock.advance(segment.SEGMENT_TTL_S + 1)
-        second = await _stream(client, "/api/studio/turn", _turn_body("next"))
+        second = await stream_frames(client, "/api/studio/turn", studio_turn_body("next"))
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
 
 
 async def test_a_refusal_whose_draft_cannot_be_dropped_still_releases_the_lock(
@@ -1665,21 +1469,21 @@ async def test_a_refusal_whose_draft_cannot_be_dropped_still_releases_the_lock(
 ) -> None:
     """Giving up the working copy raises on a `/turn` refused as busy; the
     conversation's lock is released all the same."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     store = app.state.studio.store
-    other = StudioStore(_engine())
+    other = StudioStore(shared_engine())
 
     def broken_drop(*args: Any) -> bool:
         raise RuntimeError("drop failed")
 
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
         await other.load(PRINCIPAL, CONVERSATION)
         other.claim_segment(PRINCIPAL, CONVERSATION)
         await other.save(PRINCIPAL, CONVERSATION)
         monkeypatch.setattr(store, "drop_draft", broken_drop)
         with pytest.raises(RuntimeError, match="drop failed"):
-            await client.post("/api/studio/turn", json=_turn_body("again"), headers=AUTH)
+            await client.post("/api/studio/turn", json=studio_turn_body("again"), headers=AUTH)
 
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
 
@@ -1702,7 +1506,7 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
     own task, the claimed segment's span ends `cancelled` at warning level:
     a client gone is no failure. A `CancelledError` an inner task let out,
     with the request's task never cancelled, is a failure."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     ended = _recording_span_ends(monkeypatch)
     opening = asyncio.Event()
@@ -1715,8 +1519,8 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
 
     monkeypatch.setattr(studio_module, "open_turn_on", hanging_open)
     request = asyncio.ensure_future(
-        _turn_endpoint(studio)(
-            TurnRequest.model_validate(_turn_body("hi")), authorization=AUTH["Authorization"]
+        turn_endpoint(studio)(
+            TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
         )
     )
     await asyncio.wait_for(opening.wait(), timeout=5)
@@ -1737,15 +1541,6 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
 # lease or a client leaving at a named point, and returns the frames that
 # stream sent. A closing row drives the requests that close a turn without
 # a stream of its own, and names every span they end.
-
-
-def _turn_endpoint(studio: Any) -> Callable[..., Any]:
-    router = create_studio_router(studio, settings=Settings())
-    return next(
-        route.endpoint
-        for route in router.routes
-        if getattr(route, "path", "") == "/api/studio/turn"
-    )
 
 
 def _close_as(store: StudioStore, result: SegmentClose) -> None:
@@ -1771,65 +1566,54 @@ def _stop_before_the_close(store: StudioStore) -> None:
     store.close_segment = close_segment  # type: ignore[method-assign]
 
 
-async def _sse_frames(chunks: Any) -> list[dict[str, Any]]:
-    """The frames of a raw SSE body read so far."""
-    frames = []
-    for chunk in chunks:
-        text = chunk.decode() if isinstance(chunk, bytes) else chunk
-        frames += [
-            json.loads(line[len("data: ") :])
-            for line in text.splitlines()
-            if line.startswith("data: ")
-        ]
-    return frames
-
-
 async def _stream_done(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    async with _client(_app(_text("Hello."))) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(build_app(plain_text_part("Hello."))) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _stream_paused(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    async with _client(_app(*_plan())) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(build_app(*_plan())) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
 
 async def _stream_paused_close_fails(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(*_plan())
+    app = build_app(*_plan())
     _close_as(app.state.studio.store, SegmentClose.FAILED)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
 
 async def _stream_done_close_fails(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     _close_as(app.state.studio.store, SegmentClose.FAILED)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _stream_done_close_lost(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     _close_as(app.state.studio.store, SegmentClose.LOST)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _stream_lost_at_the_heartbeat(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(*_card(), resolver=_HangingResolver(), heartbeat_seconds=0.05)
+    app = build_app(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.05)
 
     async def taken(*args: Any, **kwargs: Any) -> Renewal:
         return Renewal(held=False, stop_id=None)
 
     app.state.studio.store.renew = taken  # type: ignore[method-assign]
-    async with _client(app) as client:
-        return await asyncio.wait_for(_stream(client, "/api/studio/turn", _turn_body()), timeout=5)
+    async with app_client(app) as client:
+        return await asyncio.wait_for(
+            stream_frames(client, "/api/studio/turn", studio_turn_body()), timeout=5
+        )
 
 
 async def _stream_unavailable_at_the_heartbeat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[dict[str, Any]]:
-    app = _app(*_card(), resolver=_HangingResolver(), heartbeat_seconds=0.05)
+    app = build_app(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.05)
     store = app.state.studio.store
 
     async def unreachable(*args: Any, **kwargs: Any) -> Renewal:
@@ -1837,73 +1621,79 @@ async def _stream_unavailable_at_the_heartbeat(
 
     store.renew = unreachable  # type: ignore[method-assign]
     store.lease_deadline = lambda *args: 0.0  # type: ignore[method-assign]
-    async with _client(app) as client:
-        return await asyncio.wait_for(_stream(client, "/api/studio/turn", _turn_body()), timeout=5)
+    async with app_client(app) as client:
+        return await asyncio.wait_for(
+            stream_frames(client, "/api/studio/turn", studio_turn_body()), timeout=5
+        )
 
 
 async def _stream_unavailable_at_a_card_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[dict[str, Any]]:
-    app = _app(*_card(), resolver=_search(), executor=ScriptedExecutor(_card_results()))
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=ScriptedExecutor(card_results())
+    )
 
     async def unreachable(*args: Any, **kwargs: Any) -> Any:
         raise DatabaseUnavailable("unreachable")
 
     app.state.studio.store.change_canvas = unreachable  # type: ignore[method-assign]
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
 
 async def _stop_mid_run(app: FastAPI, resolver: _HangingResolver) -> list[dict[str, Any]]:
-    async with _client(app) as client:
-        streaming = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        streaming = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
-        await _post_stop(client)
+        await post_stop(client)
         return await asyncio.wait_for(streaming, timeout=5)
 
 
 async def _stream_stopped_mid_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     resolver = _HangingResolver()
-    return await _stop_mid_run(_app(*_card(), resolver=resolver), resolver)
+    return await _stop_mid_run(build_app(*card_parts(), resolver=resolver), resolver)
 
 
 async def _stream_stopped_mid_run_close_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[dict[str, Any]]:
     resolver = _HangingResolver()
-    app = _app(*_card(), resolver=resolver)
+    app = build_app(*card_parts(), resolver=resolver)
     _close_as(app.state.studio.store, SegmentClose.FAILED)
     return await _stop_mid_run(app, resolver)
 
 
 async def _stream_stopped_after_the_pause(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(*_plan())
+    app = build_app(*_plan())
     _stop_before_the_close(app.state.studio.store)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
 
 async def _stream_stopped_after_done(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     _stop_before_the_close(app.state.studio.store)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _stream_failed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
 
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
     for module in (studio_module, runner):
         monkeypatch.setattr(module, "keep_turn_records", broken)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _stream_node_failed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     graph = studio.graph
 
@@ -1912,35 +1702,8 @@ async def _stream_node_failed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str,
 
     start = replace(graph.nodes[graph.start], run=broken)
     monkeypatch.setattr(studio, "graph", replace(graph, nodes={**graph.nodes, graph.start: start}))
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
-
-
-async def _leave(
-    response: Any,
-    until: Callable[[list[dict[str, Any]]], bool],
-    enough: asyncio.Event | None = None,
-) -> list[dict[str, Any]]:
-    """Serve `response` as the server does, and leave once `until` holds for
-    the frames read, or `enough` is set: the client's disconnect reaches
-    the response as `http.disconnect`. Returns the frames read once the
-    response has returned."""
-    chunks: list[bytes] = []
-    enough = enough or asyncio.Event()
-
-    async def receive() -> dict[str, Any]:
-        await enough.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message: dict[str, Any]) -> None:
-        if message["type"] == "http.response.body":
-            chunks.append(message.get("body", b""))
-            if until(await _sse_frames(chunks)):
-                enough.set()
-
-    scope = {"type": "http", "asgi": {"spec_version": "2.3"}, "method": "POST", "headers": []}
-    await asyncio.wait_for(response(scope, receive, send), timeout=10)
-    return await _sse_frames(chunks)
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _read_until(
@@ -1951,28 +1714,28 @@ async def _read_until(
     """Serve `/turn`'s response until `until` holds for the frames read, or
     `enough` is set, then leave (`_leave`). Returns the frames read."""
     studio = app.state.studio
-    response = await _turn_endpoint(studio)(
-        TurnRequest.model_validate(_turn_body()), authorization=AUTH["Authorization"]
+    response = await turn_endpoint(studio)(
+        TurnRequest.model_validate(studio_turn_body()), authorization=AUTH["Authorization"]
     )
-    return await _leave(response, until, enough)
+    return await leave(response, until, enough)
 
 
 async def _stream_client_gone_mid_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     resolver = _HangingResolver()
-    app = _app(*_card(), resolver=resolver)
+    app = build_app(*card_parts(), resolver=resolver)
     return await _read_until(app, lambda frames: False, resolver.entered)
 
 
 async def _stream_client_gone_at_a_frame(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """The client takes the stream's first frame and leaves."""
-    app = _app(*_card(), resolver=_HangingResolver())
+    app = build_app(*card_parts(), resolver=_HangingResolver())
     return await _read_until(app, bool)
 
 
 async def _stream_client_gone_after_the_pause_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[dict[str, Any]]:
-    app = _app(*_plan())
+    app = build_app(*_plan())
     return await _read_until(
         app, lambda frames: any(frame["event"] == "plan.proposed" for frame in frames)
     )
@@ -1981,14 +1744,14 @@ async def _stream_client_gone_after_the_pause_frame(
 async def _stream_without_its_ending_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[dict[str, Any]]:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
 
     async def no_frames(self: Any) -> list[Any]:
         return []
 
     monkeypatch.setattr(runner._Translator, "finish", no_frames)
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 def _ending_frame(frames: list[dict[str, Any]]) -> str | None:
@@ -2183,15 +1946,15 @@ async def test_a_segment_s_span_names_how_its_stream_ended(
 async def _work_ends_done(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _work_pauses(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
-        return await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
 
 async def _work_fails_at_a_node(
@@ -2272,42 +2035,43 @@ class _BrokenSurface(ScriptedSurface):
 
 async def _paused_plan(client: httpx2.AsyncClient) -> dict[str, Any]:
     """`/turn`'s first segment, paused on its plan; the plan.proposed frame."""
-    return _frame(
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    return frame_of(
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+        "plan.proposed",
     )
 
 
 async def _plan_approved(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
-        return await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        return await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
 
 async def _plan_switched(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
-        return await _stream(client, "/api/studio/interrupt", _switch_body(plan))
+        return await stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
 
 
 async def _plan_approved_then_stopped(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
     hanging = app.state.studio.surface_recorder._surface
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
         streaming = asyncio.ensure_future(
-            _stream(
-                client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+            stream_frames(
+                client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
             )
         )
         await asyncio.wait_for(hanging.entered.wait(), timeout=5)
-        await _post_stop(client)
+        await post_stop(client)
         return await asyncio.wait_for(streaming, timeout=5)
 
 
@@ -2317,12 +2081,12 @@ async def _plan_approved_then_raises(
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
         for module in (studio_module, runner):
             monkeypatch.setattr(module, "keep_turn_records", broken)
-        return await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        return await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
 
@@ -2330,43 +2094,43 @@ async def _plan_approved_then_left(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
     studio = app.state.studio
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
     response = await _interrupt_endpoint(studio)(
-        InterruptResponse.model_validate(_interrupt_body(plan["interrupt_id"], "approve")),
+        InterruptResponse.model_validate(interrupt_body(plan["interrupt_id"], "approve")),
         authorization=AUTH["Authorization"],
     )
-    return await _leave(response, lambda frames: False, studio.surface_recorder._surface.entered)
+    return await leave(response, lambda frames: False, studio.surface_recorder._surface.entered)
 
 
 async def _plan_rejected(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
-        return await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        return await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
 
 async def _edit_ends(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        return await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        return await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
 
 async def _edit_stopped(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         streaming = asyncio.ensure_future(
-            _stream(client, "/api/studio/turn", _edit_body("rename it"))
+            stream_frames(client, "/api/studio/turn", edit_body("rename it"))
         )
         await asyncio.wait_for(app.state.studio.edit_model.entered.wait(), timeout=5)
-        await _post_stop(client)
+        await post_stop(client)
         return await asyncio.wait_for(streaming, timeout=5)
 
 
@@ -2387,12 +2151,12 @@ async def _edit_left(
     app: FastAPI, resolver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> list[dict[str, Any]]:
     studio = app.state.studio
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-    response = await _turn_endpoint(studio)(
-        TurnRequest.model_validate(_edit_body("rename it")), authorization=AUTH["Authorization"]
+    response = await turn_endpoint(studio)(
+        TurnRequest.model_validate(edit_body("rename it")), authorization=AUTH["Authorization"]
     )
-    return await _leave(response, lambda frames: False, studio.edit_model.entered)
+    return await leave(response, lambda frames: False, studio.edit_model.entered)
 
 
 class _FailingEditModel:
@@ -2406,7 +2170,7 @@ def _edit_app(finish: Finish) -> dict[str, Any]:
     """The search, executor and edit model of an Edit Card driver's app: a
     card turn draws the card the edit then reads, and an edit that ends
     `done` writes it."""
-    results = [*_card_results(write_token=WRITE_TOKEN), _described(), _VIEW]
+    results = [*card_results(write_token=WRITE_TOKEN), described_view(), VIEW]
     edit_model: Any = _HangingEditModel()
     if finish is Finish.DONE:
         revised = {
@@ -2420,21 +2184,25 @@ def _edit_app(finish: Finish) -> dict[str, Any]:
         )
     elif finish is Finish.FAILED:
         edit_model = _FailingEditModel()
-    return {"resolver": _search(), "executor": ScriptedExecutor(results), "edit_model": edit_model}
+    return {
+        "resolver": canned_search(),
+        "executor": ScriptedExecutor(results),
+        "edit_model": edit_model,
+    }
 
 
 # Each way a route's work ends: its driver, the app's script, the resolver
 # its search waits on (`None` for the default), the tool surface its plan
 # steps call, and how many closing writes its driver lets through before
 # the one under test (the `/turn` that pauses before an `/interrupt`).
-_PLAN_SCRIPT = (*_plan(), _text("Hello."))
+_PLAN_SCRIPT = (*_plan(), plain_text_part("Hello."))
 _WORK_ENDS: dict[tuple[str, Finish], tuple[Any, tuple[types.Part, ...], bool, Any, int]] = {
-    ("turn", Finish.DONE): (_work_ends_done, (_text("Hello."),), False, None, 0),
+    ("turn", Finish.DONE): (_work_ends_done, (plain_text_part("Hello."),), False, None, 0),
     ("turn", Finish.PAUSED): (_work_pauses, tuple(_plan()), False, None, 0),
-    ("turn", Finish.FAILED): (_work_fails_at_a_node, (_text("Hello."),), False, None, 0),
-    ("turn", Finish.CANCELLED): (_work_stopped, tuple(_card()), True, None, 0),
-    ("turn", Finish.UNCLOSED): (_work_raises, (_text("Hello."),), False, None, 0),
-    ("turn", Finish.LEFT): (_work_left, tuple(_card()), True, None, 0),
+    ("turn", Finish.FAILED): (_work_fails_at_a_node, (plain_text_part("Hello."),), False, None, 0),
+    ("turn", Finish.CANCELLED): (_work_stopped, tuple(card_parts()), True, None, 0),
+    ("turn", Finish.UNCLOSED): (_work_raises, (plain_text_part("Hello."),), False, None, 0),
+    ("turn", Finish.LEFT): (_work_left, tuple(card_parts()), True, None, 0),
     ("resume", Finish.DONE): (_plan_approved, _PLAN_SCRIPT, False, ScriptedSurface, 1),
     ("resume", Finish.PAUSED): (_plan_switched, tuple(_plan()), False, ScriptedSurface, 1),
     ("resume", Finish.FAILED): (_plan_approved, _PLAN_SCRIPT, False, _BrokenSurface, 1),
@@ -2454,11 +2222,11 @@ _WORK_ENDS: dict[tuple[str, Finish], tuple[Any, tuple[types.Part, ...], bool, An
     ),
     ("resume", Finish.LEFT): (_plan_approved_then_left, _PLAN_SCRIPT, False, _HangingSurface, 1),
     ("reject", Finish.DONE): (_plan_rejected, tuple(_plan()), False, ScriptedSurface, 1),
-    ("edit", Finish.DONE): (_edit_ends, tuple(_card()), False, None, 1),
-    ("edit", Finish.FAILED): (_edit_ends, tuple(_card()), False, None, 1),
-    ("edit", Finish.CANCELLED): (_edit_stopped, tuple(_card()), False, None, 1),
-    ("edit", Finish.UNCLOSED): (_edit_heartbeat_raises, tuple(_card()), False, None, 1),
-    ("edit", Finish.LEFT): (_edit_left, tuple(_card()), False, None, 1),
+    ("edit", Finish.DONE): (_edit_ends, tuple(card_parts()), False, None, 1),
+    ("edit", Finish.FAILED): (_edit_ends, tuple(card_parts()), False, None, 1),
+    ("edit", Finish.CANCELLED): (_edit_stopped, tuple(card_parts()), False, None, 1),
+    ("edit", Finish.UNCLOSED): (_edit_heartbeat_raises, tuple(card_parts()), False, None, 1),
+    ("edit", Finish.LEFT): (_edit_left, tuple(card_parts()), False, None, 1),
 }
 
 
@@ -2480,10 +2248,10 @@ def _close_on_the_database(
         if close is SegmentClose.STOPPED:
             await store.request_cancel(principal, conversation_id)
         if close is SegmentClose.LOST:
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(text("UPDATE conversations SET lease_segment_id = 'seg_other'"))
         if close is SegmentClose.FAILED:
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(text("SELECT id FROM conversations FOR UPDATE"))
                 results.append(await real(principal, conversation_id, segment_id, timeout=0.3))
                 return results[-1]
@@ -2619,7 +2387,7 @@ async def test_every_ending_this_route_reaches_holds_on_the_real_store(
     }
     if route == "edit":
         kwargs |= _edit_app(finish)
-    app = _app(*script, **kwargs)
+    app = build_app(*script, **kwargs)
     results = _close_on_the_database(app.state.studio.store, close, after=after)
     ended = _recording_span_ends(monkeypatch)
 
@@ -2633,12 +2401,12 @@ async def test_every_ending_this_route_reaches_holds_on_the_real_store(
     assert len(spans) == len(ended) == after + 1
     assert (spans[-1].attributes or {}).get("dfo.saved") == str(end.saved).lower()
     assert await _turn_statuses() == [cursor]
-    async with _engine().connect() as conn:
+    async with shared_engine().connect() as conn:
         lease = (
             await conn.execute(text("SELECT lease_segment_id FROM conversations"))
         ).scalar_one()
     assert (lease is None) is end.saved
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     assert stored.turn_recorded is (recorded is not None)
     if recorded is not None:
@@ -2651,12 +2419,12 @@ async def test_a_declined_plan_whose_client_left_before_the_first_chunk_is_recor
     response sets the client-gone flag before the owner first runs. The
     owner records the rejection before anything else, so the turn its
     cursor closed is recorded on its reply and the lease is cleared."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     studio = app.state.studio
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
     response = await _interrupt_endpoint(studio)(
-        InterruptResponse.model_validate(_interrupt_body(plan["interrupt_id"], "reject")),
+        InterruptResponse.model_validate(interrupt_body(plan["interrupt_id"], "reject")),
         authorization=AUTH["Authorization"],
     )
 
@@ -2671,7 +2439,7 @@ async def test_a_declined_plan_whose_client_left_before_the_first_chunk_is_recor
     with pytest.raises(ClientDisconnect):
         await asyncio.wait_for(response(scope, receive, send), timeout=10)
 
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     assert stored.turn_recorded
     assert "error" not in stored.turns[-1]
@@ -2686,37 +2454,37 @@ async def test_an_edit_card_stopped_and_left_before_its_next_renewal_is_recorded
     owner cuts the edit off as left, and its closing write acts on the Stop
     its own lease carries: the turn, which has no cursor, is recorded
     `cancelled`, the lease is cleared and no Stop stays live."""
-    app = _app(*_card(), **_edit_app(Finish.LEFT))
+    app = build_app(*card_parts(), **_edit_app(Finish.LEFT))
     studio = app.state.studio
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-    response = await _turn_endpoint(studio)(
-        TurnRequest.model_validate(_edit_body("rename it")), authorization=AUTH["Authorization"]
+    response = await turn_endpoint(studio)(
+        TurnRequest.model_validate(edit_body("rename it")), authorization=AUTH["Authorization"]
     )
     stopped = asyncio.Event()
 
     async def stop_elsewhere() -> None:
         await studio.edit_model.entered.wait()
-        app_b = _app(tool_surface=ScriptedSurface(), store=StudioStore(_engine()))
-        async with _client(app_b) as client_b:
-            assert (await _post_stop(client_b)).status_code == 204
+        app_b = build_app(tool_surface=ScriptedSurface(), store=StudioStore(shared_engine()))
+        async with app_client(app_b) as client_b:
+            assert (await post_stop(client_b)).status_code == 204
         stopped.set()
 
     stopping = asyncio.create_task(stop_elsewhere())
-    frames = await _leave(response, lambda frames: False, stopped)
+    frames = await leave(response, lambda frames: False, stopped)
     await stopping
 
     assert _ending_frame(frames) is None
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     assert stored.turn_recorded
     assert stored.turns[-1]["error"] == "cancelled"
     assert stored.segment is None
-    assert not await StudioStore(_engine()).stop_live(PRINCIPAL, CONVERSATION)
+    assert not await StudioStore(shared_engine()).stop_live(PRINCIPAL, CONVERSATION)
 
 
 async def _close_claim_refused_before_its_save(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
 
     async def claimed_elsewhere(
         principal: str, conversation_id: str, *args: Any, **kwargs: Any
@@ -2724,25 +2492,25 @@ async def _close_claim_refused_before_its_save(monkeypatch: pytest.MonkeyPatch) 
         raise ConversationStale(conversation_id)
 
     app.state.studio.store.claim_turn_lease = claimed_elsewhere  # type: ignore[method-assign]
-    async with _client(app) as client:
-        refused = await client.post("/api/studio/turn", json=_turn_body("hi"), headers=AUTH)
+    async with app_client(app) as client:
+        refused = await client.post("/api/studio/turn", json=studio_turn_body("hi"), headers=AUTH)
     assert refused.status_code == 409
 
 
 async def _close_failure_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
 
     async def unavailable(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("turn store unavailable")
 
     monkeypatch.setattr(studio_module, "open_turn_on", unavailable)
-    async with _client(app) as client:
+    async with app_client(app) as client:
         with pytest.raises(RuntimeError):
-            await _stream(client, "/api/studio/turn", _turn_body("hi"))
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _close_cancel_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     opening = asyncio.Event()
 
@@ -2752,8 +2520,8 @@ async def _close_cancel_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(studio_module, "open_turn_on", hanging)
     request = asyncio.ensure_future(
-        _turn_endpoint(studio)(
-            TurnRequest.model_validate(_turn_body("hi")), authorization=AUTH["Authorization"]
+        turn_endpoint(studio)(
+            TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
         )
     )
     await asyncio.wait_for(opening.wait(), timeout=5)
@@ -2763,7 +2531,7 @@ async def _close_cancel_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 async def _close_answer_refused_after_its_claim(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     turns = app.state.studio.turns
     real_open_cursor = turns.open_cursor
     reads: list[int] = []
@@ -2773,32 +2541,33 @@ async def _close_answer_refused_after_its_claim(monkeypatch: pytest.MonkeyPatch)
         reads.append(1)
         return None if len(reads) == 2 else await real_open_cursor(*args, **kwargs)
 
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         reads.clear()
         monkeypatch.setattr(turns, "open_cursor", moved_after_the_claim)
         moved = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
     assert moved.status_code == 409
 
 
 async def _close_cancel_of_a_paused_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _client(_app(*_plan())) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        await _post_stop(client)
+    async with app_client(build_app(*_plan())) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        await post_stop(client)
 
 
 async def _close_cancel_of_a_turn_its_client_left(monkeypatch: pytest.MonkeyPatch) -> None:
     resolver = _HangingResolver()
-    app = _app(*_card(), resolver=resolver)
+    app = build_app(*card_parts(), resolver=resolver)
     await _read_until(app, lambda frames: False, resolver.entered)
-    async with _client(app) as client:
-        assert (await _post_stop(client)).status_code == 204
+    async with app_client(app) as client:
+        assert (await post_stop(client)).status_code == 204
 
 
 async def _crashed_first_segment(app: FastAPI) -> None:
@@ -2815,40 +2584,40 @@ async def _crashed_first_segment(app: FastAPI) -> None:
 
 
 async def _close_cancel_of_a_turn_never_opened(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app()
+    app = build_app()
     await _crashed_first_segment(app)
-    async with _client(app) as client:
-        assert (await _post_stop(client)).status_code == 204
+    async with app_client(app) as client:
+        assert (await post_stop(client)).status_code == 204
 
 
 async def _close_turn_over_a_stopped_turn_left_open(monkeypatch: pytest.MonkeyPatch) -> None:
     resolver = _HangingResolver()
-    app = _app(search_call("aid to Kenya"), _text("Hello."), resolver=resolver)
+    app = build_app(search_call("aid to Kenya"), plain_text_part("Hello."), resolver=resolver)
     await _read_until(app, lambda frames: False, resolver.entered)
     # Another instance claims, takes a Stop on its lease and dies: the Stop
     # stays live for the turn left open, with no holder to act on it.
-    other = StudioStore(_engine())
+    other = StudioStore(shared_engine())
     await other.load(PRINCIPAL, CONVERSATION)
     segment_id = other.claim_segment(PRINCIPAL, CONVERSATION)
     await other.save(PRINCIPAL, CONVERSATION)
     assert await other.request_cancel(PRINCIPAL, CONVERSATION)
     await other.drop_lease(PRINCIPAL, CONVERSATION, segment_id)
     assert await _stop_live()
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _close_turn_over_a_paused_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _client(_app(*_plan(), _text("Hello."))) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(build_app(*_plan(), plain_text_part("Hello."))) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _close_turn_over_a_crashed_resume(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         # The answer's segment claimed the pause on an instance that then
         # died: its entry is resuming, and its span never reached the trace.
         live = store.current(PRINCIPAL, CONVERSATION)
@@ -2856,30 +2625,30 @@ async def _close_turn_over_a_crashed_resume(monkeypatch: pytest.MonkeyPatch) -> 
         for pending in live.pending.values():
             pending.resuming_segment = "seg_crashed"
         await store.save(PRINCIPAL, CONVERSATION)
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _close_turn_over_a_crashed_first_segment(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     await _crashed_first_segment(app)
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
 
 async def _close_turn_over_one_that_failed_before_streaming(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
 
     async def unavailable(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("turn store unavailable")
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         with monkeypatch.context() as patch:
             patch.setattr(studio_module, "open_turn_on", unavailable)
             with pytest.raises(RuntimeError):
-                await _stream(client, "/api/studio/turn", _turn_body("hi"))
-        await _stream(client, "/api/studio/turn", _turn_body("hi again"))
+                await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi again"))
 
 
 _DONE = ("done", "DEFAULT")
@@ -3097,14 +2866,14 @@ async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
     of them.
     """
     planner = ScriptedPlanner(real_schemas)
-    app = _app(
+    app = build_app(
         *_plan(),
         planner=planner,
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
         assert [step["label"] for step in plan["steps"]] == [
             "Fetch health spending for Kenya",
@@ -3117,13 +2886,13 @@ async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
         # `user` was unreachable while the planner hardcoded planner_default.
         assert plan["decisions"][0]["resolved_by"] == "user"
 
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     # The revision key matched, so `approve` routed "approved" and the turn
     # ran to completion with no error -- proof the gate itself works.
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     # The planner drafted for the agent's brief.
     assert planner.calls[0]["question"] == "q with forks"
     # Every step of the two-step workflow produced its own activity frame,
@@ -3175,12 +2944,12 @@ async def test_a_polled_get_data_step_updates_one_activity_line_until_it_complet
     Activity line per step, so the plan's two steps still read as two
     lines. A plan step's surface call is the only place progress reaches
     the wire: the agent's `fetch` calls `get_data` with none."""
-    app = _app(*_plan(), tool_surface=_PollsOnceSurface())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    app = build_app(*_plan(), tool_surface=_PollsOnceSurface())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     steps = _tool_steps(second)
@@ -3194,7 +2963,7 @@ async def test_a_polled_get_data_step_updates_one_activity_line_until_it_complet
     assert len({step_id for step_id, *_ in get_data}) == 1
     plan_lines = {step_id for step_id, tool, *_ in steps if tool in ("get_data", "aggregate")}
     assert len(plan_lines) == len(plan["steps"]) == 2
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
 
 
 class _PollsThenHangsSurface(ScriptedSurface):
@@ -3249,12 +3018,12 @@ async def test_a_step_its_budget_cuts_off_closes_its_activity_line_as_failed(
     monkeypatch.setattr(
         "harness.pipeline.execution.run.step_budget_s", lambda *_args, **_kwargs: 0.2
     )
-    app = _app(*_plan(), tool_surface=surface)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    app = build_app(*_plan(), tool_surface=surface)
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     get_data = [frame for frame in second if frame.get("tool") == "get_data"]
@@ -3263,7 +3032,7 @@ async def test_a_step_its_budget_cuts_off_closes_its_activity_line_as_failed(
     assert get_data[-1]["status"] == "failed"
     assert is_user_sentence(get_data[-1]["detail"])
     assert get_data[-1]["duration_ms"] is not None
-    events = _events(second)
+    events = frame_events(second)
     assert "plan.proposed" not in events
     assert events[-1] == "done"
     assert second.index(get_data[-1]) < events.index("message.delta")
@@ -3273,12 +3042,12 @@ async def test_planner_lines_and_plan_step_lines_never_share_a_step_id_across_an
     """Studio resumes an approved turn into the Activity entry the plan was
     drafted in and matches lines by `step_id`, so a plan step's id must
     differ from every planner line's id in the segment before it."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     planner_lines = {
@@ -3303,55 +3072,55 @@ async def test_an_approval_the_approve_node_refuses_sends_no_approved_plan(
     answer to the planner as an amendment: the stream offers the plan again and
     names no approved plan."""
     monkeypatch.setattr(approve_module, "_answered_at", lambda answer: None)
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    events = _events(second)
+    events = frame_events(second)
     assert "plan.approved" not in events
     assert events[-1] == "plan.proposed"
 
 
 async def test_amend_yields_plan_versioned_then_a_fresh_proposal() -> None:
     executor = ScriptedExecutor()
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=executor,
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan_v1 = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan_v1 = frame_of(first, "plan.proposed")
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan_v1["interrupt_id"], "amend", "use commitments"),
+            interrupt_body(plan_v1["interrupt_id"], "amend", "use commitments"),
         )
 
-        events = _events(second)
+        events = frame_events(second)
         assert events[-1] == "plan.proposed"
         assert "plan.approved" not in events
-        versioned = _frame(second, "plan.versioned")
+        versioned = frame_of(second, "plan.versioned")
         assert versioned["version"] == 2
         assert versioned["supersedes"] == plan_v1["plan_version_id"]
-        plan_v2 = _frame(second, "plan.proposed")
+        plan_v2 = frame_of(second, "plan.proposed")
         assert plan_v2["version"] == 2
         assert plan_v2["interrupt_id"] != plan_v1["interrupt_id"]
         assert executor.calls == []
 
-        third = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan_v2["interrupt_id"], "approve")
+        third = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan_v2["interrupt_id"], "approve")
         )
 
-    assert _events(third)[-1] == "done"
-    assert _events(third).count("plan.approved") == 1
-    assert _frame(third, "plan.approved")["version"] == 2
+    assert frame_events(third)[-1] == "done"
+    assert frame_events(third).count("plan.approved") == 1
+    assert frame_of(third, "plan.approved")["version"] == 2
     # The plan's own steps ran through `tool_surface`; `executor` only saw
     # the hand-back describe the plan's frame, then the chart.
     assert [c["tool"] for c in executor.calls] == ["describe_frame", "write_component"]
@@ -3359,15 +3128,15 @@ async def test_amend_yields_plan_versioned_then_a_fresh_proposal() -> None:
 
 async def test_reject_ends_the_turn_without_computing() -> None:
     executor = ScriptedExecutor()
-    async with _client(_app(*_plan(), executor=executor)) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(build_app(*_plan(), executor=executor)) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
-    assert _events(second) == ["message.complete", "done"]
+    assert frame_events(second) == ["message.complete", "done"]
     assert executor.calls == []
 
 
@@ -3469,22 +3238,22 @@ async def test_a_stale_plan_card_cannot_approve_a_later_plan(
     and only card 2's own id approves card 2. A replay naming card 1's
     revision is refused 409 with card 2 to show in its place."""
     planner = _UnrelatedPlansPlanner(["first measure", "second measure"], real_schemas)
-    app = _app(
+    app = build_app(
         *_plan(),
         planner=planner,
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        card1 = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        card1 = frame_of(first, "plan.proposed")
         assert card1["version"] == 1
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(card1["interrupt_id"], "amend", "a different question entirely"),
+            interrupt_body(card1["interrupt_id"], "amend", "a different question entirely"),
         )
-        card2 = _frame(second, "plan.proposed")
+        card2 = frame_of(second, "plan.proposed")
         assert card2["version"] == 1  # unrelated to card 1, also fresh at version 1
         assert card2["revision"] != card1["revision"]
         assert card2["interrupt_id"] != card1["interrupt_id"]
@@ -3493,7 +3262,7 @@ async def test_a_stale_plan_card_cannot_approve_a_later_plan(
         # to approve whatever plan is pending now (card 2).
         replay = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(card1["interrupt_id"], "approve"),
+            json=interrupt_body(card1["interrupt_id"], "approve"),
             headers=AUTH,
         )
         assert replay.status_code == 404
@@ -3501,7 +3270,7 @@ async def test_a_stale_plan_card_cannot_approve_a_later_plan(
         stale = await client.post(
             "/api/studio/interrupt",
             json={
-                **_interrupt_body(card1["interrupt_id"], "approve"),
+                **interrupt_body(card1["interrupt_id"], "approve"),
                 "plan_revision": card1["revision"],
             },
             headers=AUTH,
@@ -3510,11 +3279,11 @@ async def test_a_stale_plan_card_cannot_approve_a_later_plan(
         assert stale.json()["constraint_id"] == "plan_revision_stale"
         assert stale.json()["current_plan"] == card2
 
-        third = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(card2["interrupt_id"], "approve")
+        third = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(card2["interrupt_id"], "approve")
         )
 
-    assert _events(third)[-1] == "done"
+    assert frame_events(third)[-1] == "done"
 
 
 _BUDGET_EXHAUSTED_TEXT = (
@@ -3628,41 +3397,41 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     sentence that says so.
     """
     executor = ScriptedExecutor()
-    app = _app(
+    app = build_app(
         *_plan("kenya debt"),
         executor=executor,
         planner=_RefusingAmendPlanner(schemas=real_schemas),
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("kenya debt"))
-        plan_v1 = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya debt"))
+        plan_v1 = frame_of(first, "plan.proposed")
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan_v1["interrupt_id"], "amend", "use commitments"),
+            interrupt_body(plan_v1["interrupt_id"], "amend", "use commitments"),
         )
 
         # No new version: the refused redraft recorded nothing, so there is
         # nothing to supersede the first card with.
-        assert "plan.versioned" not in _events(second)
-        message = _frame(second, "message.complete")
+        assert "plan.versioned" not in frame_events(second)
+        message = frame_of(second, "message.complete")
         assert message["text"] == _STILL_APPROVABLE_TEXT
-        plan_again = _frame(second, "plan.proposed")
+        plan_again = frame_of(second, "plan.proposed")
         assert plan_again["version"] == plan_v1["version"]
         assert plan_again["revision"] == plan_v1["revision"]
         # A fresh interrupt, even though the plan under it did not change --
         # the one the user was first shown was consumed by the amend answer.
         assert plan_again["interrupt_id"] != plan_v1["interrupt_id"]
 
-        third = await _stream(
+        third = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan_again["interrupt_id"], "approve"),
+            interrupt_body(plan_again["interrupt_id"], "approve"),
         )
 
-    assert _events(third)[-1] == "done"
+    assert frame_events(third)[-1] == "done"
     assert "write_component" not in [c["tool"] for c in executor.calls]
 
 
@@ -3710,27 +3479,27 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
     set aside."""
     executor = ScriptedExecutor()
     planner = _RestartRefusingPlanner(schemas=real_schemas)
-    app = _app(
+    app = build_app(
         *_plan("kenya debt"),
-        _text("Kenya's ODA in 2023 was 3 billion dollars."),
+        plain_text_part("Kenya's ODA in 2023 was 3 billion dollars."),
         executor=executor,
         planner=planner,
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
     typed = "what was Kenya's ODA in 2023?"
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("kenya debt"))
-        plan_v1 = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya debt"))
+        plan_v1 = frame_of(first, "plan.proposed")
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan_v1["interrupt_id"], "amend", typed),
+            interrupt_body(plan_v1["interrupt_id"], "amend", typed),
         )
 
-        assert "plan.proposed" not in _events(second)
-        assert "plan.versioned" not in _events(second)
-        assert _frame(second, "message.complete")["text"] == usage.SET_ASIDE_REPLY
+        assert "plan.proposed" not in frame_events(second)
+        assert "plan.versioned" not in frame_events(second)
+        assert frame_of(second, "message.complete")["text"] == usage.SET_ASIDE_REPLY
         done = second[-1]
         assert done["event"] == "done"
         assert done["new_question"] == typed
@@ -3745,14 +3514,14 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
 
         stale = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan_v1["interrupt_id"], "approve"),
+            json=interrupt_body(plan_v1["interrupt_id"], "approve"),
             headers=AUTH,
         )
         assert stale.status_code == 404
 
-        third = await _stream(client, "/api/studio/turn", _turn_body(typed))
+        third = await stream_frames(client, "/api/studio/turn", studio_turn_body(typed))
 
-    assert _events(third)[-1] == "done"
+    assert frame_events(third)[-1] == "done"
     assert "new_question" not in third[-1]
     assert planner.amendments_seen == [None, typed]
     history = _digest(_model(app).requests[-1], "Earlier turns in this conversation")
@@ -3761,7 +3530,7 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
     assert record["ended"] == usage._SET_ASIDE
     assert record["assistant"] == usage.SET_ASIDE_REPLY
     assert "error" not in record
-    reloaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    reloaded = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert reloaded.turns[0]["ended_by"] == "new_question"
     assert reloaded.turns[0]["new_question"] == typed
@@ -3813,24 +3582,24 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     amendment when it names none, so the question handed back is the user's
     words. An answer that is no question, such as "separately", is handed
     back only when the planner names it."""
-    app = _app(
+    app = build_app(
         *_plan("kenya debt"),
         planner=_AskingThenRestartRefusingPlanner(schemas=real_schemas, named=named),
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("kenya debt"))
-        plan = _frame(first, "plan.proposed")
-        asked = await _stream(
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya debt"))
+        plan = frame_of(first, "plan.proposed")
+        asked = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan["interrupt_id"], "amend", amended),
+            interrupt_body(plan["interrupt_id"], "amend", amended),
         )
-        question = _frame(asked, "elicitation.request")
-        answered = await _stream(
+        question = frame_of(asked, "elicitation.request")
+        answered = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 question["interrupt_id"],
                 "answer",
                 answers={"q1": {"kind": "text", "text": typed}},
@@ -3840,7 +3609,7 @@ async def test_a_new_question_reached_through_a_planner_question_is_the_message_
     assert question["questions"][0]["question"] == "Which years?"
     assert answered[-1]["event"] == "done"
     assert answered[-1].get("new_question") == handed_back
-    assert _frame(answered, "message.complete")["text"] == usage.SET_ASIDE_REPLY
+    assert frame_of(answered, "message.complete")["text"] == usage.SET_ASIDE_REPLY
 
 
 async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with_its_record() -> (
@@ -3849,13 +3618,13 @@ async def test_an_edit_card_turn_whose_closing_write_failed_reads_abandoned_with
     """An Edit Card turn has no cursor. Its closing write saves nothing, and
     once the lease lapses the state read states the turn `abandoned`, as
     the next turn records it, with its record in `closed_since`."""
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
-    app = _app(*_card(), store=store, **_edit_app(Finish.DONE))
-    async with _client(app) as client:
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
+    app = build_app(*card_parts(), store=store, **_edit_app(Finish.DONE))
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         _close_as(store, SegmentClose.FAILED)
-        await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
         await clock.advance(segment.SEGMENT_TTL_S + 1)
         read = (
             await client.get(
@@ -3882,23 +3651,23 @@ async def test_a_set_aside_turn_whose_closing_write_failed_keeps_its_question(
     the stream told the client, `state_not_saved` with no reply, keeping the
     typed question for the page to send as the next turn. The read states
     the turn `failed`, as its record does, over the cursor's `done`."""
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
-    app = _app(
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
+    app = build_app(
         *_plan("kenya debt"),
         planner=_RestartRefusingPlanner(schemas=real_schemas),
         tool_surface=_fixture_surface(real_schemas, analysis_tool="growth"),
         store=store,
     )
     typed = "what was Kenya's ODA in 2023?"
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("kenya debt"))
-        plan_v1 = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("kenya debt"))
+        plan_v1 = frame_of(first, "plan.proposed")
         _close_as(store, SegmentClose.FAILED)
-        await _stream(
+        await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan_v1["interrupt_id"], "amend", typed),
+            interrupt_body(plan_v1["interrupt_id"], "amend", typed),
         )
         await clock.advance(segment.SEGMENT_TTL_S + 1)
         read = (
@@ -3914,7 +3683,9 @@ async def test_a_set_aside_turn_whose_closing_write_failed_keeps_its_question(
     assert closed["new_question"] == typed
     assert closed["reply"] == ""
     assert closed["error"] == HarnessCode.STATE_NOT_SAVED.value
-    reloaded = await StudioStore(_engine(), **clock.store_kwargs).load(PRINCIPAL, CONVERSATION)
+    reloaded = await StudioStore(shared_engine(), **clock.store_kwargs).load(
+        PRINCIPAL, CONVERSATION
+    )
     assert reloaded is not None
     assert reloaded.turns[0]["new_question"] == typed
     assert reloaded.turns[0]["error"] == HarnessCode.STATE_NOT_SAVED.value
@@ -3928,15 +3699,15 @@ async def test_an_approval_is_recorded_with_its_approver_and_its_revision() -> N
     token gate closed, which `test_an_interrupt_under_a_closed_token_gate_records_auth_enforced`
     below covers."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_plan(), store=store)
+    app = build_app(*_plan(), store=store)
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body())
-        plan = _frame(first, "plan.proposed")
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        plan = frame_of(first, "plan.proposed")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     conversation = store.current(PRINCIPAL, CONVERSATION)
@@ -3960,19 +3731,19 @@ async def test_an_interrupt_under_a_closed_token_gate_records_auth_enforced() ->
     `True` on the record, not merely as the 401 a wrong token would already
     draw."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
+    app = build_app(
         *_plan(),
         store=store,
         settings=Settings(studio_api_token="test-token"),
     )
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body())
-        plan = _frame(first, "plan.proposed")
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        plan = frame_of(first, "plan.proposed")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     conversation = store.current(PRINCIPAL, CONVERSATION)
@@ -3993,24 +3764,24 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
     conversation lock is released rather than left held, and a second,
     unpatched attempt still succeeds."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_plan(), store=store)
+    app = build_app(*_plan(), store=store)
 
     def _boom(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("approval record construction failed")
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body())
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        plan = frame_of(first, "plan.proposed")
 
         with monkeypatch.context() as patch:
             patch.setattr("harness.studio.routes.ApprovalRecord", _boom)
             with pytest.raises(RuntimeError, match="approval record construction failed"):
-                await _stream(
+                await stream_frames(
                     client,
                     "/api/studio/interrupt",
-                    _interrupt_body(plan["interrupt_id"], "approve"),
+                    interrupt_body(plan["interrupt_id"], "approve"),
                 )
 
         conversation = store.current(PRINCIPAL, CONVERSATION)
@@ -4018,13 +3789,13 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
         assert conversation.approvals == []
         assert not conversation.lock.locked()
         stored = await StudioStore(
-            _engine(),
+            shared_engine(),
         ).load(PRINCIPAL, CONVERSATION)
         assert stored is not None and stored.approvals == []
         assert stored.pending[plan["interrupt_id"]].answer is None
 
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     # The retry reaches `ApprovalRecord` unpatched: the record is appended
@@ -4046,18 +3817,18 @@ async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claim
     as `abandoned`."""
     ended = _recording_span_ends(monkeypatch)
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(_text("Hello."), store=store)
+    app = build_app(plain_text_part("Hello."), store=store)
     real_open_turn = studio_module.open_turn_on
 
     async def _unavailable(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("turn store unavailable")
 
     monkeypatch.setattr(studio_module, "open_turn_on", _unavailable)
-    async with _client(app) as client:
+    async with app_client(app) as client:
         with pytest.raises(RuntimeError, match="turn store unavailable"):
-            await _stream(client, "/api/studio/turn", _turn_body("hi"))
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
         assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
         live = store.current(PRINCIPAL, CONVERSATION)
@@ -4067,16 +3838,16 @@ async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claim
         stored = await store.load(PRINCIPAL, CONVERSATION)
         assert stored is not None and (stored.turn_index, stored.segment) == (0, None)
         monkeypatch.setattr(studio_module, "open_turn_on", real_open_turn)
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi again"))
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi again"))
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     assert ended == [("failed", "ERROR"), ("done", "DEFAULT")]
     traces = [
         (span.attributes or {})["dfo.external_id"]
         for span in otlp_spans.get_finished_spans()
         if span.name == "turn.segment"
     ]
-    assert traces[1:] == [_frame(frames, "done")["trace_id"]]
+    assert traces[1:] == [frame_of(frames, "done")["trace_id"]]
     assert traces[0] != traces[1]
 
 
@@ -4086,10 +3857,10 @@ async def test_a_turn_whose_claim_loses_forgets_the_turn_it_began() -> None:
     turn it began and the segment it claimed in memory were never saved, so
     the instance forgets them, and keeps the conversation's lock."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
     lock = store.lock_for(PRINCIPAL, CONVERSATION)
-    app = _app(_text("Hello."), store=store)
+    app = build_app(plain_text_part("Hello."), store=store)
     claim = store.claim_turn_lease
 
     async def claimed_elsewhere(
@@ -4099,8 +3870,8 @@ async def test_a_turn_whose_claim_loses_forgets_the_turn_it_began() -> None:
 
     store.claim_turn_lease = claimed_elsewhere  # type: ignore[method-assign]
 
-    async with _client(app) as client:
-        response = await client.post("/api/studio/turn", json=_turn_body("hi"), headers=AUTH)
+    async with app_client(app) as client:
+        response = await client.post("/api/studio/turn", json=studio_turn_body("hi"), headers=AUTH)
 
     assert (response.status_code, response.json()["error"]) == (409, "transient_unavailable")
     live = store.current(PRINCIPAL, CONVERSATION)
@@ -4120,14 +3891,16 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
     and resumes the turn, and the pause survives. The instance forgets the
     state it changed and never saved."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_ask("reading A", "reading B"), _text("You meant reading B."), store=store)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    app = build_app(
+        *_ask("reading A", "reading B"), plain_text_part("You meant reading B."), store=store
+    )
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
-        body = _interrupt_body(
+        body = interrupt_body(
             elicitation["interrupt_id"],
             "answer",
             answers={"q1": _pick(question["options"][1]["id"])},
@@ -4142,25 +3915,25 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
             # the graph reads, after it.
             patch.setattr("harness.studio.routes._resume_answer", _boom)
             with pytest.raises(RuntimeError, match="resume answer failed"):
-                await _stream(client, "/api/studio/interrupt", body)
+                await stream_frames(client, "/api/studio/interrupt", body)
 
         assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
         assert store.current(PRINCIPAL, CONVERSATION).segment is None
         stored = await store.load(PRINCIPAL, CONVERSATION)
         assert stored is not None and stored.segment is None
         assert stored.pending[elicitation["interrupt_id"]].resuming_segment is not None
-        frames = await _stream(client, "/api/studio/interrupt", body)
+        frames = await stream_frames(client, "/api/studio/interrupt", body)
 
-    assert _events(frames)[-1] == "done"
-    assert _frame(frames, "message.complete")["text"] == "You meant reading B."
+    assert frame_events(frames)[-1] == "done"
+    assert frame_of(frames, "message.complete")["text"] == "You meant reading B."
 
 
 def _ask_answer(frames: list[dict[str, Any]], option: int) -> dict[str, Any]:
     """The answer to the stream's elicitation picking its first question's
     `option`."""
-    elicitation = _frame(frames, "elicitation.request")
+    elicitation = frame_of(frames, "elicitation.request")
     (question,) = elicitation["questions"]
-    return _interrupt_body(
+    return interrupt_body(
         elicitation["interrupt_id"],
         "answer",
         answers={question["id"]: _pick(question["options"][option]["id"])},
@@ -4237,14 +4010,14 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
     the answer, so after the replay the turn's record and the words Search
     reads carry it exactly once, as does the record the turn closes on."""
     planned = kind != "ask"
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
     script = (
         _plan("q with forks", *_charts_the_plan())
         if planned
-        else (*_ask("reading A", "reading B"), *_ask("C", "D"), _text("Done."))
+        else (*_ask("reading A", "reading B"), *_ask("C", "D"), plain_text_part("Done."))
     )
-    app = _app(*script, tool_surface=ScriptedSurface(), store=store)
+    app = build_app(*script, tool_surface=ScriptedSurface(), store=store)
     real_close = store.close_segment
     closes: list[int] = []
 
@@ -4261,10 +4034,10 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
         return real_pause(kind=kind, payload={**payload, **flags}, message=message)
 
     flags = _LATER_PAUSE_FLAGS.get(kind, {})
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         body = (
-            _interrupt_body(_frame(first, "plan.proposed")["interrupt_id"], "amend", "commits")
+            interrupt_body(frame_of(first, "plan.proposed")["interrupt_id"], "amend", "commits")
             if planned
             else _ask_answer(first, 1)
         )
@@ -4272,39 +4045,39 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
             patch.setattr(approve_module, "Pause", flagged)
             if lost == "client-left":
                 patch.setattr(ConversationState, "drop_resuming", lambda self, segment_id: None)
-            sent = await _stream(client, "/api/studio/interrupt", body)
+            sent = await stream_frames(client, "/api/studio/interrupt", body)
         cursor = await app.state.studio.turns.open_cursor(PRINCIPAL, CONVERSATION)
         assert cursor is not None and cursor.pause is not None
         if lost == "close-fails":
             live = await client.post("/api/studio/interrupt", json=body, headers=AUTH)
             assert (live.status_code, live.json()["error"]) == (409, "transient_unavailable")
             await clock.advance(segment.SEGMENT_TTL_S + 1)
-        before = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+        before = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
         model_calls = len(_model(app).requests)
-        replayed = await _stream(client, "/api/studio/interrupt", body)
+        replayed = await stream_frames(client, "/api/studio/interrupt", body)
         replay_calls = len(_model(app).requests) - model_calls
-        stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
-        answered = await _stream(
+        stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
+        answered = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(cursor.pause.interrupt_id, "approve")
+            interrupt_body(cursor.pause.interrupt_id, "approve")
             if planned
             else _ask_answer(replayed, 0),
         )
 
     pause_event = "plan.proposed" if planned else "elicitation.request"
-    assert _frame(replayed, pause_event)["interrupt_id"] == cursor.pause.interrupt_id
+    assert frame_of(replayed, pause_event)["interrupt_id"] == cursor.pause.interrupt_id
     assert replay_calls == 0
     assert stored is not None and list(stored.pending) == [cursor.pause.interrupt_id]
-    assert _events(answered)[-1] == "done"
+    assert frame_events(answered)[-1] == "done"
     line = "\n(then: commits)" if planned else "\n(then: reading B"
     assert stored.turn_user_message.count(line) == 1
     assert stored.turn_user_words.count(line) == 1
-    closed = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    closed = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert closed is not None
     assert closed.turns[-1]["user"].count(line) == 1
     if planned:
-        card = _frame(replayed, "plan.proposed")
+        card = frame_of(replayed, "plan.proposed")
         assert card["plan_version_id"] == stored.plan_version_ids[card["version"]]
         versioned = [frame for frame in replayed if frame["event"] == "plan.versioned"]
         if kind == "new_plan":
@@ -4312,7 +4085,7 @@ async def test_an_identical_retry_after_the_turn_paused_again_streams_the_later_
             assert card.get("new_plan") is True
         else:
             (frame,) = versioned
-            assert frame["supersedes"] == _frame(first, "plan.proposed")["plan_version_id"]
+            assert frame["supersedes"] == frame_of(first, "plan.proposed")["plan_version_id"]
             assert frame["plan_version_id"] == card["plan_version_id"]
         notes = [frame["text"] for frame in replayed if frame["event"] == "message.complete"]
         assert notes == ([flags["refusal_note"]] if kind == "restarted" else [])
@@ -4340,55 +4113,55 @@ async def test_a_raise_after_the_interrupt_save_releases_the_conversation(
     it hands the segment to a stream's owner. The route lets go of the lock
     and drops the lease, so the next turn on the same instance streams at
     once."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
 
     def _boom(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("raised before the stream")
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _paused_plan(client)
         with monkeypatch.context() as patch:
             patch.setattr(studio_module, target, _boom)
             with pytest.raises(RuntimeError, match="raised before the stream"):
-                await _stream(
-                    client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], decision)
+                await stream_frames(
+                    client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], decision)
                 )
 
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None and stored.segment is None
-    async with _client(_app(_text("Again."), store=store)) as client:
-        again = await _stream(client, "/api/studio/turn", _turn_body("again"))
-    assert _frame(again, "done")
+    async with app_client(build_app(plain_text_part("Again."), store=store)) as client:
+        again = await stream_frames(client, "/api/studio/turn", studio_turn_body("again"))
+    assert frame_of(again, "done")
 
 
 # --- asks the agent puts to the user ---------------------------------------------
 
 
 async def test_an_ask_elicits_and_the_answer_resumes_on_a_new_stream() -> None:
-    app = _app(*_ask("reading A", "reading B"), _text("You meant reading B."))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
+    app = build_app(*_ask("reading A", "reading B"), plain_text_part("You meant reading B."))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
 
-        assert _events(first)[-1] == "elicitation.request"
-        elicitation = _frame(first, "elicitation.request")
+        assert frame_events(first)[-1] == "elicitation.request"
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert question["input"] == "single_select"
         assert [option["label"] for option in question["options"]] == ["reading A", "reading B"]
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": _pick(question["options"][1]["id"])},
             ),
         )
 
-    assert _events(second)[-1] == "done"
-    assert _frame(second, "message.complete")["text"] == "You meant reading B."
+    assert frame_events(second)[-1] == "done"
+    assert frame_of(second, "message.complete")["text"] == "You meant reading B."
     assert "The user chose: reading B" in agent_read(_model(app).requests[-1])
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "ambiguous q\n(then: reading B)"
@@ -4415,24 +4188,24 @@ async def test_the_planner_s_ask_elicits_and_its_answer_resumes_the_planner() ->
         ]
     )
     adapter = served_planner(llm)
-    app = _app(*_plan(), _text("No plan came of it."), planner=adapter)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan(), plain_text_part("No plan came of it."), planner=adapter)
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
-        assert _events(first)[-1] == "elicitation.request"
-        elicitation = _frame(first, "elicitation.request")
+        assert frame_events(first)[-1] == "elicitation.request"
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert question["question"] == asked["message"]
         assert [option["id"] for option in question["options"]] == ["spec_a", "spec_b"]
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(elicitation["interrupt_id"], "answer", answers={"q1": _pick("spec_b")}),
+            interrupt_body(elicitation["interrupt_id"], "answer", answers={"q1": _pick("spec_b")}),
         )
 
-    assert "elicitation.request" not in _events(second)
-    assert _events(second)[-1] == "done"
+    assert "elicitation.request" not in frame_events(second)
+    assert frame_events(second)[-1] == "done"
     assert len(llm.requests) == 3
     brief = "".join(
         part.text or "" for content in llm.requests[1].content_list for part in content.parts or []
@@ -4444,28 +4217,28 @@ async def test_a_search_after_the_answer_reads_the_message_the_answer_refined() 
     """Each segment's searches send the turn's message as it then stands: the
     question first, and after the resume the question with the answer."""
     search = CannedSearch(definite_envelope(spec_id=SPEC_A), definite_envelope(spec_id=SPEC_A))
-    app = _app(
+    app = build_app(
         search_call("aid"),
         *_ask("reading A", "reading B"),
         search_call("aid"),
-        _text("You meant reading B."),
+        plain_text_part("You meant reading B."),
         resolver=search,
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": _pick(question["options"][1]["id"])},
             ),
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert [call["context"].user_message for call in search.calls] == [
         "ambiguous q",
         "ambiguous q\n(then: reading B)",
@@ -4476,16 +4249,16 @@ async def test_several_questions_resume_with_every_answer_in_one_reply() -> None
     """Two questions share one pause. Each may be left to the agent, the pause
     as a whole may not be dismissed, and one reply answers both. The turn's
     record keeps each answer under its question, in words."""
-    app = _app(
+    app = build_app(
         *_ask_questions(
             ("How should the aid be counted?", ("Net", "Gross")),
             ("Which prices?", ("Constant", "Current")),
         ),
-        _text("Gross it is."),
+        plain_text_part("Gross it is."),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         assert elicitation.get("skippable", False) is False
         assert [
             (q["id"], q["question"], q["skippable"], [o["label"] for o in q["options"]])
@@ -4496,17 +4269,17 @@ async def test_several_questions_resume_with_every_answer_in_one_reply() -> None
         ]
         gross = elicitation["questions"][0]["options"][1]["id"]
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": _pick(gross), "q2": {"kind": "skipped"}},
             ),
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     asked = agent_read(_model(app).requests[-1])
     assert "1. How should the aid be counted? The user chose: Gross" in asked
     assert "2. Which prices? The user left this to you. Go on with Constant." in asked
@@ -4518,7 +4291,7 @@ async def test_a_multi_select_question_takes_several_ticks_and_refuses_a_single_
     """A `multi_select` question is a `multi_select` input offering free text. A
     single pick is refused; several ticks reach the agent as the labels joined by
     "; ", and the turn's record keeps them."""
-    app = _app(
+    app = build_app(
         call_part(
             "ask_user",
             {
@@ -4535,35 +4308,35 @@ async def test_a_multi_select_question_takes_several_ticks_and_refuses_a_single_
                 ]
             },
         ),
-        _text("Done."),
+        plain_text_part("Done."),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert (question["input"], question["allow_free_text"]) == ("multi_select", True)
         ids = [option["id"] for option in question["options"]]
 
         single = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(
+            json=interrupt_body(
                 elicitation["interrupt_id"], "answer", answers={"q1": _pick(ids[0])}
             ),
             headers=AUTH,
         )
         assert single.status_code == 422
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": {"kind": "options", "option_ids": [ids[0], ids[2]]}},
             ),
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user chose: Health; Water" in agent_read(_model(app).requests[-1])
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "ambiguous q\n(then: Health; Water)"
@@ -4572,7 +4345,7 @@ async def test_a_multi_select_question_takes_several_ticks_and_refuses_a_single_
 async def test_the_turn_record_keeps_a_picked_count_under_its_spec_id() -> None:
     """A pick whose option carries a spec_id is recorded as `label (spec_id)`,
     so a later turn can tell which series the user settled."""
-    app = _app(
+    app = build_app(
         search_call("aid to Kenya"),
         call_part(
             "ask_user",
@@ -4585,19 +4358,19 @@ async def test_the_turn_record_keeps_a_picked_count_under_its_spec_id() -> None:
                 ]
             },
         ),
-        _text("Net it is."),
-        resolver=_search(),
+        plain_text_part("Net it is."),
+        resolver=canned_search(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert question["options"][0]["id"] == SPEC_A
 
-        await _stream(
+        await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(elicitation["interrupt_id"], "answer", answers={"q1": _pick(SPEC_A)}),
+            interrupt_body(elicitation["interrupt_id"], "answer", answers={"q1": _pick(SPEC_A)}),
         )
 
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
@@ -4609,10 +4382,10 @@ async def test_stop_during_a_pause_invalidates_the_ask_it_left_behind() -> None:
     stream that emitted the pause has already ended, so no live segment can
     take the Stop. The route must still refuse a later `/interrupt` on that
     id, and must not resume the turn. The test proves it by checking the agent's model is not asked again."""
-    app = _app(*_ask("reading A", "reading B"))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    app = build_app(*_ask("reading A", "reading B"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         asked = len(_model(app).requests)
 
         # The pause already ended the stream, same as production: a Stop
@@ -4627,7 +4400,7 @@ async def test_stop_during_a_pause_invalidates_the_ask_it_left_behind() -> None:
 
         replay = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(
+            json=interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": _pick(elicitation["questions"][0]["options"][1]["id"])},
@@ -4652,31 +4425,31 @@ async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending
     construction on purpose and checks nothing is left behind, and that a
     later, unpatched turn still reaches a real elicitation clean."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_ask(), *_ask(), store=store)
+    app = build_app(*_ask(), *_ask(), store=store)
 
     def _boom(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("elicitation frame construction failed")
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         with monkeypatch.context() as patch:
             patch.setattr("harness.studio.translate.translator.ElicitationRequest", _boom)
-            first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
+            first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
 
         # Caught by `StudioRunner._frames`'s `except Exception` clause and
         # serialised into the stream rather than raised through the
         # transport (SSE headers are already on the wire by then).
-        assert _events(first)[-1] == "error"
+        assert frame_events(first)[-1] == "error"
 
         conversation = store.current(PRINCIPAL, CONVERSATION)
         assert conversation.pending == {}
         assert not conversation.lock.locked()
 
-        second = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
+        second = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
 
-    assert _events(second)[-1] == "elicitation.request"
-    elicitation = _frame(second, "elicitation.request")
+    assert frame_events(second)[-1] == "elicitation.request"
+    elicitation = frame_of(second, "elicitation.request")
     assert elicitation["interrupt_id"] in conversation.pending
 
 
@@ -4687,11 +4460,11 @@ async def test_an_unknown_interrupt_id_is_a_404_tool_error() -> None:
     """A known conversation with no such pending interrupt -- distinct from
     `test_an_unknown_conversation_is_a_404_on_interrupt` below, which the
     store never held at all."""
-    async with _client(_app()) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(build_app()) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body("int_nonexistent", "approve"),
+            json=interrupt_body("int_nonexistent", "approve"),
             headers=AUTH,
         )
     assert response.status_code == 404
@@ -4699,10 +4472,10 @@ async def test_an_unknown_interrupt_id_is_a_404_tool_error() -> None:
 
 
 async def test_an_unknown_conversation_is_a_404_on_interrupt() -> None:
-    async with _client(_app()) as client:
+    async with app_client(build_app()) as client:
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body("int_nonexistent", "approve"),
+            json=interrupt_body("int_nonexistent", "approve"),
             headers=AUTH,
         )
     assert response.status_code == 404
@@ -4715,8 +4488,8 @@ async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -
     """A `/turn` naming a `component_ref` on a conversation the store never
     held refers to state the server never had -- refused rather than
     silently starting a new, empty conversation under it."""
-    async with _client(_app()) as client:
-        body = _turn_body()
+    async with app_client(build_app()) as client:
+        body = studio_turn_body()
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
@@ -4728,9 +4501,9 @@ async def test_an_unknown_conversation_is_a_404_on_turn_with_a_component_ref() -
 async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> None:
     """A `follow_up` naming a card this conversation never stored would run as
     a plain turn with no card in view; refused, so the client sees it."""
-    async with _client(_app()) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
-        body = _turn_body("tell me more about this")
+    async with app_client(build_app()) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        body = studio_turn_body("tell me more about this")
         body["component_ref"] = {"intent": "follow_up", "component_id": "cmp_ghost", "revision": 1}
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
     assert response.status_code == 404
@@ -4740,42 +4513,42 @@ async def test_a_follow_up_on_a_card_the_conversation_never_held_is_a_404() -> N
 
 
 async def test_a_follow_up_on_a_stored_card_runs_the_turn() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        body = _turn_body("tell me more about this")
+        body = studio_turn_body("tell me more about this")
         body["component_ref"] = {
             "intent": "follow_up",
             "component_id": COMPONENT["component_id"],
             "revision": 1,
         }
-        frames = await _stream(client, "/api/studio/turn", body)
-    assert _events(frames)[-1] == "done"
+        frames = await stream_frames(client, "/api/studio/turn", body)
+    assert frame_events(frames)[-1] == "done"
 
 
 async def test_a_wire_interrupt_id_is_single_use() -> None:
-    async with _client(_app(*_plan())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(build_app(*_plan())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
         replay = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
     assert replay.status_code == 404
 
 
 async def test_answering_a_plan_interrupt_is_a_422_binding_error() -> None:
-    async with _client(_app(*_plan())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(build_app(*_plan())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "answer", SPEC_A),
+            json=interrupt_body(plan["interrupt_id"], "answer", SPEC_A),
             headers=AUTH,
         )
     assert response.status_code == 422
@@ -4803,7 +4576,7 @@ async def _crash_leaves_no_stop() -> None:
     """The Stop `_dies_on_a_stop` dies on only triggers the crash. Cleared,
     it leaves the crash alone for a retry to meet; left live, the next
     claimant would close the turn on it."""
-    async with _engine().begin() as conn:
+    async with shared_engine().begin() as conn:
         await conn.execute(
             text("UPDATE conversations SET stop_id = NULL, stop_turn = NULL, lease_cancel = false")
         )
@@ -4829,7 +4602,9 @@ async def _approve_plan_then_hang(
     hanging = _HangingSurface()
     app.state.studio.surface_recorder._surface = hanging
     interrupt_task = asyncio.ensure_future(
-        _stream(client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve"))
+        stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
+        )
     )
     await asyncio.wait_for(hanging.entered.wait(), timeout=5)
     _dies_on_a_stop(app)
@@ -4840,7 +4615,7 @@ async def _approve_plan_then_hang(
     )
     assert cancel.status_code == 204
     crashed = await asyncio.wait_for(interrupt_task, timeout=5)
-    assert _events(crashed)[-1] == "error"
+    assert frame_events(crashed)[-1] == "error"
     await _crash_leaves_no_stop()
     return hanging
 
@@ -4859,7 +4634,7 @@ async def test_an_answer_runs_on_the_cursor_read_after_its_claim(moved: str, str
     when it does not, the answer is refused with a 409 to reload and answer
     again, and nothing of it is kept: no claim, no approval, no entry marked
     resuming."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_save = store.save
     moved_once = False
@@ -4868,24 +4643,28 @@ async def test_an_answer_runs_on_the_cursor_read_after_its_claim(moved: str, str
         nonlocal moved_once
         if not moved_once:
             moved_once = True
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(text(f"UPDATE turn_cursors SET {moved}"))
         return await real_save(*args, **kwargs)
 
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         store.save = save_after_a_write
-        body = _interrupt_body(plan["interrupt_id"], "approve")
+        body = interrupt_body(plan["interrupt_id"], "approve")
         if streams:
-            assert _events(await _stream(client, "/api/studio/interrupt", body))[-1] == "done"
+            assert (
+                frame_events(await stream_frames(client, "/api/studio/interrupt", body))[-1]
+                == "done"
+            )
             return
         refused = await client.post("/api/studio/interrupt", json=body, headers=AUTH)
 
     assert refused.status_code == 409
     assert refused.json()["retry"] == "refresh_then_retry"
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None and stored.segment is None
     assert stored.approvals == []
     assert stored.pending[plan["interrupt_id"]].resuming_segment is None
@@ -4895,7 +4674,7 @@ async def test_an_answer_whose_save_finds_the_conversation_moved_is_refused_to_r
     """The answer's own save, after the claim's, finds the conversation
     moved (only a takeover after the claim lapsed can do that): the answer
     is refused with a 409 to reload, and nothing of it is kept."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_save = store.save
     saves = 0
@@ -4907,14 +4686,15 @@ async def test_an_answer_whose_save_finds_the_conversation_moved_is_refused_to_r
             raise ConversationStale("moved")
         return await real_save(*args, **kwargs)
 
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         store.save = second_save_stale
         refused = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
 
@@ -4923,7 +4703,7 @@ async def test_an_answer_whose_save_finds_the_conversation_moved_is_refused_to_r
         "edit_conflict",
         "refresh_then_retry",
     )
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None and stored.segment is None
     assert stored.approvals == []
     assert stored.pending[plan["interrupt_id"]].resuming_segment is None
@@ -4939,32 +4719,32 @@ async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable
     clock), without a second `ApprovalRecord` and past every `seq` A's dead
     attempt may already have sent. B's retry sends the approval A's attempt
     took first, since A's client may never have read it."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
-    app_a = _app(
+    app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
         store=store_a,
     )
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
         await _approve_plan_then_hang(client_a, app_a, plan)
 
-    app_b = _app(tool_surface=ScriptedSurface(), store=store_b)
-    async with _client(app_b) as client_b:
+    app_b = build_app(tool_surface=ScriptedSurface(), store=store_b)
+    async with app_client(app_b) as client_b:
         busy = await client_b.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
         assert busy.status_code == 409
@@ -4974,22 +4754,22 @@ async def test_a_crash_between_interrupts_save_and_the_resume_leaves_a_retryable
 
         await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
-        resumed = await _stream(
-            client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        resumed = await stream_frames(
+            client_b, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    assert _events(resumed)[-1] == "done"
+    assert frame_events(resumed)[-1] == "done"
     # The turn's first segment numbered from 0 and A's dead resume from the
     # block after it, so B's resume starts past both blocks.
     assert resumed[0]["seq"] >= 2 * SEQ_BLOCK
     # A's dead attempt took the approval, and its client may never have read
     # the `plan.approved` it sent, so B's retry sends it first, once.
-    assert _events(resumed).count("plan.approved") == 1
-    assert _events(resumed)[0] == "plan.approved"
+    assert frame_events(resumed).count("plan.approved") == 1
+    assert frame_events(resumed)[0] == "plan.approved"
     assert resumed[0]["revision"] == plan["revision"]
 
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert len(reloaded.approvals) == 1
@@ -5000,30 +4780,30 @@ async def test_a_retry_after_an_attempt_that_died_before_the_approval_sends_it()
     """A's resume of a plan approval dies after `/interrupt`'s own save but before
     the graph takes the approval, so it never sent `plan.approved`. B's retry of the
     same answer, once A's segment expires, sends the approved plan once."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
-    app_a = _app(*_plan(), store=store_a)
+    app_a = build_app(*_plan(), store=store_a)
     entered = asyncio.Event()
 
     async def _dead(*_args: Any, **_kwargs: Any) -> Any:
         entered.set()
         await asyncio.Event().wait()
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         # The turn never takes the answer: its write hangs.
         app_a.state.studio.turns.record_answer = _dead
         attempt = asyncio.ensure_future(
-            _stream(
-                client_a, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+            stream_frames(
+                client_a, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
             )
         )
         await asyncio.wait_for(entered.wait(), timeout=5)
@@ -5035,32 +4815,32 @@ async def test_a_retry_after_an_attempt_that_died_before_the_approval_sends_it()
         )
         assert cancel.status_code == 204
         dead = await asyncio.wait_for(attempt, timeout=5)
-        assert "plan.approved" not in _events(dead)
+        assert "plan.approved" not in frame_events(dead)
         await _crash_leaves_no_stop()
 
     await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
-    app_b = _app(tool_surface=ScriptedSurface(), store=store_b)
-    async with _client(app_b) as client_b:
-        resumed = await _stream(
-            client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    app_b = build_app(tool_surface=ScriptedSurface(), store=store_b)
+    async with app_client(app_b) as client_b:
+        resumed = await stream_frames(
+            client_b, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
-    assert _events(resumed)[-1] == "done"
-    assert _events(resumed).count("plan.approved") == 1
-    assert _frame(resumed, "plan.approved")["revision"] == plan["revision"]
+    assert frame_events(resumed)[-1] == "done"
+    assert frame_events(resumed).count("plan.approved") == 1
+    assert frame_of(resumed, "plan.approved")["revision"] == plan["revision"]
 
 
 async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_under_it() -> None:
     """A's stream outlives its lease without renewing it. A Stop on B finds no
     live segment, so it closes the conversation itself. A's closing write
     is refused, so it cannot write over what the Stop saved."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     state_a = await store_a.create(PRINCIPAL, CONVERSATION)
@@ -5069,8 +4849,8 @@ async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_un
     await store_a.save(PRINCIPAL, CONVERSATION)
     await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's lease has lapsed
 
-    app_b = _app(tool_surface=ScriptedSurface(), store=store_b)
-    async with _client(app_b) as client_b:
+    app_b = build_app(tool_surface=ScriptedSurface(), store=store_b)
+    async with app_client(app_b) as client_b:
         cancel = await client_b.post(
             "/api/studio/cancel",
             json={"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION},
@@ -5081,7 +4861,7 @@ async def test_a_cancel_on_a_lapsed_lease_fences_out_the_stream_still_running_un
     state_a.turn_final_text = "written after the Stop"
     assert await store_a.close_segment(PRINCIPAL, CONVERSATION, segment_id) is SegmentClose.LOST
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert reloaded.segment is None
@@ -5109,7 +4889,7 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
     writes one closing `studio.turn` line, A's on B's claim save (the
     finished turn's through `/turn`'s record of a closed cursor)."""
     caplog.set_level(logging.INFO, logger="harness.studio.store")
-    _, record = _top_donors()
+    _, record = top_donors_plan()
     plan = record.model_dump(mode="json")
     used = record.sources[0].spec_id
 
@@ -5120,9 +4900,9 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
             ORCHESTRATOR_SPECS_KEY: {used: {"spec_id": used}},
         }
 
-    clock = await StoreClock.start(_engine())
-    store_a = StudioStore(_engine(), **clock.store_kwargs)
-    turns = turn_store_module.TurnStore(_engine())
+    clock = await StoreClock.start(shared_engine())
+    store_a = StudioStore(shared_engine(), **clock.store_kwargs)
+    turns = turn_store_module.TurnStore(shared_engine())
     state_a = await store_a.create(PRINCIPAL, CONVERSATION)
     segment_a = store_a.claim_segment(PRINCIPAL, CONVERSATION)
     state_a.begin_turn()
@@ -5139,8 +4919,8 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
     )
     await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's lease has lapsed
 
-    store_b = StudioStore(_engine(), **clock.store_kwargs)
-    app_b = _app(_text("Hello."), store=store_b)
+    store_b = StudioStore(shared_engine(), **clock.store_kwargs)
+    app_b = build_app(plain_text_part("Hello."), store=store_b)
     # A's last committed cursor checkpoint and record text.
     last = {"checkpoint": 1, "text": ""}
     writing: asyncio.Task[None] | None = None
@@ -5182,14 +4962,14 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
         return loaded
 
     monkeypatch.setattr(store_b, "load", load_then_write)
-    async with _client(app_b) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app_b) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
     assert writing is not None
     await asyncio.wait_for(writing, 5)
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     stored = await turns.turn(left.id)
-    conversation = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    conversation = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert conversation is not None
     first = conversation.turns[0]
     assert first["readings"][0] == _reading(last["checkpoint"])
@@ -5213,22 +4993,22 @@ async def test_a_turn_that_fails_after_its_claim_leaves_the_paused_turn_s_frame_
     lease and fails before it opens its turn. The answer to the question
     then resumes turn 1 with frame numbers past every number its segments
     sent, since the failed claim reserved none."""
-    app = _app(
+    app = build_app(
         search_call("aid to Kenya"),
         *_plan("q with forks", *_ask()),
-        _text("Reading A."),
+        plain_text_part("Reading A."),
         resolver=CannedSearch(definite_envelope(spec_id=SCRIPTED_SPEC)),
         executor=ScriptedExecutor(),
         tool_surface=ScriptedSurface(),
     )
     turns = app.state.studio.turns
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        paused = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        paused = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        elicitation = _frame(paused, "elicitation.request")
+        elicitation = frame_of(paused, "elicitation.request")
         (question,) = elicitation["questions"]
 
         with monkeypatch.context() as patch:
@@ -5238,12 +5018,12 @@ async def test_a_turn_that_fails_after_its_claim_leaves_the_paused_turn_s_frame_
 
             patch.setattr(turns, "open_cursor", unreadable)
             with pytest.raises(RuntimeError, match="could not be read"):
-                await client.post("/api/studio/turn", json=_turn_body("other"), headers=AUTH)
+                await client.post("/api/studio/turn", json=studio_turn_body("other"), headers=AUTH)
 
-        resumed = await _stream(
+        resumed = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": _pick(question["options"][0]["id"])},
@@ -5300,28 +5080,28 @@ async def test_a_retried_approval_is_dated_by_its_first_answer(
         return approve(self, at=at)
 
     monkeypatch.setattr(PlannerPlan, "approve", _recording_approve)
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
-    app_a = _app(*_plan(), tool_surface=ScriptedSurface(), store=store_a)
+    app_a = build_app(*_plan(), tool_surface=ScriptedSurface(), store=store_a)
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         with monkeypatch.context() as patched:
             patched.setattr(studio_module, "datetime", _AnsweredThen)
             patched.setattr(execute_module, "execute_approved_plan", _dies_before_admission)
             resume = asyncio.ensure_future(
-                _stream(
+                stream_frames(
                     client_a,
                     "/api/studio/interrupt",
-                    _interrupt_body(plan["interrupt_id"], "approve"),
+                    interrupt_body(plan["interrupt_id"], "approve"),
                 )
             )
             await asyncio.wait_for(entered.wait(), timeout=5)
@@ -5332,21 +5112,21 @@ async def test_a_retried_approval_is_dated_by_its_first_answer(
                 headers=AUTH,
             )
             assert cancel.status_code == 204
-            assert _events(await asyncio.wait_for(resume, timeout=5))[-1] == "error"
+            assert frame_events(await asyncio.wait_for(resume, timeout=5))[-1] == "error"
             await _crash_leaves_no_stop()
 
     surface = _CallingSurface()
-    app_b = _app(tool_surface=surface, store=store_b)
-    async with _client(app_b) as client_b:
+    app_b = build_app(tool_surface=surface, store=store_b)
+    async with app_client(app_b) as client_b:
         await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
-        await _stream(
-            client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        await stream_frames(
+            client_b, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     assert approved_at == [answered]
     assert surface.calls == []
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert [record.at for record in reloaded.approvals] == [answered]
@@ -5356,36 +5136,36 @@ async def test_a_different_answer_after_a_crashed_resume_expires_is_refused() ->
     """The same crash as above, but B's retry disagrees with the answer
     that actually resumed the turn: refused for good, even once A's
     segment has expired and a matching retry would have succeeded."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
-    app_a = _app(
+    app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
         store=store_a,
     )
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         await _approve_plan_then_hang(client_a, app_a, plan)
 
-    app_b = _app(
+    app_b = build_app(
         tool_surface=ScriptedSurface(),
         store=store_b,
     )
-    async with _client(app_b) as client_b:
+    async with app_client(app_b) as client_b:
         await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
         mismatched = await client_b.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "reject"),
+            json=interrupt_body(plan["interrupt_id"], "reject"),
             headers=AUTH,
         )
 
@@ -5393,7 +5173,7 @@ async def test_a_different_answer_after_a_crashed_resume_expires_is_refused() ->
     body = mismatched.json()
     assert body["error"] == "edit_conflict"
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert plan["interrupt_id"] in reloaded.pending
@@ -5413,32 +5193,32 @@ async def test_a_retried_resume_of_an_ask_must_carry_the_answers_that_resumed_it
     left behind. Once the lease expires, B's retry resumes only with the
     answers A resumed with; other answers to the same question are refused
     for good."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     resolver = _HangingResolver()
-    app_a = _app(
+    app_a = build_app(
         *_ask("reading A", "reading B"),
-        *_card(),
+        *card_parts(),
         resolver=resolver,
         store=store_a,
     )
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         option_ids = [option["id"] for option in elicitation["questions"][0]["options"]]
         resume = asyncio.ensure_future(
-            _stream(
+            stream_frames(
                 client_a,
                 "/api/studio/interrupt",
-                _interrupt_body(
+                interrupt_body(
                     elicitation["interrupt_id"], "answer", answers={"q1": _pick(option_ids[0])}
                 ),
             )
@@ -5454,12 +5234,12 @@ async def test_a_retried_resume_of_an_ask_must_carry_the_answers_that_resumed_it
         await asyncio.wait_for(resume, timeout=5)
         await _crash_leaves_no_stop()
 
-    app_b = _app(_text("Reading A."), store=store_b)
-    async with _client(app_b) as client_b:
+    app_b = build_app(plain_text_part("Reading A."), store=store_b)
+    async with app_client(app_b) as client_b:
         await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
         retry = await client_b.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(
+            json=interrupt_body(
                 elicitation["interrupt_id"], "answer", answers={"q1": _pick(option_ids[retried])}
             ),
             headers=AUTH,
@@ -5517,26 +5297,26 @@ async def test_two_concurrent_first_answers_to_one_interrupt_give_one_stream_and
     winner's plan step waits on a gate, so its segment still holds the
     lease when the loser's answer comes back."""
     surface_a, surface_b = _GatedSurface(), _GatedSurface()
-    app_a = _app(*_plan(), tool_surface=surface_a)
-    app_b = _app(tool_surface=surface_b)
+    app_a = build_app(*_plan(), tool_surface=surface_a)
+    app_b = build_app(tool_surface=surface_b)
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
     _meet_at_first_save(monkeypatch, app_a, app_b)
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
         task_a = asyncio.ensure_future(
             client_a.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "approve"),
+                json=interrupt_body(plan["interrupt_id"], "approve"),
                 headers=AUTH,
             )
         )
         task_b = asyncio.ensure_future(
             client_b.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "approve"),
+                json=interrupt_body(plan["interrupt_id"], "approve"),
                 headers=AUTH,
             )
         )
@@ -5565,29 +5345,29 @@ async def test_an_answer_refused_as_busy_leaves_no_unsaved_approval_behind() -> 
     """Another instance streams on the conversation, so an approval's claim
     is refused as busy. The approval it recorded and never saved is
     dropped from the instance's live state."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     other = StudioStore(
-        _engine(),
+        shared_engine(),
     )
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         await other.load(PRINCIPAL, CONVERSATION)
         other.claim_segment(PRINCIPAL, CONVERSATION)
         await other.save(PRINCIPAL, CONVERSATION)
 
         busy = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
 
     assert busy.status_code == 409
     assert store.current(PRINCIPAL, CONVERSATION).approvals == []
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None and reloaded.approvals == []
     assert reloaded.pending[plan["interrupt_id"]].answer is None
@@ -5600,10 +5380,10 @@ async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
     is refused as busy. The live state keeps the canvas, trace id and turn
     the load read, and the span the refused turn opened ends as
     `not_started` at warning level and is exported."""
-    app = _app(*_card(), resolver=_search())
+    app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
     other = StudioStore(
-        _engine(),
+        shared_engine(),
     )
     ended: list[tuple[str | None, str]] = []
     real_end = studio_state_module.end_turn_segment
@@ -5618,7 +5398,7 @@ async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
     async def flush() -> None:
         flushes.append(_turn_spans(otlp_spans))
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         loaded = store.current(PRINCIPAL, CONVERSATION)
         before = (loaded.trace_id, loaded.turn_index, loaded.composition)
@@ -5630,7 +5410,7 @@ async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
         monkeypatch.setattr(studio_module, "flush_telemetry", flush)
         monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
 
-        busy = await client.post("/api/studio/turn", json=_turn_body("again"), headers=AUTH)
+        busy = await client.post("/api/studio/turn", json=studio_turn_body("again"), headers=AUTH)
 
     assert busy.status_code == 409
     live = store.current(PRINCIPAL, CONVERSATION)
@@ -5651,7 +5431,7 @@ async def test_an_answer_after_a_refused_turn_resumes_on_the_paused_turn_s_span(
     is claimed. The answer that follows resumes the paused turn on its own
     span: the span the resumed segment ends is the one whose external id is
     the paused turn's trace id."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
     refused: list[str] = []
@@ -5662,18 +5442,18 @@ async def test_an_answer_after_a_refused_turn_resumes_on_the_paused_turn_s_span(
         refused.append(conversation_id)
         raise ConversationStale(conversation_id)
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         store.claim_turn_lease = claimed_elsewhere  # type: ignore[method-assign]
-        stale = await client.post("/api/studio/turn", json=_turn_body("other"), headers=AUTH)
+        stale = await client.post("/api/studio/turn", json=studio_turn_body("other"), headers=AUTH)
         store.claim_turn_lease = real_claim  # type: ignore[method-assign]
-        second = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        second = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
     assert (stale.status_code, refused) == (409, [CONVERSATION])
-    trace_id = _frame(second, "done")["trace_id"]
+    trace_id = frame_of(second, "done")["trace_id"]
     turns = [span for span in otlp_spans.get_finished_spans() if span.name == "turn.segment"]
     assert (turns[-1].attributes or {})["dfo.external_id"] == trace_id
 
@@ -5687,19 +5467,19 @@ async def test_an_answer_whose_turn_holds_no_pause_is_refused_before_anything_is
     answer with another decision is refused the same way, never as a
     conflict with the first. The lock is released, and the refused answers
     open no span: the one span ended is the paused segment's."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        async with _engine().begin() as conn:
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        async with shared_engine().begin() as conn:
             await conn.execute(text("DELETE FROM turn_cursors"))
 
         responses = [
             await client.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], *decision),
+                json=interrupt_body(plan["interrupt_id"], *decision),
                 headers=AUTH,
             )
             for decision in (("approve",), ("amend", "use commitments"))
@@ -5707,7 +5487,7 @@ async def test_an_answer_whose_turn_holds_no_pause_is_refused_before_anything_is
 
     assert [(r.status_code, r.json()["error"]) for r in responses] == [(404, "not_found")] * 2
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     for state in (store.current(PRINCIPAL, CONVERSATION), stored):
         assert state is not None and state.segment is None
         assert state.approvals == []
@@ -5730,19 +5510,19 @@ async def test_a_resumed_segments_stream_fatal_error_leaves_no_resuming_entry() 
 
     # The resumed segment's hand-back describes the plan's frame through the
     # executor, which raises.
-    app = _app(*_plan(), executor=_BoomExecutor(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    app = build_app(*_plan(), executor=_BoomExecutor(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
-        resumed = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        resumed = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        assert _events(resumed)[-1] == "error"
+        assert frame_events(resumed)[-1] == "error"
 
         retry = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
 
@@ -5753,24 +5533,13 @@ async def test_a_resumed_segments_stream_fatal_error_leaves_no_resuming_entry() 
 # --- the composition routes ---------------------------------------------------------
 
 
-def _mutation_body(manifest: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        "kind": "composition.mutate",
-        "schema_version": 1,
-        "conversation_id": CONVERSATION,
-        "composition_id": manifest["composition_id"],
-        "expected_revision": manifest["revision"],
-        "operations": operations,
-    }
-
-
 async def test_pin_mints_a_user_revision() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
+            json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
             headers=AUTH,
         )
 
@@ -5782,10 +5551,10 @@ async def test_pin_mints_a_user_revision() -> None:
 
 
 async def test_a_stale_expected_revision_is_an_edit_conflict_and_applies_nothing() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
-        body = _mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}])
+        body = mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}])
         body["expected_revision"] = manifest["revision"] + 41
 
         conflict = await client.post("/api/studio/composition", json=body, headers=AUTH)
@@ -5795,7 +5564,7 @@ async def test_a_stale_expected_revision_is_an_edit_conflict_and_applies_nothing
         # Nothing applied: the block is still there at the same revision.
         retry = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
+            json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
             headers=AUTH,
         )
     assert retry.status_code == 200
@@ -5809,8 +5578,8 @@ async def test_two_same_instance_compositions_give_one_success_and_one_conflict(
     interleave. One call succeeds; the other's `expected_revision`
     is stale, so it returns `edit_conflict` rather than a second silent 200
     that drops one edit."""
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
 
         real_mutate_composition = app.state.studio.store.mutate_composition
@@ -5831,7 +5600,7 @@ async def test_two_same_instance_compositions_give_one_success_and_one_conflict(
         task_a = asyncio.ensure_future(
             client.post(
                 "/api/studio/composition",
-                json=_mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
+                json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
                 headers=AUTH,
             )
         )
@@ -5840,7 +5609,7 @@ async def test_two_same_instance_compositions_give_one_success_and_one_conflict(
         task_b = asyncio.ensure_future(
             client.post(
                 "/api/studio/composition",
-                json=_mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}]),
+                json=mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}]),
                 headers=AUTH,
             )
         )
@@ -5861,15 +5630,15 @@ async def test_a_composition_edit_leaves_the_instance_s_live_state_alone() -> No
     transaction. It never reloads the live state this instance keeps, which
     a `/turn` on the same instance may be claiming over, so a field the live
     state holds and has not saved survives the edit."""
-    app = _app(*_card(), resolver=_search())
+    app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
-    async with _client(app) as client:
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         live = store.current(PRINCIPAL, CONVERSATION)
         live.turn_user_message = "claimed, not yet saved"
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
+            json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
             headers=AUTH,
         )
 
@@ -5883,8 +5652,8 @@ async def test_an_unknown_composition_id_is_a_404_tool_error() -> None:
     """A known conversation with no such composition -- distinct from
     `test_an_unknown_conversation_is_a_404_on_composition` below, which the
     store never held at all."""
-    async with _client(_app()) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(build_app()) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
         response = await client.post(
             "/api/studio/composition",
             json={
@@ -5901,7 +5670,7 @@ async def test_an_unknown_composition_id_is_a_404_tool_error() -> None:
 
 
 async def test_an_unknown_conversation_is_a_404_on_composition() -> None:
-    async with _client(_app()) as client:
+    async with app_client(build_app()) as client:
         response = await client.post(
             "/api/studio/composition",
             json={
@@ -6019,17 +5788,21 @@ async def test_a_write_component_timeout_is_never_advised_a_retry() -> None:
                 raise _timeout_error(tool, args)
             return await super().__call__(tool=tool, args=args)
 
-    executor = WriteTimeoutExecutor([*_card_results(write_token=WRITE_TOKEN), _described(), _VIEW])
+    executor = WriteTimeoutExecutor(
+        [*card_results(write_token=WRITE_TOKEN), described_view(), VIEW]
+    )
     edit_model = ScriptedEditModel(
         {"text": "Renamed the card.", "patch": {"title": "Aid to Kenya, 2018"}, "recreate": None}
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
     assert executor.calls[-1]["tool"] == "write_component"
-    error = _frame(frames, "error")["error"]
+    error = frame_of(frames, "error")["error"]
     assert error["error"] == "transient_unavailable"
     assert error["retry"] == "do_not_retry"
     assert error.get("retry_after_seconds") is None
@@ -6045,7 +5818,7 @@ async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> 
     """POST /api/studio/cancel while a turn streams: the stream ends with a
     stream-fatal `cancelled` error frame and no `done` follows."""
 
-    app = _app(*_card(), resolver=_HangingResolver())
+    app = build_app(*card_parts(), resolver=_HangingResolver())
     studio = app.state.studio
 
     async def _armed() -> None:
@@ -6055,8 +5828,10 @@ async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> 
         ):
             await asyncio.sleep(0.01)
 
-    async with _client(app) as client:
-        stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(_armed(), timeout=5)
         cancel = await client.post(
             "/api/studio/cancel",
@@ -6066,16 +5841,16 @@ async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> 
         frames = await asyncio.wait_for(stream_task, timeout=5)
 
     assert cancel.status_code == 204
-    assert _events(frames)[-1] == "error"
-    assert _frame(frames, "error")["error"]["error"] == "cancelled"
-    assert "done" not in _events(frames)
+    assert frame_events(frames)[-1] == "error"
+    assert frame_of(frames, "error")["error"]["error"] == "cancelled"
+    assert "done" not in frame_events(frames)
 
 
 async def test_cancelling_an_idle_conversation_is_a_no_op_204() -> None:
     """The conversation id here was never created by a `/turn`, so this also
     pins the unknown-conversation case: `/cancel`'s contract is an idempotent
     no-op, unlike `/interrupt` and `/composition`'s 404."""
-    async with _client(_app()) as client:
+    async with app_client(build_app()) as client:
         response = await client.post(
             "/api/studio/cancel",
             json={"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION},
@@ -6085,46 +5860,6 @@ async def test_cancelling_an_idle_conversation_is_a_no_op_204() -> None:
 
 
 # --- the Edit Card route (component_ref intent=edit) ----------------------------
-
-
-STORED_INTENT = {
-    "type": "stat_card",
-    "title": "Aid to Kenya",
-    "select": {"stat_var": "dcid:Aid"},
-    "frame_ref": REF_A,
-}
-
-
-def _edit_body(message: str) -> dict[str, Any]:
-    return {
-        "kind": "turn.request",
-        "schema_version": 1,
-        "conversation_id": CONVERSATION,
-        "message": message,
-        "component_ref": {
-            "component_id": "cmp_01test0001",
-            "revision": 1,
-            "intent": "edit",
-        },
-    }
-
-
-def _described(
-    revision: int = 1,
-    *,
-    stored_intent: dict[str, Any] | None = None,
-    fact_summary: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return {
-        "outcome": "ok",
-        "frame_refs": [],
-        "component_body": {
-            "component_id": "cmp_01test0001",
-            "revision": revision,
-            "stored_intent": stored_intent or STORED_INTENT,
-            "fact_summary": fact_summary or COMPONENT["fact_summary"],
-        },
-    }
 
 
 class ScriptedEditModel:
@@ -6145,9 +5880,9 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": revised_component},
         ],
         strict=True,
@@ -6159,26 +5894,26 @@ async def test_component_ref_edit_patch_streams_component_revised() -> None:
             "recreate": None,
         }
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         drawn = [card["component_id"] for card in conversation.canvas_cards()]
-        frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     # A revised card no longer draws the intent make_charts wrote it from.
     assert (drawn, conversation.canvas_cards()) == (["cmp_01test0001"], [])
-    revised = _frame(frames, "component.revised")
+    revised = frame_of(frames, "component.revised")
     assert revised["component_id"] == "cmp_01test0001"
     assert revised["revision"] == 2
     assert revised["changed"] == ["title"]
-    manifest = _frame(frames, "done")["composition"]
+    manifest = frame_of(frames, "done")["composition"]
     assert manifest["blocks"][0]["revision"] == 2
     assert manifest["blocks"][0]["title"] == "Aid to Kenya, 2018-2024"
     assert edit_model.calls[0]["stored_intent"] == STORED_INTENT
@@ -6201,7 +5936,7 @@ async def _edit_without_a_write_token(
     *,
     stored_intent: dict[str, Any] = STORED_INTENT,
     removed: bool = False,
-    view: dict[str, Any] = _VIEW,
+    view: dict[str, Any] = VIEW,
 ) -> tuple[list[dict[str, Any]], ScriptedExecutor]:
     """An Edit Card patch on a card this conversation holds no write
     token for: its create returned none, as a fork, a gallery card or a
@@ -6219,30 +5954,30 @@ async def _edit_without_a_write_token(
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(stored_intent=stored_intent),
+            *card_results(),
+            described_view(stored_intent=stored_intent),
             view,
             {"outcome": "ok", "frame_refs": [], "component": recreated},
         ],
         strict=True,
     )
     edit_model = ScriptedEditModel({"text": "Renamed the card.", "patch": patch, "recreate": None})
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         if removed:
             response = await client.post(
                 "/api/studio/composition",
-                json=_mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}]),
+                json=mutation_body(manifest, [{"op": "remove", "component_id": "cmp_01test0001"}]),
                 headers=AUTH,
             )
             assert response.json()["blocks"] == []
-        frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
     return frames, executor
 
 
@@ -6252,12 +5987,12 @@ async def test_an_edit_patch_on_a_card_holding_no_write_token_recreates_it_in_it
     a create, and the new card takes the old block's slot."""
     frames, executor = await _edit_without_a_write_token(
         {"title": "Aid to Kenya, 2018-2024", "select": {"unit": "USD"}},
-        view=_view_with("unit", "USD"),
+        view=view_with("unit", "USD"),
     )
 
-    assert "component.revised" not in _events(frames)
-    assert _frame(frames, "component.created")["component_id"] == "cmp_01test0002"
-    manifest = _frame(frames, "done")["composition"]
+    assert "component.revised" not in frame_events(frames)
+    assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
+    manifest = frame_of(frames, "done")["composition"]
     assert [b["component_id"] for b in manifest["blocks"]] == ["cmp_01test0002"]
     # A create: the stored intent with the patch merged in at the top
     # level, as apis `merge_intent` merges a revise, so `select` is
@@ -6279,11 +6014,11 @@ async def test_a_card_rebuilt_after_it_left_the_canvas_is_not_put_back_on_it() -
         {"title": "Aid to Kenya, 2018-2024"}, removed=True
     )
 
-    created = _frame(frames, "component.created")
+    created = frame_of(frames, "component.created")
     assert created["component_id"] == "cmp_01test0002"
     assert "replaces" not in created
-    assert "composition.updated" not in _events(frames)
-    assert _frame(frames, "done")["composition"]["blocks"] == []
+    assert "composition.updated" not in frame_events(frames)
+    assert frame_of(frames, "done")["composition"]["blocks"] == []
 
 
 async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
@@ -6291,7 +6026,7 @@ async def test_a_rebuilt_card_is_reported_as_a_new_card() -> None:
     that the card became a new one with a fresh history."""
     frames, _ = await _edit_without_a_write_token({"title": "Aid to Kenya, 2018-2024"})
 
-    text = _frame(frames, "message.complete")["text"]
+    text = frame_of(frames, "message.complete")["text"]
     assert text != "Renamed the card."
     assert "new card" in text
     assert "new id" in text
@@ -6318,29 +6053,29 @@ async def test_a_patch_naming_a_create_only_field_is_refused_before_any_write() 
     )
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _VIEW,
+            *card_results(),
+            described_view(),
+            VIEW,
         ],
         strict=True,
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("make it a line"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("make it a line"))
 
     # The closing message and the failed step give the sentence of the code.
     sentence = classed_sentence(HarnessCode.FIELD_CREATE_ONLY, "correct_and_retry")
-    assert _frame(frames, "message.complete")["text"] == f"The edit was refused. {sentence}"
+    assert frame_of(frames, "message.complete")["text"] == f"The edit was refused. {sentence}"
     step = next(f for f in frames if f["event"] == "activity.step" and f["step_id"] == "e2")
     assert (step["status"], step["detail"]) == ("failed", sentence)
     assert is_user_sentence(sentence)
-    assert "component.created" not in _events(frames)
+    assert "component.created" not in frame_events(frames)
     assert [c["tool"] for c in executor.calls].count("write_component") == 1
 
 
@@ -6403,7 +6138,7 @@ class _TokenIssuingPlatform:
     ) -> SimpleNamespace:
         self.calls.append((tool, dict(arguments)))
         if tool == "describe_frame":
-            return self._result(copy.deepcopy(_VIEW["view"]))
+            return self._result(copy.deepcopy(VIEW["view"]))
         if tool == "describe_component":
             component_id = arguments["component_id"]
             return self._result(
@@ -6476,23 +6211,23 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     )
     # The plan's steps run through `tool_surface`, so the platform sees only
     # the hand-back's frame description, the chart's create and the revise.
-    app = _app(
+    app = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=McpExecutor(settings=Settings(), provenance=provenance),
         edit_model=edit_model,
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        created = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(created, "plan.proposed")
-        resumed = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(created, "plan.proposed")
+        resumed = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        edited = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        edited = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    component_id = _frame(resumed, "component.created")["component_id"]
+    component_id = frame_of(resumed, "component.created")["component_id"]
     token = platform.tokens[component_id]
-    assert _frame(edited, "component.revised")["revision"] == 2
+    assert frame_of(edited, "component.revised")["revision"] == 2
     revise = platform.calls[-1]
     assert revise[0] == "write_component"
     assert revise[1]["component_id"] == component_id
@@ -6532,7 +6267,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     )
 
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded.write_tokens == {component_id: token}
     assert "cmw_" not in json.dumps(reloaded.components)
@@ -6592,21 +6327,21 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
             sources=[(ref["spec_id"], ref["content_version"]) for ref, _ in retrievals],
             stat_var_count=1,
         )
-    first_store = StudioStore(_engine())
-    first = _app(
+    first_store = StudioStore(shared_engine())
+    first = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         executor=McpExecutor(settings=Settings(), provenance=drawn, card_lineages=first_store),
         store=first_store,
         tool_surface=ScriptedSurface(),
     )
-    async with _client(first) as client:
-        created = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(created, "plan.proposed")
-        resumed = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(first) as client:
+        created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(created, "plan.proposed")
+        resumed = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-    second_store = StudioStore(_engine())
-    second = _app(
+    second_store = StudioStore(shared_engine())
+    second = build_app(
         executor=McpExecutor(
             settings=Settings(),
             provenance=ProvenanceStore(),
@@ -6615,11 +6350,11 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
         store=second_store,
         edit_model=ScriptedEditModel(edit),
     )
-    async with _client(second) as client:
-        edited = await _stream(client, "/api/studio/turn", _edit_body("change it"))
+    async with app_client(second) as client:
+        edited = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
 
-    drawn_card = _frame(resumed, "component.created")
-    edited_card = _frame(edited, event)
+    drawn_card = frame_of(resumed, "component.created")
+    edited_card = frame_of(edited, event)
     assert [source["id"] for source in drawn_card["provenance"]["sources"]] == ["src:a", "src:b"]
     assert drawn_card["fact_summary"]["attribution"]["indicator_count"] == 1
     # The attribution names the sources and counts them and the indicators.
@@ -6678,7 +6413,7 @@ class _FetchingMcpExecutor:
             )
             return {"outcome": "ok", "frame_refs": [REF_A], "summary": "fetched"}
         if tool == "describe_frame":
-            return _VIEW
+            return VIEW
         return await self._inner(tool=tool, args=args, on_progress=on_progress)
 
 
@@ -6736,10 +6471,10 @@ class _LineageWritingSurface(ScriptedSurface):
 def _drawing_app(
     *script: types.Part, provenance: ProvenanceStore, store: StudioStore | None = None
 ) -> FastAPI:
-    store = store or StudioStore(_engine())
-    return _app(
+    store = store or StudioStore(shared_engine())
+    return build_app(
         *script,
-        resolver=_search(),
+        resolver=canned_search(),
         executor=_FetchingMcpExecutor(
             McpExecutor(settings=Settings(), provenance=provenance, card_lineages=store),
             provenance,
@@ -6762,23 +6497,23 @@ _CHARTS_BOTH = (
         chart(FRAME_A, type_="stat_card", title="Fetched"),
         chart(PLAN_FRAME, type_="stat_card", title="Planned"),
     ),
-    _text("Charted."),
+    plain_text_part("Charted."),
 )
 
 
 async def _fetch_plan_ask(client: httpx2.AsyncClient) -> dict[str, Any]:
     """Run `_FETCH_PLAN_ASK` to its question and return the question's frame."""
-    created = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-    plan = _frame(created, "plan.proposed")
-    approved = await _stream(
-        client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    created = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+    plan = frame_of(created, "plan.proposed")
+    approved = await stream_frames(
+        client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
     )
-    return _frame(approved, "elicitation.request")
+    return frame_of(approved, "elicitation.request")
 
 
 def _answer(elicitation: dict[str, Any]) -> dict[str, Any]:
     (question,) = elicitation["questions"]
-    return _interrupt_body(
+    return interrupt_body(
         elicitation["interrupt_id"],
         "answer",
         answers={"q1": _pick(question["options"][1]["id"])},
@@ -6813,20 +6548,20 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     serve_children(monkeypatch, lambda: platform)
     same = ProvenanceStore()
     alone = _drawing_app(*_FETCH_PLAN_ASK, *_CHARTS_BOTH, provenance=same)
-    async with _client(alone) as client:
+    async with app_client(alone) as client:
         elicitation = await _fetch_plan_ask(client)
         expected = _drawn_cards(
-            await _stream(client, "/api/studio/interrupt", _answer(elicitation))
+            await stream_frames(client, "/api/studio/interrupt", _answer(elicitation))
         )
     assert expected == {SPEC_A: (["src:a"], 1), _PLAN_REF["spec_id"]: (["src:b", "src:c"], 1)}
-    async with _engine().begin() as conn:
+    async with shared_engine().begin() as conn:
         await conn.execute(text("DELETE FROM conversations"))
 
     first_provenance = ProvenanceStore()
     first = _drawing_app(*_FETCH_PLAN_ASK, provenance=first_provenance)
-    async with _client(first) as client:
+    async with app_client(first) as client:
         elicitation = await _fetch_plan_ask(client)
-    async with _engine().connect() as conn:
+    async with shared_engine().connect() as conn:
         state = (
             await conn.execute(text("SELECT state FROM turn_cursors WHERE status = 'paused'"))
         ).scalar_one()
@@ -6847,10 +6582,10 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
 
         monkeypatch.setattr(TurnStore, "_frame_lineage", _fails)
     second = _drawing_app(*_CHARTS_BOTH, provenance=ProvenanceStore())
-    async with _client(second) as client:
-        answered = await _stream(client, "/api/studio/interrupt", _answer(elicitation))
+    async with app_client(second) as client:
+        answered = await stream_frames(client, "/api/studio/interrupt", _answer(elicitation))
 
-    assert _events(answered)[-1] == "done"
+    assert frame_events(answered)[-1] == "done"
     assert _drawn_cards(answered) == (expected if restore == "read" else {})
 
 
@@ -6869,10 +6604,10 @@ async def test_component_ref_edit_recreate_replaces_the_block_in_place() -> None
     third = {**COMPONENT, "component_id": "cmp_01test0003"}
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            *_card_results(third),
-            _described(),
-            _VIEW,
+            *card_results(),
+            *card_results(third),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": recreated},
         ],
         strict=True,
@@ -6888,29 +6623,29 @@ async def test_component_ref_edit_recreate_replaces_the_block_in_place() -> None
             },
         }
     )
-    app = _app(
-        *_card(),
-        *_card(),
-        resolver=_search(2),
+    app = build_app(
+        *card_parts(),
+        *card_parts(),
+        resolver=canned_search(2),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         # A second card, pinned by the user, so the replacement has a
         # neighbour whose slot and pin it must leave alone.
         before = await _conversation_with_component(client)
         pinned = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(before, [{"op": "pin", "component_id": "cmp_01test0003"}]),
+            json=mutation_body(before, [{"op": "pin", "component_id": "cmp_01test0003"}]),
             headers=AUTH,
         )
         assert pinned.status_code == 200
-        frames = await _stream(client, "/api/studio/turn", _edit_body("make it a line chart"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("make it a line chart"))
 
-    created = _frame(frames, "component.created")
+    created = frame_of(frames, "component.created")
     assert (created["component_id"], created["replaces"]) == ("cmp_01test0002", "cmp_01test0001")
-    manifest = _frame(frames, "done")["composition"]
+    manifest = frame_of(frames, "done")["composition"]
     assert [b["component_id"] for b in before["blocks"]] == ["cmp_01test0001", "cmp_01test0003"]
     # Replaced in its own slot; the pinned neighbour is untouched.
     assert [b["component_id"] for b in manifest["blocks"]] == ["cmp_01test0002", "cmp_01test0003"]
@@ -6933,9 +6668,9 @@ async def test_component_ref_edit_recreate_replaces_the_block_in_place() -> None
 async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _view_with("observationAbout", "country/KEN"),
+            *card_results(),
+            described_view(),
+            view_with("observationAbout", "country/KEN"),
             {
                 "outcome": "refusal",
                 "refusal": {
@@ -6955,22 +6690,22 @@ async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
             "recreate": None,
         }
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("only Kenya"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("only Kenya"))
 
-    assert "component.revised" not in _events(frames)
-    assert _events(frames)[-1] == "done"
+    assert "component.revised" not in frame_events(frames)
+    assert frame_events(frames)[-1] == "done"
     # The platform's message names a dimension and a dcid for the model. The
     # closing message and the failed step give the sentence of its code.
     sentence = classed_sentence("schema_invalid", "do_not_retry")
-    message = _frame(frames, "message.complete")["text"]
+    message = frame_of(frames, "message.complete")["text"]
     assert message == f"The edit was refused. {sentence}"
     assert "observationAbout" not in message
     (failed,) = [f for f in frames if f["event"] == "activity.step" and f["status"] == "failed"]
@@ -7013,25 +6748,27 @@ async def test_an_edit_stored_as_a_card_the_harness_cannot_read_is_a_reported_fa
     )
     executor = ScriptedExecutor(
         [
-            *_card_results(**({"write_token": WRITE_TOKEN} if revise else {})),
-            _described(),
-            _VIEW,
+            *card_results(**({"write_token": WRITE_TOKEN} if revise else {})),
+            described_view(),
+            VIEW,
             _unreadable_refusal(),
         ],
         strict=True,
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("change it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
 
-    events = _events(frames)
+    events = frame_events(frames)
     assert events[-1] == "done"
     assert "error" not in events
     assert "component.revised" not in events
     assert "component.created" not in events
     sentence = classed_sentence("stored_card_unreadable", "do_not_retry")
-    message = _frame(frames, "message.complete")["text"]
+    message = frame_of(frames, "message.complete")["text"]
     lead = (
         "Your change was saved, but the card cannot be shown with it, so the canvas still "
         "shows the earlier version. Your next edit builds on the saved change."
@@ -7071,9 +6808,9 @@ async def test_a_revise_is_judged_on_what_its_own_frame_needs(
     members that frame needs, though `component.created` would refuse it."""
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": card},
         ],
         strict=True,
@@ -7081,16 +6818,18 @@ async def test_a_revise_is_judged_on_what_its_own_frame_needs(
     edit_model = ScriptedEditModel(
         {"text": "Renamed.", "patch": {"title": "Aid to Kenya, 2018-2024"}, "recreate": None}
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    events = _events(frames)
+    events = frame_events(frames)
     assert events[-1] == "done"
     assert ("component.revised" in events) is revised
     assert "component.created" not in events
-    assert (_frame(frames, "message.complete")["text"] == "Renamed.") is revised
+    assert (frame_of(frames, "message.complete")["text"] == "Renamed.") is revised
     assert not [f for f in frames if f["event"] == "activity.step" and f["status"] == "failed"]
 
 
@@ -7113,9 +6852,9 @@ async def test_a_no_op_revise_over_a_readable_head_above_the_canvas_catches_the_
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(2),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(2),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": head},
         ],
         strict=True,
@@ -7123,18 +6862,22 @@ async def test_a_no_op_revise_over_a_readable_head_above_the_canvas_catches_the_
     edit_model = ScriptedEditModel(
         {"text": "Renamed.", "patch": {"note": "same again"}, "recreate": None}
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    assert _frame(frames, "component.revised")["revision"] == 2
-    assert _frame(frames, "message.complete")["text"] == "Renamed."
+    assert frame_of(frames, "component.revised")["revision"] == 2
+    assert frame_of(frames, "message.complete")["text"] == "Renamed."
     assert not [f for f in frames if f["event"] == "activity.step" and f["status"] == "failed"]
-    block = _frame(frames, "done")["composition"]["blocks"][0]
+    block = frame_of(frames, "done")["composition"]["blocks"][0]
     assert block["revision"] == 2
     assert block["title"] == "Aid to Kenya, stored by the timed-out edit"
-    assert _frame(frames, "composition.updated")["manifest"]["blocks"][0]["title"] == block["title"]
+    assert (
+        frame_of(frames, "composition.updated")["manifest"]["blocks"][0]["title"] == block["title"]
+    )
     entry = app.state.studio.store.current(PRINCIPAL, CONVERSATION).components["cmp_01test0001"]
     assert entry["title"] == block["title"]
 
@@ -7190,17 +6933,19 @@ async def test_an_edit_whose_card_write_lost_its_acknowledgement_reports_one_can
     monkeypatch.setattr(turn_lines, "_RETRY_FIRST_DELAY_S", 0)
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": written},
         ],
         strict=True,
     )
     edit_model = ScriptedEditModel(draft)
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
     store = app.state.studio.store
-    async with _client(app) as client:
+    async with app_client(app) as client:
         landed = await _conversation_with_component(client)
         real_transaction, real_write = store._transaction, store._write_composition
         faults: list[int] = []
@@ -7221,11 +6966,11 @@ async def test_an_edit_whose_card_write_lost_its_acknowledgement_reports_one_can
 
         monkeypatch.setattr(store, "_write_composition", arming_write)
         monkeypatch.setattr(store, "_transaction", losing_the_ack)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("change it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
 
     assert faults == [1]
     (updated,) = [f for f in frames if f["event"] == "composition.updated"]
-    reloaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    reloaded = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert reloaded.composition.revision == landed["revision"] + 1
     assert updated["manifest"]["revision"] == reloaded.composition.revision
     assert [(b.component_id, b.revision) for b in reloaded.composition.blocks] == [block]
@@ -7249,12 +6994,12 @@ async def test_an_edit_whose_canvas_write_failed_lands_when_repeated(
     written = {"outcome": "ok", "frame_refs": [], "component": head}
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             written,
-            _described(2),
-            _VIEW,
+            described_view(2),
+            VIEW,
             written,
         ],
         strict=True,
@@ -7262,9 +7007,11 @@ async def test_an_edit_whose_canvas_write_failed_lands_when_repeated(
     edit_model = ScriptedEditModel(
         {"text": "Renamed.", "patch": {"title": "Renamed"}, "recreate": None}
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
     store = app.state.studio.store
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         real_write = store._write_composition
         failures = 0
@@ -7277,15 +7024,15 @@ async def test_an_edit_whose_canvas_write_failed_lands_when_repeated(
             await real_write(*args, **kwargs)
 
         monkeypatch.setattr(store, "_write_composition", fail_once)
-        failed = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
-        stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
-        repeated = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+        failed = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
+        repeated = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    assert _events(failed)[-1] == "error"
+    assert frame_events(failed)[-1] == "error"
     assert stored.components["cmp_01test0001"]["revision"] == 1
     assert stored.composition.blocks[0].revision == 1
-    assert _frame(repeated, "message.complete")["text"] == "Renamed."
-    reloaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert frame_of(repeated, "message.complete")["text"] == "Renamed."
+    reloaded = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert reloaded.composition.blocks[0].revision == 2
     assert reloaded.components["cmp_01test0001"]["revision"] == 2
 
@@ -7333,25 +7080,27 @@ async def test_a_repeat_of_a_rebuild_stored_unreadable_writes_again() -> None:
     recreate = {"type": "line_chart", "title": "t", "select": {"stat_var": "dcid:Aid"}}
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _VIEW,
+            *card_results(),
+            described_view(),
+            VIEW,
             _unreadable_refusal(),
-            _described(),
-            _VIEW,
+            described_view(),
+            VIEW,
             _unreadable_refusal(),
         ],
         strict=True,
     )
     edit_model = ScriptedEditModel({"text": "Rebuilt.", "patch": None, "recreate": recreate})
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        await _stream(client, "/api/studio/turn", _edit_body("make it a line"))
-        frames = await _stream(client, "/api/studio/turn", _edit_body("make it a line"))
+        await stream_frames(client, "/api/studio/turn", edit_body("make it a line"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("make it a line"))
 
     sentence = classed_sentence("stored_card_unreadable", "do_not_retry")
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         f"The card on the canvas is unchanged. {sentence}"
     )
     rebuilds = [
@@ -7370,9 +7119,9 @@ async def test_a_revise_that_needs_another_frame_is_written_as_a_new_card_in_its
     recreated = {**COMPONENT, "component_id": "cmp_01test0002"}
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _view_with("donor", "country/FRA"),
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            view_with("donor", "country/FRA"),
             {
                 "outcome": "refusal",
                 "refusal": {
@@ -7386,15 +7135,15 @@ async def test_a_revise_that_needs_another_frame_is_written_as_a_new_card_in_its
         ],
         strict=True,
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=ScriptedEditModel({"text": "Now France.", "patch": patch, "recreate": None}),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("only France"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("only France"))
 
     revise, create = executor.calls[-2:]
     assert revise["args"] == {
@@ -7407,9 +7156,9 @@ async def test_a_revise_that_needs_another_frame_is_written_as_a_new_card_in_its
         "tool": "write_component",
         "args": {"intent": {**STORED_INTENT, **patch}},
     }
-    assert _frame(frames, "component.created")["component_id"] == "cmp_01test0002"
-    assert _frame(frames, "message.complete")["text"] == "Now France."
-    manifest = _frame(frames, "done")["composition"]
+    assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
+    assert frame_of(frames, "message.complete")["text"] == "Now France."
+    manifest = frame_of(frames, "done")["composition"]
     assert [block["component_id"] for block in manifest["blocks"]] == ["cmp_01test0002"]
 
 
@@ -7450,22 +7199,22 @@ async def test_an_edit_writes_the_period_as_the_model_drafted_it(period: dict[st
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _VIEW,
+            *card_results(),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": COMPONENT},
         ],
         strict=True,
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=ScriptedEditModel({"text": "Done.", "patch": None, "recreate": recreate}),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        await _stream(client, "/api/studio/turn", _edit_body("change the period"))
+        await stream_frames(client, "/api/studio/turn", edit_body("change the period"))
 
     assert executor.calls[-1] == {
         "tool": "write_component",
@@ -7527,22 +7276,22 @@ async def test_an_edit_recreate_writes_the_drafted_order_where_the_type_takes_it
     recreate = {"title": "Aid to Kenya", "select": stored["select"], **recreate}
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(stored_intent=stored),
-            _VIEW,
+            *card_results(),
+            described_view(stored_intent=stored),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": COMPONENT},
         ],
         strict=True,
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=ScriptedEditModel({"text": "Done.", "patch": None, "recreate": recreate}),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        await _stream(client, "/api/studio/turn", _edit_body("rebuild it"))
+        await stream_frames(client, "/api/studio/turn", edit_body("rebuild it"))
 
     write = executor.calls[-1]
     assert write["tool"] == "write_component"
@@ -7663,19 +7412,24 @@ async def _edited(
     edit's writes in order; any further call fails."""
     executor = ScriptedExecutor(
         [
-            *(card if card is not None else _card_results(write_token=WRITE_TOKEN)),
-            _described(stored_intent=stored, fact_summary=fact_summary),
+            *(card if card is not None else card_results(write_token=WRITE_TOKEN)),
+            described_view(stored_intent=stored, fact_summary=fact_summary),
             *([] if view is None else [view]),
             *writes,
         ],
         strict=True,
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=ScriptedEditModel(draft))
-    async with _client(app) as client:
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=executor,
+        edit_model=ScriptedEditModel(draft),
+    )
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         if hold is not None and values is not None:
             await hold(values, kinds=kinds)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("edit it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("edit it"))
     return frames, executor
 
 
@@ -7791,7 +7545,9 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
     )
     assert failed["detail"] != classed_sentence("show_over_cap", "correct_and_retry")
     assert re.findall(r"\d+", failed["detail"]) == ["8", "10", "8"]
-    assert _frame(frames, "message.complete")["text"] == f"The edit was refused. {failed['detail']}"
+    assert (
+        frame_of(frames, "message.complete")["text"] == f"The edit was refused. {failed['detail']}"
+    )
 
 
 async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or_places(
@@ -7813,10 +7569,10 @@ async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or
 
     (write,) = _edit_writes(executor)
     assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         "Done. The chart shows the 8 largest of 12 with a value in 2023."
     )
-    assert _frame(frames, "component.revised").get("card_changes") is None
+    assert frame_of(frames, "component.revised").get("card_changes") is None
 
 
 async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_changed(
@@ -7853,7 +7609,7 @@ async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_
     )
 
     assert len(_edit_writes(executor)) == 1
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         "The card already looks like that; nothing changed. The chart shows the 8 largest "
         "of 12 with a value in 2023."
     )
@@ -7964,7 +7720,7 @@ async def test_an_edit_moving_a_headlines_window_moves_the_change_it_kept(
 
     (write,) = _edit_writes(executor)
     assert write["intent"]["change"] == {"derivation": "percent_change", "basis": basis}
-    assert _frame(frames, "message.complete")["text"] == "Done."
+    assert frame_of(frames, "message.complete")["text"] == "Done."
 
 
 async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change(
@@ -8071,7 +7827,7 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
         )
 
     writes = _edit_writes(executor)
-    closing = _frame(frames, "message.complete")["text"]
+    closing = frame_of(frames, "message.complete")["text"]
     if title_only:
         assert [write["intent"] for write in writes] == [{"title": "Aid, renamed"}]
         assert closing == "Renamed."
@@ -8134,7 +7890,7 @@ async def test_a_title_edit_of_a_share_headline_states_its_change_as_mcp_does(
     _, executor = await _edited(
         stored,
         _TITLE_PATCH,
-        view=_VIEW,
+        view=VIEW,
         writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         fact_summary=summary,
     )
@@ -8156,12 +7912,12 @@ async def test_a_stat_card_patch_naming_only_an_order_is_not_possible() -> None:
             "patch": {"order": {"by": "value", "direction": "ascending"}},
             "recreate": None,
         },
-        view=_VIEW,
+        view=VIEW,
     )
 
     assert _edit_writes(executor) == []
     assert (
-        _frame(frames, "message.complete")["text"]
+        frame_of(frames, "message.complete")["text"]
         == "That edit isn't possible for this card's data."
     )
 
@@ -8228,7 +7984,7 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
     # The refusal speaks of the edit, which no `make_charts` call made.
     assert "transient_unavailable" in refused.getMessage()
     assert "make_charts" not in refused.getMessage()
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
     )
     assert len(sent) == (0 if failure == "no-time-left" else 1)
@@ -8380,35 +8136,35 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
     monkeypatch.setattr(_RecordingExecutor, "release", released)
     executor.held = held == "in-get-data"
     executor.results = [
-        *_card_results(write_token=WRITE_TOKEN),
-        _described(stored_intent=_STORED_UNBOUND),
+        *card_results(write_token=WRITE_TOKEN),
+        described_view(stored_intent=_STORED_UNBOUND),
         _donor_view(kinds=False),
-        *_card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
+        *card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
     ]
     draft = {"text": "Done.", "patch": {"select": {"stat_var": "dcid:Aid"}}, "recreate": None}
-    app = _app(
-        *_card(),
-        *_card(),
-        resolver=_search(2),
+    app = build_app(
+        *card_parts(),
+        *card_parts(),
+        resolver=canned_search(2),
         executor=executor,
         edit_model=ScriptedEditModel(draft),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         await held_rows(_donor_values(), kinds=False)
         edit_started = True
-        refused = await _stream(client, "/api/studio/turn", _edit_body("show every donor"))
+        refused = await stream_frames(client, "/api/studio/turn", edit_body("show every donor"))
         await executor.release.wait()
         (read,) = held_reads
         await asyncio.wait({read})
-        drawn = await _stream(client, "/api/studio/turn", _turn_body())
+        drawn = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     assert executor.kinds_reads == 1
     assert not decide._ABANDONED_READS
-    assert _frame(refused, "message.complete")["text"] == (
+    assert frame_of(refused, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
     )
-    assert _frame(drawn, "component.created")["component_id"] == "cmp_01test0002"
+    assert frame_of(drawn, "component.created")["component_id"] == "cmp_01test0002"
     steps = [frame for frame in drawn if frame["event"] == "activity.step"]
     assert [step for step in steps if step.get("status") == "failed"] == []
 
@@ -8504,7 +8260,7 @@ async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
 
     (write,) = _edit_writes(executor)
     assert write["intent"] == {"window": _WIDER, "change": None}
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         "Done. The card shows its value with no change: the data could not be read just "
         "now to check it."
     )
@@ -8568,7 +8324,7 @@ async def test_an_edit_keeping_a_headline_over_unread_rows_keeps_its_change() ->
 
     (write,) = _edit_writes(executor)
     assert write["intent"] == {"title": "Aid, renamed"}
-    assert _frame(frames, "message.complete")["text"] == "Renamed."
+    assert frame_of(frames, "message.complete")["text"] == "Renamed."
 
 
 _REPLAY = {"spec_id": "ops_" + "7" * 32, "content_version": "ocv_" + "7" * 32}
@@ -8679,7 +8435,7 @@ async def test_an_edit_writes_the_same_card_by_every_path(
         draft,
         view=_donor_view(),
         writes=writes,
-        card=_card_results() if path == "no-write-token" else None,
+        card=card_results() if path == "no-write-token" else None,
         hold=held_rows if rows else None,
         values=_donor_values(),
     )
@@ -8713,7 +8469,7 @@ async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
 
     (write,) = _edit_writes(executor)
     assert write["intent"] == patch
-    assert _frame(frames, "message.complete")["text"] == (
+    assert frame_of(frames, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('schema_invalid', 'do_not_retry')}"
     )
 
@@ -8898,7 +8654,7 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
             },
             window_refused,
         ],
-        card=_card_results(write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: lineage}),
+        card=card_results(write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: lineage}),
     )
 
     described = [c["args"] for c in executor.calls[3:] if c["tool"] == "describe_frame"]
@@ -8906,8 +8662,8 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     assert read == [_ROLLING]
     _, create = _edit_writes(executor)
     assert create["intent"]["frame_ref"] == _ROLLING
-    assert "component.created" not in _events(frames)
-    assert _frame(frames, "message.complete")["text"] == (
+    assert "component.created" not in frame_events(frames)
+    assert frame_of(frames, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('binding_invalid', 'correct_and_retry')}"
     )
 
@@ -9008,10 +8764,10 @@ def _digest(request: Any, label: str) -> dict[str, Any] | None:
 
 
 async def test_turn_two_receives_the_canvas_digest() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        await _stream(client, "/api/studio/turn", _turn_body("now the same for Uganda"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("now the same for Uganda"))
 
     requests = _model(app).requests
     assert _digest(requests[0], "The user's canvas") is None  # turn 1: empty canvas
@@ -9026,40 +8782,40 @@ async def test_turn_two_receives_the_canvas_digest() -> None:
 async def test_a_skipped_ask_resumes_and_hands_the_skip_back() -> None:
     """An ask is skippable and takes free text, and a skip resumes the turn
     with the agent told the user skipped it."""
-    app = _app(*_ask(), _text("Ask me something else."))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    app = build_app(*_ask(), plain_text_part("Ask me something else."))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         assert elicitation["skippable"] is True
         assert elicitation["questions"][0]["allow_free_text"] is True
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(elicitation["interrupt_id"], "skip"),
+            interrupt_body(elicitation["interrupt_id"], "skip"),
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user skipped the question." in agent_read(_model(app).requests[-1])
 
 
 async def test_a_free_text_answer_resumes_in_the_users_own_words() -> None:
-    app = _app(*_ask(), _text("The OECD reading it is."))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    app = build_app(*_ask(), plain_text_part("The OECD reading it is."))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
 
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(
+            interrupt_body(
                 elicitation["interrupt_id"],
                 "answer",
                 answers={"q1": {"kind": "text", "text": "the OECD reading please"}},
             ),
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user answered in their own words: the OECD reading please" in agent_read(
         _model(app).requests[-1]
     )
@@ -9101,11 +8857,11 @@ _REFUSED_ANSWERS: dict[str, tuple[dict[str, Any], str]] = {
 @pytest.mark.parametrize("case", sorted(_REFUSED_ANSWERS))
 async def test_an_answer_that_does_not_fit_the_questions_is_refused(case: str) -> None:
     change, detail = _REFUSED_ANSWERS[case]
-    app = _app(*_ask_questions(("Count?", ("A", "B")), ("Prices?", ("C", "D"))))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
-        body = {**_interrupt_body(elicitation["interrupt_id"], "answer"), **change}
+    app = build_app(*_ask_questions(("Count?", ("A", "B")), ("Prices?", ("C", "D"))))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
+        body = {**interrupt_body(elicitation["interrupt_id"], "answer"), **change}
         response = await client.post("/api/studio/interrupt", json=body, headers=AUTH)
 
     assert response.status_code == 422
@@ -9115,41 +8871,6 @@ async def test_an_answer_that_does_not_fit_the_questions_is_refused(case: str) -
         elicitation["interrupt_id"]
         in app.state.studio.store.current(PRINCIPAL, CONVERSATION).pending
     )
-
-
-def _france_kenya_converted() -> dict[str, Any]:
-    """Search's answer for aid from France to Kenya, 2015 to 2023 in current US
-    dollars, which Search converts into US dollars at a base year from 2000 to
-    2023."""
-    envelope = json.loads(
-        (
-            Path(__file__).parents[3]
-            / "data-mcp"
-            / "tests"
-            / "fixtures"
-            / "resolve_aid_france_kenya.json"
-        ).read_text()
-    )
-    envelope["parts"][0]["spec"]["resolved"].update(
-        price_bases=[
-            {"prices": "current", "via": "served"},
-            {"prices": "constant", "via": "unit_request"},
-        ],
-        unit_conversion={
-            "currencies": [
-                {
-                    "code": "USD",
-                    "noun": "US dollars",
-                    "current_years": {"start_year": 2000, "end_year": 2023},
-                    "constant_years": {"start_year": 2000, "end_year": 2023},
-                    "base_year_min": 2000,
-                    "base_year_max": 2023,
-                }
-            ],
-            "default_base_year": 2023,
-        },
-    )
-    return envelope
 
 
 @pytest.mark.parametrize(
@@ -9170,19 +8891,21 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
     """A unit question carries its offer and takes no options or free text. A
     unit outside the offer is refused; one inside resumes the turn and the
     turn's record keeps it in words."""
-    envelope = _france_kenya_converted()
+    envelope = france_kenya_converted()
     spec_id = envelope["parts"][0]["spec"]["spec_id"]
-    app = _app(
+    app = build_app(
         search_call("aid from France to Kenya"),
         call_part(
             "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
         ),
-        _text("Done."),
+        plain_text_part("Done."),
         resolver=CannedSearch(envelope),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("France's aid to Kenya")
+        )
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert (question["input"], question.get("options"), question["allow_free_text"]) == (
             "unit",
@@ -9194,7 +8917,7 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
             "prices": "constant",
             "base_year": 2023,
         }
-        body = _interrupt_body(
+        body = interrupt_body(
             elicitation["interrupt_id"], "answer", answers={"q1": {"kind": "unit", **unit}}
         )
         if refused is not None:
@@ -9202,9 +8925,9 @@ async def test_a_unit_question_takes_a_unit_inside_its_offer(
             assert response.status_code == 422
             assert refused in response.json()["detail"]
             return
-        second = await _stream(client, "/api/studio/interrupt", body)
+        second = await stream_frames(client, "/api/studio/interrupt", body)
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user chose constant 2023 US dollars." in agent_read(_model(app).requests[-1])
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "France's aid to Kenya\n(then: Constant 2023 US dollars)"
@@ -9215,23 +8938,23 @@ async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> No
     as a single choice among the start currency's whole units, the start
     first, with no free text. A pick resumes as the unit it names, as a unit
     answer does, and a written answer is refused."""
-    envelope = _france_kenya_converted()
+    envelope = france_kenya_converted()
     spec_id = envelope["parts"][0]["spec"]["spec_id"]
-    app = _app(
+    app = build_app(
         search_call("aid from France to Kenya"),
         call_part(
             "ask_user", {"questions": [{"question": "In which prices?", "unit_of": spec_id}]}
         ),
-        _text("Done."),
+        plain_text_part("Done."),
         resolver=CannedSearch(envelope),
     )
-    async with _client(app) as client:
-        first = await _stream(
+    async with app_client(app) as client:
+        first = await stream_frames(
             client,
             "/api/studio/turn",
-            {**_turn_body("France's aid to Kenya"), "client_features": []},
+            {**studio_turn_body("France's aid to Kenya"), "client_features": []},
         )
-        elicitation = _frame(first, "elicitation.request")
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert (question["input"], question.get("unit"), question["allow_free_text"]) == (
             "single_select",
@@ -9242,18 +8965,18 @@ async def test_a_client_that_renders_no_unit_question_picks_a_whole_unit() -> No
             ("USD-constant-2023", "Constant 2023 US dollars"),
             ("USD-current", "Current US dollars"),
         ]
-        old_tab = {**_interrupt_body(elicitation["interrupt_id"], "answer"), "client_features": []}
+        old_tab = {**interrupt_body(elicitation["interrupt_id"], "answer"), "client_features": []}
         written = await client.post(
             "/api/studio/interrupt",
             json={**old_tab, "answers": {"q1": {"kind": "text", "text": "euros"}}},
             headers=AUTH,
         )
         assert written.status_code == 422
-        second = await _stream(
+        second = await stream_frames(
             client, "/api/studio/interrupt", {**old_tab, "answers": {"q1": _pick("USD-current")}}
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user chose current US dollars." in agent_read(_model(app).requests[-1])
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "France's aid to Kenya\n(then: Current US dollars)"
@@ -9263,7 +8986,7 @@ async def test_a_client_that_renders_no_multi_select_picks_one_option() -> None:
     """A turn that declares no `multi_select` feature gets a multi-select
     question as a single choice with free text. One pick resumes as one tick,
     and several ticks are refused."""
-    app = _app(
+    app = build_app(
         call_part(
             "ask_user",
             {
@@ -9276,28 +8999,28 @@ async def test_a_client_that_renders_no_multi_select_picks_one_option() -> None:
                 ]
             },
         ),
-        _text("Done."),
+        plain_text_part("Done."),
     )
-    async with _client(app) as client:
-        first = await _stream(
-            client, "/api/studio/turn", {**_turn_body("ambiguous q"), "client_features": []}
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", {**studio_turn_body("ambiguous q"), "client_features": []}
         )
-        elicitation = _frame(first, "elicitation.request")
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert (question["input"], question["allow_free_text"]) == ("single_select", True)
         ids = [option["id"] for option in question["options"]]
-        old_tab = {**_interrupt_body(elicitation["interrupt_id"], "answer"), "client_features": []}
+        old_tab = {**interrupt_body(elicitation["interrupt_id"], "answer"), "client_features": []}
         ticks = await client.post(
             "/api/studio/interrupt",
             json={**old_tab, "answers": {"q1": {"kind": "options", "option_ids": ids}}},
             headers=AUTH,
         )
         assert ticks.status_code == 422
-        second = await _stream(
+        second = await stream_frames(
             client, "/api/studio/interrupt", {**old_tab, "answers": {"q1": _pick(ids[1])}}
         )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     assert "The user chose: Water" in agent_read(_model(app).requests[-1])
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "ambiguous q\n(then: Water)"
@@ -9312,19 +9035,19 @@ async def test_an_interrupt_without_client_features_keeps_the_turn_s_features() 
         "multi_select": True,
         "options": [{"label": "Health"}, {"label": "Water"}],
     }
-    app = _app(
+    app = build_app(
         call_part("ask_user", {"questions": [sectors]}),
         call_part("ask_user", {"questions": [{**sectors, "question": "And which years?"}]}),
-        _text("Done."),
+        plain_text_part("Done."),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         (question,) = elicitation["questions"]
         assert question["input"] == "multi_select"
-        unstated = _interrupt_body(elicitation["interrupt_id"], "answer")
+        unstated = interrupt_body(elicitation["interrupt_id"], "answer")
         del unstated["client_features"]
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
             {
@@ -9335,19 +9058,19 @@ async def test_an_interrupt_without_client_features_keeps_the_turn_s_features() 
             },
         )
 
-    (asked,) = _frame(second, "elicitation.request")["questions"]
+    (asked,) = frame_of(second, "elicitation.request")["questions"]
     assert asked["input"] == "multi_select"
 
 
 async def test_a_question_that_is_the_only_one_cannot_be_skipped_alone() -> None:
     """A lone question is dismissed with the whole pause, so its own
     `skipped` answer is refused."""
-    async with _client(_app(*_ask())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(build_app(*_ask())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(
+            json=interrupt_body(
                 elicitation["interrupt_id"], "answer", answers={"q1": {"kind": "skipped"}}
             ),
             headers=AUTH,
@@ -9360,13 +9083,15 @@ async def test_a_question_that_is_the_only_one_cannot_be_skipped_alone() -> None
 
 
 async def test_auto_add_false_streams_the_component_without_composing_it() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", {**_turn_body(), "auto_add": False})
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
+        frames = await stream_frames(
+            client, "/api/studio/turn", {**studio_turn_body(), "auto_add": False}
+        )
 
-        assert "component.created" in _events(frames)
-        assert "composition.updated" not in _events(frames)
-        assert _frame(frames, "done").get("composition") is None
+        assert "component.created" in frame_events(frames)
+        assert "composition.updated" not in frame_events(frames)
+        assert frame_of(frames, "done").get("composition") is None
 
         # the client adds it later (the "Pin to Canvas" menu / Added chip);
         # with no composition yet and no composition_id named, the add
@@ -9390,18 +9115,20 @@ async def test_auto_add_false_streams_the_component_without_composing_it() -> No
 
 async def test_add_appends_a_block_rebuilt_from_the_streamed_component() -> None:
     executor = ScriptedExecutor(
-        [*_card_results(), *_card_results({**COMPONENT, "component_id": "cmp_01test0002"})]
+        [*card_results(), *card_results({**COMPONENT, "component_id": "cmp_01test0002"})]
     )
-    app = _app(*_card(), *_card(), resolver=_search(2), executor=executor)
-    async with _client(app) as client:
+    app = build_app(*card_parts(), *card_parts(), resolver=canned_search(2), executor=executor)
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         # a second component that stays off the canvas (auto_add=false)
-        frames = await _stream(client, "/api/studio/turn", {**_turn_body(), "auto_add": False})
-        assert _frame(frames, "component.created")["component_id"] == "cmp_01test0002"
+        frames = await stream_frames(
+            client, "/api/studio/turn", {**studio_turn_body(), "auto_add": False}
+        )
+        assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
 
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "add", "component_id": "cmp_01test0002"}]),
+            json=mutation_body(manifest, [{"op": "add", "component_id": "cmp_01test0002"}]),
             headers=AUTH,
         )
 
@@ -9414,16 +9141,16 @@ async def test_add_appends_a_block_rebuilt_from_the_streamed_component() -> None
 
 async def test_set_card_meta_writes_harness_owned_card_fields() -> None:
     executor = ScriptedExecutor()
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(
+            json=mutation_body(
                 manifest,
                 [
                     {
@@ -9457,9 +9184,9 @@ async def test_edit_frames_keep_seq_monotonic_across_the_recreate() -> None:
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _VIEW,
+            *card_results(),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": recreated},
         ],
         strict=True,
@@ -9475,15 +9202,15 @@ async def test_edit_frames_keep_seq_monotonic_across_the_recreate() -> None:
             },
         }
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("make it a line chart"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("make it a line chart"))
 
     seqs = [frame["seq"] for frame in frames]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), f"seq not monotonic: {seqs}"
@@ -9496,53 +9223,53 @@ async def test_a_crashing_edit_model_becomes_a_stream_fatal_error_frame() -> Non
 
     executor = ScriptedExecutor(
         [
-            *_card_results(),
-            _described(),
-            _VIEW,
+            *card_results(),
+            described_view(),
+            VIEW,
         ],
         strict=True,
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
         edit_model=ExplodingEditModel(),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("break please"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("break please"))
 
-    assert _events(frames)[-1] == "error"
-    assert "done" not in _events(frames)
+    assert frame_events(frames)[-1] == "error"
+    assert "done" not in frame_events(frames)
 
 
 async def test_answer_without_answers_is_refused() -> None:
-    async with _client(_app(*_ask())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    async with app_client(build_app(*_ask())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(elicitation["interrupt_id"], "answer"),
+            json=interrupt_body(elicitation["interrupt_id"], "answer"),
             headers=AUTH,
         )
         assert response.status_code == 422
         assert "requires answers" in response.json()["detail"]
         # the interrupt is still pending after the refusal; skipping works
-        second = await _stream(
+        second = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(elicitation["interrupt_id"], "skip"),
+            interrupt_body(elicitation["interrupt_id"], "skip"),
         )
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
 
 
 async def test_approve_with_a_payload_is_refused() -> None:
-    async with _client(_app(*_plan())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(build_app(*_plan())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve", "stray"),
+            json=interrupt_body(plan["interrupt_id"], "approve", "stray"),
             headers=AUTH,
         )
     assert response.status_code == 422
@@ -9571,8 +9298,8 @@ async def _plan_with_a_choice(
     """Open a turn pausing on its plan card, and keep `choices`
     (`_SHOWN_CHOICE` by default) on the pause as a card showing them would;
     the plan.proposed frame."""
-    first = await _stream(client, "/api/studio/turn", _turn_body())
-    plan = _frame(first, "plan.proposed")
+    first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+    plan = frame_of(first, "plan.proposed")
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     conversation.pending[plan["interrupt_id"]].choices = choices or {_CHOICE_ID: _SHOWN_CHOICE}
     await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
@@ -9581,7 +9308,7 @@ async def _plan_with_a_choice(
 
 def _switch_body(plan: dict[str, Any], **change: Any) -> dict[str, Any]:
     return {
-        **_interrupt_body(plan["interrupt_id"], "switch"),
+        **interrupt_body(plan["interrupt_id"], "switch"),
         "choice_id": _CHOICE_ID,
         "option_id": "sector:120+130",
         "plan_revision": plan["revision"],
@@ -9593,8 +9320,8 @@ async def test_a_switch_the_card_cannot_take_is_refused_with_its_constraint() ->
     """A stale revision is refused 409, an option the card does not offer
     as switchable 422, each naming its constraint and leaving the pause to
     answer; a switch carrying a payload breaks the payload discipline."""
-    app = _app(*_plan())
-    async with _client(app) as client:
+    app = build_app(*_plan())
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         cases = [
             ({"plan_revision": "0" * 64}, 409, "plan_revision_stale"),
@@ -9644,8 +9371,8 @@ async def test_a_planner_decision_switch_is_checked_as_a_scope_switch_and_resume
     revision and 422 on an option the row does not offer or already holds;
     one to another option resumes the paused plan, approving nothing, and the
     turn's record says which option the user chose."""
-    app = _app(*_plan())
-    async with _client(app) as client:
+    app = build_app(*_plan())
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client, choices={_DECISION_ID: _SHOWN_DECISION})
         cases = [
             ({"plan_revision": "0" * 64}, 409, "plan_revision_stale"),
@@ -9664,7 +9391,7 @@ async def test_a_planner_decision_switch_is_checked_as_a_scope_switch_and_resume
             )
             for change, _, _ in cases
         ]
-        await _stream(
+        await stream_frames(
             client,
             "/api/studio/interrupt",
             _switch_body(plan, choice_id=_DECISION_ID, option_id=_TOP_TEN),
@@ -9720,8 +9447,8 @@ async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
     holds and a unit on a row offering none are refused 422. Constant 2015
     US dollars, or current euros the row lists, by its option or as a unit,
     resumes the plan, and the turn's record names that unit in one form."""
-    app = _app(*_plan())
-    async with _client(app) as client:
+    app = build_app(*_plan())
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(
             app,
             client,
@@ -9760,7 +9487,7 @@ async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
             )
             for change in cases
         ]
-        await _stream(
+        await stream_frames(
             client,
             "/api/studio/interrupt",
             _switch_body(plan, choice_id=_UNIT_ROW, **switch),
@@ -9792,7 +9519,7 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
     option, and the unit when the answer carries one."""
     body = InterruptResponse.model_validate(
         {
-            **_interrupt_body("approve", "switch"),
+            **interrupt_body("approve", "switch"),
             "choice_id": _CHOICE_ID,
             "option_id": "sector:120",
             "plan_revision": "rev",
@@ -9850,29 +9577,29 @@ async def test_a_stop_after_a_question_the_planner_asked_while_replanning_reoffe
     The planner node holds the turn's `StopScope` open over the replan, so
     the route arms nothing."""
     planner = _AskingPickPlanner()
-    app = _app(*_plan(), planner=planner)
+    app = build_app(*_plan(), planner=planner)
     stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body())
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        plan = frame_of(first, "plan.proposed")
         (decision,) = [d for d in plan["decisions"] if d.get("choice_id")]
         option = next(
             o["option_id"]
             for o in decision["options"]
             if o["option_id"] != decision["active_option_id"]
         )
-        asked = await _stream(
+        asked = await stream_frames(
             client,
             "/api/studio/interrupt",
             _switch_body(plan, choice_id=decision["choice_id"], option_id=option),
         )
-        elicitation = _frame(asked, "elicitation.request")
+        elicitation = frame_of(asked, "elicitation.request")
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         resumed = asyncio.ensure_future(
-            _stream(
+            stream_frames(
                 client,
                 "/api/studio/interrupt",
-                _interrupt_body(elicitation["interrupt_id"], "skip"),
+                interrupt_body(elicitation["interrupt_id"], "skip"),
             )
         )
         await asyncio.wait_for(planner.replanning.wait(), timeout=5)
@@ -9880,8 +9607,8 @@ async def test_a_stop_after_a_question_the_planner_asked_while_replanning_reoffe
         assert cancelled.status_code == 204
         frames = await asyncio.wait_for(resumed, timeout=5)
 
-    assert _events(frames)[-1] == "plan.proposed"
-    again = _frame(frames, "plan.proposed")
+    assert frame_events(frames)[-1] == "plan.proposed"
+    again = frame_of(frames, "plan.proposed")
     assert again["revision"] == plan["revision"]
     assert again["switch_failed"]["code"] == "switch_cancelled"
     assert list(conversation.pending) == [again["interrupt_id"]]
@@ -9892,17 +9619,17 @@ async def test_a_stale_approve_gets_the_current_card_and_the_shown_revision_appr
     """An approve naming a revision other than the paused plan's is refused
     409 with the card the stream sent, approves nothing, and leaves the
     pause; one naming the card's own revision approves it."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        approve = _interrupt_body(plan["interrupt_id"], "approve")
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        approve = interrupt_body(plan["interrupt_id"], "approve")
         stale = await client.post(
             "/api/studio/interrupt", json={**approve, "plan_revision": "0" * 64}, headers=AUTH
         )
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         assert conversation.approvals == []
-        approved = await _stream(
+        approved = await stream_frames(
             client, "/api/studio/interrupt", {**approve, "plan_revision": plan["revision"]}
         )
 
@@ -9910,7 +9637,7 @@ async def test_a_stale_approve_gets_the_current_card_and_the_shown_revision_appr
     assert stale.json()["constraint_id"] == "plan_revision_stale"
     assert stale.json()["detail"]
     assert stale.json()["current_plan"] == plan
-    assert _events(approved)[-1] == "done"
+    assert frame_events(approved)[-1] == "done"
     assert [record.revision for record in conversation.approvals] == [plan["revision"]]
 
 
@@ -9919,16 +9646,16 @@ async def test_a_switch_approves_nothing_and_the_plan_is_offered_again() -> None
     the graph revises the plan and offers it on a fresh card. Here the plan
     states no scope choice, so the same plan comes back saying why on the
     card, with no chat message."""
-    app = _app(*_plan())
-    async with _client(app) as client:
+    app = build_app(*_plan())
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
-        second = await _stream(client, "/api/studio/interrupt", _switch_body(plan))
+        second = await stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
 
     conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
     assert conversation.approvals == []
-    assert "message.complete" not in _events(second)
-    assert _events(second)[-1] == "plan.proposed"
-    again = _frame(second, "plan.proposed")
+    assert "message.complete" not in frame_events(second)
+    assert frame_events(second)[-1] == "plan.proposed"
+    again = frame_of(second, "plan.proposed")
     assert again["interrupt_id"] != plan["interrupt_id"]
     assert again["revision"] == plan["revision"]
     assert again["switch_failed"]["reason"] == "That choice is no longer on the plan."
@@ -10016,8 +9743,8 @@ async def test_a_cancel_whose_claim_keeps_losing_backs_off_until_its_deadline(
         raise studio_module._ClaimLost
 
     monkeypatch.setattr(studio_module, "_stop_under_lock", loses)
-    async with _client(_app()) as client:
-        cancel = await _post_stop(client)
+    async with app_client(build_app()) as client:
+        cancel = await post_stop(client)
 
     assert cancel.status_code == 503
     assert cancel.json()["retry"] == "retry_after_delay"
@@ -10069,14 +9796,14 @@ async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pa
     monkeypatch.setattr(switch_module, "_switched_plan", _revising)
     if deaf:
         monkeypatch.setattr(switch_module, "_unless_stopped", _deaf)
-    app = _app(*_plan())
+    app = build_app(*_plan())
     taken = _StopsTaken(app.state.studio.store)
     stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         resumed = asyncio.ensure_future(
-            _stream(client, "/api/studio/interrupt", _switch_body(plan))
+            stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
         )
         await asyncio.wait_for(entered.wait(), timeout=5)
         for sent in range(1, stops + 1):
@@ -10086,12 +9813,12 @@ async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pa
         frames = await asyncio.wait_for(resumed, timeout=5)
 
     if deaf:
-        assert _events(frames)[-1] == "error"
-        assert _frame(frames, "error")["error"]["error"] == "cancelled"
+        assert frame_events(frames)[-1] == "error"
+        assert frame_of(frames, "error")["error"]["error"] == "cancelled"
         assert not conversation.pending
         return
-    assert _events(frames)[-1] == "plan.proposed"
-    again = _frame(frames, "plan.proposed")
+    assert frame_events(frames)[-1] == "plan.proposed"
+    again = frame_of(frames, "plan.proposed")
     assert again["interrupt_id"] != plan["interrupt_id"]
     assert again["revision"] == plan["revision"]
     assert again["switch_failed"] == {
@@ -10105,13 +9832,10 @@ async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pa
     assert conversation.awaiting_answer
 
 
-_STOP = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
-
-
 async def _stop_live() -> bool:
     """Whether a Stop is live for the conversation's turn, as a fresh
     instance reads it (`StudioStore.stop_live`)."""
-    return await StudioStore(_engine()).stop_live(PRINCIPAL, CONVERSATION)
+    return await StudioStore(shared_engine()).stop_live(PRINCIPAL, CONVERSATION)
 
 
 class _StopReaders:
@@ -10166,9 +9890,9 @@ class _Row:
 
     async def build(self, *script: types.Part, clock: bool = False, **kwargs: Any) -> FastAPI:
         if clock:
-            self.clock = await StoreClock.start(_engine())
-            kwargs["store"] = StudioStore(_engine(), **self.clock.store_kwargs)
-        self.app = _app(*script, **kwargs)
+            self.clock = await StoreClock.start(shared_engine())
+            kwargs["store"] = StudioStore(shared_engine(), **self.clock.store_kwargs)
+        self.app = build_app(*script, **kwargs)
         self.readers = _StopReaders(self.app, self.monkeypatch)
         return self.app
 
@@ -10187,22 +9911,20 @@ async def _wait_for_stream(app: FastAPI) -> None:
 
 
 async def _turn_statuses() -> list[str]:
-    async with _engine().connect() as conn:
+    async with shared_engine().connect() as conn:
         return list(
             (await conn.execute(text("SELECT status FROM turn_cursors ORDER BY id"))).scalars()
         )
 
 
-async def _post_stop(client: httpx2.AsyncClient) -> httpx2.Response:
-    return await client.post("/api/studio/cancel", json=_STOP, headers=AUTH)
-
-
 async def _stop_while_a_node_runs(row: _Row):
-    app = await row.build(*_card(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
-    async with _client(app) as client:
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    app = await row.build(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
+    async with app_client(app) as client:
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(_wait_for_stream(app), timeout=5)
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         return await asyncio.wait_for(stream, timeout=5), cancel
 
 
@@ -10243,14 +9965,14 @@ def _stop_while_a_switch_runs(stops: int):
     async def scenario(row: _Row):
         _switch_held_by_a_stop(row, deaf=stops == 2)
         app = await row.build(*_plan(), tool_surface=ScriptedSurface())
-        async with _client(app) as client:
+        async with app_client(app) as client:
             plan = await _plan_with_a_choice(app, client)
             stream = asyncio.ensure_future(
-                _stream(client, "/api/studio/interrupt", _switch_body(plan))
+                stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
             )
             await asyncio.wait_for(row.switch_entered.wait(), timeout=5)  # type: ignore[attr-defined]
             for sent in range(1, stops + 1):
-                cancel = await _post_stop(client)
+                cancel = await post_stop(client)
                 assert cancel.status_code == 204
                 assert row.readers is not None
                 await row.readers.heartbeat.reach(sent)
@@ -10264,12 +9986,14 @@ async def _stop_taken_by_the_scope_then_the_client_leaves(row: _Row):
     turn's pause write records it taken: the Stop is still live, so the
     release closes the turn `cancelled` under the lease it keeps."""
     _switch_held_by_a_stop(row, deaf=True)
-    app = await row.build(*_plan(), _text("Hello."))
-    async with _client(app) as client:
+    app = await row.build(*_plan(), plain_text_part("Hello."))
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/interrupt", _switch_body(plan)))
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
+        )
         await asyncio.wait_for(row.switch_entered.wait(), timeout=5)  # type: ignore[attr-defined]
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         assert row.readers is not None
         await row.readers.heartbeat.reach(1)
         await asyncio.wait_for(row.scopes[0].wait(), timeout=5)  # type: ignore[attr-defined]
@@ -10278,7 +10002,7 @@ async def _stop_taken_by_the_scope_then_the_client_leaves(row: _Row):
             await stream
         while app.state.studio.store.lock_for(PRINCIPAL, CONVERSATION).locked():
             await asyncio.sleep(0.01)
-        return await _stream(client, "/api/studio/turn", _turn_body("hi")), cancel
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), cancel
 
 
 async def _second_stop_after_the_pause_write(row: _Row):
@@ -10290,24 +10014,26 @@ async def _second_stop_after_the_pause_write(row: _Row):
     app = await row.build(*_plan())
     store = app.state.studio.store
     sent: list[httpx2.Response] = []
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         real = store.close_segment
 
         async def second_stop_first(*args: Any, **kwargs: Any) -> Any:
             if not sent:
-                sent.append(await _post_stop(client))
+                sent.append(await post_stop(client))
             return await real(*args, **kwargs)
 
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/interrupt", _switch_body(plan)))
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
+        )
         await asyncio.wait_for(row.switch_entered.wait(), timeout=5)  # type: ignore[attr-defined]
-        first = await _post_stop(client)
+        first = await post_stop(client)
         assert first.status_code == 204
         assert row.readers is not None
         await row.readers.heartbeat.reach(1)
         store.close_segment = second_stop_first
         frames = await asyncio.wait_for(stream, timeout=5)
-    assert "plan.proposed" not in _events(frames)
+    assert "plan.proposed" not in frame_events(frames)
     return frames, sent[0]
 
 
@@ -10325,12 +10051,14 @@ async def _stop_whose_pause_write_fails(row: _Row):
             raise ConnectionError("the database is unreachable")
         return await real_pause(cursor, **kwargs)
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         turns.pause = pause
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/interrupt", _switch_body(plan)))
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/interrupt", _switch_body(plan))
+        )
         await asyncio.wait_for(row.switch_entered.wait(), timeout=5)  # type: ignore[attr-defined]
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         return await asyncio.wait_for(stream, timeout=5), cancel
 
 
@@ -10339,10 +10067,12 @@ async def _stop_after_the_claim_before_the_abandon(row: _Row):
     the new lease before the claim abandons the old turn: the old turn ends
     `abandoned`, and the Stop, which names the new turn, ends it
     `cancelled`."""
-    app = await row.build(*_plan(), *_card(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
+    app = await row.build(
+        *_plan(), *card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1
+    )
     sent: list[httpx2.Response] = []
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         turns = app.state.studio.turns
         real = turns.open_cursor
         armed = [True]
@@ -10351,12 +10081,12 @@ async def _stop_after_the_claim_before_the_abandon(row: _Row):
             # The route reads the turn left open once its claim committed.
             if armed:
                 armed.clear()
-                sent.append(await _post_stop(client))
+                sent.append(await post_stop(client))
             return await real(*args, **kwargs)
 
         row.monkeypatch.setattr(turns, "open_cursor", stopped_first)
         frames = await asyncio.wait_for(
-            _stream(client, "/api/studio/turn", _turn_body()), timeout=5
+            stream_frames(client, "/api/studio/turn", studio_turn_body()), timeout=5
         )
     return frames, sent[0]
 
@@ -10367,20 +10097,20 @@ async def _stop_whose_claimant_cannot_close_the_turn(row: _Row):
     the cursor), which rolls back the turn's record with it, so that
     `/turn` answers a retryable 409 and starts nothing; its retry acts on
     the Stop and runs the new turn."""
-    app = await row.build(*_plan(), _text("Hello."), clock=True)
+    app = await row.build(*_plan(), plain_text_part("Hello."), clock=True)
     store = app.state.studio.store
     sent: list[httpx2.Response] = []
-    async with _client(app) as client:
+    async with app_client(app) as client:
         real_close = store.close_segment
 
         async def stop_then_fail(*args: Any, **kwargs: Any) -> Any:
             if not sent:
-                sent.append(await _post_stop(client))
+                sent.append(await post_stop(client))
                 return SegmentClose.FAILED
             return await real_close(*args, **kwargs)
 
         store.close_segment = stop_then_fail
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert await _stop_live()
         await row.lapse()
 
@@ -10389,13 +10119,13 @@ async def _stop_whose_claimant_cannot_close_the_turn(row: _Row):
 
         real_stop_turn = studio_module.stop_turn_on
         row.monkeypatch.setattr(studio_module, "stop_turn_on", moved)
-        busy = await client.post("/api/studio/turn", json=_turn_body("hi"), headers=AUTH)
+        busy = await client.post("/api/studio/turn", json=studio_turn_body("hi"), headers=AUTH)
         assert busy.status_code == 409
         assert busy.json()["retry"] == "retry_after_delay"
         assert await _turn_statuses() == ["paused"]
         assert await _stop_live()
         row.monkeypatch.setattr(studio_module, "stop_turn_on", real_stop_turn)
-        return await _stream(client, "/api/studio/turn", _turn_body("hi")), sent[0]
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), sent[0]
 
 
 async def _stop_whose_claim_commits_as_the_lease_is_read(row: _Row):
@@ -10403,7 +10133,7 @@ async def _stop_whose_claim_commits_as_the_lease_is_read(row: _Row):
     the lock, and that `/turn`'s claim commits before `/cancel` starts to
     wait: the wait sees the claim, and the Stop is recorded on it."""
     row.monkeypatch.setattr(studio_module, "CANCEL_LOCK_WAIT_S", 1.0)
-    app = await row.build(*_card(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
+    app = await row.build(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
     store = app.state.studio.store
     real_save, real_request = store.save, store.request_cancel
     entered, go, saved = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -10426,10 +10156,12 @@ async def _stop_whose_claim_commits_as_the_lease_is_read(row: _Row):
 
     store.save = held
     store.request_cancel = claimed_after_the_read
-    async with _client(app) as client:
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(entered.wait(), timeout=5)
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         return await asyncio.wait_for(stream, timeout=5), cancel
 
 
@@ -10446,12 +10178,12 @@ async def _stop_in_after_commit_work(row: _Row):
 
     row.monkeypatch.setattr(turn_loop_module._Owed, "run", held)
     app = await row.build(*_plan())
-    async with _client(app) as client:
+    async with app_client(app) as client:
         stream = asyncio.ensure_future(
-            _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+            stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         )
         await asyncio.wait_for(entered.wait(), timeout=5)
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         return await asyncio.wait_for(stream, timeout=5), cancel
 
 
@@ -10461,31 +10193,31 @@ def _stop_before_the_release(message: str, *, contested: bool = False):
     lease, another instance's answer to the card is refused as busy."""
 
     async def scenario(row: _Row):
-        script = (_text("Hello."),) if message == "hi" else _plan()
+        script = (plain_text_part("Hello."),) if message == "hi" else _plan()
         app = await row.build(*script)
         store = app.state.studio.store
         sent: list[httpx2.Response] = []
-        async with _client(app) as client:
+        async with app_client(app) as client:
             real = store.close_segment
-            other = _app()
+            other = build_app()
 
             async def stopped_first(*args: Any, **kwargs: Any) -> Any:
                 if not sent:
-                    sent.append(await _post_stop(client))
+                    sent.append(await post_stop(client))
                 if contested:
                     plan_id = store.current(PRINCIPAL, CONVERSATION).pending
-                    async with _client(other) as other_client:
+                    async with app_client(other) as other_client:
                         for interrupt_id in list(plan_id):
                             busy = await other_client.post(
                                 "/api/studio/interrupt",
-                                json=_interrupt_body(interrupt_id, "approve"),
+                                json=interrupt_body(interrupt_id, "approve"),
                                 headers=AUTH,
                             )
                             assert busy.status_code == 409
                 return await real(*args, **kwargs)
 
             store.close_segment = stopped_first
-            frames = await _stream(client, "/api/studio/turn", _turn_body(message))
+            frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(message))
         return frames, sent[0]
 
     return scenario
@@ -10502,7 +10234,9 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
             raise RuntimeError("analysis-mcp went away")
 
-    app = await row.build(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), clock=True)
+    app = await row.build(
+        *_plan(), plain_text_part("Hello."), tool_surface=BrokenSurface(), clock=True
+    )
     studio = app.state.studio
     real_finish = studio.turns.finish
 
@@ -10520,9 +10254,10 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
         await end_unfinished(*args, **kwargs)
 
     row.monkeypatch.setattr(turn_store_module, "end_unfinished", ends_once)
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         studio.turns.finish = finish_unwritten
         real_close = studio.store.close_segment
@@ -10530,71 +10265,73 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
 
         async def stopped_first(*args: Any, **kwargs: Any) -> Any:
             if not sent:
-                sent.append(await _post_stop(client))
+                sent.append(await post_stop(client))
             return await real_close(*args, **kwargs)
 
         studio.store.close_segment = stopped_first
-        stopped = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        stopped = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
         # The closing write did not commit, so the turn stays open with its
         # Stop live, and the stream ends on the node's own error frame.
         assert stopped[-1]["error"]["error"] == "capability_unavailable"
         assert await _stop_live()
         await row.lapse()
-        return await _stream(client, "/api/studio/turn", _turn_body("hi")), sent[0]
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), sent[0]
 
 
 async def _stop_whose_release_write_fails(row: _Row):
     """The Stop commits before the closing write, and that write never
     lands. The lease lapses with the Stop live, and the next turn acts on
     it first."""
-    app = await row.build(*_plan(), _text("Hello."), clock=True)
+    app = await row.build(*_plan(), plain_text_part("Hello."), clock=True)
     store = app.state.studio.store
     sent: list[httpx2.Response] = []
-    async with _client(app) as client:
+    async with app_client(app) as client:
         real_close = store.close_segment
 
         async def stop_then_fail(*args: Any, **kwargs: Any) -> Any:
             if not sent:
-                sent.append(await _post_stop(client))
+                sent.append(await post_stop(client))
                 return SegmentClose.FAILED
             return await real_close(*args, **kwargs)
 
         store.close_segment = stop_then_fail
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert await _stop_live()
         await row.lapse()
-        return await _stream(client, "/api/studio/turn", _turn_body("hi")), sent[0]
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), sent[0]
 
 
 def _stop_with_no_lease(running: bool):
     async def scenario(row: _Row):
         app = await row.build(*_plan())
-        async with _client(app) as client:
-            frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        async with app_client(app) as client:
+            frames = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("q with forks")
+            )
             if running:
-                async with _engine().begin() as conn:
+                async with shared_engine().begin() as conn:
                     await conn.execute(
                         text(
                             "UPDATE turn_cursors SET status = 'running', pause_kind = NULL, "
                             "interrupt_id = NULL, pause_payload = NULL"
                         )
                     )
-            return frames, await _post_stop(client)
+            return frames, await post_stop(client)
 
     return scenario
 
 
 async def _stop_after_the_turn_ended(row: _Row):
-    app = await row.build(_text("Hello."))
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
-        return frames, await _post_stop(client)
+    app = await row.build(plain_text_part("Hello."))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
+        return frames, await post_stop(client)
 
 
 async def _stop_before_the_claim_save(row: _Row):
-    app = await row.build(*_card(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
+    app = await row.build(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
     store = app.state.studio.store
     real = store.claim_turn_lease
     entered, go = asyncio.Event(), asyncio.Event()
@@ -10606,10 +10343,12 @@ async def _stop_before_the_claim_save(row: _Row):
         return await real(*args, **kwargs)
 
     store.claim_turn_lease = held  # type: ignore[method-assign]
-    async with _client(app) as client:
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(entered.wait(), timeout=5)
-        cancel_task = asyncio.ensure_future(_post_stop(client))
+        cancel_task = asyncio.ensure_future(post_stop(client))
         await asyncio.sleep(0.2)
         assert not cancel_task.done()  # it waits on the claim
         go.set()
@@ -10621,12 +10360,13 @@ async def _stop_whose_claim_is_abandoned(row: _Row):
     """`/cancel` waits on an `/interrupt` that holds the lock, the Stop lands
     on the claim, and the `/interrupt` then abandons its claim (the pause
     moved). The Stop stays live, and the next turn acts on it first."""
-    app = await row.build(*_plan(), _text("Hello."))
+    app = await row.build(*_plan(), plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         real_save, real_open = store.save, studio.turns.open_cursor
         entered, go, stopped = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -10636,7 +10376,7 @@ async def _stop_whose_claim_is_abandoned(row: _Row):
             if not entered.is_set():
                 entered.set()
                 await go.wait()
-                async with _engine().begin() as conn:
+                async with shared_engine().begin() as conn:
                     await conn.execute(text("UPDATE turn_cursors SET interrupt_id = 'int_moved'"))
             return await real_save(*args, **kwargs)
 
@@ -10652,12 +10392,12 @@ async def _stop_whose_claim_is_abandoned(row: _Row):
         answer = asyncio.ensure_future(
             client.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "approve"),
+                json=interrupt_body(plan["interrupt_id"], "approve"),
                 headers=AUTH,
             )
         )
         await asyncio.wait_for(entered.wait(), timeout=5)
-        cancel_task = asyncio.ensure_future(_post_stop(client))
+        cancel_task = asyncio.ensure_future(post_stop(client))
         await asyncio.sleep(0.2)
         assert not cancel_task.done()  # it waits on the claim
         go.set()
@@ -10666,7 +10406,7 @@ async def _stop_whose_claim_is_abandoned(row: _Row):
         assert (await asyncio.wait_for(answer, timeout=5)).status_code == 409
         store.save, studio.turns.open_cursor = real_save, real_open
         assert await _stop_live()
-        return await _stream(client, "/api/studio/turn", _turn_body("hi")), cancel
+        return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), cancel
 
 
 @pytest.mark.parametrize(
@@ -10835,13 +10575,13 @@ async def test_each_stop_is_read_by_exactly_one_party(
     assert row.readers is not None
     assert row.readers.read() == readers
     assert not await _stop_live()
-    if turns_after[0] == "cancelled" and "plan.proposed" in _events(frames):
+    if turns_after[0] == "cancelled" and "plan.proposed" in frame_events(frames):
         assert row.app is not None
-        async with _client(row.app) as client:
-            plan = _frame(frames, "plan.proposed")
+        async with app_client(row.app) as client:
+            plan = frame_of(frames, "plan.proposed")
             refused = await client.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "approve"),
+                json=interrupt_body(plan["interrupt_id"], "approve"),
                 headers=AUTH,
             )
         assert refused.status_code == 404
@@ -10849,14 +10589,14 @@ async def test_each_stop_is_read_by_exactly_one_party(
         # The re-offered card is live: an approve of it runs the plan as it
         # stood before the switch.
         assert row.app is not None
-        reoffered = _frame(frames, "plan.proposed")
-        async with _client(row.app) as client:
-            approved = await _stream(
+        reoffered = frame_of(frames, "plan.proposed")
+        async with app_client(row.app) as client:
+            approved = await stream_frames(
                 client,
                 "/api/studio/interrupt",
-                _interrupt_body(reoffered["interrupt_id"], "approve"),
+                interrupt_body(reoffered["interrupt_id"], "approve"),
             )
-        assert _events(approved)[-1] == "done"
+        assert frame_events(approved)[-1] == "done"
         assert await _turn_statuses() == ["done"]
 
 
@@ -10865,7 +10605,7 @@ async def test_a_stop_that_lands_at_the_claim_save_closes_the_turn_and_the_retry
     before its claim save: the save refuses, `/turn` closes the paused turn
     `cancelled` under a claim of its own and answers a retryable 409, the
     stopped card's answer is refused, and the retried `/turn` streams."""
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
     landed: list[bool] = []
@@ -10874,30 +10614,31 @@ async def test_a_stop_that_lands_at_the_claim_save_closes_the_turn_and_the_retry
         if not landed:
             # The claim of the second `/turn`.
             landed.append(True)
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(text("UPDATE conversations SET lease_cancel = true"))
         return await real_claim(*args, **kwargs)
 
-    async with _client(app) as client:
-        plan = _frame(
-            await _stream(client, "/api/studio/turn", _turn_body("q with forks")), "plan.proposed"
+    async with app_client(app) as client:
+        plan = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks")),
+            "plan.proposed",
         )
         store.claim_turn_lease = stop_lands_first  # type: ignore[method-assign]
-        refused = await client.post("/api/studio/turn", json=_turn_body("hi"), headers=AUTH)
+        refused = await client.post("/api/studio/turn", json=studio_turn_body("hi"), headers=AUTH)
         assert landed
         stopped = await _turn_statuses()
         answered = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "approve"),
+            json=interrupt_body(plan["interrupt_id"], "approve"),
             headers=AUTH,
         )
-        retried = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+        retried = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
     assert refused.status_code == 409
     assert refused.json()["retry"] == "retry_after_delay"
     assert stopped == ["cancelled"]
     assert answered.status_code == 404
-    assert _events(retried)[-1] == "done"
+    assert frame_events(retried)[-1] == "done"
     assert await _turn_statuses() == ["cancelled", "done"]
     assert not await _stop_live()
 
@@ -10909,10 +10650,10 @@ async def test_a_cancel_whose_claim_loses_to_another_instance_records_the_stop_o
     itself, but another instance claims the conversation first: `/cancel`
     decides again, finds that instance's live lease and records the Stop on
     it, so the 204 it answers names a Stop the lease's holder acts on."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
     real_save = store.save
-    other = StudioStore(_engine())
+    other = StudioStore(shared_engine())
 
     async def another_claims_first(*args: Any, **kwargs: Any) -> Any:
         if kwargs.get("stopping"):
@@ -10921,17 +10662,17 @@ async def test_a_cancel_whose_claim_loses_to_another_instance_records_the_stop_o
             await other.save(PRINCIPAL, CONVERSATION)
         return await real_save(*args, **kwargs)
 
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         store.save = another_claims_first
         started = time.monotonic()
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         elapsed = time.monotonic() - started
 
     assert cancel.status_code == 204
     # The winner's lease was there to record the Stop on, so no backoff ran.
     assert elapsed < turn_lines.retry_delays().__next__()
-    async with _engine().connect() as conn:
+    async with shared_engine().connect() as conn:
         flagged = (await conn.execute(text("SELECT lease_cancel FROM conversations"))).scalar_one()
     assert flagged
     assert await _turn_statuses() == ["paused"]
@@ -10948,9 +10689,9 @@ async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_n
     with its Stop live, the record stays open with no pause stored to
     answer, and once the lease lapses
     the next `/turn` closes it `cancelled` before it streams."""
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
-    app = _app(*_plan(), _text("Hello."), store=store)
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
+    app = build_app(*_plan(), plain_text_part("Hello."), store=store)
     real_close = store.close_segment
     real_finish_on = studio_store_module.finish_on
     sent: list[httpx2.Response] = []
@@ -10961,36 +10702,36 @@ async def test_a_closing_write_that_fails_under_a_stop_leaves_the_stop_for_the_n
         return await real_finish_on(*args, **kwargs)
 
     monkeypatch.setattr(studio_store_module, "finish_on", finish_on)
-    async with _client(app) as client:
+    async with app_client(app) as client:
 
         async def stopped_first(*args: Any, **kwargs: Any) -> SegmentClose:
             if sent:
                 return await real_close(*args, **kwargs)
-            sent.append(await _post_stop(client))
+            sent.append(await post_stop(client))
             if fails == "turn":
                 return await real_close(*args, **kwargs)
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(text("SELECT id FROM conversations FOR UPDATE"))
                 return await real_close(*args, timeout=0.3)
 
         store.close_segment = stopped_first  # type: ignore[method-assign]
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         sent.append(sent[0])
         live = await _stop_live()
         statuses = await _turn_statuses()
-        stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+        stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
         assert stored is not None
         await clock.advance(segment.SEGMENT_TTL_S + 1)
-        after = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+        after = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
     assert sent[0].status_code == 204
-    assert "plan.proposed" not in _events(frames)
-    assert _frame(frames, "error")["error"]["error"] == "transient_unavailable"
+    assert "plan.proposed" not in frame_events(frames)
+    assert frame_of(frames, "error")["error"]["error"] == "transient_unavailable"
     assert live
     assert statuses == ["paused"]
     assert not stored.turn_recorded
     assert not stored.pending
-    assert _events(after)[-1] == "done"
+    assert frame_events(after)[-1] == "done"
     assert await _turn_statuses() == ["cancelled", "done"]
     assert store.current(PRINCIPAL, CONVERSATION).turns[0]["error"] == "cancelled"
     assert not await _stop_live()
@@ -11005,7 +10746,7 @@ async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
     fails: it answers a retryable 503, stores neither, and leaves a Stop
     live, so the next `/turn` closes the turn `cancelled` before it streams.
     The instance's live state changes only with a save that commits."""
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_save, real_close = store.save, studio_module.stop_turn_on
     claimed = [False]
@@ -11024,24 +10765,24 @@ async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
             raise ConnectionError("the database is unreachable")
         return await real_close(*args, **kwargs)
 
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         store.save, studio_module.stop_turn_on = save, close
         try:
-            refused = await _post_stop(client)
+            refused = await post_stop(client)
         finally:
             store.save, studio_module.stop_turn_on = real_save, real_close
         held = bool(store.current(PRINCIPAL, CONVERSATION).pending)
         live = await _stop_live()
         statuses = await _turn_statuses()
-        after = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+        after = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
     assert refused.status_code == 503
     assert refused.json()["retry"] == "retry_after_delay"
     assert held
     assert live
     assert statuses == ["paused"]
-    assert _events(after)[-1] == "done"
+    assert frame_events(after)[-1] == "done"
     assert await _turn_statuses() == ["cancelled", "done"]
     assert store.current(PRINCIPAL, CONVERSATION).turns[0]["error"] == "cancelled"
 
@@ -11057,8 +10798,8 @@ async def test_a_segment_left_unclosed_on_a_taken_stop_ends_its_stream_cancelled
         return turn_loop_module.Segment(cursor=cursor, outcome=turn_loop_module.Outcome.UNCLOSED)
 
     monkeypatch.setattr(runner, "run_segment", unclosed)
-    async with _client(_app()) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(build_app()) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
     assert frames[-1]["event"] == "error"
     assert frames[-1]["error"]["error"] == "cancelled"
@@ -11089,38 +10830,40 @@ async def test_a_stop_during_an_edit_card_stream_ends_it_cancelled_with_nothing_
     that turn while the lease is: the stream's heartbeat ends it on a
     `cancelled` frame, the edit's model call is cancelled, the lease is
     released, no Stop is left live, and the next turn streams."""
-    executor = ScriptedExecutor([*_card_results(write_token=WRITE_TOKEN), _described(), _VIEW])
+    executor = ScriptedExecutor([*card_results(write_token=WRITE_TOKEN), described_view(), VIEW])
     edit_model = _HangingEditModel()
-    app = _app(
-        *_card(),
-        _text("Hello."),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        plain_text_part("Hello."),
+        resolver=canned_search(),
         executor=executor,
         edit_model=edit_model,
         heartbeat_seconds=0.1,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        stream = asyncio.ensure_future(_stream(client, "/api/studio/turn", _edit_body("rename it")))
+        stream = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", edit_body("rename it"))
+        )
         await asyncio.wait_for(edit_model.entered.wait(), timeout=5)
-        cancel = await _post_stop(client)
+        cancel = await post_stop(client)
         frames = await asyncio.wait_for(stream, timeout=5)
         lock = app.state.studio.store.lock_for(PRINCIPAL, CONVERSATION)
-        async with _engine().connect() as conn:
+        async with shared_engine().connect() as conn:
             lease = (
                 await conn.execute(text("SELECT lease_segment_id FROM conversations"))
             ).scalar_one()
         live = await _stop_live()
-        after = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+        after = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
     assert cancel.status_code == 204
-    assert _events(frames)[-1] == "error"
-    assert _frame(frames, "error")["error"]["error"] == "cancelled"
+    assert frame_events(frames)[-1] == "error"
+    assert frame_of(frames, "error")["error"]["error"] == "cancelled"
     assert edit_model.cancelled
     assert not lock.locked()
     assert lease is None
     assert not live
-    assert _events(after)[-1] == "done"
+    assert frame_events(after)[-1] == "done"
     assert await _turn_statuses() == ["done", "done"]
 
 
@@ -11149,14 +10892,14 @@ async def test_a_stop_from_another_instance_stops_a_switch_and_a_second_ends_its
 
     monkeypatch.setattr(switch_module, "_switched_plan", _revising)
     monkeypatch.setattr(switch_module, "_unless_stopped", _deaf)
-    app_a = _app(*_plan(), heartbeat_seconds=0.05)
-    app_b = _app()
+    app_a = build_app(*_plan(), heartbeat_seconds=0.05)
+    app_b = build_app()
     taken = _StopsTaken(app_a.state.studio.store)
     stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
         plan = await _plan_with_a_choice(app_a, client_a)
         resumed = asyncio.ensure_future(
-            _stream(client_a, "/api/studio/interrupt", _switch_body(plan))
+            stream_frames(client_a, "/api/studio/interrupt", _switch_body(plan))
         )
         await asyncio.wait_for(entered.wait(), timeout=5)
         for sent in range(1, stops + 1):
@@ -11169,10 +10912,10 @@ async def test_a_stop_from_another_instance_stops_a_switch_and_a_second_ends_its
         frames = await asyncio.wait_for(resumed, timeout=5)
 
     if stops == 1:
-        assert _events(frames)[-1] == "plan.proposed"
+        assert frame_events(frames)[-1] == "plan.proposed"
         return
-    assert _events(frames)[-1] == "error"
-    assert _frame(frames, "error")["error"]["error"] == "cancelled"
+    assert frame_events(frames)[-1] == "error"
+    assert frame_of(frames, "error")["error"]["error"] == "cancelled"
 
 
 _SECTOR_LABELS = ("health (CRS 120)", "health and population", "population (CRS 130)")
@@ -11228,28 +10971,30 @@ async def test_an_approved_plan_names_what_a_choice_held_before_the_turns_first_
         }
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
 
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
-        card = _frame(await _stream(client, "/api/studio/turn", _turn_body()), "plan.proposed")
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
+        card = frame_of(
+            await stream_frames(client, "/api/studio/turn", studio_turn_body()), "plan.proposed"
+        )
         await _shows(app, card["interrupt_id"], option_ids[0])
         for option in option_ids[1:]:
-            frames = await _stream(
+            frames = await stream_frames(
                 client,
                 "/api/studio/interrupt",
                 _switch_body(card, choice_id=choice_id, option_id=option),
             )
-            card = _frame(frames, "plan.proposed")
+            card = frame_of(frames, "plan.proposed")
             await _shows(app, card["interrupt_id"], option)
-        approved = await _stream(
+        approved = await stream_frames(
             client,
             "/api/studio/interrupt",
             {
-                **_interrupt_body(card["interrupt_id"], "approve"),
+                **interrupt_body(card["interrupt_id"], "approve"),
                 "plan_revision": card["revision"],
             },
         )
 
-    assert _frame(approved, "plan.approved")["choices"] == [
+    assert frame_of(approved, "plan.approved")["choices"] == [
         {
             "choice_id": choice_id,
             "question": "Sector",
@@ -11263,16 +11008,16 @@ async def test_an_amendment_drops_the_labels_the_turns_switches_kept() -> None:
     """An amendment drafts the plan again, possibly under the same
     requirement ids, so the next `plan.approved` names no `changed_from`
     the turn's switches kept before it."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client)
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         conversation.turn_choice_baseline = {_CHOICE_ID: "health (CRS 120)"}
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
-        await _stream(
+        await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan["interrupt_id"], "amend", "use commitments"),
+            interrupt_body(plan["interrupt_id"], "amend", "use commitments"),
         )
 
     assert conversation.turn_choice_baseline == {}
@@ -11293,55 +11038,28 @@ async def test_a_switch_leaves_its_label_out_of_the_words_later_searches_send() 
             ),
         },
     )
-    search = _search()
-    app = _app(
-        *_plan("q with forks", search_call("aid"), _text("Done.")),
+    search = canned_search()
+    app = build_app(
+        *_plan("q with forks", search_call("aid"), plain_text_part("Done.")),
         resolver=search,
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         plan = await _plan_with_a_choice(app, client, choices={basis_id: basis})
-        switched = await _stream(
+        switched = await stream_frames(
             client,
             "/api/studio/interrupt",
             _switch_body(plan, choice_id=basis_id, option_id="measure_basis:grant_equivalent"),
         )
-        again = _frame(switched, "plan.proposed")
-        final = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(again["interrupt_id"], "approve")
+        again = frame_of(switched, "plan.proposed")
+        final = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(again["interrupt_id"], "approve")
         )
 
-    assert _events(final)[-1] == "done"
+    assert frame_events(final)[-1] == "done"
     assert [call["context"].user_message for call in search.calls] == ["kenya oda 2023"]
     (record,) = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
     assert record["user"] == "kenya oda 2023\n(then: count grant equivalents)"
-
-
-def _scoped_envelope(scope: dict[str, Any]) -> dict[str, Any]:
-    """A search envelope with one definite part, "health aid", compiled as `scope` states."""
-    pin = scope["compiled"]["spec_id"]
-    block = {
-        "spec_id": pin,
-        "sentence": "US health aid to Africa",
-        "definition": {
-            "schema_version": 1,
-            "spec_id": pin,
-            "identity": scope["compiled"]["identity"],
-        },
-        "resolved": {"scope_choices": scope},
-    }
-    part = {"status": "definite", "variable_text": "health aid", "spec": block}
-    return {"schema_version": 1, "status": "definite", "parts": [part]}
-
-
-def _chip_body(chip: Mapping[str, Any]) -> dict[str, Any]:
-    """The request a click on `chip`, an `apply_choice` suggestion, sends."""
-    return {
-        "kind": "turn.request",
-        "schema_version": 1,
-        "conversation_id": CONVERSATION,
-        "apply_choice": {key: chip[key] for key in ("choice_id", "option_id", "turn", "spec_id")},
-    }
 
 
 def _first_answer_chip(scope: dict[str, Any], choice_id: str, option_id: str) -> dict[str, Any]:
@@ -11382,12 +11100,12 @@ def _chip_app(
         if refuse
         else SearchStub(answer={scope["id"]: _switched_answer(scope)[1]})
     )
-    app = _app(
+    app = build_app(
         search_call("health aid"),
         *(fetch_call(scope["compiled"]["spec_id"], **fetched) for fetched in fetches),
-        _text("Health aid to Africa was this much."),
+        plain_text_part("Health aid to Africa was this much."),
         *script,
-        resolver=CannedSearch(*[_scoped_envelope(scope)] * searches),
+        resolver=CannedSearch(*[scoped_envelope(scope)] * searches),
         executor=executor,
         definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
     )
@@ -11432,14 +11150,18 @@ async def test_a_chip_fetches_the_switched_reading_narrowed_as_the_answer_fetche
     fetched it, with that fetch's places, years and reading, so it changes the
     sector alone."""
     executor = ScriptedExecutor()
-    app, scope, _ = _chip_app(_text("Now with population."), executor=executor, fetches=fetches)
+    app, scope, _ = _chip_app(
+        plain_text_part("Now with population."), executor=executor, fetches=fetches
+    )
     sector = f"{scope['id']}:sector"
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("health aid to Ghana and Kenya"))
-        await _stream(
+    async with app_client(app) as client:
+        await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Ghana and Kenya")
+        )
+        await stream_frames(
             client,
             "/api/studio/turn",
-            _chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
+            chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
         )
 
     calls = [call["args"] for call in executor.calls if call["tool"] == "get_data"]
@@ -11464,18 +11186,18 @@ async def test_a_chip_that_no_longer_applies_is_refused_with_its_constraint() ->
         ((sector, "sector:999"), "switch_option_unavailable"),
         ((basis, "measure_basis:net"), "switch_option_unavailable"),
     ]
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("health aid to Africa"))
         answers = [
             await client.post(
-                "/api/studio/turn", json=_chip_body(_first_answer_chip(scope, *pick)), headers=AUTH
+                "/api/studio/turn", json=chip_body(_first_answer_chip(scope, *pick)), headers=AUTH
             )
             for pick, _ in cases
         ]
         unknown = await client.post(
             "/api/studio/turn",
             json={
-                **_chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
+                **chip_body(_first_answer_chip(scope, sector, "sector:120+130")),
                 "conversation_id": "conv_other",
             },
             headers=AUTH,
@@ -11498,13 +11220,17 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     choices. Clicking one applies it with no search and answers from the data
     it fetched, with the basis line; the turn after it, which moves nothing
     back, keeps it. The telemetry holds each step."""
-    app, scope, search = _chip_app(_text("Now with population."), _text("Glad to help."))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
-        chips = _frame(first, "suggestions")["items"]
+    app, scope, search = _chip_app(
+        plain_text_part("Now with population."), plain_text_part("Glad to help.")
+    )
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
+        chips = frame_of(first, "suggestions")["items"]
         (chip,) = [c for c in chips if c["option_id"] == "sector:120+130"]
-        applied = await _stream(client, "/api/studio/turn", _chip_body(chip))
-        await _stream(client, "/api/studio/turn", _turn_body("thanks"))
+        applied = await stream_frames(client, "/api/studio/turn", chip_body(chip))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("thanks"))
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     new_pin = _switched_answer(scope)[0]
@@ -11523,7 +11249,7 @@ async def test_a_chip_is_shown_applied_and_kept_and_each_step_is_recorded(
     }
     assert len(search.posted) == 1
     assert len(app.state.model.requests) == 5  # search, fetch, answer; the chip; thanks
-    text = _frame(applied, "message.complete")["text"]
+    text = frame_of(applied, "message.complete")["text"]
     assert text.startswith("Now with population.\n\nCounted as: ")
     assert turns[1]["user"] == "count " + chip["label"]
     assert turns[1]["applied_choice"]["spec_id"] == new_pin
@@ -11547,10 +11273,10 @@ def _count_chip_app(
     executor = executor or ScriptedExecutor()
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
-    app = _app(
+    app = build_app(
         search_call("aid"),
         fetch_call(gross, scope={"window": _TWO_YEARS}),
-        _text("France gave Kenya this much."),
+        plain_text_part("France gave Kenya this much."),
         *script,
         resolver=CannedSearch(FRANCE_KENYA),
         executor=executor,
@@ -11570,15 +11296,19 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
     the definition the first search recorded, as the count Search elected.
     It offers net again, and a plan pinning it from the ledger states how it
     is counted, gross chosen beside net."""
-    app, executor, search = _count_chip_app(_text("Net, it was less."), _text("Gross again."))
+    app, executor, search = _count_chip_app(
+        plain_text_part("Net, it was less."), plain_text_part("Gross again.")
+    )
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("aid from France to Kenya"))
-        chip = _frame(first, "suggestions")["items"][0]
-        applied = await _stream(client, "/api/studio/turn", _chip_body(chip))
-        again = await client.post("/api/studio/turn", json=_chip_body(chip), headers=AUTH)
-        (back,) = _frame(applied, "suggestions")["items"]
-        returned = await _stream(client, "/api/studio/turn", _chip_body(back))
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
+        chip = frame_of(first, "suggestions")["items"][0]
+        applied = await stream_frames(client, "/api/studio/turn", chip_body(chip))
+        again = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
+        (back,) = frame_of(applied, "suggestions")["items"]
+        returned = await stream_frames(client, "/api/studio/turn", chip_body(back))
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         turns = conversation.turns
         ledger = conversation.prior_ledger_state()
@@ -11603,7 +11333,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         (FRANCE_KENYA_NET, {"window": _TWO_YEARS}),
         (gross, {"window": _TWO_YEARS}),
     ]
-    assert _frame(applied, "message.complete")["text"].startswith("Net, it was less.")
+    assert frame_of(applied, "message.complete")["text"].startswith("Net, it was less.")
     (reading,) = (SearchReading.model_validate(r) for r in turns[1]["readings"])
     assert (reading.spec_id, reading.other_count_of, reading.counted_as) == (
         FRANCE_KENYA_NET,
@@ -11626,7 +11356,7 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         "turn": 2,
         "spec_id": FRANCE_KENYA_NET,
     }
-    assert _frame(returned, "message.complete")["text"].startswith("Gross again.")
+    assert frame_of(returned, "message.complete")["text"].startswith("Gross again.")
     (reading,) = (SearchReading.model_validate(r) for r in turns[2]["readings"])
     assert (reading.spec_id, reading.other_count_of, reading.counted_as) == (
         gross,
@@ -11634,9 +11364,9 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         "gross disbursements",
     )
     assert turns[2]["applied_choice"]["spec_id"] == gross
-    assert [(c["choice_id"], c["option_id"]) for c in _frame(returned, "suggestions")["items"]] == [
-        (f"{gross}:count", FRANCE_KENYA_NET)
-    ]
+    assert [
+        (c["choice_id"], c["option_id"]) for c in frame_of(returned, "suggestions")["items"]
+    ] == [(f"{gross}:count", FRANCE_KENYA_NET)]
     # A plan pinning gross from the ledger, with the block Search answers for it.
     pins = _pin_sources(
         [SearchReading.model_validate(r) for r in ledger["readings"]],
@@ -11681,12 +11411,14 @@ async def test_a_count_chip_whose_fetch_is_refused_is_recorded_as_not_applied() 
     """Clicking the net count's chip fetches it and data-mcp refuses the
     fetch: the chip is recorded as not applied and its step fails."""
     app, executor, _ = _count_chip_app(
-        _text("That could not be counted."), executor=_RefusingOne(FRANCE_KENYA_NET)
+        plain_text_part("That could not be counted."), executor=_RefusingOne(FRANCE_KENYA_NET)
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("aid from France to Kenya"))
-        chip = _frame(first, "suggestions")["items"][0]
-        refused = await _stream(client, "/api/studio/turn", _chip_body(chip))
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
+        chip = frame_of(first, "suggestions")["items"][0]
+        refused = await stream_frames(client, "/api/studio/turn", chip_body(chip))
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     assert chip["option_id"] == FRANCE_KENYA_NET
@@ -11707,17 +11439,19 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
     gross, so the answer offers the net count's chip on the gross spec_id."""
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     search = SearchStub(answer={FRANCE_KENYA_NET: _net_family_envelope(), gross: FRANCE_KENYA})
-    app = _app(
+    app = build_app(
         search_call("aid"),
         fetch_call(gross, scope={"window": _TWO_YEARS}),
         fetch_call(FRANCE_KENYA_NET, scope={"window": _TWO_YEARS}),
-        _text("France gave Kenya this much, gross."),
+        plain_text_part("France gave Kenya this much, gross."),
         resolver=CannedSearch(FRANCE_KENYA),
         executor=_RefusingOne(FRANCE_KENYA_NET),
         definition_surface=DataMcpDefinitions(InMemoryDefinitionStore(), search=search),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("aid from France to Kenya"))
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     readings = [SearchReading.model_validate(r) for r in turns[0]["readings"]]
@@ -11725,7 +11459,7 @@ async def test_an_answer_whose_other_count_was_refused_offers_that_count_chip() 
         FRANCE_KENYA_NET,
         "upstream_error",
     )
-    assert [(c["choice_id"], c["option_id"]) for c in _frame(first, "suggestions")["items"]] == [
+    assert [(c["choice_id"], c["option_id"]) for c in frame_of(first, "suggestions")["items"]] == [
         (f"{gross}:count", FRANCE_KENYA_NET)
     ]
 
@@ -11746,10 +11480,12 @@ async def test_a_count_chip_that_cannot_apply_is_refused_with_its_constraint(
     the choice is not on, or the count the part already reads, is stale. Each
     is a 422 before any stream, and Search is asked nothing."""
     app, _, search = _count_chip_app()
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("aid from France to Kenya"))
-        chip = {**_frame(first, "suggestions")["items"][0], **pick}
-        refused = await client.post("/api/studio/turn", json=_chip_body(chip), headers=AUTH)
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("aid from France to Kenya")
+        )
+        chip = {**frame_of(first, "suggestions")["items"][0], **pick}
+        refused = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
 
     assert (refused.status_code, refused.json()["constraint_id"]) == (422, constraint)
     assert refused.json()["pointer"] == "/apply_choice"
@@ -11761,13 +11497,15 @@ async def test_a_chip_search_refuses_is_recorded_as_not_applied(
 ) -> None:
     """The turn keeps the chip it was asked to apply, and with no reading
     Search compiled for it, the chip is recorded as not applied."""
-    app, _, search = _chip_app(_text("That could not be counted."), refuse=True)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
+    app, _, search = _chip_app(plain_text_part("That could not be counted."), refuse=True)
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
         (chip,) = [
-            c for c in _frame(first, "suggestions")["items"] if c["option_id"] == "sector:120+130"
+            c for c in frame_of(first, "suggestions")["items"] if c["option_id"] == "sector:120+130"
         ]
-        await _stream(client, "/api/studio/turn", _chip_body(chip))
+        await stream_frames(client, "/api/studio/turn", chip_body(chip))
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
@@ -11783,13 +11521,15 @@ async def test_a_chip_whose_fetch_is_refused_is_recorded_as_not_applied(
     """Search compiles the chip's reading and data-mcp refuses its fetch: the
     chip is recorded as not applied and its step fails."""
     executor = _RefusingOne(_switched_answer(_hashed_scope())[0])
-    app, _, search = _chip_app(_text("That could not be counted."), executor=executor)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
+    app, _, search = _chip_app(plain_text_part("That could not be counted."), executor=executor)
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
         (chip,) = [
-            c for c in _frame(first, "suggestions")["items"] if c["option_id"] == "sector:120+130"
+            c for c in frame_of(first, "suggestions")["items"] if c["option_id"] == "sector:120+130"
         ]
-        refused = await _stream(client, "/api/studio/turn", _chip_body(chip))
+        refused = await stream_frames(client, "/api/studio/turn", chip_body(chip))
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     events = [event.name for span in otlp_spans.get_finished_spans() for event in span.events]
@@ -11816,23 +11556,27 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     app, scope, search = _chip_app(
         search_call("health aid"),
         fetch_call(pin),
-        _text("Health aid to Ghana was this much."),
-        _text("Now with population."),
+        plain_text_part("Health aid to Ghana was this much."),
+        plain_text_part("Now with population."),
         searches=2,
     )
-    async with _client(app) as client:
-        africa = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
-        ghana = await _stream(client, "/api/studio/turn", _turn_body("health aid to Ghana"))
+    async with app_client(app) as client:
+        africa = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
+        ghana = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Ghana")
+        )
         old, new = (
             next(
                 c
-                for c in _frame(frames, "suggestions")["items"]
+                for c in frame_of(frames, "suggestions")["items"]
                 if c["option_id"] == "sector:120+130"
             )
             for frames in (africa, ghana)
         )
-        refused = await client.post("/api/studio/turn", json=_chip_body(old), headers=AUTH)
-        applied = await _stream(client, "/api/studio/turn", _chip_body(new))
+        refused = await client.post("/api/studio/turn", json=chip_body(old), headers=AUTH)
+        applied = await stream_frames(client, "/api/studio/turn", chip_body(new))
         turns = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns
 
     assert (old["turn"], new["turn"]) == (1, 2)
@@ -11841,7 +11585,7 @@ async def test_a_chip_applies_only_on_the_answer_it_was_offered_with() -> None:
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert refused.json()["pointer"] == "/apply_choice"
     assert len(search.posted) == 1
-    assert _events(applied)[-1] == "done"
+    assert frame_events(applied)[-1] == "done"
     assert turns[2]["applied_choice"]["spec_id"] == _switched_answer(scope)[0]
 
 
@@ -11850,35 +11594,41 @@ async def test_a_chip_made_stale_between_its_check_and_the_claim_is_refused() ->
     and the claim makes the chip stale: the check on the conversation
     reloaded under the claim refuses it 422, Search is asked nothing, no
     turn is recorded, and the claim is let go, so the next turn streams."""
-    app_a, _, search_a = _chip_app(_text("Next."))
+    app_a, _, search_a = _chip_app(plain_text_part("Next."))
     app_b, _, search_b = _chip_app()
     store_a: StudioStore = app_a.state.studio.store
     real_claim = store_a.claim_turn_lease
     raced: list[list[dict[str, Any]]] = []
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        africa = await _stream(client_a, "/api/studio/turn", _turn_body("health aid to Africa"))
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        africa = await stream_frames(
+            client_a, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
         (chip,) = [
-            c for c in _frame(africa, "suggestions")["items"] if c["option_id"] == "sector:120+130"
+            c
+            for c in frame_of(africa, "suggestions")["items"]
+            if c["option_id"] == "sector:120+130"
         ]
 
         async def claim(*args: Any, **kwargs: Any) -> Any:
             if not raced:
                 raced.append(
-                    await _stream(client_b, "/api/studio/turn", _turn_body("health aid to Ghana"))
+                    await stream_frames(
+                        client_b, "/api/studio/turn", studio_turn_body("health aid to Ghana")
+                    )
                 )
             return await real_claim(*args, **kwargs)
 
         store_a.claim_turn_lease = claim
-        refused = await client_a.post("/api/studio/turn", json=_chip_body(chip), headers=AUTH)
+        refused = await client_a.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
         turns = [turn["user"] for turn in store_a.current(PRINCIPAL, CONVERSATION).turns]
-        after = await _stream(client_a, "/api/studio/turn", _turn_body("thanks"))
+        after = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("thanks"))
 
-    assert _events(raced[0])[-1] == "done"
+    assert frame_events(raced[0])[-1] == "done"
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert (len(search_a.posted), len(search_b.posted)) == (0, 0)
     assert turns == ["health aid to Africa", "health aid to Ghana"]
-    assert _events(after)[-1] == "done"
+    assert frame_events(after)[-1] == "done"
 
 
 async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> None:
@@ -11889,14 +11639,16 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
     the region, an option the new reading still offers, so the reading alone
     marks the chip stale."""
     app, scope, search = _chip_app(*_plan())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("health aid to Africa"))
+    async with app_client(app) as client:
+        first = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("health aid to Africa")
+        )
         (chip,) = [
             c
-            for c in _frame(first, "suggestions")["items"]
+            for c in frame_of(first, "suggestions")["items"]
             if c["option_id"] == "region:members_and_residuals"
         ]
-        paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         # The switch node stores the reading Search compiled for the switch on
         # the paused turn, as `store_search` writes it.
         conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
@@ -11906,21 +11658,21 @@ async def test_a_chip_whose_reading_a_plan_card_switch_moved_is_refused() -> Non
         moved["scope"] = envelope["parts"][0]["spec"]["resolved"]["scope_choices"]
         conversation.turn_readings = [*conversation.turn_readings, moved]
         await app.state.studio.store.save(PRINCIPAL, CONVERSATION)
-        refused = await client.post("/api/studio/turn", json=_chip_body(chip), headers=AUTH)
+        refused = await client.post("/api/studio/turn", json=chip_body(chip), headers=AUTH)
 
-    assert "plan.proposed" in _events(paused)
+    assert "plan.proposed" in frame_events(paused)
     assert refused.status_code == 422
     assert refused.json()["constraint_id"] == "scope_choice_stale"
     assert search.posted == []
 
 
 async def test_answers_to_a_plan_are_refused() -> None:
-    async with _client(_app(*_plan())) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(build_app(*_plan())) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(
+            json=interrupt_body(
                 plan["interrupt_id"], "approve", answers={"q1": {"kind": "skipped"}}
             ),
             headers=AUTH,
@@ -11931,16 +11683,16 @@ async def test_answers_to_a_plan_are_refused() -> None:
 
 async def test_adding_an_already_composed_component_mints_no_revision() -> None:
     executor = ScriptedExecutor()
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "add", "component_id": "cmp_01test0001"}]),
+            json=mutation_body(manifest, [{"op": "add", "component_id": "cmp_01test0001"}]),
             headers=AUTH,
         )
     assert response.status_code == 200
@@ -11951,16 +11703,16 @@ async def test_a_failing_operation_applies_nothing() -> None:
     """Transactional mutate: a valid pin followed by a missing remove leaves
     the manifest untouched (revision AND pinned state)."""
     executor = ScriptedExecutor()
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=executor,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         manifest = await _conversation_with_component(client)
         response = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(
+            json=mutation_body(
                 manifest,
                 [
                     {"op": "pin", "component_id": "cmp_01test0001"},
@@ -11973,7 +11725,7 @@ async def test_a_failing_operation_applies_nothing() -> None:
         # nothing applied: pin again from the SAME revision succeeds
         retry = await client.post(
             "/api/studio/composition",
-            json=_mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
+            json=mutation_body(manifest, [{"op": "pin", "component_id": "cmp_01test0001"}]),
             headers=AUTH,
         )
     assert retry.status_code == 200
@@ -11984,11 +11736,13 @@ async def test_a_concurrent_turn_on_a_streaming_conversation_is_409() -> None:
     """The lock is taken eagerly in the route: a second request cannot slip
     past the guard while the first is still streaming."""
     resolver = _HangingResolver()
-    app = _app(*_card(), resolver=resolver)
-    async with _client(app) as client:
-        stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    app = build_app(*card_parts(), resolver=resolver)
+    async with app_client(app) as client:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
-        second = await client.post("/api/studio/turn", json=_turn_body("again"), headers=AUTH)
+        second = await client.post("/api/studio/turn", json=studio_turn_body("again"), headers=AUTH)
         assert second.status_code == 409
         cancel = await client.post(
             "/api/studio/cancel",
@@ -12003,7 +11757,7 @@ async def test_the_lock_is_held_from_the_route_not_from_the_first_frame() -> Non
     """Eagerness itself, which the route test above cannot see: a second
     acquisition is refused before any stream has started, and only for the
     conversation that holds the lock."""
-    store = StudioStore(_engine())
+    store = StudioStore(shared_engine())
 
     first = await _acquire_or_conflict(store, "u_a", CONVERSATION)
     assert isinstance(first, LockHold)
@@ -12027,10 +11781,10 @@ async def test_the_lock_is_held_from_the_route_not_from_the_first_frame() -> Non
 
 
 async def test_turn_two_receives_the_conversation_digest() -> None:
-    app = _app(*_card(), resolver=_search())
-    async with _client(app) as client:
+    app = build_app(*card_parts(), resolver=canned_search())
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        await _stream(client, "/api/studio/turn", _turn_body("now the same for Uganda"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("now the same for Uganda"))
 
     requests = _model(app).requests
     label = "Earlier turns in this conversation"
@@ -12051,12 +11805,12 @@ async def test_turn_two_receives_the_conversation_digest() -> None:
 
 
 async def test_a_plain_answer_is_kept_in_history() -> None:
-    app = _app(_text("Hello. Ask me about aid."))
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
-        await _stream(client, "/api/studio/turn", _turn_body("aid to Kenya"))
+    app = build_app(plain_text_part("Hello. Ask me about aid."))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("aid to Kenya"))
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     texts = [(f["event"], f["text"]) for f in frames if f["event"].startswith("message.")]
     assert texts == [
         ("message.delta", "Hello. Ask me about aid."),
@@ -12074,14 +11828,14 @@ async def test_a_failed_turn_is_recorded_with_its_error() -> None:
             raise RuntimeError("analysis-mcp went away")
 
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_plan(), tool_surface=BrokenSurface(), store=store)
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q that dies"))
-        plan = _frame(first, "plan.proposed")
-        frames = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    app = build_app(*_plan(), tool_surface=BrokenSurface(), store=store)
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q that dies"))
+        plan = frame_of(first, "plan.proposed")
+        frames = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
         assert frames[-1]["event"] == "error"
 
@@ -12106,8 +11860,8 @@ async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closin
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
             raise RuntimeError("analysis-mcp went away")
 
-    store = StudioStore(_engine())
-    app = _app(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), store=store)
+    store = StudioStore(shared_engine())
+    app = build_app(*_plan(), plain_text_part("Hello."), tool_surface=BrokenSurface(), store=store)
     turns = app.state.studio.turns
     real_finish = turns.finish
 
@@ -12116,12 +11870,12 @@ async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closin
             raise ConnectionError("the database is unreachable")
         return await real_finish(cursor, **kwargs)
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q that dies"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q that dies"))
+        plan = frame_of(first, "plan.proposed")
         turns.finish = finish_unwritten
-        frames = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        frames = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
         assert frames[-1]["event"] == "error"
         assert frames[-1]["error"]["error"] == "capability_unavailable"
@@ -12138,10 +11892,13 @@ async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closin
             assert cancel.status_code == 204
         else:
             assert (
-                _events(await _stream(client, "/api/studio/turn", _turn_body("hi")))[-1] == "done"
+                frame_events(
+                    await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
+                )[-1]
+                == "done"
             )
 
-    (record, *_) = (await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)).turns
+    (record, *_) = (await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)).turns
     assert record == shown
     assert record["user"] == "q that dies"
     assert record["error"] == "capability_unavailable"
@@ -12191,22 +11948,22 @@ async def test_two_streaming_conversations_keep_their_steps_apart() -> None:
             }
 
     executor = MeetingExecutor()
-    app = _app(
+    app = build_app(
         fetch_call(SPEC_A),
         fetch_call(SPEC_A),
-        _text("Kenya."),
-        _text("Uganda."),
+        plain_text_part("Kenya."),
+        plain_text_part("Uganda."),
         executor=executor,
     )
     other = "conv_01test0002"
-    async with _client(app) as client:
+    async with app_client(app) as client:
         frames_a, frames_b = await asyncio.wait_for(
             asyncio.gather(
-                _stream(client, "/api/studio/turn", _turn_body("kenya oda 2023")),
-                _stream(
+                stream_frames(client, "/api/studio/turn", studio_turn_body("kenya oda 2023")),
+                stream_frames(
                     client,
                     "/api/studio/turn",
-                    {**_turn_body("uganda oda 2023"), "conversation_id": other},
+                    {**studio_turn_body("uganda oda 2023"), "conversation_id": other},
                 ),
             ),
             timeout=10,
@@ -12227,8 +11984,8 @@ async def test_two_streaming_conversations_keep_their_steps_apart() -> None:
 
     assert fetch_details(frames_a) == [f"fetched for {mine}"]
     assert fetch_details(frames_b) == [f"fetched for {theirs}"]
-    assert _events(frames_a)[-1] == "done"
-    assert _events(frames_b)[-1] == "done"
+    assert frame_events(frames_a)[-1] == "done"
+    assert frame_events(frames_b)[-1] == "done"
 
 
 @pytest.mark.usefixtures("in_a_segment")
@@ -12241,7 +11998,7 @@ async def test_the_recorder_keeps_concurrent_conversations_apart() -> None:
     recorder = _RecordingExecutor(
         executor,
         store=StudioStore(
-            _engine(),
+            shared_engine(),
         ),
     )
     current_conversation_id.set("u_a/conv_a")
@@ -12275,7 +12032,7 @@ async def test_the_recorder_closes_a_call_that_raises_or_is_cancelled_as_a_faile
     recorder = _RecordingExecutor(
         executor,
         store=StudioStore(
-            _engine(),
+            shared_engine(),
         ),
     )
     current_conversation_id.set("u_a/conv_a")
@@ -12300,14 +12057,14 @@ async def test_the_recorder_closes_a_call_that_raises_or_is_cancelled_as_a_faile
 
 async def test_a_rejected_plan_turn_is_recorded() -> None:
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_plan(), store=store)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(frames, "plan.proposed")
-        resumed = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+    app = build_app(*_plan(), store=store)
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(frames, "plan.proposed")
+        resumed = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
         assert resumed[-1]["event"] == "done"
 
@@ -12345,39 +12102,41 @@ async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_i
     (`harness.db.retire_legacy_plans`) and loaded by another instance. The
     question asked again is planned from no prior plan, and the plan runs. The
     closed turn's record stays."""
-    app = _app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
-    async with _client(app) as client:
+    app = build_app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
+    async with app_client(app) as client:
         first = await _paused_plan(client)
-        ran = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(first["interrupt_id"], "approve")
+        ran = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(first["interrupt_id"], "approve")
         )
-        assert _events(ran)[-1] == "done"
-    await store_legacy(_engine(), legacy, submission=submission)
+        assert frame_events(ran)[-1] == "done"
+    await store_legacy(shared_engine(), legacy, submission=submission)
     out = io.StringIO()
-    retired = await retire_legacy_plans.run(_engine(), mode=Mode.APPLY, expect={cause: 1}, out=out)
+    retired = await retire_legacy_plans.run(
+        shared_engine(), mode=Mode.APPLY, expect={cause: 1}, out=out
+    )
     summary = json.loads(out.getvalue().splitlines()[-1])
     # The scripted executor stores no run, so the turn's state holds the plan.
     assert (retired, summary["retired"]) == (0, {"turn_cursors.state": 1})
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
     history = copy.deepcopy(stored.turns)
 
     planner = _RecordingPlanner()
-    other = _app(
+    other = build_app(
         *_plan("q with forks", *_charts_the_plan()),
         planner=planner,
         tool_surface=ScriptedSurface(),
-        store=StudioStore(_engine()),
+        store=StudioStore(shared_engine()),
     )
-    async with _client(other) as client:
+    async with app_client(other) as client:
         card = await _paused_plan(client)
-        done = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(card["interrupt_id"], "approve")
+        done = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(card["interrupt_id"], "approve")
         )
 
     assert planner.calls == [(None, False)]
-    assert _events(done)[-1] == "done"
-    loaded = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    assert frame_events(done)[-1] == "done"
+    loaded = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert loaded is not None
     assert loaded.turns[: len(history)] == history
     assert [turn["user"] for turn in loaded.turns] == ["q with forks", "q with forks"]
@@ -12385,24 +12144,24 @@ async def test_a_conversation_whose_legacy_plans_are_retired_plans_afresh_with_i
 
 async def test_an_amendment_reaches_the_turn_record() -> None:
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
+    app = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
         store=store,
     )
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(frames, "plan.proposed")
-        amended = await _stream(
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(frames, "plan.proposed")
+        amended = await stream_frames(
             client,
             "/api/studio/interrupt",
-            _interrupt_body(plan["interrupt_id"], "amend", "only since 2015"),
+            interrupt_body(plan["interrupt_id"], "amend", "only since 2015"),
         )
-        replan = _frame(amended, "plan.proposed")
-        final = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(replan["interrupt_id"], "approve")
+        replan = frame_of(amended, "plan.proposed")
+        final = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(replan["interrupt_id"], "approve")
         )
         assert final[-1]["event"] == "done"
 
@@ -12414,19 +12173,21 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(*_plan(), store=store)
+    app = build_app(*_plan(), store=store)
     with caplog.at_level(logging.INFO, logger="harness.studio.store"):
-        async with _client(app) as client:
-            paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        async with app_client(app) as client:
+            paused = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("q with forks")
+            )
             assert paused[-1]["event"] == "plan.proposed"
             paused_live = store.current(PRINCIPAL, CONVERSATION)
             assert paused_live is not None
             paused_trace_id = paused_live.trace_id
             # The paused turn's cursor holds a plan record, which the record
             # that closes the turn keeps.
-            async with _engine().begin() as conn:
+            async with shared_engine().begin() as conn:
                 await conn.execute(
                     text(
                         "UPDATE turn_cursors SET state = CAST("
@@ -12436,7 +12197,9 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
                 )
             # A fresh turn supersedes the pause; the abandoned turn must not
             # vanish from history.
-            second = await _stream(client, "/api/studio/turn", _turn_body("aid to kenya, quickly"))
+            second = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("aid to kenya, quickly")
+            )
             assert second[-1]["event"] == "done"
 
     records = store.current(PRINCIPAL, CONVERSATION).turns
@@ -12452,7 +12215,7 @@ async def test_a_replacement_turn_whose_save_fails_leaves_the_pause_answerable()
     """The save that begins a new turn over a paused one fails after the
     paused turn's close was written in it: nothing of the new turn or the
     close is stored, so the plan the paused turn holds still approves."""
-    app = _app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
+    app = build_app(*_plan("q with forks", *_charts_the_plan()), tool_surface=ScriptedSurface())
     store: StudioStore = app.state.studio.store
     real_save = store.save
     failed: list[bool] = []
@@ -12470,19 +12233,21 @@ async def test_a_replacement_turn_whose_save_fails_leaves_the_pause_answerable()
             kwargs["alongside"] = failing
         return await real_save(*args, **kwargs)
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         store.save = save  # type: ignore[method-assign]
         with pytest.raises(ConnectionResetError):
-            await client.post("/api/studio/turn", json=_turn_body("something else"), headers=AUTH)
-        approved = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+            await client.post(
+                "/api/studio/turn", json=studio_turn_body("something else"), headers=AUTH
+            )
+        approved = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
         turns = store.current(PRINCIPAL, CONVERSATION).turns
 
     assert failed == [True]
-    assert _events(approved)[-1] == "done"
+    assert frame_events(approved)[-1] == "done"
     assert [(turn["user"], turn.get("error")) for turn in turns] == [("q with forks", None)]
 
 
@@ -12501,36 +12266,36 @@ async def test_a_recreated_edit_card_reaches_the_turn_record() -> None:
 
     rebuilt = {**COMPONENT, "component_id": "cmp_01test0002", "type": "bar_chart"}
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=ScriptedExecutor(
             [
-                *_card_results(),
+                *card_results(),
                 {
                     "outcome": "ok",
                     "frame_refs": [],
                     "component_body": {"stored_intent": STORED_INTENT},
                 },
-                _VIEW,
+                VIEW,
                 {"outcome": "ok", "frame_refs": [], "component": rebuilt},
             ]
         ),
         store=store,
         edit_model=TypeSwitchEdit(),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        body = _turn_body("make it a bar chart")
+        body = studio_turn_body("make it a bar chart")
         body["component_ref"] = {
             "component_id": "cmp_01test0001",
             "revision": 1,
             "intent": "edit",
         }
-        frames = await _stream(client, "/api/studio/turn", body)
-        assert _frame(frames, "component.created")["component_id"] == "cmp_01test0002"
+        frames = await stream_frames(client, "/api/studio/turn", body)
+        assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
     records = store.current(PRINCIPAL, CONVERSATION).turns
     assert records[-1]["cards"] == [
         {
@@ -12615,9 +12380,9 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
         )
         reply = {"text": "Renamed the card.", "patch": {"title": "Aid"}, "recreate": None}
         results = [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             {
                 "outcome": "ok",
                 "frame_refs": [],
@@ -12637,13 +12402,13 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
             },
         }
         results = [
-            *_card_results(),
+            *card_results(),
             {
                 "outcome": "ok",
                 "frame_refs": [],
                 "component_body": {"stored_intent": STORED_INTENT},
             },
-            _VIEW,
+            VIEW,
             {
                 "outcome": "ok",
                 "frame_refs": [],
@@ -12651,19 +12416,21 @@ async def test_an_edited_card_drawing_a_partial_year_says_so_and_records_its_run
                 CARD_LINEAGE_KEY: _PARTIAL_LINEAGE,
             },
         ]
-    store = StudioStore(_engine())
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    store = StudioStore(shared_engine())
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=ScriptedExecutor(results),
         store=store,
         edit_model=ScriptedEditModel(reply),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("change it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
 
-    assert _frame(frames, "message.complete")["text"] == f"{reply['text']}\n\n{_PARTIAL_HELD_LINE}"
+    assert (
+        frame_of(frames, "message.complete")["text"] == f"{reply['text']}\n\n{_PARTIAL_HELD_LINE}"
+    )
     turn = store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert (turn["assistant"], turn["held_line"]) == (reply["text"], _PARTIAL_HELD_LINE)
     (card,) = turn["cards"]
@@ -12691,9 +12458,9 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
     )
     reply = {"text": "Done.", "patch": patch, "recreate": None}
     results = [
-        *_card_results(drawn, write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: _PARTIAL_LINEAGE}),
-        _described(),
-        _VIEW,
+        *card_results(drawn, write_token=WRITE_TOKEN, **{CARD_LINEAGE_KEY: _PARTIAL_LINEAGE}),
+        described_view(),
+        VIEW,
         {
             "outcome": "ok",
             "frame_refs": [],
@@ -12701,20 +12468,20 @@ async def test_an_edit_says_the_held_line_only_when_it_changes_what_the_card_rea
             CARD_LINEAGE_KEY: _PARTIAL_LINEAGE,
         },
     ]
-    store = StudioStore(_engine())
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    store = StudioStore(shared_engine())
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=ScriptedExecutor(results),
         store=store,
         edit_model=ScriptedEditModel(reply),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        frames = await _stream(client, "/api/studio/turn", _edit_body("change it"))
+        frames = await stream_frames(client, "/api/studio/turn", edit_body("change it"))
 
     held = f"\n\n{_PARTIAL_HELD_LINE}" if said else ""
-    assert _frame(frames, "message.complete")["text"] == f"Done.{held}"
+    assert frame_of(frames, "message.complete")["text"] == f"Done.{held}"
     turn = store.current(PRINCIPAL, CONVERSATION).turns[-1]
     assert turn.get("held_line") == (_PARTIAL_HELD_LINE if said else None)
     (card,) = turn["cards"]
@@ -12750,36 +12517,36 @@ async def test_a_recreated_edit_cards_resolved_window_reaches_the_turn_record() 
         },
     }
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
         executor=ScriptedExecutor(
             [
-                *_card_results(),
+                *card_results(),
                 {
                     "outcome": "ok",
                     "frame_refs": [],
                     "component_body": {"stored_intent": STORED_INTENT},
                 },
-                _VIEW,
+                VIEW,
                 {"outcome": "ok", "frame_refs": [], "component": rebuilt},
             ]
         ),
         store=store,
         edit_model=TypeSwitchEdit(),
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        body = _turn_body("make it a bar chart")
+        body = studio_turn_body("make it a bar chart")
         body["component_ref"] = {
             "component_id": "cmp_01test0001",
             "revision": 1,
             "intent": "edit",
         }
-        frames = await _stream(client, "/api/studio/turn", body)
-        assert _frame(frames, "component.created")["component_id"] == "cmp_01test0002"
+        frames = await stream_frames(client, "/api/studio/turn", body)
+        assert frame_of(frames, "component.created")["component_id"] == "cmp_01test0002"
     records = store.current(PRINCIPAL, CONVERSATION).turns
     assert records[-1]["cards"] == [
         {
@@ -12806,21 +12573,21 @@ async def test_a_component_missing_fact_summary_never_lands(
     unusable write. No frame announces it and the canvas is unchanged."""
     missing = {key: value for key, value in COMPONENT.items() if key != "fact_summary"}
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
-        *_card(),
-        resolver=_search(),
-        executor=ScriptedExecutor(_card_results(missing)),
+    app = build_app(
+        *card_parts(),
+        resolver=canned_search(),
+        executor=ScriptedExecutor(card_results(missing)),
         store=store,
     )
     with caplog.at_level("ERROR", logger="harness.studio.translate.translator"):
-        async with _client(app) as client:
-            frames = await _stream(client, "/api/studio/turn", _turn_body())
+        async with app_client(app) as client:
+            frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
-    assert _events(frames)[-1] == "done"
-    assert "component.created" not in _events(frames)
-    assert "composition" not in _frame(frames, "done")
+    assert frame_events(frames)[-1] == "done"
+    assert "component.created" not in frame_events(frames)
+    assert "composition" not in frame_of(frames, "done")
     assert store.current(PRINCIPAL, CONVERSATION).composition is None
     unreadable = [r for r in caplog.records if "fails the component contract" in r.getMessage()]
     assert len(unreadable) == 1
@@ -12836,8 +12603,8 @@ class _WritesUntil(ScriptedExecutor):
     def __init__(self, third_write: Callable[[], Any]) -> None:
         super().__init__(
             [
-                *_card_results(),
-                *_card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
+                *card_results(),
+                *card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
             ]
         )
         self._third_write = third_write
@@ -12870,22 +12637,24 @@ async def test_first_write_ok_then_cancellation_before_drain_leaves_the_canvas_u
     both undrained records with the turn. The canvas is exactly what the
     first turn left it, with no card landed partway through the second."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
     executor = _WritesUntil(_hang)
-    app = _app(
-        *_card(),
-        *_card(charts=2),
-        resolver=_search(2),
+    app = build_app(
+        *card_parts(),
+        *card_parts(charts=2),
+        resolver=canned_search(2),
         executor=executor,
         store=store,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         before = [b.component_id for b in store.current(PRINCIPAL, CONVERSATION).composition.blocks]
 
         resume = asyncio.ensure_future(
-            _stream(client, "/api/studio/turn", _turn_body("add Guatemala to the chart"))
+            stream_frames(
+                client, "/api/studio/turn", studio_turn_body("add Guatemala to the chart")
+            )
         )
 
         async def _wait_for_the_hang() -> None:
@@ -12901,8 +12670,8 @@ async def test_first_write_ok_then_cancellation_before_drain_leaves_the_canvas_u
         cancelled = await asyncio.wait_for(resume, timeout=5)
 
     assert cancel.status_code == 204
-    assert _frame(cancelled, "error")["error"]["error"] == "cancelled"
-    assert "component.created" not in _events(cancelled)
+    assert frame_of(cancelled, "error")["error"]["error"] == "cancelled"
+    assert "component.created" not in frame_events(cancelled)
     after = [b.component_id for b in store.current(PRINCIPAL, CONVERSATION).composition.blocks]
     assert after == before == ["cmp_01test0001"]
 
@@ -12913,14 +12682,14 @@ async def test_a_chart_stored_as_a_card_the_harness_cannot_read_fails_its_line()
     with the `stored_card_unreadable` sentence: no `produced`, no component
     frame, and no canvas update."""
     executor = ScriptedExecutor(
-        [*_card_results()[:2], _unreadable_refusal()],
+        [*card_results()[:2], _unreadable_refusal()],
         strict=True,
     )
-    app = _app(*_card(), resolver=_search(), executor=executor)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body())
+    app = build_app(*card_parts(), resolver=canned_search(), executor=executor)
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
-    events = _events(frames)
+    events = frame_events(frames)
     assert events[-1] == "done"
     assert "error" not in events
     assert "component.created" not in events
@@ -12943,25 +12712,27 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
     told. The second write, which never returned, produces no frame and
     never reaches the canvas."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(
-        *_card(),
-        *_card(charts=2),
-        resolver=_search(2),
+    app = build_app(
+        *card_parts(),
+        *card_parts(charts=2),
+        resolver=canned_search(2),
         executor=_WritesUntil(_reset),
         store=store,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
-        second = await _stream(client, "/api/studio/turn", _turn_body("add Guatemala to the chart"))
+        second = await stream_frames(
+            client, "/api/studio/turn", studio_turn_body("add Guatemala to the chart")
+        )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     created = [frame for frame in second if frame["event"] == "component.created"]
     # Exactly the first write's card -- the second, which raised, never
     # produced a component to announce.
     assert [frame["component_id"] for frame in created] == ["cmp_01test0002"]
-    announced_manifest = _frame(second, "composition.updated")["manifest"]
+    announced_manifest = frame_of(second, "composition.updated")["manifest"]
     server_blocks = store.current(PRINCIPAL, CONVERSATION).composition.blocks
     assert [b["component_id"] for b in announced_manifest["blocks"]] == [
         b.component_id for b in server_blocks
@@ -12980,31 +12751,31 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
     stale approve on B first gets back the card A sent, read from the
     ledger. A second `/turn` on B then continues the same conversation: the turn
     index advances past what A claimed, and the digest carries A's turn."""
-    app_a = _app(
+    app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
     )
     # B's own model answers only after the hand-back: `/interrupt` resumes
     # the turn A's own `/turn` already started, on the conversation
     # A created, so B never sees the first turn's question.
-    app_b = _app(tool_surface=ScriptedSurface())
+    app_b = build_app(tool_surface=ScriptedSurface())
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {}
         stale = await client_b.post(
             "/api/studio/interrupt",
-            json={**_interrupt_body(plan["interrupt_id"], "approve"), "plan_revision": "0" * 64},
+            json={**interrupt_body(plan["interrupt_id"], "approve"), "plan_revision": "0" * 64},
             headers=AUTH,
         )
         assert stale.status_code == 409
         assert stale.json()["current_plan"] == plan
 
-        resumed = await _stream(
-            client_b, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        resumed = await stream_frames(
+            client_b, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        assert _events(resumed)[-1] == "done"
+        assert frame_events(resumed)[-1] == "done"
         # B names the plan steps' Activity lines with the plan card's labels.
         assert app_b.state.studio.surface_recorder.step_labels(f"{PRINCIPAL}/{CONVERSATION}") == {
             step["id"]: step["label"] for step in plan["steps"]
@@ -13016,11 +12787,13 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
         lines = [frame["label"] for frame in resumed if frame["event"] == "activity.step"]
         assert plan["steps"][0]["label"] in lines
 
-        second = await _stream(client_b, "/api/studio/turn", _turn_body("a follow-up question"))
+        second = await stream_frames(
+            client_b, "/api/studio/turn", studio_turn_body("a follow-up question")
+        )
 
-    assert _events(second)[-1] == "done"
+    assert frame_events(second)[-1] == "done"
     state = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert state is not None
     assert state.turn_index == 2
@@ -13036,11 +12809,11 @@ async def test_a_double_approve_across_two_instances_gives_one_success_and_one_4
     entry before either wrote. B's save then finds the ledger has moved and
     loses cleanly with a 409, rather than resuming its own segment of a
     turn A has already finished."""
-    app_a = _app(
+    app_a = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
     )
-    app_b = _app(
+    app_b = build_app(
         *_plan(),
         tool_surface=ScriptedSurface(),
     )
@@ -13054,24 +12827,24 @@ async def test_a_double_approve_across_two_instances_gives_one_success_and_one_4
         await a_committed.wait()
         await real_save(*args, **kwargs)
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
 
         app_b.state.studio.store.save = delayed_save
         task_b = asyncio.ensure_future(
             client_b.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "approve"),
+                json=interrupt_body(plan["interrupt_id"], "approve"),
                 headers=AUTH,
             )
         )
         await asyncio.wait_for(b_ready.wait(), timeout=5)
 
-        resumed_a = await _stream(
-            client_a, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        resumed_a = await stream_frames(
+            client_a, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        assert _events(resumed_a)[-1] == "done"
+        assert frame_events(resumed_a)[-1] == "done"
 
         a_committed.set()
         response_b = await asyncio.wait_for(task_b, timeout=5)
@@ -13089,8 +12862,8 @@ async def test_two_instances_racing_the_first_turn_on_a_brand_new_conversation_b
     `create` raises `ConversationExists`. B must load what A created and
     continue to its own claim, which advances the turn index it just loaded,
     rather than answering a bare 500."""
-    app_a = _app()
-    app_b = _app()
+    app_a = build_app()
+    app_b = build_app()
 
     a_committed = asyncio.Event()
     real_create = app_b.state.studio.store.create
@@ -13101,19 +12874,21 @@ async def test_two_instances_racing_the_first_turn_on_a_brand_new_conversation_b
 
     app_b.state.studio.store.create = delayed_create
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        task_b = asyncio.ensure_future(_stream(client_b, "/api/studio/turn", _turn_body("b")))
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        task_b = asyncio.ensure_future(
+            stream_frames(client_b, "/api/studio/turn", studio_turn_body("b"))
+        )
         await asyncio.sleep(0)  # let B's request reach the delayed create and start waiting
 
-        first_a = await _stream(client_a, "/api/studio/turn", _turn_body("a"))
-        assert _events(first_a)[-1] == "done"
+        first_a = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("a"))
+        assert frame_events(first_a)[-1] == "done"
 
         a_committed.set()
         second_b = await asyncio.wait_for(task_b, timeout=5)
 
-    assert _events(second_b)[-1] == "done"
+    assert frame_events(second_b)[-1] == "done"
     state = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert state is not None
     assert state.turn_index == 2
@@ -13125,23 +12900,25 @@ async def test_a_composition_edit_on_one_instance_survives_a_concurrent_turns_re
     release finds the ledger has moved (B's pin) and replays A's own
     recorded append onto B's freshly pinned manifest instead of overwriting
     it with A's own stale copy -- B's edit survives."""
-    app_b = _app()
+    app_b = build_app()
 
-    async with _client(app_b) as client_b:
+    async with app_client(app_b) as client_b:
         executor = _PinsTheFirstCardFromB(client_b)
-        app_a = _app(
-            *_card(),
-            *_card(),
-            resolver=_search(2),
+        app_a = build_app(
+            *card_parts(),
+            *card_parts(),
+            resolver=canned_search(2),
             executor=executor,
         )
-        async with _client(app_a) as client_a:
+        async with app_client(app_a) as client_a:
             executor.first_manifest = await _conversation_with_component(client_a)
-            second = await _stream(client_a, "/api/studio/turn", _turn_body("now for Uganda"))
-            assert _events(second)[-1] == "done"
+            second = await stream_frames(
+                client_a, "/api/studio/turn", studio_turn_body("now for Uganda")
+            )
+            assert frame_events(second)[-1] == "done"
 
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     blocks = reloaded.composition.blocks
@@ -13158,8 +12935,8 @@ class _PinsTheFirstCardFromB(ScriptedExecutor):
     def __init__(self, client_b: httpx2.AsyncClient) -> None:
         super().__init__(
             [
-                *_card_results(),
-                *_card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
+                *card_results(),
+                *card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
             ]
         )
         self._client_b = client_b
@@ -13174,7 +12951,7 @@ class _PinsTheFirstCardFromB(ScriptedExecutor):
             if self.writes == 2:
                 response = await self._client_b.post(
                     "/api/studio/composition",
-                    json=_mutation_body(
+                    json=mutation_body(
                         self.first_manifest,
                         [
                             {
@@ -13194,19 +12971,19 @@ async def test_ledger_at_turn_n_with_no_stream_running_lets_the_next_turn_succee
     per-turn session `#t{n}` still existing, is idle rather than mid-claim:
     the next `/turn` claims n+1 and succeeds, on a SECOND instance that
     never saw the first."""
-    app_a = _app()
-    app_b = _app()
+    app_a = build_app()
+    app_b = build_app()
 
-    async with _client(app_a) as client_a:
-        first = await _stream(client_a, "/api/studio/turn", _turn_body("first"))
-    assert _events(first)[-1] == "done"
+    async with app_client(app_a) as client_a:
+        first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("first"))
+    assert frame_events(first)[-1] == "done"
 
-    async with _client(app_b) as client_b:
-        second = await _stream(client_b, "/api/studio/turn", _turn_body("second"))
-    assert _events(second)[-1] == "done"
+    async with app_client(app_b) as client_b:
+        second = await stream_frames(client_b, "/api/studio/turn", studio_turn_body("second"))
+    assert frame_events(second)[-1] == "done"
 
     state = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert state is not None
     assert state.turn_index == 2
@@ -13221,14 +12998,18 @@ async def test_a_turn_from_another_instance_while_a_streams_is_409_with_retry_af
     existing 409, carrying the segment's own remaining TTL as
     `retry_after_seconds`."""
     resolver = _HangingResolver()
-    app_a = _app(*_card(), resolver=resolver)
-    app_b = _app()
+    app_a = build_app(*card_parts(), resolver=resolver)
+    app_b = build_app()
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        stream_task = asyncio.ensure_future(_stream(client_a, "/api/studio/turn", _turn_body()))
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client_a, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
 
-        second = await client_b.post("/api/studio/turn", json=_turn_body("again"), headers=AUTH)
+        second = await client_b.post(
+            "/api/studio/turn", json=studio_turn_body("again"), headers=AUTH
+        )
 
         cancel = await client_a.post(
             "/api/studio/cancel",
@@ -13254,9 +13035,9 @@ async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
     `transient_unavailable` error rather than `done`. A's renewals stall
     until B's turn is done: a heartbeat that renews first would keep A's
     segment alive, which is not the stalled instance this test is about."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     store_a = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     stalled = asyncio.Event()
@@ -13268,30 +13049,32 @@ async def test_a_stalled_segments_expiry_lets_another_instance_take_over(
 
     monkeypatch.setattr(store_a, "renew", stalled_renew)
     store_b = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
     resolver = _HangingResolver()
-    app_a = _app(*_card(), resolver=resolver, store=store_a, heartbeat_seconds=0.05)
-    app_b = _app(
+    app_a = build_app(*card_parts(), resolver=resolver, store=store_a, heartbeat_seconds=0.05)
+    app_b = build_app(
         store=store_b,
     )
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        stream_task_a = asyncio.ensure_future(_stream(client_a, "/api/studio/turn", _turn_body()))
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        stream_task_a = asyncio.ensure_future(
+            stream_frames(client_a, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
 
         await clock.advance(segment.SEGMENT_TTL_S + 1)  # A's segment has expired
 
-        second_b = await _stream(client_b, "/api/studio/turn", _turn_body("from b"))
-        assert _events(second_b)[-1] == "done"
+        second_b = await stream_frames(client_b, "/api/studio/turn", studio_turn_body("from b"))
+        assert frame_events(second_b)[-1] == "done"
         stalled.set()
 
         frames_a = await asyncio.wait_for(stream_task_a, timeout=5)
 
-    assert _events(frames_a)[-1] == "error"
-    assert _frame(frames_a, "error")["error"]["error"] == "transient_unavailable"
-    assert "done" not in _events(frames_a)
+    assert frame_events(frames_a)[-1] == "error"
+    assert frame_of(frames_a, "error")["error"]["error"] == "transient_unavailable"
+    assert "done" not in frame_events(frames_a)
 
 
 @pytest.mark.parametrize("claim_takes", [0, 13], ids=["prompt-claim", "slow-claim"])
@@ -13306,10 +13089,10 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
     error. A claim whose turn takes `claim_takes` seconds to open
     starts its heartbeat later and keeps the same deadline, since the lease
     expires on the same date."""
-    clock = await StoreClock.start(_engine())
+    clock = await StoreClock.start(shared_engine())
     loaded_at = clock.at
     store = StudioStore(
-        _engine(),
+        shared_engine(),
         **clock.store_kwargs,
     )
 
@@ -13318,7 +13101,7 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
 
     monkeypatch.setattr(store, "renew", _renew_always_fails)
     resolver = _HangingResolver()
-    app = _app(*_card(), resolver=resolver, store=store, heartbeat_seconds=0.05)
+    app = build_app(*card_parts(), resolver=resolver, store=store, heartbeat_seconds=0.05)
     real_open_turn = studio_module.open_turn_on
 
     async def slow_open_turn(*args: Any, **kwargs: Any) -> Any:
@@ -13327,8 +13110,10 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
 
     monkeypatch.setattr(studio_module, "open_turn_on", slow_open_turn)
 
-    async with _client(app) as client:
-        stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
         state = store.current(PRINCIPAL, CONVERSATION)
         assert state is not None and state.segment is not None
@@ -13341,9 +13126,9 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
         await clock.set(deadline + 1)
         frames = await asyncio.wait_for(stream_task, timeout=5)
 
-    assert _events(frames)[-1] == "error"
-    assert _frame(frames, "error")["error"]["error"] == "transient_unavailable"
-    assert "done" not in _events(frames)
+    assert frame_events(frames)[-1] == "error"
+    assert frame_of(frames, "error")["error"]["error"] == "transient_unavailable"
+    assert "done" not in frame_events(frames)
     assert state.turn_recorded is False  # the turn stays as stored for a retry
 
 
@@ -13357,11 +13142,13 @@ async def test_cancel_from_another_instance_stops_the_live_stream_within_a_heart
     the flag up and ends A's stream the same way a same-instance Stop
     does."""
     resolver = _HangingResolver()
-    app_a = _app(*_card(), resolver=resolver, heartbeat_seconds=0.05)
-    app_b = _app()
+    app_a = build_app(*card_parts(), resolver=resolver, heartbeat_seconds=0.05)
+    app_b = build_app()
 
-    async with _client(app_a) as client_a, _client(app_b) as client_b:
-        stream_task = asyncio.ensure_future(_stream(client_a, "/api/studio/turn", _turn_body()))
+    async with app_client(app_a) as client_a, app_client(app_b) as client_b:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client_a, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
 
         cancel = await client_b.post(
@@ -13373,9 +13160,9 @@ async def test_cancel_from_another_instance_stops_the_live_stream_within_a_heart
 
         frames = await asyncio.wait_for(stream_task, timeout=5)
 
-    assert _events(frames)[-1] == "error"
-    assert _frame(frames, "error")["error"]["error"] == "cancelled"
-    assert "done" not in _events(frames)
+    assert frame_events(frames)[-1] == "error"
+    assert frame_of(frames, "error")["error"]["error"] == "cancelled"
+    assert "done" not in frame_events(frames)
 
 
 async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
@@ -13387,10 +13174,12 @@ async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
     and build on it: `mutate_composition` always reads the stored canvas, so
     A's live one never stands in for what the store holds."""
     resolver = _HangingResolver()
-    app_a = _app(*_card(), resolver=resolver, heartbeat_seconds=0.05)
+    app_a = build_app(*card_parts(), resolver=resolver, heartbeat_seconds=0.05)
 
-    async with _client(app_a) as client_a:
-        stream_task = asyncio.ensure_future(_stream(client_a, "/api/studio/turn", _turn_body()))
+    async with app_client(app_a) as client_a:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client_a, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
 
         state_a = app_a.state.studio.store.current(PRINCIPAL, CONVERSATION)
@@ -13405,7 +13194,7 @@ async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
         assert state_a.segment.id == segment_id  # renewed, not taken over
 
         store_b = StudioStore(
-            _engine(),
+            shared_engine(),
         )
         await store_b.load(PRINCIPAL, CONVERSATION)
         block = CompositionBlock(
@@ -13444,7 +13233,7 @@ async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
     assert pinned["pinned"] is True
 
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded.composition.blocks[0].pinned is True
 
@@ -13456,7 +13245,7 @@ async def test_a_request_cancelled_while_it_drops_its_claim_still_releases_the_l
     cancelled while it drops the lease it claimed. The drop runs to the end,
     and the conversation's lock is released, so the next request on this
     instance is not refused."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
 
@@ -13480,7 +13269,9 @@ async def test_a_request_cancelled_while_it_drops_its_claim_still_releases_the_l
         if getattr(route, "path", "") == "/api/studio/turn"
     )
     request = asyncio.ensure_future(
-        endpoint(TurnRequest.model_validate(_turn_body("hi")), authorization=AUTH["Authorization"])
+        endpoint(
+            TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
+        )
     )
     await asyncio.wait_for(started.wait(), timeout=5)
     request.cancel()
@@ -13498,7 +13289,7 @@ async def test_a_claim_whose_span_end_raises_still_releases_the_lock(
 ) -> None:
     """`/turn` claims, then its turn cannot be opened. Recording the span of
     the claim it lets go of raises; the lock is released all the same."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
 
     async def unavailable(*args: Any, **kwargs: Any) -> None:
@@ -13511,8 +13302,8 @@ async def test_a_claim_whose_span_end_raises_still_releases_the_lock(
     monkeypatch.setattr(studio_module, "record_unstreamed_span", broken_record)
 
     with pytest.raises(RuntimeError, match="telemetry is down"):
-        await _turn_endpoint(studio)(
-            TurnRequest.model_validate(_turn_body("hi")), authorization=AUTH["Authorization"]
+        await turn_endpoint(studio)(
+            TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
         )
 
     assert not studio.store.lock_for(PRINCIPAL, CONVERSATION).locked()
@@ -13524,12 +13315,12 @@ async def test_a_request_cancelled_after_it_let_go_leaves_the_next_request_s_cla
     """A `/turn` refused as busy lets go of the lock, then waits on the
     export of the span it recorded. Request B takes the lock and a working
     copy, and A is cancelled during that export: B keeps both."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     studio = app.state.studio
     store = studio.store
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body("hi"))
-    other = StudioStore(_engine())
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
+    other = StudioStore(shared_engine())
     await other.load(PRINCIPAL, CONVERSATION)
     await other.claim_turn_lease(PRINCIPAL, CONVERSATION)
     flushing = asyncio.Event()
@@ -13542,8 +13333,9 @@ async def test_a_request_cancelled_after_it_let_go_leaves_the_next_request_s_cla
 
     monkeypatch.setattr(studio_module, "flush_telemetry", held_flush)
     request_a = asyncio.ensure_future(
-        _turn_endpoint(studio)(
-            TurnRequest.model_validate(_turn_body("again")), authorization=AUTH["Authorization"]
+        turn_endpoint(studio)(
+            TurnRequest.model_validate(studio_turn_body("again")),
+            authorization=AUTH["Authorization"],
         )
     )
     await asyncio.wait_for(flushing.wait(), timeout=5)
@@ -13568,9 +13360,9 @@ async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
     and still ends the segment: the lock is released, the lease cleared and
     the turn left open, and the next `/turn`, on another instance, claims
     and records it `abandoned`."""
-    app = _app(search_call("aid to Kenya"), resolver=_HangingResolver())
+    app = build_app(search_call("aid to Kenya"), resolver=_HangingResolver())
     store = app.state.studio.store
-    body = json.dumps(_turn_body("hi")).encode()
+    body = json.dumps(studio_turn_body("hi")).encode()
     received = 0
 
     async def receive() -> dict[str, Any]:
@@ -13611,27 +13403,27 @@ async def test_a_turn_whose_body_never_starts_leaves_no_lock_or_lease() -> None:
 
     assert not any(message.get("body") for message in sent)
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None and stored.segment is None and not stored.turn_recorded
-    async with _client(_app(_text("Again."))) as client:
-        again = await _stream(client, "/api/studio/turn", _turn_body("again"))
-    assert _frame(again, "done")
-    closed = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    async with app_client(build_app(plain_text_part("Again."))) as client:
+        again = await stream_frames(client, "/api/studio/turn", studio_turn_body("again"))
+    assert frame_of(again, "done")
+    closed = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert closed is not None and closed.turns[0]["error"] == "abandoned"
 
 
 async def test_a_pause_frame_is_not_sent_when_its_closing_write_fails() -> None:
     """When the closing write after the pause fails, the stream ends with
     the transient frame and the client never receives `plan.proposed`."""
-    app = _app(*_plan(), tool_surface=ScriptedSurface())
+    app = build_app(*_plan(), tool_surface=ScriptedSurface())
     _close_as(app.state.studio.store, SegmentClose.FAILED)
 
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
 
-    assert _events(frames)[-1] == "error"
-    assert "plan.proposed" not in _events(frames)
-    error = _frame(frames, "error")["error"]
+    assert frame_events(frames)[-1] == "error"
+    assert "plan.proposed" not in frame_events(frames)
+    error = frame_of(frames, "error")["error"]
     assert error["error"] == "transient_unavailable"
     assert error["detail"] == classed_sentence("transient_unavailable", "retry_after_delay")
     assert is_user_sentence(error["detail"])
@@ -13643,7 +13435,7 @@ async def test_a_stream_that_lost_its_segment_ends_its_span_as_lost(
     """The closing write finds the lease another instance's, so nothing more
     of the turn is stored. The segment's span ends once, `lost` at warning
     level, and is exported before the stream ends."""
-    app = _app(_text("Hello."))
+    app = build_app(plain_text_part("Hello."))
     ended = _recording_span_ends(monkeypatch)
     exported_at_flush: list[int] = []
 
@@ -13653,10 +13445,10 @@ async def test_a_stream_that_lost_its_segment_ends_its_span_as_lost(
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     _close_as(app.state.studio.store, SegmentClose.LOST)
 
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("hi"))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
 
-    error = _frame(frames, "error")["error"]
+    error = frame_of(frames, "error")["error"]
     assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
     assert ended == [("lost", "WARNING")]
     assert exported_at_flush == [1]
@@ -13681,7 +13473,7 @@ async def test_a_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
     instance that owns it, and no internal fault in the log. A write that
     could not reach the database before the lease's deadline ends it the
     same way, leaving the turn as stored, since no close could be saved."""
-    app = _app(*_card(), resolver=_search())
+    app = build_app(*card_parts(), resolver=canned_search())
     store = app.state.studio.store
 
     async def taken_over(*args: Any, **kwargs: Any) -> Any:
@@ -13690,10 +13482,10 @@ async def test_a_card_fenced_out_by_a_takeover_ends_the_turn_as_transient(
     store.change_canvas = taken_over  # type: ignore[method-assign]
 
     with caplog.at_level("WARNING"):
-        async with _client(app) as client:
-            frames = await _stream(client, "/api/studio/turn", _turn_body())
+        async with app_client(app) as client:
+            frames = await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
-    error = _frame(frames, "error")["error"]
+    error = frame_of(frames, "error")["error"]
     assert (error["error"], error["retry"], error["retry_after_seconds"]) == (
         "transient_unavailable",
         "retry_after_delay",
@@ -13717,9 +13509,9 @@ async def test_an_edited_card_fenced_out_by_a_takeover_ends_the_turn_as_transien
     }
     executor = ScriptedExecutor(
         [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(),
-            _VIEW,
+            *card_results(write_token=WRITE_TOKEN),
+            described_view(),
+            VIEW,
             {"outcome": "ok", "frame_refs": [], "component": revised_component},
         ],
         strict=True,
@@ -13727,19 +13519,21 @@ async def test_an_edited_card_fenced_out_by_a_takeover_ends_the_turn_as_transien
     edit_model = ScriptedEditModel(
         {"text": "Renamed the card.", "patch": {"title": "Aid to Kenya"}, "recreate": None}
     )
-    app = _app(*_card(), resolver=_search(), executor=executor, edit_model=edit_model)
+    app = build_app(
+        *card_parts(), resolver=canned_search(), executor=executor, edit_model=edit_model
+    )
     store = app.state.studio.store
 
     async def taken_over(*args: Any, **kwargs: Any) -> Any:
         raise SegmentLost("taken over")
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         await _conversation_with_component(client)
         store.change_canvas = taken_over  # type: ignore[method-assign]
         with caplog.at_level("WARNING"):
-            frames = await _stream(client, "/api/studio/turn", _edit_body("rename it"))
+            frames = await stream_frames(client, "/api/studio/turn", edit_body("rename it"))
 
-    error = _frame(frames, "error")["error"]
+    error = frame_of(frames, "error")["error"]
     assert (error["error"], error["retry"]) == ("transient_unavailable", "retry_after_delay")
     stored = await store.load(PRINCIPAL, CONVERSATION)
     assert stored is not None
@@ -13755,31 +13549,33 @@ async def test_a_remote_composition_write_during_a_stream_reaches_its_done_frame
     second card, which reads the canvas as stored
     (`StudioStore.change_canvas`): A's own Done frame carries it, not just a later reload
     from the ledger, pinned on the composition manifest specifically."""
-    app_b = _app()
+    app_b = build_app()
 
-    async with _client(app_b) as client_b:
+    async with app_client(app_b) as client_b:
         executor = _PinsTheFirstCardFromB(client_b)
-        app_a = _app(
-            *_card(),
-            *_card(),
-            resolver=_search(2),
+        app_a = build_app(
+            *card_parts(),
+            *card_parts(),
+            resolver=canned_search(2),
             executor=executor,
         )
-        async with _client(app_a) as client_a:
+        async with app_client(app_a) as client_a:
             executor.first_manifest = await _conversation_with_component(client_a)
-            second = await _stream(client_a, "/api/studio/turn", _turn_body("now for Uganda"))
-            assert _events(second)[-1] == "done"
+            second = await stream_frames(
+                client_a, "/api/studio/turn", studio_turn_body("now for Uganda")
+            )
+            assert frame_events(second)[-1] == "done"
 
     pinned_component_id = executor.first_manifest["blocks"][0]["component_id"]
     done_block = next(
         b
-        for b in _frame(second, "done")["composition"]["blocks"]
+        for b in frame_of(second, "done")["composition"]["blocks"]
         if b["component_id"] == pinned_component_id
     )
     assert done_block["pinned"] is True
 
     reloaded = await StudioStore(
-        _engine(),
+        shared_engine(),
     ).load(PRINCIPAL, CONVERSATION)
     assert reloaded is not None
     assert reloaded.composition is not None
@@ -13843,7 +13639,7 @@ def _seeded_turn_body(
     if operations is None:
         operations = [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}]
     seed = {"spec": _seed_spec(**resolved), "operations": operations}
-    return {**_turn_body(message), "seed_spec": [seed]}
+    return {**studio_turn_body(message), "seed_spec": [seed]}
 
 
 async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_minting(
@@ -13851,9 +13647,9 @@ async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_mi
 ) -> None:
     search = CannedSearch()
     executor = ScriptedExecutor(strict=True)
-    app = _app(resolver=search, executor=executor, served=[_seed_spec()])
-    async with _client(app) as client:
-        frames = await _stream(
+    app = build_app(resolver=search, executor=executor, served=[_seed_spec()])
+    async with app_client(app) as client:
+        frames = await stream_frames(
             client, "/api/studio/turn", _seeded_turn_body("top 5 donors for education aid")
         )
 
@@ -13866,20 +13662,20 @@ async def test_a_seeded_turn_stores_its_seed_and_answers_without_searching_or_mi
         "complete",
         "Receive the datasets from Search",
     )
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
 
 
 async def test_a_single_reference_seed_spec_runs_the_question_and_shows_it_was_not_used() -> None:
     """The shape `seed_spec` was reserved with is accepted, as it was: the turn
     answers the question, and a failed step says the reference seeded nothing."""
     body = {
-        **_turn_body("life expectancy in Kenya"),
+        **studio_turn_body("life expectancy in Kenya"),
         "seed_spec": {"spec_id": _SEED_SPEC, "content_version": "cv_" + "0" * 32},
     }
-    async with _client(_app()) as client:
-        frames = await _stream(client, "/api/studio/turn", body)
+    async with app_client(build_app()) as client:
+        frames = await stream_frames(client, "/api/studio/turn", body)
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     (failed,) = [
         frame
         for frame in frames
@@ -13896,15 +13692,15 @@ async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_
 ) -> None:
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
-    async with _client(_app()) as client:
-        frames = await _stream(client, "/api/studio/turn", body)
+    async with app_client(build_app()) as client:
+        frames = await stream_frames(client, "/api/studio/turn", body)
 
     steps = [frame for frame in frames if frame["event"] == "activity.step"]
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
     assert failed["detail"] == "This Search result was left out"
     assert await definition_store.get(_SEED_SPEC, schema_version=1) is None
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
 
 
 # The Spec block the dev Search API served for "top 5 donors of education aid
@@ -13954,7 +13750,7 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
     oversized = _seed_spec()
     oversized["trace"] = {"padding": "x" * MAX_SEED_SPEC_BYTES}
     body = {
-        **_turn_body("top 5 donors of education aid to Kenya"),
+        **studio_turn_body("top 5 donors of education aid to Kenya"),
         "seed_spec": [
             {
                 "spec": _KENYA_SPEC,
@@ -13963,12 +13759,12 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
             {"spec": oversized, "operations": []},
         ],
     }
-    app = _app(
+    app = build_app(
         served=[_KENYA_SPEC],
     )
     opened = _OpenedTurns(monkeypatch)
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", body)
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", body)
 
     ((inputs, _),) = opened.turns
     kept, refused = inputs["seeds"]
@@ -13992,7 +13788,7 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
         if frame["event"] == "activity.step" and frame["status"] == "failed"
     ]
     assert failed["detail"] == "This Search result was left out"
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
 
 
 def _malformed_seed(
@@ -14037,10 +13833,10 @@ async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_o
     search = CannedSearch()
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"].insert(0, malformed)
-    async with _client(_app(resolver=search, served=[_seed_spec()])) as client:
-        frames = await _stream(client, "/api/studio/turn", body)
+    async with app_client(build_app(resolver=search, served=[_seed_spec()])) as client:
+        frames = await stream_frames(client, "/api/studio/turn", body)
 
-    assert "error" not in _events(frames)
+    assert "error" not in frame_events(frames)
     steps = [frame for frame in frames if frame["event"] == "activity.step"]
     (failed,) = [step for step in steps if step["status"] == "failed"]
     assert failed["label"] == "Receive the datasets from Search"
@@ -14049,7 +13845,7 @@ async def test_a_seed_the_harness_or_search_cannot_take_fails_its_step_and_the_o
     assert await definition_store.get(malformed_spec_id, schema_version=1) is None
     assert await definition_store.get(_SEED_SPEC, schema_version=1) is not None
     assert search.calls == []
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
 
 
 async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> None:
@@ -14057,7 +13853,7 @@ async def test_a_request_past_the_body_cap_is_refused_before_it_is_parsed() -> N
     executor = ScriptedExecutor()
     body = _seeded_turn_body("top 5 donors for education aid")
     body["seed_spec"][0]["spec"]["trace"] = {"padding": "x" * MAX_TURN_REQUEST_BYTES}
-    async with _client(_app(resolver=search, executor=executor)) as client:
+    async with app_client(build_app(resolver=search, executor=executor)) as client:
         response = await client.post("/api/studio/turn", json=body, headers=AUTH)
 
     assert response.status_code == 413
@@ -14124,8 +13920,8 @@ async def test_a_body_past_its_routes_cap_is_refused_and_one_at_the_cap_is_read(
     cap, request, answered = _BOUNDED_BODIES[route]
     compact = json.dumps(request, separators=(",", ":")).encode()
     body = compact + b" " * (cap + past - len(compact))
-    app = _app()
-    async with _client(app) as client:
+    app = build_app()
+    async with app_client(app) as client:
         unpadded = await client.post(f"/api/studio/{route}", content=compact, headers=_JSON_AUTH)
         response = await client.post(
             f"/api/studio/{route}",
@@ -14184,13 +13980,13 @@ async def test_an_interrupt_past_its_bounds_is_refused_before_it_touches_the_con
     """`/interrupt` reads at most `MAX_INTERRUPT_REQUEST_BYTES`, so a client cannot post
     lists of any length, takes at most `MAX_INTERRUPT_TEXT_CHARS` of the user's words,
     and declares at most `MAX_CLIENT_FEATURES` features."""
-    app = _app(*_ask_questions(("Count?", ("A", "B"))))
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
-        elicitation = _frame(first, "elicitation.request")
+    app = build_app(*_ask_questions(("Count?", ("A", "B"))))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
+        elicitation = frame_of(first, "elicitation.request")
         picked = {"q1": _pick(elicitation["questions"][0]["options"][0]["id"])}
         body = {
-            **_interrupt_body(elicitation["interrupt_id"], "answer", answers=picked),
+            **interrupt_body(elicitation["interrupt_id"], "answer", answers=picked),
             **change,
         }
         response = await client.post("/api/studio/interrupt", json=body, headers=AUTH)
@@ -14223,9 +14019,9 @@ async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
     """The turn opens with the earlier turns' readings, warnings and the
     spec_ids it can pin from a stored block, without the block."""
     store = StudioStore(
-        _engine(),
+        shared_engine(),
     )
-    app = _app(store=store)
+    app = build_app(store=store)
     opened = _OpenedTurns(monkeypatch)
     spec_id = "spec_" + "a" * 32
     reading = SearchReading(text="aid", status="definite", spec_id=spec_id).model_dump(mode="json")
@@ -14242,8 +14038,8 @@ async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
     ]
     await store.save(PRINCIPAL, CONVERSATION)
 
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
 
     ((inputs, state),) = opened.turns
     assert "stored block" not in json.dumps([inputs, state], default=str)
@@ -14279,20 +14075,20 @@ async def test_a_paused_turn_closed_without_a_stream_keeps_its_stored_spec_block
     """The record a turn paused on a question closes with, by `/cancel` or by
     the next `/turn` abandoning it, holds the spec blocks the turn's rows
     hold, as a turn closed any other way does."""
-    app = _app(
+    app = build_app(
         search_call("aid to Kenya"),
         *_plan("q with forks", *_ask()),
         resolver=CannedSearch(definite_envelope(spec_id=SCRIPTED_SPEC)),
         executor=ScriptedExecutor(),
         tool_surface=ScriptedSurface(),
     )
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
-        paused = await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
+        paused = await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
-        assert _events(paused)[-1] == "elicitation.request"
+        assert frame_events(paused)[-1] == "elicitation.request"
         cursor = await app.state.studio.turns.open_cursor(PRINCIPAL, CONVERSATION)
         assert cursor is not None
         stored = await app.state.studio.turns.specs(cursor)
@@ -14306,7 +14102,7 @@ async def test_a_paused_turn_closed_without_a_stream_keeps_its_stored_spec_block
             )
             assert cancel.status_code == 204
         else:
-            await _stream(client, "/api/studio/turn", _turn_body("another question"))
+            await stream_frames(client, "/api/studio/turn", studio_turn_body("another question"))
 
     record = app.state.studio.store.current(PRINCIPAL, CONVERSATION).turns[0]
     assert record["error"] == ("cancelled" if closer == "cancel" else "abandoned")
@@ -14320,7 +14116,7 @@ async def test_a_paused_turn_closed_without_a_stream_keeps_its_stored_spec_block
 
 def _other_store() -> StudioStore:
     """A second instance's store on the running test's database."""
-    return StudioStore(_engine())
+    return StudioStore(shared_engine())
 
 
 def _spy_outcomes(
@@ -14419,35 +14215,35 @@ async def test_a_client_gone_before_the_first_chunk_leaves_the_conversation_free
     cleared, and the segment's span ended with the client gone. The next
     turn on the same instance streams."""
     if request_kind == "edit":
-        app = _app(*_card(), **_edit_app(Finish.DONE))
+        app = build_app(*card_parts(), **_edit_app(Finish.DONE))
     elif request_kind == "turn":
-        app = _app(search_call("aid to Kenya"), resolver=_HangingResolver())
+        app = build_app(search_call("aid to Kenya"), resolver=_HangingResolver())
     else:
-        app = _app(*_plan(), tool_surface=ScriptedSurface())
+        app = build_app(*_plan(), tool_surface=ScriptedSurface())
     store = app.state.studio.store
-    async with _client(app) as client:
+    async with app_client(app) as client:
         if request_kind == "edit":
             await _conversation_with_component(client)
-            path, body = "/api/studio/turn", _edit_body("rename it")
+            path, body = "/api/studio/turn", edit_body("rename it")
         elif request_kind == "turn":
-            path, body = "/api/studio/turn", _turn_body("hi")
+            path, body = "/api/studio/turn", studio_turn_body("hi")
         else:
             plan = await _paused_plan(client)
             path = "/api/studio/interrupt"
-            body = _interrupt_body(plan["interrupt_id"], request_kind)
+            body = interrupt_body(plan["interrupt_id"], request_kind)
     sent: list[str] = []
 
     await _asgi(app, path, body, sent=sent, spec_version=spec_version)
 
     assert sent == []
     assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
-    stored = await StudioStore(_engine()).load(PRINCIPAL, CONVERSATION)
+    stored = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
     assert stored is not None and stored.segment is None
     segments = [span for span in otlp_spans.get_finished_spans() if span.name == "turn.segment"]
     assert (segments[-1].attributes or {}).get("dfo.client_gone") == "true"
-    async with _client(_app(_text("Again."), store=store)) as client:
-        again = await _stream(client, "/api/studio/turn", _turn_body("again"))
-    assert _frame(again, "done")
+    async with app_client(build_app(plain_text_part("Again."), store=store)) as client:
+        again = await stream_frames(client, "/api/studio/turn", studio_turn_body("again"))
+    assert frame_of(again, "done")
 
 
 class _HangingDataClient:
@@ -14478,14 +14274,16 @@ async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_ca
     serve_children(monkeypatch, lambda: data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.05)
-    app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
+    app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
     try:
-        async with _client(app) as client:
-            first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        async with app_client(app) as client:
+            first = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("q with forks")
+            )
             await asyncio.wait_for(data.entered.wait(), timeout=5)
-            plan = _frame(first, "plan.proposed")
-            await _stream(
-                client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+            plan = frame_of(first, "plan.proposed")
+            await stream_frames(
+                client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
             )
             assert [event for event in events if event["tool"] == "get_data"] == []
     finally:
@@ -14579,22 +14377,24 @@ async def test_the_graphs_in_process_dfo_apis_calls_name_the_conversation_and_tu
 
     # Each turn streams in a task of its own, so its context stays out of the
     # resume's, as two requests' contexts do in production.
-    turn_app = _app(fetch_call(SPEC_A), _text("Kenya."), executor=CallingExecutor())
-    async with _client(turn_app) as client:
-        fetched = await asyncio.create_task(_stream(client, "/api/studio/turn", _turn_body()))
-    plan_app = _app(*_plan(), planner=TurnPlanner(real_schemas), tool_surface=CallingSurface())
-    async with _client(plan_app) as client:
-        first = await asyncio.create_task(
-            _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    turn_app = build_app(fetch_call(SPEC_A), plain_text_part("Kenya."), executor=CallingExecutor())
+    async with app_client(turn_app) as client:
+        fetched = await asyncio.create_task(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
         )
-        plan = _frame(first, "plan.proposed")
+    plan_app = build_app(*_plan(), planner=TurnPlanner(real_schemas), tool_surface=CallingSurface())
+    async with app_client(plan_app) as client:
+        first = await asyncio.create_task(
+            stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        )
+        plan = frame_of(first, "plan.proposed")
         (planned_turn,) = planned_in
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "approve")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
         )
 
     # The resume continues the turn the plan paused, under that turn's id.
-    fetched_turn = _frame(fetched, "done")["trace_id"]
+    fetched_turn = frame_of(fetched, "done")["trace_id"]
     assert planned_turn is not None
     assert fetched_turn != planned_turn
     assert seen == {"turn": expected(fetched_turn), "resume": expected(planned_turn)}
@@ -14607,13 +14407,13 @@ async def test_a_turn_that_abandons_a_pause_streams_before_a_slow_flush_ends(
     export and does not wait for it, so a slow backend holds no frame of the
     new turn back. The route runs as raw ASGI, since the test client hands
     back a body only once the response has ended."""
-    app = _app(*_plan(), *_plan())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    app = build_app(*_plan(), *_plan())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert first[-1]["event"] == "plan.proposed"
     release = threading.Event()
     monkeypatch.setattr(telemetry, "_flush_backend", lambda: release.wait(timeout=30))
-    body = json.dumps(_turn_body("q with forks")).encode()
+    body = json.dumps(studio_turn_body("q with forks")).encode()
     first_chunk = asyncio.Event()
 
     async def receive() -> dict[str, Any]:
@@ -14678,13 +14478,15 @@ async def test_a_stop_whose_close_raises_still_releases_the_segment_and_the_lock
     monkeypatch.setattr(
         studio_state_module.ConversationState, "close_turn", close_turn_raising_once
     )
-    app = _app(*_card(), resolver=_HangingResolver())
+    app = build_app(*card_parts(), resolver=_HangingResolver())
     store = app.state.studio.store
 
-    async with _client(app) as client:
-        stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    async with app_client(app) as client:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(_wait_until_armed(store), timeout=5)
-        await client.post("/api/studio/cancel", json=_STOP, headers=AUTH)
+        await client.post("/api/studio/cancel", json=STOP, headers=AUTH)
         with suppress(RuntimeError):
             await asyncio.wait_for(stream_task, timeout=5)
 
@@ -14715,7 +14517,7 @@ async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
             try:
                 return await super().__call__(**kwargs)
             except asyncio.CancelledError:
-                async with _engine().begin() as conn:
+                async with shared_engine().begin() as conn:
                     await conn.execute(
                         text(
                             "UPDATE conversations SET lease_segment_id = 'seg_elsewhere', "
@@ -14726,13 +14528,15 @@ async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
                 raise
 
     resolver = _TakenOverOnUnwindResolver()
-    app = _app(*_card(), resolver=resolver)
+    app = build_app(*card_parts(), resolver=resolver)
 
     with caplog.at_level(logging.INFO, logger="harness.studio.store"):
-        async with _client(app) as client:
-            stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+        async with app_client(app) as client:
+            stream_task = asyncio.ensure_future(
+                stream_frames(client, "/api/studio/turn", studio_turn_body())
+            )
             await asyncio.wait_for(resolver.entered.wait(), timeout=5)
-            await client.post("/api/studio/cancel", json=_STOP, headers=AUTH)
+            await client.post("/api/studio/cancel", json=STOP, headers=AUTH)
             await asyncio.wait_for(stream_task, timeout=5)
 
     assert _turn_log_lines(caplog, status=None) == []
@@ -14753,12 +14557,12 @@ async def test_a_turn_whose_record_cannot_be_built_does_not_block_the_next(
         raise RuntimeError("bad plan record")
 
     monkeypatch.setattr(studio_state_module, "_turn_identities", fail)
-    app = _app(*_plan(), *_plan())
+    app = build_app(*_plan(), *_plan())
     store = app.state.studio.store
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert first[-1]["event"] == "plan.proposed"
-        second = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+        second = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert second[-1]["event"] == "plan.proposed"
 
     conversation = store.current(PRINCIPAL, CONVERSATION)
@@ -14781,11 +14585,11 @@ async def test_a_rejection_whose_client_drops_before_the_first_frame_closes_once
     route starts leaves the turn closed once by the segment's owner, which
     runs on without it: one `studio.turn` line, naming the record the store
     holds for the turn."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(frames, "plan.proposed")
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(frames, "plan.proposed")
     live = store.current(PRINCIPAL, CONVERSATION)
     assert live is not None
     trace_id = live.trace_id
@@ -14794,7 +14598,7 @@ async def test_a_rejection_whose_client_drops_before_the_first_frame_closes_once
         await _asgi(
             app,
             "/api/studio/interrupt",
-            _interrupt_body(plan["interrupt_id"], "reject"),
+            interrupt_body(plan["interrupt_id"], "reject"),
             sent=sent,
         )
 
@@ -14812,11 +14616,11 @@ async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_ca
     """A paused turn whose stored usage names no one, as one paused before
     `TurnUsage` was stored does, takes its caller from the `/interrupt` that rejects
     it, and its `studio.turn` line names it."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(frames, "plan.proposed")
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(frames, "plan.proposed")
         conversation = store.current(PRINCIPAL, CONVERSATION)
         assert conversation is not None
         conversation.turn_usage = TurnUsage(trace_id=conversation.trace_id)
@@ -14826,8 +14630,8 @@ async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_ca
         # instance starts without one.
         current_conversation_id.set(NO_CONVERSATION)
         with caplog.at_level(logging.INFO, logger="harness.studio.store"):
-            resumed = await _stream(
-                client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+            resumed = await stream_frames(
+                client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
             )
         assert resumed[-1]["event"] == "done"
 
@@ -14851,7 +14655,7 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
     the claim save. A claim save that fails commits no record and so writes
     no line. Each refusal exports once, for the zero-length segment span its
     claim ends."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
     other = _other_store()
     outcomes = _spy_outcomes(monkeypatch)
@@ -14865,9 +14669,11 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
         other.claim_segment(PRINCIPAL, CONVERSATION)
         await other.save(PRINCIPAL, CONVERSATION)
 
-    async with _client(app) as client:
+    async with app_client(app) as client:
         with caplog.at_level(logging.INFO, logger="harness.studio.store"):
-            paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+            paused = await stream_frames(
+                client, "/api/studio/turn", studio_turn_body("q with forks")
+            )
         assert paused[-1]["event"] == "plan.proposed"
         assert [line["status"] for line in _turn_log_lines(caplog, status=None)] == ["paused"]
         caplog.clear()
@@ -14894,11 +14700,11 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
             if refusal == "failed-claim-save":
                 with pytest.raises(RuntimeError, match="store unavailable"):
                     await client.post(
-                        "/api/studio/turn", json=_turn_body("aid to kenya"), headers=AUTH
+                        "/api/studio/turn", json=studio_turn_body("aid to kenya"), headers=AUTH
                     )
             else:
                 response = await client.post(
-                    "/api/studio/turn", json=_turn_body("aid to kenya"), headers=AUTH
+                    "/api/studio/turn", json=studio_turn_body("aid to kenya"), headers=AUTH
                 )
                 assert response.status_code == 409
 
@@ -14920,7 +14726,7 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
     releases its lease. One that did not land writes neither. No other claim
     can land between this claim's lease and its save, since the lease is
     claimed first (`StudioStore.claim_turn_lease`)."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
     outcomes = _spy_outcomes(monkeypatch)
     committed = claim in {"committed", "overtaken"}
@@ -14936,8 +14742,8 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
         work.begin_turn()
         await other.save(PRINCIPAL, CONVERSATION, work)
 
-    async with _client(app) as client:
-        paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert paused[-1]["event"] == "plan.proposed"
         live = store.current(PRINCIPAL, CONVERSATION)
         assert live is not None
@@ -14965,7 +14771,9 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
             caplog.at_level(logging.INFO, logger="harness.studio.store"),
             pytest.raises(asyncio.CancelledError if committed else RuntimeError),
         ):
-            await client.post("/api/studio/turn", json=_turn_body("aid to kenya"), headers=AUTH)
+            await client.post(
+                "/api/studio/turn", json=studio_turn_body("aid to kenya"), headers=AUTH
+            )
 
     lines = [(line["trace_id"], line["error"]) for line in _turn_log_lines(caplog)]
     # The other claim closes what its load found open: this claim's new turn.
@@ -15002,11 +14810,11 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
     once instead of meeting the lease until its TTL lapses. One that did not
     commit ends its working copy's span `failed` and leaves the stored lease
     empty too."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         real_save = store.save
         ended = _recording_span_ends(monkeypatch)
 
@@ -15022,7 +14830,7 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
             raise RuntimeError("store unavailable")
 
         store.save = save_then_fail  # type: ignore[method-assign]
-        body = _interrupt_body(plan["interrupt_id"], "reject")
+        body = interrupt_body(plan["interrupt_id"], "reject")
         with pytest.raises(asyncio.CancelledError if committed else RuntimeError):
             await client.post("/api/studio/interrupt", json=body, headers=AUTH)
         task = asyncio.current_task()
@@ -15034,9 +14842,9 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
         stored = await _other_store().load(PRINCIPAL, CONVERSATION)
         assert stored is not None and stored.segment is None
         assert not store.lock_for(PRINCIPAL, CONVERSATION).locked()
-        retried = await _stream(client, "/api/studio/interrupt", body)
+        retried = await stream_frames(client, "/api/studio/interrupt", body)
 
-    assert _events(retried)[-1] == "done"
+    assert frame_events(retried)[-1] == "done"
 
 
 @pytest.mark.parametrize("route", ["turn", "interrupt"])
@@ -15047,7 +14855,7 @@ async def test_a_claim_save_that_committed_unseen_still_frees_its_lease(route: s
     route drops that segment's lease all the same, so the next request is
     not refused until the lease's TTL lapses: a `/turn` claims anew, and an
     `/interrupt` retried with the same answer resumes."""
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_take_draft = store._take_draft
     raised: list[str] = []
@@ -15058,14 +14866,14 @@ async def test_a_claim_save_that_committed_unseen_still_frees_its_lease(route: s
             raise RuntimeError("the commit's acknowledgement was lost")
         real_take_draft(*args)
 
-    async with _client(app) as client:
-        paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(paused, "plan.proposed")
+    async with app_client(app) as client:
+        paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(paused, "plan.proposed")
         store._take_draft = take_draft_raising_once  # type: ignore[method-assign]
         if route == "turn":
-            path, body = "/api/studio/turn", _turn_body("aid to kenya")
+            path, body = "/api/studio/turn", studio_turn_body("aid to kenya")
         else:
-            path, body = "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+            path, body = "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         with pytest.raises(RuntimeError, match="acknowledgement was lost"):
             await client.post(path, json=body, headers=AUTH)
 
@@ -15073,9 +14881,9 @@ async def test_a_claim_save_that_committed_unseen_still_frees_its_lease(route: s
         assert stored is not None and stored.segment is None
         assert stored.turn_index == (2 if route == "turn" else 1)
         assert raised == ["bookkeeping"]
-        retried = await _stream(client, path, body)
+        retried = await stream_frames(client, path, body)
 
-    assert _events(retried)[-1] == "done"
+    assert frame_events(retried)[-1] == "done"
 
 
 def _cut_at_commit(
@@ -15119,7 +14927,7 @@ async def test_a_turn_whose_lease_claim_is_cut_at_its_commit_frees_the_lease(how
     acknowledgement lost, drops that lease before it lets go, so the next
     `/turn` streams at once instead of meeting the lease until its TTL
     lapses."""
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_claim = store.claim_turn_lease
     cuts: list[str] = []
@@ -15131,18 +14939,18 @@ async def test_a_turn_whose_lease_claim_is_cut_at_its_commit_frees_the_lease(how
         _cut_at_commit(store, how, task, cuts)
         return await real_claim(*args, **kwargs)
 
-    async with _client(app) as client:
-        paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert paused[-1]["event"] == "plan.proposed"
         store.claim_turn_lease = claim_cut_at_commit  # type: ignore[method-assign]
-        await _post_cut(client, "/api/studio/turn", _turn_body("aid to kenya"), how)
+        await _post_cut(client, "/api/studio/turn", studio_turn_body("aid to kenya"), how)
 
         stored = await _other_store().load(PRINCIPAL, CONVERSATION)
         assert stored is not None and stored.segment is None
-        retried = await _stream(client, "/api/studio/turn", _turn_body("aid to kenya"))
+        retried = await stream_frames(client, "/api/studio/turn", studio_turn_body("aid to kenya"))
 
     assert cuts == [how]
-    assert _events(retried)[-1] == "done"
+    assert frame_events(retried)[-1] == "done"
 
 
 @pytest.mark.parametrize("how", ["cancelled", "ack-lost"])
@@ -15151,7 +14959,7 @@ async def test_a_stop_whose_claim_save_is_cut_at_its_commit_frees_the_lease(how:
     (`_stop_turn_at`). Cut at that save's COMMIT, its request cancelled or
     the acknowledgement lost, it drops that lease before it lets go, so the
     next `/turn` is not refused until the lease's TTL lapses."""
-    app = _app(*_plan(), _text("Hello."))
+    app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
     real_save = store.save
     cuts: list[str] = []
@@ -15164,18 +14972,18 @@ async def test_a_stop_whose_claim_save_is_cut_at_its_commit_frees_the_lease(how:
             _cut_at_commit(store, how, task, cuts)
         return await real_save(*args, **kwargs)
 
-    async with _client(app) as client:
-        paused = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
+    async with app_client(app) as client:
+        paused = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
         assert paused[-1]["event"] == "plan.proposed"
         store.save = save_cut_at_commit  # type: ignore[method-assign]
-        await _post_cut(client, "/api/studio/cancel", _STOP, how)
+        await _post_cut(client, "/api/studio/cancel", STOP, how)
 
         stored = await _other_store().load(PRINCIPAL, CONVERSATION)
         assert stored is not None and stored.segment is None
-        retried = await _stream(client, "/api/studio/turn", _turn_body("aid to kenya"))
+        retried = await stream_frames(client, "/api/studio/turn", studio_turn_body("aid to kenya"))
 
     assert cuts == [how]
-    assert _events(retried)[-1] == "done"
+    assert frame_events(retried)[-1] == "done"
 
 
 async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
@@ -15184,7 +14992,7 @@ async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
     """An `/interrupt` that fails after it claimed its segment on the working
     copy and before its claim save started stored no lease, so it drops
     none, and ends its span `failed`."""
-    app = _app(*_plan())
+    app = build_app(*_plan())
     store = app.state.studio.store
     dropped: list[str] = []
     real_drop = store.drop_lease
@@ -15196,9 +15004,9 @@ async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
     def take_identity_raising(self: Any, **_: Any) -> None:
         raise RuntimeError("the identity could not be read")
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         ended = _recording_span_ends(monkeypatch)
         store.drop_lease = drop  # type: ignore[method-assign]
         monkeypatch.setattr(
@@ -15207,7 +15015,7 @@ async def test_an_interrupt_that_fails_before_its_claim_save_drops_no_lease(
         with pytest.raises(RuntimeError, match="identity could not be read"):
             await client.post(
                 "/api/studio/interrupt",
-                json=_interrupt_body(plan["interrupt_id"], "reject"),
+                json=interrupt_body(plan["interrupt_id"], "reject"),
                 headers=AUTH,
             )
 
@@ -15225,13 +15033,13 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
     beside the claimed segment."""
     monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
     account = "a" * 64
-    app = _app(*_plan(), settings=Settings(studio_api_token="test-token"))
+    app = build_app(*_plan(), settings=Settings(studio_api_token="test-token"))
     store = app.state.studio.store
     seen: list[tuple[str | None, bool]] = []
 
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         live = store.current(PRINCIPAL, CONVERSATION)
         assert live is not None and live.turn_usage.account is None
         real_save = store.save
@@ -15247,7 +15055,7 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
         store.save = save_then_reload  # type: ignore[method-assign]
         response = await client.post(
             "/api/studio/interrupt",
-            json=_interrupt_body(plan["interrupt_id"], "reject"),
+            json=interrupt_body(plan["interrupt_id"], "reject"),
             headers={**AUTH, "x-dfo-account": account},
         )
 
@@ -15278,11 +15086,13 @@ async def test_a_stopped_turn_logs_the_specs_its_unwind_noted(
     open to abandon."""
     caplog.set_level(logging.INFO, logger="harness.studio.store")
     resolver = _SpecNotingResolver()
-    app = _app(*_card(), resolver=resolver)
-    async with _client(app) as client:
-        stream_task = asyncio.ensure_future(_stream(client, "/api/studio/turn", _turn_body()))
+    app = build_app(*card_parts(), resolver=resolver)
+    async with app_client(app) as client:
+        stream_task = asyncio.ensure_future(
+            stream_frames(client, "/api/studio/turn", studio_turn_body())
+        )
         await asyncio.wait_for(resolver.entered.wait(), timeout=5)
-        cancel = await client.post("/api/studio/cancel", json=_STOP, headers=AUTH)
+        cancel = await client.post("/api/studio/cancel", json=STOP, headers=AUTH)
         assert cancel.status_code == 204
         await asyncio.wait_for(stream_task, timeout=5)
 
@@ -15306,10 +15116,10 @@ async def test_a_pause_logs_one_paused_line_and_the_close_logs_its_own(
     `closed` line under the same trace id."""
     outcomes = _spy_outcomes(monkeypatch, paused=True)
     caplog.set_level(logging.INFO, logger="harness.studio.store")
-    app = _app(*_plan())
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("q with forks"))
-        plan = _frame(first, "plan.proposed")
+    app = build_app(*_plan())
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
+        plan = frame_of(first, "plan.proposed")
         live = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
         assert live is not None
         trace_id = live.trace_id
@@ -15317,8 +15127,8 @@ async def test_a_pause_logs_one_paused_line_and_the_close_logs_its_own(
             (line["trace_id"], line["status"], line["error"])
             for line in _turn_log_lines(caplog, status=None)
         ] == [(trace_id, "paused", None)]
-        await _stream(
-            client, "/api/studio/interrupt", _interrupt_body(plan["interrupt_id"], "reject")
+        await stream_frames(
+            client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
         )
 
     assert [
@@ -15443,20 +15253,20 @@ async def test_the_licence_the_users_words_set_holds_for_later_turns(
         for part in (
             search_call("debt service"),
             fetch_call(SPEC_A, scope={"window": window}),
-            _text("Here it is."),
+            plain_text_part("Here it is."),
         )
     ]
     executor = ScriptedExecutor()
-    app = _app(
+    app = build_app(
         *script,
         resolver=CannedSearch(*[_projected_envelope() for _ in turns]),
         executor=executor,
         stated_scope=reader,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         for words, *_ in turns:
-            frames = await _stream(client, "/api/studio/turn", _turn_body(words))
-            assert _events(frames)[-1] == "done"
+            frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
+            assert frame_events(frames)[-1] == "done"
 
     sent = [
         call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
@@ -15481,19 +15291,19 @@ async def test_a_turn_that_never_reads_its_licence_still_keeps_it_at_its_close()
         return [readings[text] for text in texts]
 
     executor = ScriptedExecutor()
-    app = _app(
-        _text("Which years should I show?"),
+    app = build_app(
+        plain_text_part("Which years should I show?"),
         search_call("debt service"),
         fetch_call(SPEC_A, scope={"window": _window(2015, 2030, "projected")}),
-        _text("Here it is."),
+        plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,
         stated_scope=reader,
     )
-    async with _client(app) as client:
+    async with app_client(app) as client:
         for words in readings:
-            frames = await _stream(client, "/api/studio/turn", _turn_body(words))
-            assert _events(frames)[-1] == "done"
+            frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
+            assert frame_events(frames)[-1] == "done"
 
     sent = [
         call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
@@ -15514,19 +15324,19 @@ async def test_a_stated_scope_read_that_raises_licenses_nothing_and_the_turn_ans
         raise ValueError("a provider option outside the contract")
 
     executor = ScriptedExecutor()
-    app = _app(
+    app = build_app(
         search_call("debt service"),
         fetch_call(SPEC_A, scope={"window": _window(2020, 2030, "projected")}),
-        _text("Here it is."),
+        plain_text_part("Here it is."),
         resolver=CannedSearch(_projected_envelope()),
         executor=executor,
         stated_scope=reader,
     )
     words = "Kenya debt service 2020 to 2030 including projections"
-    async with _client(app) as client:
-        frames = await _stream(client, "/api/studio/turn", _turn_body(words))
+    async with app_client(app) as client:
+        frames = await stream_frames(client, "/api/studio/turn", studio_turn_body(words))
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     sent = [
         call["args"]["scope"]["window"] for call in executor.calls if call["tool"] == "get_data"
     ]
@@ -15544,7 +15354,7 @@ def _swaps_the_card() -> tuple[types.Part, ...]:
     return (
         reply(call_part("remove_cards", {"component_ids": ["cmp_01test0001"]}), fetch_call(SPEC_A)),
         make_charts_call(chart(FRAME_A, type_="stat_card", title="Aid to Uganda")),
-        _text("Swapped."),
+        plain_text_part("Swapped."),
     )
 
 
@@ -15555,7 +15365,7 @@ class _SearchesThenHangs:
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
-        self._first = _search()
+        self._first = canned_search()
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         if not self.entered.is_set() and not getattr(self, "_answered", False):
@@ -15606,20 +15416,22 @@ async def test_each_streaming_route_holds_a_removal_only_when_its_body_asks(
     `hold_removals` in that request's body, the canvas update goes out as
     the removal's answer is read, before its line closes. With it, the
     update follows the line that draws the new card."""
-    executor = ScriptedExecutor([*_card_results(), *_card_results(_SECOND)])
+    executor = ScriptedExecutor([*card_results(), *card_results(_SECOND)])
     resolver = _SearchesThenHangs()
     before = (*_ask("A", "B"),) if route == "interrupt" else ()
     before += (search_call("aid to Uganda"),) if route == "resume" else ()
-    app = _app(*_card(), *before, *_swaps_the_card(), resolver=resolver, executor=executor)
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
-        second = _turn_body("swap the card")
+    app = build_app(
+        *card_parts(), *before, *_swaps_the_card(), resolver=resolver, executor=executor
+    )
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        second = studio_turn_body("swap the card")
         match route:
             case "turn":
-                frames = await _stream(client, "/api/studio/turn", {**second, **hold})
+                frames = await stream_frames(client, "/api/studio/turn", {**second, **hold})
             case "interrupt":
-                asked = await _stream(client, "/api/studio/turn", second)
-                frames = await _stream(
+                asked = await stream_frames(client, "/api/studio/turn", second)
+                frames = await stream_frames(
                     client, "/api/studio/interrupt", {**_ask_answer(asked, 0), **hold}
                 )
             case _:
@@ -15630,9 +15442,9 @@ async def test_each_streaming_route_holds_a_removal_only_when_its_body_asks(
                     "conversation_id": CONVERSATION,
                     "turn_index": 2,
                 }
-                frames = await _stream(client, "/api/studio/resume", {**body, **hold})
+                frames = await stream_frames(client, "/api/studio/resume", {**body, **hold})
 
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     assert _removal_order(frames) == order
     (removal,) = [
         f
@@ -15665,10 +15477,10 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
             built.append((kwargs.get("replay", False), kwargs.get("hold_removals", False)))
             super().__init__(*args, **kwargs)
 
-    clock = await StoreClock.start(_engine())
-    store = StudioStore(_engine(), **clock.store_kwargs)
-    script = (*_ask("reading A", "reading B"), *_ask("C", "D"), _text("Done."))
-    app = _app(*script, store=store)
+    clock = await StoreClock.start(shared_engine())
+    store = StudioStore(shared_engine(), **clock.store_kwargs)
+    script = (*_ask("reading A", "reading B"), *_ask("C", "D"), plain_text_part("Done."))
+    app = build_app(*script, store=store)
     real_close = store.close_segment
     closes: list[int] = []
 
@@ -15679,15 +15491,15 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
         return await real_close(*args, **kwargs)
 
     store.close_segment = close  # type: ignore[method-assign]
-    async with _client(app) as client:
-        first = await _stream(client, "/api/studio/turn", _turn_body("ambiguous q"))
+    async with app_client(app) as client:
+        first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
         if route == "interrupt":
             body = _ask_answer(first, 1)
             with monkeypatch.context() as patch:
                 patch.setattr(ConversationState, "drop_resuming", lambda self, segment_id: None)
-                await _stream(client, "/api/studio/interrupt", body)
+                await stream_frames(client, "/api/studio/interrupt", body)
             monkeypatch.setattr(studio_module, "_SegmentWork", _Seen)
-            replayed = await _stream(client, "/api/studio/interrupt", {**body, **hold})
+            replayed = await stream_frames(client, "/api/studio/interrupt", {**body, **hold})
         else:
             assert first[-1]["event"] == "error"
             await clock.advance(segment.SEGMENT_TTL_S + 1)
@@ -15698,9 +15510,9 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
                 "conversation_id": CONVERSATION,
                 "turn_index": 1,
             }
-            replayed = await _stream(client, "/api/studio/resume", {**resume, **hold})
+            replayed = await stream_frames(client, "/api/studio/resume", {**resume, **hold})
 
-    assert _events(replayed)[-1] == "elicitation.request"
+    assert frame_events(replayed)[-1] == "elicitation.request"
     assert built == [(True, held)]
 
 
@@ -15728,9 +15540,9 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
     Without it, the update goes out as the removal's answer is read."""
     executor = ScriptedExecutor(
         [
-            *_card_results(),
+            *card_results(),
             {"outcome": "ok", "frame_refs": [], "component": _SECOND},
-            *_card_results(_THIRD),
+            *card_results(_THIRD),
         ]
     )
     removal = ("remove_cards", {"component_ids": ["cmp_01test0001"]})
@@ -15743,13 +15555,13 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
             if draws
             else ()
         ),
-        _text("Swapped." if draws else "Removed."),
+        plain_text_part("Swapped." if draws else "Removed."),
     )
-    app = _app(*_card(charts=2), *follow_up, resolver=_search(2), executor=executor)
-    async with _client(app) as client:
-        await _stream(client, "/api/studio/turn", _turn_body())
-        body = {**_turn_body("swap the cards"), **({"hold_removals": True} if hold else {})}
-        frames = await _stream(client, "/api/studio/turn", body)
+    app = build_app(*card_parts(charts=2), *follow_up, resolver=canned_search(2), executor=executor)
+    async with app_client(app) as client:
+        await stream_frames(client, "/api/studio/turn", studio_turn_body())
+        body = {**studio_turn_body("swap the cards"), **({"hold_removals": True} if hold else {})}
+        frames = await stream_frames(client, "/api/studio/turn", body)
 
     order = [
         f"{f['tool']}:{f['status']}" if f["event"] == "activity.step" else f["event"]
@@ -15763,7 +15575,7 @@ async def test_a_held_removal_waits_through_a_multi_step_turn_on_turn(
         if f["event"] == "composition.updated"
         and not any(b["component_id"] == "cmp_01test0003" for b in f["manifest"]["blocks"])
     ]
-    assert _events(frames)[-1] == "done"
+    assert frame_events(frames)[-1] == "done"
     if not hold:
         assert order[:2] == ["remove_cards:running", "composition.updated"]
         return
@@ -15800,7 +15612,7 @@ def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
         ),
     )
     body = InterruptResponse.model_validate(
-        _interrupt_body("int_1", "answer", answers={"q1": _pick(option_id)})
+        interrupt_body("int_1", "answer", answers={"q1": _pick(option_id)})
     )
 
     assert _answer_turn_lines(pending, body) == [(label, user_words)]

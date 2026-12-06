@@ -39,7 +39,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ...store_clock import StoreClock
-from ...turn.test_ledger import _another_engine
+from ...support.turn_ledger import (
+    another_engine,
+)
 
 PRINCIPAL = "principal"
 CONVERSATION = "conv_01conflict0"
@@ -49,7 +51,7 @@ ROUNDS = 40
 @pytest.fixture
 async def engines(pg_engine: AsyncEngine) -> AsyncIterator[list[AsyncEngine]]:
     """Three instances' engines on one database schema."""
-    others = [await _another_engine(pg_engine) for _ in range(2)]
+    others = [await another_engine(pg_engine) for _ in range(2)]
     try:
         yield [pg_engine, *others]
     finally:
