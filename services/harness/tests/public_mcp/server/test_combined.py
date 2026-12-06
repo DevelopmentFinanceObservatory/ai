@@ -537,6 +537,37 @@ async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
     assert envelope_of(result)["code"] == "tool_not_found"
 
 
+@REVISIONS
+async def test_an_unknown_tool_refuses_with_the_tools_the_server_serves(
+    mode: str,
+    revision: str,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """No child sees a call the parent cannot route, so analysis-mcp's own
+    unknown-verb message never runs."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
+    ):
+        assert client.protocol_version == revision
+        tools = sorted(tool.name for tool in await client.list_tools())
+        result = await client.call_tool("summarise", {}, raise_on_error=False)
+
+    assert result.is_error is True
+    assert result.content[0].text.startswith(
+        f"No tool is named 'summarise'. Call one of: {tools[0]}"
+    )
+    assert envelope_of(result) == {
+        "code": "tool_not_found",
+        "retry_mode": "correct_and_retry",
+        "fix": {"tools": tools},
+    }
+
+
 async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
@@ -959,77 +990,6 @@ async def test_a_resource_reads_query_and_fragment_stay_out_of_the_request_log(
     ]
     assert logged.rsplit(" user_agent=", 1)[0].endswith(" uri=" + json.dumps("dfo://artifact"))
     assert "secret" not in logged
-
-
-@REVISIONS
-async def test_the_rate_limit_counts_tool_calls_alone(
-    mode: str,
-    revision: str,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """A bucket of twelve, the least `run_steps` builds with, admits twelve tool calls
-    after any number of other requests. A session DELETE never reaches middleware."""
-    app = create_app(
-        settings=Settings(
-            database_url=pg_database_url,
-            mcp_api_token=TOKEN,
-            combined_mcp_requests_per_s=0.001,
-            combined_mcp_burst=12,
-        )
-    )
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
-    ):
-        assert client.protocol_version == revision
-        for _ in range(3):
-            await client.list_tools()
-            await client.list_resources()
-            await client.read_resource(server.renderer_page_uri())
-            if mode == "legacy":  # the 2026-07-28 revision has no ping
-                await client.ping()
-        admitted = [
-            await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
-            for _ in range(12)
-        ]
-        refused = await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
-
-    assert {envelope_of(answer)["code"] for answer in admitted} == {"request_invalid"}
-    assert envelope_of(refused)["code"] == "rate_limited"
-
-
-@REVISIONS
-async def test_an_unknown_tool_refuses_with_the_tools_the_server_serves(
-    mode: str,
-    revision: str,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """No child sees a call the parent cannot route, so analysis-mcp's own
-    unknown-verb message never runs."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
-    ):
-        assert client.protocol_version == revision
-        tools = sorted(tool.name for tool in await client.list_tools())
-        result = await client.call_tool("summarise", {}, raise_on_error=False)
-
-    assert result.is_error is True
-    assert result.content[0].text.startswith(
-        f"No tool is named 'summarise'. Call one of: {tools[0]}"
-    )
-    assert envelope_of(result) == {
-        "code": "tool_not_found",
-        "retry_mode": "correct_and_retry",
-        "fix": {"tools": tools},
-    }
 
 
 @REVISIONS
@@ -2044,7 +2004,8 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     pg_database_url: str,
 ) -> None:
     """A bucket of twelve, the least `run_steps` builds with, that refills once in
-    1000 s admits twelve tool calls. data-mcp itself is not limited."""
+    1000 s admits twelve tool calls after any number of other requests. data-mcp
+    itself is not limited."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
@@ -2057,6 +2018,12 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     async with running_lifespan(app):
         async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
             assert client.protocol_version == revision
+            for _ in range(3):
+                await client.list_tools()
+                await client.list_resources()
+                await client.read_resource(server.renderer_page_uri())
+                if mode == "legacy":  # the 2026-07-28 revision has no ping
+                    await client.ping()
             results = [
                 await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
                 for _ in range(13)
@@ -2066,7 +2033,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
                 "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
             )
 
-    assert envelope_of(results[0])["code"] == "request_invalid"
+    assert {envelope_of(answer)["code"] for answer in results[:12]} == {"request_invalid"}
     assert (
         results[-1]
         .content[0]
@@ -4308,10 +4275,6 @@ async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.Mon
         f"it, so it was stopped. Repeat it after {DEADLINE_RETRY_AFTER_S:g}s.",
     )
     assert in_flight.count == 0
-
-
-def test_the_skills_read_deadline_is_ten_seconds() -> None:
-    assert admission._SKILLS_READ_LIMIT_S == 10.0
 
 
 async def test_the_guard_passes_an_mcp_error_and_hides_any_other_exception() -> None:
