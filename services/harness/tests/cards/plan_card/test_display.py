@@ -46,10 +46,10 @@ from harness.cards.plan_card.display import (
 )
 from harness.cards.plan_card.populations import share_wholes
 from harness.cards.plan_card.steps import (
-    _kept_words,
     _label,
     card_steps,
     decision_steps,
+    kept_words,
     operation_rows,
     requirement_rows,
     shown_plan,
@@ -4006,7 +4006,7 @@ def test_a_whole_keeps_apart_the_parties_its_part_names_several_of(
         evidence_requirements=[part, whole, share],
     )
 
-    assert _kept_words(frame_shapes(plan)["all_oda"], plan) == ["recipient", "year"]
+    assert kept_words(frame_shapes(plan)["all_oda"], plan) == ["recipient", "year"]
 
 
 _ODA = "official development assistance"
@@ -4114,7 +4114,7 @@ def test_a_comparison_of_two_entities_of_one_retrieval_names_each_sides_entity(
     gap = plan.requirement("gap")
     us, uk = "grant equivalents for United States", "grant equivalents for United Kingdom"
 
-    kept = _kept_words(frame_shapes(plan)["gap"], plan)
+    kept = kept_words(frame_shapes(plan)["gap"], plan)
     card = _card_label(gap, plan, concepts=_concepts(plan).names, kept=kept)
 
     assert card == f"Compare {us} to {uk}"
@@ -4171,7 +4171,7 @@ def test_retrievals_named_alike_name_their_parties_once(
 
     shown = [
         _card_label(
-            requirement, plan, concepts=concepts, kept=_kept_words(shapes[requirement.id], plan)
+            requirement, plan, concepts=concepts, kept=kept_words(shapes[requirement.id], plan)
         )
         for requirement in plan.evidence_requirements
     ]
@@ -4733,7 +4733,7 @@ def test_a_revisions_new_retrieval_is_told_apart_from_the_name_a_carried_one_kee
     )
 
 
-@pytest.mark.parametrize("helper", ["_concept", "_who"])
+@pytest.mark.parametrize("helper", ["concept", "who"])
 def test_a_revision_reads_each_retrievals_naming_once_per_plan(
     decision: Callable[..., Decision], monkeypatch: pytest.MonkeyPatch, helper: str
 ) -> None:

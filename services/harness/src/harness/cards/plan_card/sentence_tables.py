@@ -681,7 +681,7 @@ class FailureText:
 # this many characters.
 MAX_SENTENCE_CHARS = 139
 
-_TRY_AGAIN = "and trying again in a moment may work"
+TRY_AGAIN = "and trying again in a moment may work"
 
 # One text for each class, whose cause is true of every code in the class.
 FAILURE_SENTENCES: Mapping[FailureClass, FailureText] = {
@@ -1051,7 +1051,7 @@ FAILURE_CLASS: Mapping[str, FailureClass] = {
 
 # A card refused for something the model wrote, such as its select. The user
 # has nothing to change.
-_MODEL_MAY_CORRECT = FailureText(
+MODEL_MAY_CORRECT = FailureText(
     FAILURE_SENTENCES[FailureClass.CARD_REFUSED].cause, "and asking for it again may work"
 )
 
@@ -1113,11 +1113,11 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     HarnessCode.FIELD_CREATE_ONLY: FailureText(
         "That part of a card is set when the card is made", "so ask for a new card instead"
     ),
-    HarnessCode.SELECT_INVALID: _MODEL_MAY_CORRECT,
-    HarnessCode.SHOW_OVER_CAP: _MODEL_MAY_CORRECT,
-    HarnessCode.CHART_OVER_LIMIT: _MODEL_MAY_CORRECT,
-    HarnessCode.FRAME_HOLDS_ONE_SPAN: _MODEL_MAY_CORRECT,
-    HarnessCode.TITLE_NAMES_PERIOD: _MODEL_MAY_CORRECT,
+    HarnessCode.SELECT_INVALID: MODEL_MAY_CORRECT,
+    HarnessCode.SHOW_OVER_CAP: MODEL_MAY_CORRECT,
+    HarnessCode.CHART_OVER_LIMIT: MODEL_MAY_CORRECT,
+    HarnessCode.FRAME_HOLDS_ONE_SPAN: MODEL_MAY_CORRECT,
+    HarnessCode.TITLE_NAMES_PERIOD: MODEL_MAY_CORRECT,
     HarnessCode.TITLE_QUOTES_ROLLING_PERIOD: FailureText(
         "The title names a period this card will move past as newer data arrives",
         "so ask for a title without it",
@@ -1148,7 +1148,7 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
         "The question could not be turned into a search", "so try wording it another way"
     ),
     # The model names the frame and the cards, as it writes the select.
-    HarnessCode.FRAME_UNKNOWN: _MODEL_MAY_CORRECT,
+    HarnessCode.FRAME_UNKNOWN: MODEL_MAY_CORRECT,
     HarnessCode.CARD_NOT_FOUND: FailureText(
         "No card matched the one that was to be taken off", "and asking for it again may work"
     ),

@@ -6,7 +6,7 @@ import json
 import typing
 from collections.abc import Mapping
 
-from harness.cards.plan_card.steps import _selected_source
+from harness.cards.plan_card.steps import selected_source
 from harness.pipeline.evidence.entities import open_axes_for, resolve_group, resolve_name
 from harness.plan.model.phrasing import datasets_of, entities_phrase
 from harness.plan.model.plan import Plan, covered, frame_shapes
@@ -144,7 +144,7 @@ def _narrowed_entity(side: RequirementSide, plan: Plan) -> dict[str, _Population
     found = {
         (resolved.role, resolved.ref)
         for dataset in datasets_of(plan.requirement(side.input_id), plan)
-        if (source := _selected_source(dataset.id, plan)) is not None
+        if (source := selected_source(dataset.id, plan)) is not None
         for entity in named
         if (resolved := resolve_name(entity, source)) is not None
     }
@@ -208,7 +208,7 @@ def _populations(requirement: EvidenceRequirement, plan: Plan) -> dict[str, _Pop
     for stated in datasets:
         # A whole covers its part's parties (`harness.plan.model.plan.covered`).
         dataset = covered(stated, plan)
-        source = _selected_source(dataset.id, plan)
+        source = selected_source(dataset.id, plan)
         if source is None:
             continue
         for group in source.groups:

@@ -70,14 +70,14 @@ from harness.plan.terms.records import (
 )
 from harness.plan.terms.workflow import ReadingSetBy, SelectedSource, Workflow, WorkflowStep
 
-_REDUCTION_WORDS: dict[Reduction, str] = {
+REDUCTION_WORDS: dict[Reduction, str] = {
     Reduction.SUM: "total",
     Reduction.MEAN: "average",
     Reduction.MAX: "highest",
     Reduction.MIN: "lowest",
 }
 
-_THRESHOLD_WORDS: dict[str, str] = {
+THRESHOLD_WORDS: dict[str, str] = {
     "gt": "more than",
     "gte": "at least",
     "lt": "less than",
@@ -208,14 +208,14 @@ def step_rows(plan: Plan) -> list[dict[str, object]]:
         {
             "id": step.id,
             "label": _label(requirement, shown),
-            "description": _with_result(_sentence(requirement, shown), result),
+            "description": with_result(sentence(requirement, shown), result),
             "args": dict(step.args),
         }
-        for step, requirement, result in _stepped(plan, shown)
+        for step, requirement, result in stepped(plan, shown)
     ]
 
 
-def _stepped(
+def stepped(
     plan: Plan, shown: Plan
 ) -> Iterator[tuple[WorkflowStep, EvidenceRequirement, str | None]]:
     """Each workflow step of `shown`, `plan` folded (`shown_plan`), in the order the
@@ -231,19 +231,19 @@ def _stepped(
         yield step, requirement, scopes.get(requirement.id)
 
 
-def _with_result(description: str, result: str | None) -> str:
+def with_result(description: str, result: str | None) -> str:
     """`description` ending with the scope `result` an answering step's result gives."""
     return description if result is None else f"{description} Result: {result}."
 
 
-def _side_named(side: RequirementSide, name: str) -> str:
+def side_named(side: RequirementSide, name: str) -> str:
     """`name`, what `side` reads, with the one entity it narrows to
     (`RequirementSide.entity`) when it names one, so two sides of one
     retrieval read apart: "grant equivalents for United States"."""
     return f"{name} for {side.entity}" if side.entity is not None else name
 
 
-def _listed_slots(plan: Plan) -> dict[str, str]:
+def listed_slots(plan: Plan) -> dict[str, str]:
     """Each slot of `plan`'s decisions mapped to the slot of the listed decision stating it.
 
     Search pins whose decisions state the same description and the same
@@ -267,7 +267,7 @@ def _listed_slots(plan: Plan) -> dict[str, str]:
             same_choice.setdefault(key, []).append(decision)
         elif not is_search_pin(decision):
             listed[decision.slot] = decision.slot
-        elif not _SPEC_ID.search(decision.chosen):
+        elif not SPEC_ID.search(decision.chosen):
             same_choice.setdefault((decision.description, decision.chosen), []).append(decision)
     for pins in same_choice.values():
         kept = next((pin for pin in pins if pin.resolved_by is ResolvedBy.USER), pins[0])
@@ -276,7 +276,7 @@ def _listed_slots(plan: Plan) -> dict[str, str]:
 
 
 # A spec_id as `harness.plan.terms.records.SpecId` states it, anywhere in a text.
-_SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
+SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 
 def decision_steps(plan: Plan) -> dict[str, list[str]]:
@@ -292,7 +292,7 @@ def decision_steps(plan: Plan) -> dict[str, list[str]]:
     """
     assert plan.translation is not None, "decision_steps needs a plan carrying a translation"
     assert plan.workflow is not None, "decision_steps needs a plan carrying a workflow"
-    listed = _listed_slots(plan)
+    listed = listed_slots(plan)
     requirement_of = {
         operation.id: operation.requirement_id for operation in plan.translation.operations
     }
@@ -356,7 +356,7 @@ def requirement_rows(plan: Plan) -> list[dict[str, object]]:
     A requirement's decisions are those `shown_decisions` lists, each cited
     slot replaced by the slot of the listed decision stating its choice.
     """
-    listed = _listed_slots(plan)
+    listed = listed_slots(plan)
     shown = shown_plan(plan)
     return [
         {
@@ -365,7 +365,7 @@ def requirement_rows(plan: Plan) -> list[dict[str, object]]:
             "decision_ids": list(
                 dict.fromkeys(listed[slot] for slot in requirement.decision_ids if slot in listed)
             ),
-            "sentence": _sentence(requirement, shown),
+            "sentence": sentence(requirement, shown),
         }
         for requirement in shown.evidence_requirements
     ]
@@ -392,7 +392,7 @@ def operation_rows(plan: Plan) -> list[dict[str, object]]:
                 "id": operation.id,
                 "kind": operation.kind,
                 "requirement_id": operation.requirement_id,
-                "sentence": _sentence(requirement, shown),
+                "sentence": sentence(requirement, shown),
             }
         )
     return rows
@@ -456,7 +456,7 @@ def _scope_phrase(shape: FrameShape, plan: Plan) -> str:
     when its members are open (`across`) or a breakdown's codes, or when
     the requirement names several of them or a set's members.
     """
-    phrase = "one figure" + "".join(f" per {word}" for word in _kept_words(shape, plan))
+    phrase = "one figure" + "".join(f" per {word}" for word in kept_words(shape, plan))
     if shape.period is None:
         return phrase
     years = (
@@ -467,7 +467,7 @@ def _scope_phrase(shape: FrameShape, plan: Plan) -> str:
     return f"{phrase}, {years}"
 
 
-def _kept_words(shape: FrameShape, plan: Plan) -> list[str]:
+def kept_words(shape: FrameShape, plan: Plan) -> list[str]:
     """What a result of `shape` keeps one figure per, in words: each party it
     keeps apart (`_kept_apart`), then "year" when it keeps a series of
     years. Empty for one figure."""
@@ -515,7 +515,7 @@ def _group_by_phrase(
     return f"grouped {phrase}" if grouped else phrase
 
 
-def _breakdown_of(requirement: EvidenceRequirement, plan: Plan) -> Breakdown | None:
+def breakdown_of(requirement: EvidenceRequirement, plan: Plan) -> Breakdown | None:
     """The breakdown the one dataset requirement `requirement` reads states, or `None`."""
     breakdowns = {
         dataset.breakdown
@@ -544,22 +544,22 @@ def _breakdown_clause(breakdown: Breakdown, source: SelectedSource | None) -> st
 
 # What follows a year, or a span of years, that moves with the newest year the
 # data holds. The years beside it are the ones the plan read.
-_FOLLOWING = ", following the newest year"
+FOLLOWING = ", following the newest year"
 # The same, after a selected source's sentence, which states the years it read.
 _FOLLOWING_YEARS = "the years follow the newest year"
 
 
-def _following(rolling: RollingWindow | None) -> str:
+def following(rolling: RollingWindow | None) -> str:
     """How a window's years follow the newest data, as a clause after them; empty for fixed years."""
     if rolling is None:
         return ""
     if rolling.window_start is not None and rolling.window_end is not None:
-        return _FOLLOWING
+        return FOLLOWING
     end = "start" if rolling.window_start is not None else "end"
     return f", the {end} following the newest year"
 
 
-def _listed_years(listed: PeriodIn, conjunction: str) -> str:
+def listed_years(listed: PeriodIn, conjunction: str) -> str:
     """`listed`'s years in words: "2019", "2019 and 2023", "2000, 2010 and 2020"."""
     *first, last = map(str, listed.years)
     return f"{', '.join(first)} {conjunction} {last}" if first else last
@@ -570,12 +570,12 @@ def _predicate_phrase(predicate: Predicate) -> str:
         subject = predicate.role or "the entity"
         return f"{subject} is one of {', '.join(predicate.names)}"
     if isinstance(predicate, PeriodThreshold):
-        following = _FOLLOWING if predicate.rolling is not None else ""
-        return f"the year is {_THRESHOLD_WORDS[predicate.op]} {predicate.year}{following}"
+        following = FOLLOWING if predicate.rolling is not None else ""
+        return f"the year is {THRESHOLD_WORDS[predicate.op]} {predicate.year}{following}"
     if isinstance(predicate, PeriodIn):
-        return f"the year is {_listed_years(predicate, 'or')}"
+        return f"the year is {listed_years(predicate, 'or')}"
     if isinstance(predicate, ValueThreshold):
-        return f"the value is {_THRESHOLD_WORDS[predicate.op]} {predicate.value}"
+        return f"the value is {THRESHOLD_WORDS[predicate.op]} {predicate.value}"
     if isinstance(predicate, PlaceLevel):
         subject = predicate.role or "place"
         return f"the {subject} is a {level_noun(predicate.level)}"
@@ -586,7 +586,7 @@ def _predicates_phrase(predicates: Sequence[Predicate]) -> str:
     return " and ".join(_predicate_phrase(predicate) for predicate in predicates)
 
 
-def _measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
+def measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     """The measure `requirement`'s value is ultimately a reading of, in words.
 
     A derived requirement restates no measure of its own, so this walks
@@ -598,20 +598,20 @@ def _measure_of(requirement: EvidenceRequirement, plan: Plan) -> str:
     if isinstance(
         requirement, (AggregateRequirement, GrowthRequirement, RankRequirement, FilterRequirement)
     ):
-        return _measure_of(plan.requirement(requirement.input_id), plan)
+        return measure_of(plan.requirement(requirement.input_id), plan)
     if isinstance(requirement, ComparisonRequirement):
-        minuend = _measure_of(plan.requirement(requirement.minuend.input_id), plan)
-        subtrahend = _measure_of(plan.requirement(requirement.subtrahend.input_id), plan)
+        minuend = measure_of(plan.requirement(requirement.minuend.input_id), plan)
+        subtrahend = measure_of(plan.requirement(requirement.subtrahend.input_id), plan)
         return f"{minuend} against {subtrahend}"
     if isinstance(requirement, SumOfRequirement):
-        left = _measure_of(plan.requirement(requirement.left.input_id), plan)
-        right = _measure_of(plan.requirement(requirement.right.input_id), plan)
+        left = measure_of(plan.requirement(requirement.left.input_id), plan)
+        right = measure_of(plan.requirement(requirement.right.input_id), plan)
         return f"{left} plus {right}"
     if isinstance(requirement, ShareOfRequirement | QuotientRequirement):
-        return _divided(requirement, plan, _measure_of)
+        return _divided(requirement, plan, measure_of)
     if isinstance(requirement, JoinRequirement):
-        left = _measure_of(plan.requirement(requirement.left_id), plan)
-        right = _measure_of(plan.requirement(requirement.right_id), plan)
+        left = measure_of(plan.requirement(requirement.left_id), plan)
+        right = measure_of(plan.requirement(requirement.right_id), plan)
         return f"{left} joined with {right}"
     raise AssertionError(f"unhandled requirement kind: {requirement!r}")
 
@@ -634,19 +634,19 @@ def _dataset_measure(requirement: DatasetRequirement, plan: Plan) -> str:
     calculation's basis is (`submission.service._aligned_bases`), so only
     Search's words follow every pin.
     """
-    governing = {
+    governor = {
         axis: decision
-        for axis, decision in _governing(requirement, plan).items()
+        for axis, decision in governing(requirement, plan).items()
         if axis in _MEASURE_AXES
     }
-    source = _selected_source(requirement.id, plan)
-    if not governing or source is None or source.measure_label is None:
+    source = selected_source(requirement.id, plan)
+    if not governor or source is None or source.measure_label is None:
         return requirement.measure
-    sector = governing.get("sector")
+    sector = governor.get("sector")
     return f"{source.measure_label} for {sector.chosen}" if sector else source.measure_label
 
 
-def _governing(requirement: DatasetRequirement, plan: Plan) -> dict[str, Decision]:
+def governing(requirement: DatasetRequirement, plan: Plan) -> dict[str, Decision]:
     """The scope decisions `requirement` cites, by the axis each settles."""
     return {
         decision.scope.axis: decision
@@ -688,20 +688,20 @@ def _ranked_value(requirement: EvidenceRequirement, plan: Plan) -> str:
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         if requirement.reduction is None:
             return upstream
-        return f"the {_REDUCTION_WORDS[requirement.reduction]} of {upstream}"
+        return f"the {REDUCTION_WORDS[requirement.reduction]} of {upstream}"
     if isinstance(requirement, GrowthRequirement):
         upstream = _ranked_value(plan.requirement(requirement.input_id), plan)
         change = "percentage change" if requirement.change is GrowthChange.RELATIVE else "change"
         return (
             f"the {change} in {upstream} from {requirement.window_start} to "
-            f"{requirement.window_end}{_following(requirement.rolling)}"
+            f"{requirement.window_end}{following(requirement.rolling)}"
         )
     if isinstance(requirement, ShareOfRequirement | QuotientRequirement):
         return _divided(requirement, plan, _ranked_value)
-    return _measure_of(requirement, plan)
+    return measure_of(requirement, plan)
 
 
-def _axis_role(requirement: RankRequirement, plan: Plan) -> str | None:
+def axis_role(requirement: RankRequirement, plan: Plan) -> str | None:
     """The role a rank's axis names: the stated axis, or the sole role its entities or
     `across` carry when the axis is left to infer from a single-role input."""
     if requirement.axis is not None:
@@ -714,29 +714,29 @@ def _axis_role(requirement: RankRequirement, plan: Plan) -> str | None:
     return roles[0] if len(roles) == 1 else None
 
 
-def _axis_word(requirement: RankRequirement, plan: Plan, *, plural: bool = True) -> str:
+def axis_word(requirement: RankRequirement, plan: Plan, *, plural: bool = True) -> str:
     """What a rank's axis names, in words: its role, in the plural when `plural` holds and
     the singular otherwise, or "entities" (or "entity") when it has none. A place axis a
     filter has kept one level of names that level: "countries", "continents"."""
-    role = _place_level_word(requirement, plan) or _axis_role(requirement, plan)
+    role = place_level_word(requirement, plan) or axis_role(requirement, plan)
     if role is None:
         return "entities" if plural else "entity"
     return pluralize(role) if plural else singular(role)
 
 
-def _place_level_word(requirement: RankRequirement, plan: Plan) -> str | None:
+def place_level_word(requirement: RankRequirement, plan: Plan) -> str | None:
     """The level a filter keeps on a rank's place axis, in words, or `None` when no filter
     keeps one or the axis is not the place."""
-    role = _axis_role(requirement, plan)
+    role = axis_role(requirement, plan)
     level = kept_level(plan.requirement(requirement.input_id), plan)
     if level is None or role is None or across_party(role) != "place":
         return None
     return level_noun(level)
 
 
-def _kept_phrase(requirement: RankRequirement, limit: int, plan: Plan) -> str:
+def kept_phrase(requirement: RankRequirement, limit: int, plan: Plan) -> str:
     """The entities a rank's `limit` keeps, in words: "the top 10 donors" or "the bottom debtor"."""
-    noun = _axis_word(requirement, plan, plural=limit > 1)
+    noun = axis_word(requirement, plan, plural=limit > 1)
     return f"{limit_phrase(requirement.direction, limit)} {noun}"
 
 
@@ -750,14 +750,14 @@ def _label_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
     Before compile, or where the source states no label or count, the label
     keeps the requirement's words.
     """
-    source = _selected_source(requirement.id, plan)
+    source = selected_source(requirement.id, plan)
     measure = requirement.measure
     if source is not None and source.measure_label is not None:
         measure = source.measure_label
-    return f"Fetch {measure}{_for(_parties(requirement, plan))}"
+    return f"Fetch {measure}{for_clause(parties(requirement, plan))}"
 
 
-def _side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
+def side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
     """Each named set `source` binds on a side of the flow (`SelectedSource.groups`),
     as that side and the set's label, in the source's order; empty without a
     source. The plan card names a side its parties leave empty by it (`_who`,
@@ -769,13 +769,13 @@ def _side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
     ]
 
 
-def _for(parties: str) -> str:
+def for_clause(parties: str) -> str:
     """The clause naming who a retrieval covers, `parties` after "for"; empty where
     `parties` is, as for a whole that names no party (`entities_phrase`)."""
     return f" for {parties}" if parties else ""
 
 
-def _parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | None = None) -> str:
+def parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | None = None) -> str:
     """Who `requirement` retrieves, in words, as its selected source holds them.
 
     The requirement's entities, then each `across` word: one on the side of
@@ -789,37 +789,37 @@ def _parties(requirement: DatasetRequirement, plan: Plan, *, level: PlaceType | 
     """
     requirement = covered(requirement, plan)
     sides = {across_party(word) for word in requirement.across}
-    source = _selected_source(requirement.id, plan)
-    groups = [(side, label) for side, label in _side_groups(source) if side in sides]
+    source = selected_source(requirement.id, plan)
+    groups = [(side, label) for side, label in side_groups(source) if side in sides]
     entities = [*requirement.entities, *(Entity(name=label) for _, label in groups)]
     grouped = {side for side, _ in groups}
     across = tuple(word for word in requirement.across if across_party(word) not in grouped)
     counts = {
         word: count
         for word in across
-        if (count := _population_count(requirement, word, plan)) is not None
+        if (count := population_count(requirement, word, plan)) is not None
     }
     return entities_phrase(entities, across=across, level=level, member_counts=counts)
 
 
 def _label_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     upstream = plan.requirement(requirement.input_id)
-    word = _REDUCTION_WORDS[requirement.reduction].capitalize()
-    group = _group_by_phrase(requirement.group_by, breakdown=_breakdown_of(requirement, plan))
-    return f"{word} {_measure_of(upstream, plan)} {group}"
+    word = REDUCTION_WORDS[requirement.reduction].capitalize()
+    group = _group_by_phrase(requirement.group_by, breakdown=breakdown_of(requirement, plan))
+    return f"{word} {measure_of(upstream, plan)} {group}"
 
 
 def _label_growth(requirement: GrowthRequirement, plan: Plan) -> str:
     upstream = plan.requirement(requirement.input_id)
     return (
-        f"Growth in {_measure_of(upstream, plan)}, "
-        f"{requirement.window_start}-{requirement.window_end}{_following(requirement.rolling)}"
+        f"Growth in {measure_of(upstream, plan)}, "
+        f"{requirement.window_start}-{requirement.window_end}{following(requirement.rolling)}"
     )
 
 
 def _side_measure(side: RequirementSide, plan: Plan) -> str:
     """What `side` reads, by its measure (`_measure_of`), with its entity (`_side_named`)."""
-    return _side_named(side, _measure_of(plan.requirement(side.input_id), plan))
+    return side_named(side, measure_of(plan.requirement(side.input_id), plan))
 
 
 def _label_comparison(requirement: ComparisonRequirement, plan: Plan) -> str:
@@ -834,9 +834,9 @@ def _label_sum_of(requirement: SumOfRequirement, plan: Plan) -> str:
 
 def _label_rank(requirement: RankRequirement, plan: Plan) -> str:
     ranked = (
-        _axis_word(requirement, plan)
+        axis_word(requirement, plan)
         if requirement.limit is None
-        else _kept_phrase(requirement, requirement.limit, plan)
+        else kept_phrase(requirement, requirement.limit, plan)
     )
     return f"Rank {ranked} by {_ranked_value(requirement, plan)}"
 
@@ -859,7 +859,7 @@ def _label_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
 def _label_join(requirement: JoinRequirement, plan: Plan) -> str:
     left = plan.requirement(requirement.left_id)
     right = plan.requirement(requirement.right_id)
-    return f"Join {_measure_of(left, plan)} with {_measure_of(right, plan)}"
+    return f"Join {measure_of(left, plan)} with {measure_of(right, plan)}"
 
 
 def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
@@ -878,9 +878,9 @@ def _label_filter(requirement: FilterRequirement, plan: Plan) -> str:
         return f"Keep {pluralize(level_noun(levels[0]))}"
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
-        return f"Keep {_listed_years(listed[0], 'and')}"
+        return f"Keep {listed_years(listed[0], 'and')}"
     upstream = plan.requirement(requirement.input_id)
-    return f"Filter {_measure_of(upstream, plan)}"
+    return f"Filter {measure_of(upstream, plan)}"
 
 
 # One builder per `EvidenceRequirement` union member, keyed by the exact
@@ -921,7 +921,7 @@ def _label(requirement: EvidenceRequirement, plan: Plan) -> str:
     exactly one step.
     """
     label = _builder_label(requirement, plan)
-    namesakes = [other.id for other in _card_order(plan) if _builder_label(other, plan) == label]
+    namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
     if len(namesakes) == 1:
         return label
     return f"{label} ({namesakes.index(requirement.id) + 1})"
@@ -935,7 +935,7 @@ def _builder_label(requirement: EvidenceRequirement, plan: Plan) -> str:
     return builder(requirement, plan)
 
 
-def _card_order(plan: Plan) -> list[EvidenceRequirement]:
+def card_order(plan: Plan) -> list[EvidenceRequirement]:
     """`plan`'s requirements in the order the plan states them, the order namesakes
     are numbered in (`_concepts`, `_label`).
 
@@ -958,7 +958,7 @@ def _sentence_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
     selected source's `describe` definition stays out: for a StatVar it is
     the graph's constraint encoding ("mp=count,pt=Person"), which the
     planner model reads and a user cannot."""
-    source = _selected_source(requirement.id, plan)
+    source = selected_source(requirement.id, plan)
     clauses: list[str] = []
     if requirement.breakdown is not None:
         clauses.append(_breakdown_clause(requirement.breakdown, source))
@@ -978,24 +978,26 @@ def _sentence_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
     stated = covered(requirement, plan)
     parties = entities_phrase(stated.entities, across=stated.across)
     period = f"{requirement.period.start}-{requirement.period.end}" + (
-        _FOLLOWING if requirement.period_end_open else ""
+        FOLLOWING if requirement.period_end_open else ""
     )
-    return ", ".join([f"Retrieves {requirement.measure}{_for(parties)}", period, *clauses]) + "."
+    return (
+        ", ".join([f"Retrieves {requirement.measure}{for_clause(parties)}", period, *clauses]) + "."
+    )
 
 
-def _source(
+def source(
     requirement_id: str, plan: Plan, sources: Mapping[str, SelectedSource] | None
 ) -> SelectedSource | None:
     """The source the compiled plan retrieves `requirement_id` from
     (`_selected_source`), else, for a plan not compiled, the one `sources`
     holds for it (`_pinned_sources`)."""
-    source = _selected_source(requirement_id, plan)
+    source = selected_source(requirement_id, plan)
     if source is None and plan.workflow is None:
         source = (sources or {}).get(requirement_id)
     return source
 
 
-def _selected_source(requirement_id: str, plan: Plan) -> SelectedSource | None:
+def selected_source(requirement_id: str, plan: Plan) -> SelectedSource | None:
     """The source the compiled plan retrieves `requirement_id` from, a whole's viewed
     with its part's name facts (`planner.plan.compiled_source`).
 
@@ -1005,14 +1007,14 @@ def _selected_source(requirement_id: str, plan: Plan) -> SelectedSource | None:
     return compiled_source(plan, requirement_id)
 
 
-def _population_count(requirement: DatasetRequirement, word: str, plan: Plan) -> int | None:
+def population_count(requirement: DatasetRequirement, word: str, plan: Plan) -> int | None:
     """How many members the selected source holds on the axis the `across` word `word` covers.
 
     `None` before compile, when no source is selected yet, and when
     `compiler.evidence.open_axes_for` matches `requirement.across` to no
     set of open axes.
     """
-    source = _selected_source(requirement.id, plan)
+    source = selected_source(requirement.id, plan)
     requirement = covered(requirement, plan)
     if source is None or word not in requirement.across:
         return None
@@ -1083,7 +1085,7 @@ def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
     sentence = _aggregate_wording(requirement, plan)
     # Aggregates the card labels alike are numbered in the order of those labels (`_label`).
     label = _builder_label(requirement, plan)
-    namesakes = [other.id for other in _card_order(plan) if _builder_label(other, plan) == label]
+    namesakes = [other.id for other in card_order(plan) if _builder_label(other, plan) == label]
     if len(namesakes) == 1:
         return f"{sentence}."
     return f"{sentence} ({namesakes.index(requirement.id) + 1})."
@@ -1091,11 +1093,11 @@ def _sentence_aggregate(requirement: AggregateRequirement, plan: Plan) -> str:
 
 def _aggregate_wording(requirement: AggregateRequirement, plan: Plan) -> str:
     """`_sentence_aggregate`'s wording before it names its input."""
-    word = _REDUCTION_WORDS[requirement.reduction]
+    word = REDUCTION_WORDS[requirement.reduction]
     group = _group_by_phrase(
-        requirement.group_by, breakdown=_breakdown_of(requirement, plan), grouped=True
+        requirement.group_by, breakdown=breakdown_of(requirement, plan), grouped=True
     )
-    return f"The {word} of {_measure_of(plan.requirement(requirement.input_id), plan)}, {group}"
+    return f"The {word} of {measure_of(plan.requirement(requirement.input_id), plan)}, {group}"
 
 
 def _sentence_growth(requirement: GrowthRequirement, plan: Plan) -> str:
@@ -1106,8 +1108,8 @@ def _sentence_growth(requirement: GrowthRequirement, plan: Plan) -> str:
         else "an absolute change, in the input's own unit"
     )
     return (
-        f"The change in {_measure_of(upstream, plan)} from {requirement.window_start} to "
-        f"{requirement.window_end}{_following(requirement.rolling)}, read as {change_text}."
+        f"The change in {measure_of(upstream, plan)} from {requirement.window_start} to "
+        f"{requirement.window_end}{following(requirement.rolling)}, read as {change_text}."
     )
 
 
@@ -1123,13 +1125,13 @@ def _sentence_sum_of(requirement: SumOfRequirement, plan: Plan) -> str:
     left = plan.requirement(requirement.left.input_id)
     right = plan.requirement(requirement.right.input_id)
     return (
-        f"Adds {_measure_of(left, plan)} and {_measure_of(right, plan)} for each year both "
+        f"Adds {measure_of(left, plan)} and {measure_of(right, plan)} for each year both "
         "report; years one side lacks are left out."
     )
 
 
 def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
-    role = _axis_role(requirement, plan)
+    role = axis_role(requirement, plan)
     datasets = datasets_of(requirement, plan)
     covering = next(
         (dataset for dataset in datasets if role is not None and role in dataset.across),
@@ -1142,14 +1144,14 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
     )
     # The source counts every place on a place axis, so a level kept from it
     # is named without a count.
-    level = _place_level_word(requirement, plan)
+    level = place_level_word(requirement, plan)
     # `Plan` validation refuses a rank stating no `among` (`harness.plan.model.plan._rank_shape`).
     assert requirement.among is not None
     among_text = among_phrase(
         requirement.among,
         across=(level or role) if covering is not None or by_breakdown else None,
         member_count=(
-            _population_count(covering, role, plan)
+            population_count(covering, role, plan)
             if covering is not None and role is not None and level is None
             else None
         ),
@@ -1159,14 +1161,14 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
         requirement.window_start == requirement.window_end
     )
     per_period_text = (
-        f"ranks {requirement.window_start}{_following(requirement.rolling)}"
+        f"ranks {requirement.window_start}{following(requirement.rolling)}"
         if one_year and not requirement.per_period
         else per_period_phrase(requirement.per_period, limited=requirement.limit is not None)
     )
     sentence = f"Ranks by {_ranked_value(requirement, plan)}: {among_text}; {per_period_text}"
     if requirement.limit is None:
         return f"{sentence}."
-    kept = _kept_phrase(requirement, requirement.limit, plan)
+    kept = kept_phrase(requirement, requirement.limit, plan)
     if requirement.per_period:
         kept += " in each period"
     return f"{sentence}; keeps {kept}, {shared_place_phrase(requirement.limit)}."
@@ -1174,22 +1176,22 @@ def _sentence_rank(requirement: RankRequirement, plan: Plan) -> str:
 
 def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
     numerator = plan.requirement(requirement.numerator.input_id)
-    measure = _measure_of(numerator, plan)
+    measure = measure_of(numerator, plan)
     denominator = plan.requirement(requirement.denominator.input_id)
     if requirement.axis is not None:
         narrowing = narrowing_step(denominator, plan)
         scope_text = denominator_scope_phrase(
             requirement.denominator_scope,
-            measure=_measure_of(denominator, plan),
+            measure=measure_of(denominator, plan),
             step=_label(denominator, plan),
             narrowed_by=None if narrowing is None else _label(narrowing, plan),
             entity=requirement.denominator.entity,
         )
         return f"Share of {measure} per {requirement.axis}, {scope_text}."
-    divisor = _measure_of(denominator, plan)
+    divisor = measure_of(denominator, plan)
     # An un-keyed share holds no role dimension (`harness.plan.shapes.roles.shared_ratio`), so its
     # shape is per year or one figure.
-    per_year = "year" in _kept_words(frame_shapes(plan)[requirement.id], plan)
+    per_year = "year" in kept_words(frame_shapes(plan)[requirement.id], plan)
     shape = "for each year" if per_year else "as one figure overall"
     total = "each year's total" if per_year else "one total"
     # A denominator narrowed to fewer members than its sources hold names the
@@ -1210,15 +1212,15 @@ def _sentence_share_of(requirement: ShareOfRequirement, plan: Plan) -> str:
     # A pooled share over a frame that names no place reads one level of it, which
     # the denominator's level filter keeps.
     level = kept_level(denominator, plan)
-    parties = "; ".join(
+    party_words = "; ".join(
         dict.fromkeys(
             named
             for dataset in datasets_of(denominator, plan)
-            if (named := _parties(dataset, plan, level=level))
+            if (named := parties(dataset, plan, level=level))
         )
     )
     whole = f"each year's total of {divisor}" if per_year else divisor
-    held = f" ({parties})" if parties else ""
+    held = f" ({party_words})" if party_words else ""
     return f"Share of {measure} {shape}, divided by {whole}{held}."
 
 
@@ -1229,8 +1231,8 @@ def _sentence_quotient_of(requirement: QuotientRequirement, plan: Plan) -> str:
     counterpart when the requirement states `denominator_axis`, else the
     denominator's one total.
     """
-    numerator = _measure_of(plan.requirement(requirement.numerator.input_id), plan)
-    denominator = _measure_of(plan.requirement(requirement.denominator.input_id), plan)
+    numerator = measure_of(plan.requirement(requirement.numerator.input_id), plan)
+    denominator = measure_of(plan.requirement(requirement.denominator.input_id), plan)
     if requirement.axis is None:
         sentence = f"{numerator} divided by {denominator}"
     elif requirement.denominator_axis is not None:
@@ -1245,7 +1247,7 @@ def _sentence_join(requirement: JoinRequirement, plan: Plan) -> str:
     left = plan.requirement(requirement.left_id)
     right = plan.requirement(requirement.right_id)
     return (
-        f"Joins {_measure_of(left, plan)} with {_measure_of(right, plan)} on the periods "
+        f"Joins {measure_of(left, plan)} with {measure_of(right, plan)} on the periods "
         "and entities they share."
     )
 
@@ -1270,7 +1272,7 @@ _SENTENCE_BUILDERS: dict[type, typing.Callable[[typing.Any, Plan], str]] = {
 }
 
 
-def _sentence(requirement: EvidenceRequirement, plan: Plan) -> str:
+def sentence(requirement: EvidenceRequirement, plan: Plan) -> str:
     """One prose sentence stating what approving `requirement` approves.
 
     A rank sentence states `among`, `per_period` and any `limit`. A keyed share_of

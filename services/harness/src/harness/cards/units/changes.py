@@ -9,13 +9,13 @@ from harness.cards.units.card import (
     CARD_UNIT_KEY,
     SummedFrame,
     UnitCard,
-    _open_roles_left_open,
-    _year,
     bound_facets,
     chosen_places,
     drawn_places,
+    open_roles_left_open,
     role_column,
     stored_block,
+    year,
 )
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.cards.units.place_options import peers_listable
@@ -182,7 +182,7 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
     return years.first, years.last, list(years.gaps)
 
 
-def _window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
+def window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The `include` of the window `card` reads, as `{"include": [...]}`, or
     `{}` for none. The window is its scope's, which replaces the block's
     whole, else the one its block's identity requests."""
@@ -207,7 +207,7 @@ def drawn_window(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any] | N
             "kind": "range",
             "start_year": year,
             "end_year": year,
-            **_window_include(card, block),
+            **window_include(card, block),
         }
     window = (card.scope or {}).get("window")
     return dict(window) if isinstance(window, Mapping) else None
@@ -312,7 +312,7 @@ def _period_year(period: Any, *, end: int, first_year: int | None) -> int | None
     `None`."""
     offset = _latest_end(period)
     if offset is None:
-        return _year(period)
+        return year(period)
     if first_year is None:
         return max(end + offset, end - _OFFSET_FLOOR)
     return max(end + offset, min(first_year, end))
@@ -332,7 +332,7 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
     if scoped is not None:
         identity["entities"] = scoped
         identity.pop("open_roles", None)
-        if left := _open_roles_left_open(own, scoped):
+        if left := open_roles_left_open(own, scoped):
             identity["open_roles"] = left
     window = drawn_window(card, block)
     if window is not None:
@@ -355,7 +355,7 @@ def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     own = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
     if isinstance(own, Mapping):
         window = {k: v for k, v in own.items() if k != "include"}
-        identity["requested_window"] = {**window, **_window_include(card, block)}
+        identity["requested_window"] = {**window, **window_include(card, block)}
     else:
         identity.pop("requested_window", None)
     return identity
@@ -376,7 +376,7 @@ def _window_offer(
         start = end = drawn
     else:
         window = (fact_summary or {}).get("window") or {}
-        start, end = _year(window.get("start")), _year(window.get("end"))
+        start, end = year(window.get("start")), year(window.get("end"))
     if start is None or end is None or end < start:
         return None
     first, last, gaps = min(held[0], start), max(held[1], end), held[2]

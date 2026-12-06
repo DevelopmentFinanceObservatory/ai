@@ -13,17 +13,17 @@ from harness.cards.records.text import SearchReading
 from harness.cards.units.card import (
     CARD_UNIT_KEY,
     UnitCard,
-    _year,
     chosen_places,
     drawn_places,
     stored_block,
+    year,
 )
 from harness.cards.units.changes import (
-    _window_include,
     card_changes,
     card_unit_change,
     drawn_window,
     effective_identity,
+    window_include,
 )
 from harness.cards.units.offer import offered_unit_refusal, unit_words
 from harness.cards.units.place_options import (
@@ -245,7 +245,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     window = ((conversation.components.get(pick.component_id) or {}).get("fact_summary") or {}).get(
         "window"
     ) or {}
-    first, last = _year(window.get("start")), _year(window.get("end"))
+    first, last = year(window.get("start")), year(window.get("end"))
     drawn = (first, last) if first is not None and last is not None else None
     change = pick.change
     if isinstance(change, WindowChange):
@@ -303,7 +303,7 @@ def _window_move(
             "kind": "range",
             "start_year": start,
             "end_year": end,
-            **_window_include(card, block),
+            **window_include(card, block),
         },
     }
     return scope, f"{start} to {end}"

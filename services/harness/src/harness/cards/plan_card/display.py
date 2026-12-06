@@ -63,33 +63,33 @@ from collections.abc import Collection, Mapping, Sequence
 
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.plan_card.steps import (
-    _REDUCTION_WORDS,
-    _axis_word,
-    _card_order,
-    _following,
-    _for,
-    _governing,
-    _kept_phrase,
-    _kept_words,
-    _listed_slots,
-    _listed_years,
-    _parties,
-    _selected_source,
-    _sentence,
-    _side_named,
-    _source,
-    _stepped,
-    _with_result,
+    REDUCTION_WORDS,
+    axis_word,
+    card_order,
+    following,
+    for_clause,
+    governing,
+    kept_phrase,
+    kept_words,
+    listed_slots,
+    listed_years,
+    parties,
+    selected_source,
+    sentence,
     shown_plan,
+    side_named,
+    source,
+    stepped,
+    with_result,
 )
 from harness.cards.plan_card.titles import (
     CHOICE_NAMES,
-    _answer_requirement,
-    _concept,
-    _full_stop,
-    _joined,
-    _who,
+    answer_requirement,
     card_decision_text,
+    concept,
+    full_stop,
+    joined_once,
+    who,
 )
 from harness.plan.model.decisions import Decision, is_code_written, is_search_pin
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES, level_noun, pluralize
@@ -145,12 +145,12 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
     concepts = _concepts(shown).names
     answer = _answer_step(plan, shown)
     rows: list[dict[str, object]] = []
-    for step, requirement, result in _stepped(plan, shown):
-        source = _selected_source(requirement.id, shown)
+    for step, requirement, result in stepped(plan, shown):
+        source = selected_source(requirement.id, shown)
         if isinstance(requirement, DatasetRequirement) and source is not None:
-            description = _full_stop(source.sentence)
+            description = full_stop(source.sentence)
         else:
-            description = _sentence(requirement, shown)
+            description = sentence(requirement, shown)
         rows.append(
             {
                 "id": step.id,
@@ -160,9 +160,9 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
                     requirement,
                     shown,
                     concepts=concepts,
-                    kept=_kept_words(shapes[requirement.id], plan),
+                    kept=kept_words(shapes[requirement.id], plan),
                 ),
-                "description": _with_result(description, result),
+                "description": with_result(description, result),
                 "args": dict(step.args),
                 "gives_answer": step.id == answer,
             }
@@ -224,7 +224,7 @@ def answer_step(plan: Plan) -> str | None:
 
 def _answer_step(plan: Plan, shown: Plan) -> str | None:
     """`answer_step` of `plan`, folded as `shown` (`shown_plan`)."""
-    requirement_id = _answer_requirement(plan, shown)
+    requirement_id = answer_requirement(plan, shown)
     if requirement_id is None or plan.translation is None:
         return None
     return next(
@@ -272,7 +272,7 @@ def _concepts(
     """
     carried = carried or _CardNames({}, {})
     namings = namings if namings is not None else _namings(plan, sources=sources)
-    datasets = [r for r in _card_order(plan) if isinstance(r, DatasetRequirement)]
+    datasets = [r for r in card_order(plan) if isinstance(r, DatasetRequirement)]
     stems = {dataset.id: namings[dataset.id].concept for dataset in datasets}
     for rid in _alike(stems):
         if who := namings[rid].who:
@@ -350,8 +350,8 @@ def _namings(
     its sources off `sources` (`_source`)."""
     return {
         dataset.id: _Naming(
-            _concept(dataset, plan, sources=sources),
-            _who(dataset, plan, sources=sources),
+            concept(dataset, plan, sources=sources),
+            who(dataset, plan, sources=sources),
             dataset.period,
             _held_options(dataset, plan, sources=sources),
         )
@@ -374,9 +374,9 @@ def _held_options(
     (`SelectedSource.provider_counted`), so the card never names a provider
     share as a share of itself. A plan not compiled reads its sources off
     `sources`."""
-    governing = _governing(requirement, plan)
+    governor = governing(requirement, plan)
     held = [
-        decision.chosen if (decision := governing.get(axis)) is not None else None
+        decision.chosen if (decision := governor.get(axis)) is not None else None
         for axis in _NAMING_AXES
     ]
     if held[0] is None:
@@ -396,8 +396,8 @@ def _provider_counted(
         if whole.whole_of is None or whole.whole_of.axis != PROVIDER_AXIS:
             continue
         if requirement.id in (whole.id, whole.whole_of.part):
-            source = _source(requirement.id, plan, sources)
-            return source.provider_counted if source is not None else None
+            picked = source(requirement.id, plan, sources)
+            return picked.provider_counted if picked is not None else None
     return None
 
 
@@ -423,7 +423,7 @@ def _pinned_sources(
         same = prior is not None and (
             prior == dataset or (spec_id is not None and prior.source_spec_id == spec_id)
         )
-        source = _selected_source(dataset.id, shown_as) if same and shown_as is not None else None
+        source = selected_source(dataset.id, shown_as) if same and shown_as is not None else None
         if source is None and spec_id is not None:
             source = pinned.get(spec_id)
         if source is not None:
@@ -487,7 +487,7 @@ def _concept_of(requirement: EvidenceRequirement, plan: Plan, concepts: Mapping[
     sides = _sides(requirement)
     if sides is not None:
         left, right = (
-            _side_named(side, _concept_of(plan.requirement(side.input_id), plan, concepts))
+            side_named(side, _concept_of(plan.requirement(side.input_id), plan, concepts))
             for side in sides
         )
         return f"{left} {_JOINERS[type(requirement)]} {right}"
@@ -510,18 +510,18 @@ def _card_label(
         return _concept_of(plan.requirement(requirement_id), plan, concepts)
 
     def side(read: RequirementSide) -> str:
-        return _side_named(read, of(read.input_id))
+        return side_named(read, of(read.input_id))
 
     by = f" by {' and '.join(kept)}" if kept else ""
     match requirement:
         case DatasetRequirement():
             label = f"Fetch {_fetched(requirement, plan, concepts)}"
         case AggregateRequirement():
-            label = f"{_REDUCTION_WORDS[requirement.reduction]} {of(requirement.input_id)}{by}"
+            label = f"{REDUCTION_WORDS[requirement.reduction]} {of(requirement.input_id)}{by}"
         case GrowthRequirement():
             label = (
                 f"Growth in {of(requirement.input_id)}, {requirement.window_start}-"
-                f"{requirement.window_end}{_following(requirement.rolling)}"
+                f"{requirement.window_end}{following(requirement.rolling)}"
             )
         case ComparisonRequirement():
             label = f"Compare {side(requirement.minuend)} to {side(requirement.subtrahend)}"
@@ -529,9 +529,9 @@ def _card_label(
             label = f"Add {side(requirement.left)} and {side(requirement.right)}"
         case RankRequirement():
             ranked = (
-                _axis_word(requirement, plan)
+                axis_word(requirement, plan)
                 if requirement.limit is None
-                else _kept_phrase(requirement, requirement.limit, plan)
+                else kept_phrase(requirement, requirement.limit, plan)
             )
             label = f"Rank {ranked} by {of(requirement.input_id)}"
         case ShareOfRequirement() | QuotientRequirement():
@@ -552,9 +552,9 @@ def _fetched(requirement: DatasetRequirement, plan: Plan, concepts: Mapping[str,
     (`_concepts`), which already names its parties when another retrieval
     shares its concept, else that name with its parties (`_parties`)."""
     name = concepts[requirement.id]
-    if name != _concept(requirement, plan):
+    if name != concept(requirement, plan):
         return name
-    return f"{name}{_for(_parties(requirement, plan))}"
+    return f"{name}{for_clause(parties(requirement, plan))}"
 
 
 def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
@@ -574,7 +574,7 @@ def _card_filter_label(requirement: FilterRequirement, concept: str) -> str:
         return f"Keep {pluralize(level_noun(levels[0]))}"
     listed = [p for p in requirement.predicates if isinstance(p, PeriodIn)]
     if listed:
-        return f"Keep {_listed_years(listed[0], 'and')}"
+        return f"Keep {listed_years(listed[0], 'and')}"
     return f"Filter {concept}"
 
 
@@ -590,7 +590,7 @@ def shown_decisions(plan: Plan) -> tuple[Decision, ...]:
     (`planner.plan.is_scope_choice`) is listed, and sources whose choices
     are the same share one.
     """
-    listed = _listed_slots(plan)
+    listed = listed_slots(plan)
     return tuple(
         decision for decision in plan.decisions if listed.get(decision.slot) == decision.slot
     )
@@ -632,7 +632,7 @@ def card_questions(plan: Plan) -> dict[str, str]:
             if decision.slot in plan.requirement(requirement_id).decision_ids
         ]
         if len(priced) > 1 and decision.slot in priced and citing:
-            questions[decision.slot] = f"Prices: {_joined(citing)}"
+            questions[decision.slot] = f"Prices: {joined_once(citing)}"
             continue
         if name is None:
             questions[decision.slot] = card_decision_text(
@@ -643,7 +643,7 @@ def card_questions(plan: Plan) -> dict[str, str]:
         governed = (
             _governed_concepts(plan, decision, concepts) if axes[decision.scope.axis] > 1 else []
         )
-        questions[decision.slot] = f"{name}: {_joined(governed)}" if governed else name
+        questions[decision.slot] = f"{name}: {joined_once(governed)}" if governed else name
     return questions
 
 
@@ -662,7 +662,7 @@ def listed_together(plan: Plan, slot: str) -> tuple[Decision, ...]:
     """The decisions of `plan` the card's row for `slot` stands for: the
     decision under `slot` and every one listed with it (`_listed_slots`);
     empty when no decision of `plan` holds `slot`."""
-    listed = _listed_slots(plan)
+    listed = listed_slots(plan)
     row = listed.get(slot)
     if row is None:
         return ()
@@ -841,7 +841,7 @@ def count_options(plan: Plan, decision: Decision) -> tuple[str, ...]:
     different other counts, and a count one of them lacks cannot be
     switched to for all of them."""
     members = listed_together(plan, decision.slot) or (decision,)
-    listed = _listed_slots(plan).get(decision.slot, decision.slot)
+    listed = listed_slots(plan).get(decision.slot, decision.slot)
     shown = next((member for member in members if member.slot == listed), decision)
     return tuple(
         option for option in shown.options if all(option in member.options for member in members)

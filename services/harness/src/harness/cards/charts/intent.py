@@ -51,28 +51,28 @@ from harness.cards.charts.binding import (
     window_periods,
 )
 from harness.cards.charts.facts import (
+    Basis,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
+    Known,
     Members,
     Placement,
     Reads,
     ReadsKinds,
     ReadsRolls,
     WindowDropped,
-    _asked_change,
-    _Basis,
-    _basis_of,
-    _card_period,
-    _headline_change,
     _KindsUnknown,
-    _Known,
-    _reads_period,
-    _reads_periods,
-    _reads_values,
     _RollsUnread,
-    _stated_period,
+    asked_change,
+    basis_of,
+    card_period,
+    headline_change,
+    reads_period,
+    reads_periods,
+    reads_values,
+    stated_period,
 )
 from harness.cards.frames.rows import (
     Narrowed,
@@ -84,7 +84,7 @@ from harness.cards.frames.rows import (
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 
-def _moves(request: ChartRequest, facts: _Known) -> bool:
+def _moves(request: ChartRequest, facts: Known) -> bool:
     """Whether the chart's period moves with the data: it counts from the
     latest, or its frame rolls, read only when the request does not decide it
     (`pick_is_unfollowed`)."""
@@ -131,7 +131,7 @@ def _refused_as_asked(
     request: ChartRequest,
     view: dict[str, Any],
     *,
-    facts: _Known,
+    facts: Known,
     limits: ChartLimits,
     check_lists: bool = True,
     counted: SeriesCount | None = None,
@@ -174,7 +174,7 @@ def _cuts_without_list(
     view: dict[str, Any],
     *,
     dimension: str,
-    facts: _Known,
+    facts: Known,
     limits: ChartLimits,
 ) -> bool:
     """Whether `request` with its list of `dimension` left out, its `show` dropped
@@ -311,7 +311,7 @@ def _asked(
     request: ChartRequest,
     view: dict[str, Any],
     *,
-    facts: _Known,
+    facts: Known,
     limits: ChartLimits,
     check_lists: bool = True,
 ) -> ChartRequest | ChartRefusal:
@@ -383,22 +383,22 @@ def _card_order(
 def _intent(
     request: ChartRequest,
     view: Mapping[str, Any],
-    facts: _Known,
+    facts: Known,
     *,
-    basis: _Basis | None,
+    basis: Basis | None,
     select: dict[str, Any],
     cut: TopMembers | None,
     read: PlacementFacts | None,
 ) -> ChartIntent:
     drawn = None if read is None else read.period_at(select)
     if request.window is not None:
-        period, window = _stated_period(request, view=view, select=select, drawn=drawn, cut=cut)
+        period, window = stated_period(request, view=view, select=select, drawn=drawn, cut=cut)
     else:
-        period, window = _card_period(
+        period, window = card_period(
             request, view=view, facts=facts, select=select, cut=cut, drawn=drawn
         )
-    asked = _asked_change(request, basis, view, select, read)
-    change, changed_window, dropped = _headline_change(asked, basis, select, read, window)
+    asked = asked_change(request, basis, view, select, read)
+    change, changed_window, dropped = headline_change(asked, basis, select, read, window)
     return ChartIntent(
         select=select,
         window=changed_window,
@@ -504,9 +504,9 @@ def _table_periods(
 def _query(
     request: ChartRequest,
     view: dict[str, Any],
-    facts: _Known,
+    facts: Known,
     *,
-    basis: _Basis | None,
+    basis: Basis | None,
     select: dict[str, Any],
     candidates: tuple[dict[str, Any], ...] | None,
     limits: ChartLimits | None,
@@ -518,9 +518,9 @@ def _query(
         view=view,
         candidates=candidates,
         cuts=not _moves(request, facts),
-        periods=_reads_periods(request, view, facts=facts) or _reads_values(basis),
+        periods=reads_periods(request, view, facts=facts) or reads_values(basis),
         window=request.fixed_window,
-        values=_reads_values(basis),
+        values=reads_values(basis),
         compare=request.compare,
         limits=limits,
         table_periods=table_periods,
@@ -540,7 +540,7 @@ def _kept_window(request: ChartRequest, view: Mapping[str, Any]) -> dict[str, An
     return _drawn_window(request)
 
 
-def _cut_of(placed: Placement, facts: _Known, query: PlacementQuery) -> Narrowed | Reads | None:
+def _cut_of(placed: Placement, facts: Known, query: PlacementQuery) -> Narrowed | Reads | None:
     """The cut `placed` gives, the read of the members' kinds it needs first,
     or None when it gives none."""
     read = placed.facts
@@ -561,7 +561,7 @@ def _over_limits(type_: str, count: SeriesCount | None, limits: ChartLimits) -> 
     return over_limits(type_, count, limits)
 
 
-def _counted(request: ChartRequest, facts: _Known) -> bool:
+def _counted(request: ChartRequest, facts: Known) -> bool:
     """Whether the series of `request` are counted from its frame's rows. A
     window counted from the latest on a frame that rolls is resolved by
     dfo-apis against the frame's anchor, which may drop listed values from the
@@ -647,7 +647,7 @@ def decide(
             return bound
         return _bar_settled_refusal(bound, view) or held
     request, window_dropped = held
-    known = _Known(
+    known = Known(
         known_reads_kinds=(
             facts.reads_kinds if facts.reads_kinds is not None else placement.reads_kinds
         ),
@@ -668,7 +668,7 @@ def decide(
 def _decide(
     request: ChartRequest,
     view: dict[str, Any],
-    facts: _Known,
+    facts: Known,
     placement: Placement,
     *,
     limits: ChartLimits,
@@ -717,7 +717,7 @@ def _decide(
             request, candidates or (own,), view, limits=limits, table_periods=bound_periods
         )
     ) and _counted(request, facts)
-    basis = _basis_of(request, view, facts)
+    basis = basis_of(request, view, facts)
     query = _query(
         request,
         view,
@@ -731,8 +731,8 @@ def _decide(
     if not placement.read and (
         candidates is not None
         or counts
-        or _reads_period(request, own, view, facts=facts)
-        or _reads_values(basis)
+        or reads_period(request, own, view, facts=facts)
+        or reads_values(basis)
     ):
         return Reads(query=query)
     read = placement.facts
@@ -758,11 +758,11 @@ def _decide(
 def _first_write(
     request: ChartRequest,
     view: dict[str, Any],
-    facts: _Known,
+    facts: Known,
     placement: Placement,
     *,
     query: PlacementQuery,
-    basis: _Basis | None,
+    basis: Basis | None,
     base: dict[str, Any],
     limits: ChartLimits,
 ) -> ChartIntent | ChartRefusal | Reads:
@@ -877,7 +877,7 @@ def _multiplying_advice(counts: Mapping[str, int], *, listed: int, kept: str | N
 def _over_limit_refusal(
     request: ChartRequest,
     view: dict[str, Any],
-    facts: _Known,
+    facts: Known,
     *,
     count: SeriesCount,
     over: Over,

@@ -345,16 +345,16 @@ class SearchReading(StrictModel):
         """
         window = part.get("window")
         return cls(
-            text=_str_or_none(part.get("variable")),
+            text=str_or_none(part.get("variable")),
             status=str(part.get("status") or "unsupported"),
             separate=part.get("separate") is True,
-            spec_id=_str_or_none(part.get("spec_id")),
-            sentence=_str_or_none(part.get("resolved")),
+            spec_id=str_or_none(part.get("spec_id")),
+            sentence=str_or_none(part.get("resolved")),
             warnings=tuple(
                 WarningReading(
                     code=warning_code(warning),
-                    severity=_str_or_none(warning.get("severity")),
-                    message=_str_or_none(warning.get("message")),
+                    severity=str_or_none(warning.get("severity")),
+                    message=str_or_none(warning.get("message")),
                 )
                 for warning in part.get("warnings") or ()
                 if isinstance(warning, Mapping)
@@ -372,13 +372,13 @@ class SearchReading(StrictModel):
                 AmbiguousSourceReading.model_validate(group)
                 for group in part.get("ambiguous_sources") or ()
             ),
-            provenance_ref=_str_or_none(part.get("provenance_ref")),
-            provenance_account=_str_or_none(part.get("provenance_account")),
+            provenance_ref=str_or_none(part.get("provenance_ref")),
+            provenance_account=str_or_none(part.get("provenance_account")),
             window=WindowReading.model_validate(window) if isinstance(window, Mapping) else None,
             wide=part.get("wide"),
             skills=tuple(skills),
-            coverage_kind=_str_or_none(part.get("coverage_kind")),
-            requested_window_kind=_str_or_none(part.get("requested_window_kind")),
+            coverage_kind=str_or_none(part.get("coverage_kind")),
+            requested_window_kind=str_or_none(part.get("requested_window_kind")),
             roles=tuple(str(role) for role in part.get("entity_roles") or ()),
             open_axes=tuple(
                 OpenAxisReading(column=str(axis["column"]), members=axis.get("members"))
@@ -388,8 +388,8 @@ class SearchReading(StrictModel):
             asked_roles=tuple(str(role) for role in part.get("asked_roles") or ()),
             open_roles=tuple(str(role) for role in part.get("open_roles") or ()),
             share_over=tuple(str(side) for side in part.get("share_over") or ()),
-            refusal_code=_str_or_none(part.get("reason")),
-            category=_str_or_none(part.get("category")),
+            refusal_code=str_or_none(part.get("reason")),
+            category=str_or_none(part.get("category")),
             unbound_qualifiers=tuple(
                 dict.fromkeys(
                     qualifier
@@ -402,7 +402,7 @@ class SearchReading(StrictModel):
                 if isinstance(flagged_match := part.get("flagged_match"), str)
                 else None
             ),
-            counted_as=_str_or_none(part.get("counted_as")),
+            counted_as=str_or_none(part.get("counted_as")),
             alternatives=_offers(part.get("alternatives")),
             other_prices=_offers(part.get("other_prices")),
             scope=part.get("scope"),
@@ -435,7 +435,7 @@ class SearchReading(StrictModel):
         else:
             shaped = dict(args or {})
             fetched = FetchReading(
-                summary=_str_or_none(result.get("summary")),
+                summary=str_or_none(result.get("summary")),
                 args=(
                     held
                     if (self.scope is None and not self.alternatives) or shaped in held
@@ -551,14 +551,14 @@ def loose_match_notes(
         plans: The turn's plan records, as `PlanRecord` JSON.
     """
     notes: dict[str, str] = {}
-    for reading in _used_readings(readings, plans=plans, stated=True):
+    for reading in used_readings(readings, plans=plans, stated=True):
         assert reading.spec_id is not None
         if reading.spec_id not in notes and _loose(reading):
             notes[reading.spec_id] = _loose_match_note(reading, specs.get(reading.spec_id))
     return list(notes.values())
 
 
-def _used_readings(
+def used_readings(
     readings: Sequence[Mapping[str, Any]],
     *,
     plans: Sequence[Mapping[str, Any]],
@@ -683,7 +683,7 @@ def aligned_basis(
     )
 
 
-def _aligned_bases(
+def aligned_bases(
     plans: Sequence[Mapping[str, Any]], *, read: Collection[str | None]
 ) -> list[AlignedBasis]:
     """The basis of each compile `plans` moved inputs onto and no spec_id in
@@ -701,8 +701,8 @@ def _aligned_bases(
 
 
 # How the basis line opens and joins one part's clauses.
-_BASIS_LEAD = "Counted as: "
-_CLAUSE_JOIN = " · "
+BASIS_LEAD = "Counted as: "
+CLAUSE_JOIN = " · "
 
 
 # The keys of a `turn_components` entry stating the card's partial and
@@ -886,7 +886,7 @@ def _served_name(block: Mapping[str, Any] | None) -> str | None:
     return label if isinstance(label, str) and label else None
 
 
-def _newest_narrowings(
+def newest_narrowings(
     plans: Sequence[Mapping[str, Any]],
 ) -> dict[str, tuple[RoleNarrowing, ...]]:
     """What the newest of `plans` keeps by filter on each role of each
@@ -1010,12 +1010,12 @@ def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: 
         return [head + (f"; warnings: {codes}" if codes else "")]
     lines = [head]
     if reading.sentence and detail < 2:
-        sentence = reading.sentence if detail == 0 else _cut(reading.sentence, _SENTENCE_CUT)
+        sentence = reading.sentence if detail == 0 else cut(reading.sentence, _SENTENCE_CUT)
         lines.append(f"   {sentence}")
     if refusal := _refusal_context(reading, detail=detail):
         lines.append(f"   {refusal}")
     for candidate in reading.candidates:
-        label = "" if detail == 2 else f" {_cut(candidate.label, _LABEL_CUT if detail else None)}"
+        label = "" if detail == 2 else f" {cut(candidate.label, _LABEL_CUT if detail else None)}"
         lines.append(f"   candidate {candidate.spec_id}{label}")
     for group in reading.ambiguous_sources:
         lines.append(f"   source {group.text!r} could mean:")
@@ -1063,7 +1063,7 @@ def _scope_text(choice: ScopeChoice, *, detail: int) -> str:
     label = (
         ""
         if active is None or detail == 2
-        else f" {_cut(active.label, _LABEL_CUT if detail else None)}"
+        else f" {cut(active.label, _LABEL_CUT if detail else None)}"
     )
     others = [
         option.availability.status for option in choice.options if option.option_id != choice.active
@@ -1130,9 +1130,9 @@ def _refusal_context(reading: SearchReading, *, detail: int) -> str:
         phrase_cap, match_cap = _FOLDED_REFUSED_PHRASES_CUT, _FOLDED_FLAGGED_MATCH_CUT
     if reading.unbound_qualifiers:
         phrases = ", ".join(reading.unbound_qualifiers)
-        facts.append(f"refused phrases: {_cut(phrases, phrase_cap)}")
+        facts.append(f"refused phrases: {cut(phrases, phrase_cap)}")
     if reading.flagged_match:
-        facts.append(f"broader unused match: {_cut(reading.flagged_match, match_cap)}")
+        facts.append(f"broader unused match: {cut(reading.flagged_match, match_cap)}")
     return "; ".join(facts)
 
 
@@ -1141,7 +1141,7 @@ def _warning_codes(reading: SearchReading) -> str:
     return ", ".join(("!" if code in NARROWING_WARNING_CODES else "") + code for code in codes)
 
 
-def _periods(plan: Plan) -> tuple[PlanPeriod, ...]:
+def periods(plan: Plan) -> tuple[PlanPeriod, ...]:
     """One entry per distinct period the dataset requirements ask for, with the decision fixing it."""
     decisions = {decision.slot: decision for decision in plan.decisions}
     grouped: dict[tuple[int, int, str | None], list[str]] = {}
@@ -1170,7 +1170,7 @@ def _periods(plan: Plan) -> tuple[PlanPeriod, ...]:
     )
 
 
-def _narrowed(plan: Plan, spec_id: str) -> tuple[RoleNarrowing, ...]:
+def narrowed(plan: Plan, spec_id: str) -> tuple[RoleNarrowing, ...]:
     """The level each filter of compiled `plan` reading the rows retrieved
     from `spec_id`, directly or through other steps, keeps on a role, the
     first filter's words for each role. A level keeps a class of party
@@ -1205,7 +1205,7 @@ def _reads(requirement: FilterRequirement, retrieved: Collection[str], plan: Pla
     return False
 
 
-def _period_basis(period: PlanPeriod) -> str:
+def period_basis(period: PlanPeriod) -> str:
     if period.decision is None:
         return "as the requirements state it, no period decision"
     if period.assumed:
@@ -1213,7 +1213,7 @@ def _period_basis(period: PlanPeriod) -> str:
     return f"chosen by the user (decision {period.decision})"
 
 
-def _step_text(step: PlanStep) -> str:
+def step_text(step: PlanStep) -> str:
     text = f"{step.id}: {step.label}"
     retrieval = ", ".join(
         part for part in (step.spec_id, step.reading.value if step.reading else None) if part
@@ -1225,22 +1225,22 @@ def _step_text(step: PlanStep) -> str:
     return text
 
 
-def _args(row: Mapping[str, object]) -> dict[str, Any]:
+def args(row: Mapping[str, object]) -> dict[str, Any]:
     return cast("dict[str, Any]", row["args"])
 
 
-def _reading(value: object) -> StatVarReading | None:
+def reading(value: object) -> StatVarReading | None:
     return StatVarReading(value) if value is not None else None
 
 
-def _str_or_none(value: object) -> str | None:
+def str_or_none(value: object) -> str | None:
     return str(value) if value is not None else None
 
 
-def _first_line(text: str) -> str:
+def first_line(text: str) -> str:
     return text.strip().splitlines()[0] if text.strip() else ""
 
 
-def _cut(text: str, cap: int | None) -> str:
+def cut(text: str, cap: int | None) -> str:
     """`text` cut to `cap` characters ending in `CUT_MARKER`, or whole when `cap` is `None`."""
     return text if cap is None else cut_user_text(text, cap)

@@ -46,12 +46,12 @@ from common.mcp.refusal import MINTED_FRAME, SPEC_NOT_REGISTERED, RetryMode
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.cards.plan_card.sentence_tables import (
-    _MODEL_MAY_CORRECT,
-    _TRY_AGAIN,
     CODE_SENTENCES,
     FAILURE_CLASS,
     FAILURE_SENTENCES,
     MAX_SENTENCE_CHARS,
+    MODEL_MAY_CORRECT,
+    TRY_AGAIN,
     FailureClass,
     FailureText,
 )
@@ -98,7 +98,7 @@ _UNSAYABLE_FILL = re.compile(r"[.\n\r_/\\{}<>=:]|[0-9a-f]{8,}", re.IGNORECASE)
 # The advice a refusal's retry mode gives a text that carries none. A refusal
 # that is not to be retried gives none.
 _RETRY_ADVICE: Mapping[RetryMode, str | None] = {
-    RetryMode.RETRY_AFTER_DELAY: _TRY_AGAIN,
+    RetryMode.RETRY_AFTER_DELAY: TRY_AGAIN,
     RetryMode.REFRESH_THEN_RETRY: "so ask again to work from the latest data",
     RetryMode.CORRECT_AND_RETRY: "so change what you ask for and try again",
     RetryMode.DO_NOT_RETRY: None,
@@ -108,7 +108,7 @@ _NO_CAUSE = FAILURE_SENTENCES[FailureClass.STEP_FAILED].cause
 
 # The sentence for a code in no class, by the next step its retry mode supports.
 RETRY_MODE_SENTENCES: Mapping[RetryMode, str] = {
-    RetryMode.RETRY_AFTER_DELAY: f"{_NO_CAUSE}, {_TRY_AGAIN}.",
+    RetryMode.RETRY_AFTER_DELAY: f"{_NO_CAUSE}, {TRY_AGAIN}.",
     RetryMode.REFRESH_THEN_RETRY: (f"{_NO_CAUSE}, {_RETRY_ADVICE[RetryMode.REFRESH_THEN_RETRY]}."),
     RetryMode.CORRECT_AND_RETRY: f"{_NO_CAUSE}, {_RETRY_ADVICE[RetryMode.CORRECT_AND_RETRY]}.",
     RetryMode.DO_NOT_RETRY: f"{_NO_CAUSE}, and asking again the same way will not change that.",
@@ -152,7 +152,7 @@ def failure_sentence(
 def advises_asking_again(code: object) -> bool:
     """Whether the sentence for `code` ends in advice written for a model that can
     correct its call ("asking for it again may work")."""
-    return CODE_SENTENCES.get(str(code)) is _MODEL_MAY_CORRECT
+    return CODE_SENTENCES.get(str(code)) is MODEL_MAY_CORRECT
 
 
 def failure_cause(code: object, fix: Mapping[str, object] | None = None) -> str:
