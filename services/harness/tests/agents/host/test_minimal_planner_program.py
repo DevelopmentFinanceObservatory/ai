@@ -30,24 +30,26 @@ from harness.agents.host.switch_outcome import (
 )
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step, prices_answers
 from harness.agents.planner.draft import model as draft_module
+from harness.agents.planner.draft.lower import lower
+from harness.agents.planner.draft.lower import lowered as lowered_draft
 from harness.agents.planner.draft.model import (
-    PROGRAM_STATE_KEY,
     Draft,
     Picked,
     Readings,
-    _same_plan,
+    note_step,
+    session_steps,
+    user_units,
+)
+from harness.agents.planner.draft.program import (
+    PROGRAM_STATE_KEY,
     drop_program,
     edited,
     load_program,
-    lower,
-    note_step,
     program_key,
     repinned_program,
-    session_steps,
     store_program,
-    user_units,
 )
-from harness.agents.planner.draft.model import lowered as lowered_draft
+from harness.agents.planner.draft.project import _same_plan
 from harness.agents.planner.prompt.brief import Brief
 from harness.agents.planner.run import DraftCall, MinimalRun, proposal_arguments
 from harness.agents.planner.submit.chain import Proposal

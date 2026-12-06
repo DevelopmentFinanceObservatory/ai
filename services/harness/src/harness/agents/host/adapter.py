@@ -121,7 +121,8 @@ from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, CallSession, Step
-from harness.agents.planner.draft.model import Draft, note_step, session_steps, store_program
+from harness.agents.planner.draft.model import Draft, note_step, session_steps
+from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import (
     PlannerAdapterError,
     closing_refusal,
