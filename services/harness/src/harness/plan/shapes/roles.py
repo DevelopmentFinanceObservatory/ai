@@ -39,6 +39,7 @@ from harness.plan.shapes.rules import (
     EndDrift,
     FrameShape,
     MeasureCount,
+    MovingYear,
     NamedRole,
     PeriodDrift,
     RoleDimension,
@@ -47,19 +48,18 @@ from harness.plan.shapes.rules import (
     TimeLabel,
     ValueKind,
     YearFilter,
-    _first_year,
-    _last_year,
-    _MovingYear,
-    _paired_years,
-    _select_role,
-    _shape_spans_years,
-    _stays,
-    _Years,
+    Years,
+    first_year,
     join_key_pairs,
+    last_year,
     one_figure_remedy,
+    paired_years,
     role_named,
     roles_named,
+    select_role,
+    shape_spans_years,
     spans_years,
+    stays,
 )
 from harness.plan.terms.parties import across_party
 from harness.plan.terms.records import (
@@ -165,7 +165,7 @@ def windowed(
     if window is None:
         return shape.period, shape.drift
     period = shape.period if shape.period is not None else window
-    years = _Years.of(period, shape.drift)
+    years = Years.of(period, shape.drift)
     start = rolling.window_start if rolling is not None else None
     years = years.from_year(
         window.start,
@@ -196,7 +196,7 @@ def years_run_out(shape: FrameShape) -> str | None:
     step it reads, or on the other side of a two-sided verb.
     """
     drift = shape.drift
-    if _stays(_first_year(drift), _last_year(drift), after=False):
+    if stays(first_year(drift), last_year(drift), after=False):
         return None
     return (
         f"its first year follows the newest data and {_fixed_cap(shape)} caps the years it "
@@ -212,7 +212,7 @@ def anchor_year_stays(drift: PeriodDrift) -> bool:
     A fixed bound that caps the last year, a fixed end or a moving end that
     stops at `until`, leaves it behind (`_stays`).
     """
-    return _stays(_MovingYear(moves=EndDrift.ANCHOR), _last_year(drift), after=False)
+    return stays(MovingYear(moves=EndDrift.ANCHOR), last_year(drift), after=False)
 
 
 def _fixed_cap(shape: FrameShape) -> str:
@@ -239,17 +239,17 @@ def growth_endpoint_leaves(
     moves with it (`_stays`). `planner.plan` and `compiler.shapes` read
     this on every growth.
     """
-    first, last = _first_year(shape.drift), _last_year(shape.drift)
+    first, last = first_year(shape.drift), last_year(shape.drift)
     for name, year, relative in (
         ("first", window.start, rolling.window_start if rolling is not None else None),
         ("last", window.end, rolling.window_end if rolling is not None else None),
     ):
         endpoint = (
-            _MovingYear()
+            MovingYear()
             if relative is None
-            else _MovingYear(moves=EndDrift.ANCHOR, offset=relative.offset)
+            else MovingYear(moves=EndDrift.ANCHOR, offset=relative.offset)
         )
-        if not _stays(endpoint, last, after=False):
+        if not stays(endpoint, last, after=False):
             return (
                 f"a growth reads each entity's values in its window's first and last years, and "
                 f"its {name} year follows the newest data while {_fixed_cap(shape)} caps this "
@@ -258,7 +258,7 @@ def growth_endpoint_leaves(
                 "entity; have the input's last year follow the newest data too, or fix the "
                 "window's years"
             )
-        if not _stays(endpoint, first, after=True):
+        if not stays(endpoint, first, after=True):
             return (
                 f"a growth reads each entity's values in its window's first and last years, and "
                 f"its {name} year, {year}, is fixed while this input's first year follows the "
@@ -327,7 +327,7 @@ def anchor_misses(sides: Sequence[FrameShape], anchored: Collection[str]) -> str
 
 def _follows_the_anchor(drift: PeriodDrift) -> bool:
     """Whether a bound on the anchor sets, or will set, a frame's first or last year."""
-    return drift.end is EndDrift.ANCHOR or _first_year(drift).rises
+    return drift.end is EndDrift.ANCHOR or first_year(drift).rises
 
 
 def _merged_time(left: FrameShape, right: FrameShape) -> TimeLabel:
@@ -473,7 +473,7 @@ def aggregated(
     if by_period:
         time = shape.time
     elif reduction in (Reduction.MAX, Reduction.MIN) and shape.time is not TimeLabel.SPAN:
-        time = TimeLabel.PICKED if _shape_spans_years(shape) else TimeLabel.OBSERVATION
+        time = TimeLabel.PICKED if shape_spans_years(shape) else TimeLabel.OBSERVATION
     else:
         time = TimeLabel.SPAN
         if shape.time is TimeLabel.PICKED:
@@ -595,7 +595,7 @@ def ranked(
     per-period rank keeps its input's span and its name, and so does a
     collapsing rank over a span with no window (`FrameShape.span_of`).
     """
-    axis_role = _select_role(shape.roles, axis)
+    axis_role = select_role(shape.roles, axis)
     roles = _without_level_filterability((axis_role,) if axis_role is not None else ())
     period, drift = windowed(shape, window, rolling)
     limited = limit is not None or shape.limited
@@ -670,7 +670,7 @@ def _listed_thresholds(listed: PeriodIn) -> list[PeriodThreshold]:
 
 def _kept_years(
     thresholds: Sequence[PeriodThreshold],
-) -> tuple[_MovingYear | None, _MovingYear | None]:
+) -> tuple[MovingYear | None, MovingYear | None]:
     """The first and the last year `thresholds` keep, today and as newer data moves them.
 
     The latest first year and the earliest last year any threshold sets
@@ -686,7 +686,7 @@ def _kept_years(
     return _kept_year(firsts, first=True), _kept_year(lasts, first=False)
 
 
-def _kept_year(ends: Sequence[_ThresholdEnd], *, first: bool) -> _MovingYear | None:
+def _kept_year(ends: Sequence[_ThresholdEnd], *, first: bool) -> MovingYear | None:
     """The first year, when `first`, or the last year that `ends` keep together (`_kept_years`).
 
     Each end is a year today and its offset on the anchor (`_threshold_ends`).
@@ -695,12 +695,12 @@ def _kept_year(ends: Sequence[_ThresholdEnd], *, first: bool) -> _MovingYear | N
     fixed = pick((year for year, offset in ends if offset is None), default=None)
     rolling = pick(((year, offset) for year, offset in ends if offset is not None), default=None)
     if rolling is None:
-        return None if fixed is None else _MovingYear(today=fixed)
+        return None if fixed is None else MovingYear(today=fixed)
     year, offset = rolling
     if fixed is None or (year >= fixed if first else year < fixed):
         until = None if first else fixed
-        return _MovingYear(moves=EndDrift.ANCHOR, offset=offset, until=until, today=year)
-    return _MovingYear(trails=first, offset=offset if first else None, today=fixed)
+        return MovingYear(moves=EndDrift.ANCHOR, offset=offset, until=until, today=year)
+    return MovingYear(trails=first, offset=offset if first else None, today=fixed)
 
 
 def year_filter(
@@ -755,7 +755,7 @@ def year_filter(
             last_kept=last_kept,
             by_value=by_value,
         )
-    years = _Years.of(period, drift)
+    years = Years.of(period, drift)
     unheld = sorted(
         year
         for one in listed
@@ -952,9 +952,9 @@ def shared(
     the one year. `scope` takes no part in this shape. It is accepted for
     symmetry with `rejects`, which does read it.
     """
-    axis_role = _select_role(numerator.roles, axis) if axis is not None else None
+    axis_role = select_role(numerator.roles, axis) if axis is not None else None
     roles = _without_level_filterability((axis_role,) if axis_role is not None else ())
-    period, drift = _paired_years(numerator, denominator)
+    period, drift = paired_years(numerator, denominator)
     return FrameShape(
         roles=roles,
         measures=1,
@@ -991,9 +991,9 @@ def quotiented(
     with them. A side a per-period limit cut leaves the same gaps in each
     quotient's series.
     """
-    axis_role = _select_role(numerator.roles, axis) if axis is not None else None
+    axis_role = select_role(numerator.roles, axis) if axis is not None else None
     roles = _without_level_filterability((axis_role,) if axis_role is not None else ())
-    period, drift = _paired_years(numerator, denominator)
+    period, drift = paired_years(numerator, denominator)
     return FrameShape(
         roles=roles,
         measures=1,
@@ -1016,7 +1016,7 @@ def compared(left: FrameShape, right: FrameShape) -> FrameShape:
 
     The difference is in the two sides' one unit, composed when theirs is.
     """
-    period, drift = _paired_years(left, right)
+    period, drift = paired_years(left, right)
     return FrameShape(
         roles=(),
         measures=1,
@@ -1041,7 +1041,7 @@ def summed_sides(left: FrameShape, right: FrameShape) -> FrameShape:
     through to name a requirement behind it. `rejects` admits only two sides
     holding the same kind of value, which the sum keeps.
     """
-    period, drift = _paired_years(left, right)
+    period, drift = paired_years(left, right)
     return FrameShape(
         roles=(),
         measures=1,
@@ -1075,7 +1075,7 @@ def joined(left: FrameShape, right: FrameShape) -> FrameShape:
             key=lambda role: role.role or "",
         )
     )
-    period, drift = _paired_years(left, right)
+    period, drift = paired_years(left, right)
     return FrameShape(
         roles=shared_roles,
         measures=2,

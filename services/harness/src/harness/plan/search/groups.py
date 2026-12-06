@@ -38,7 +38,7 @@ def party_class(ref: str) -> PartyClass | None:
     return "official" if is_country(ref) else None
 
 
-def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
+def groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     """The named sets `resolved.entity_groups` states, each keyed by the role column it fills.
 
     A group stating no name names nothing a requirement can ask for, so it is
@@ -61,21 +61,21 @@ def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
     """
     found = []
     for role, raw in groups.items():
-        group = _mapping(raw)
-        if (label := _text(group.get("label"))) is not None:
+        group = mapping(raw)
+        if (label := text(group.get("label"))) is not None:
             found.append(
                 ResolvedGroup(
                     role=role,
                     label=label,
-                    ref=_text(group.get("ref")),
-                    group_id=_text(group.get("group_id")),
-                    total=_text(group.get("total")),
+                    ref=text(group.get("ref")),
+                    group_id=text(group.get("group_id")),
+                    total=text(group.get("total")),
                     whole_of=_party_classes(group.get("whole_of")),
                     side_classes=_party_classes(group.get("side_classes")),
-                    members=tuple(_strings(group.get("members"))),
-                    left_out=tuple(_strings(group.get("left_out"))),
-                    sum_differs=_flag(group.get("sum_differs")) is True,
-                    holds_multilaterals=_flag(group.get("holds_multilaterals")),
+                    members=tuple(strings(group.get("members"))),
+                    left_out=tuple(strings(group.get("left_out"))),
+                    sum_differs=flag(group.get("sum_differs")) is True,
+                    holds_multilaterals=flag(group.get("holds_multilaterals")),
                 )
             )
     return tuple(found)
@@ -84,7 +84,7 @@ def _groups(groups: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
 def block_concept_label(block: Mapping[str, object] | None) -> str | None:
     """What Search says a spec block's series count (`resolved.concept_label`), `None`
     when it states none (`SelectedSource.concept_label`)."""
-    return _text(_mapping(_mapping(block).get("resolved")).get("concept_label"))
+    return text(mapping(mapping(block).get("resolved")).get("concept_label"))
 
 
 def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
@@ -94,7 +94,7 @@ def block_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...]:
         ValueError: When a set it reads is not readable, as one naming a class
             of party outside `PartyClass`.
     """
-    return _groups(_mapping(_mapping(block.get("resolved")).get("entity_groups")))
+    return groups(mapping(mapping(block.get("resolved")).get("entity_groups")))
 
 
 def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
@@ -107,10 +107,10 @@ def block_group(block: Mapping[str, object], role: str) -> ResolvedGroup | None:
         ValueError: When the set on `role` is not readable, as one naming a class
             of party outside `PartyClass`.
     """
-    groups = _mapping(_mapping(block.get("resolved")).get("entity_groups"))
-    if role not in groups:
+    entity_groups = mapping(mapping(block.get("resolved")).get("entity_groups"))
+    if role not in entity_groups:
         return None
-    return next(iter(_groups({role: groups[role]})), None)
+    return next(iter(groups({role: entity_groups[role]})), None)
 
 
 def block_wire_groups(
@@ -130,7 +130,7 @@ def block_wire_groups(
             or `group_id` that is not text. A resubmit posted without that set can
             bind another population.
     """
-    raw = _mapping(block.get("resolved")).get("entity_groups")
+    raw = mapping(block.get("resolved")).get("entity_groups")
     if raw is None:
         return ()
     if not isinstance(raw, Mapping):
@@ -142,7 +142,7 @@ def block_wire_groups(
         if not isinstance(held, Mapping):
             raise ValueError(f"the set on {role!r} is not an object: {held!r}")
         group = cast(Mapping[str, object], held)
-        if (label := _text(group.get("label"))) is None:
+        if (label := text(group.get("label"))) is None:
             continue
         found.append(
             ResolvedGroup(
@@ -179,7 +179,7 @@ def _optional_text(group: Mapping[str, object], key: str, *, role: str) -> str |
     value = group.get(key)
     if value is not None and not isinstance(value, str):
         raise ValueError(f"the set on {role!r} states a {key} that is not text: {value!r}")
-    return _text(value)
+    return text(value)
 
 
 def readable_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...] | None:
@@ -442,12 +442,12 @@ def alternative_definitions(block: Mapping[str, object]) -> dict[str, dict[str, 
     identity is left out.
     """
     definitions: dict[str, dict[str, JsonValue]] = {}
-    for alternative in _sequence(_mapping(block.get("resolved")).get("alternative_measures")):
-        definition = _mapping(alternative.get("definition"))
-        spec_id = _text(definition.get("spec_id"))
-        identity = _identity(definition.get("identity"))
-        if spec_id is not None and identity is not None:
-            definitions[spec_id] = identity
+    for alternative in sequence(mapping(block.get("resolved")).get("alternative_measures")):
+        definition = mapping(alternative.get("definition"))
+        spec_id = text(definition.get("spec_id"))
+        identity_key = identity(definition.get("identity"))
+        if spec_id is not None and identity_key is not None:
+            definitions[spec_id] = identity_key
     return definitions
 
 
@@ -599,35 +599,35 @@ def wire_groups(groups: Sequence[ResolvedGroup]) -> dict[str, dict[str, str]]:
     }
 
 
-def _flag(value: object) -> bool | None:
+def flag(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _mapping(value: object) -> Mapping[str, object]:
+def mapping(value: object) -> Mapping[str, object]:
     return cast(Mapping[str, object], value) if isinstance(value, Mapping) else {}
 
 
-def _identity(value: object) -> dict[str, JsonValue] | None:
+def identity(value: object) -> dict[str, JsonValue] | None:
     """The envelope's identity document as the JSON object it is; `None` when there is none."""
     if not isinstance(value, Mapping):
         return None
     return cast(dict[str, JsonValue], dict(cast(Mapping[str, object], value)))
 
 
-def _sequence(value: object) -> list[Mapping[str, object]]:
+def sequence(value: object) -> list[Mapping[str, object]]:
     if not isinstance(value, Sequence) or isinstance(value, str):
         return []
     return [cast(Mapping[str, object], item) for item in value if isinstance(item, Mapping)]
 
 
-def _sequence_of_any(value: object) -> list[object]:
+def sequence_of_any(value: object) -> list[object]:
     if not isinstance(value, Sequence) or isinstance(value, str):
         return []
     return list(value)
 
 
-def _strings(value: object) -> list[str]:
-    return [item for item in _sequence_of_any(value) if isinstance(item, str)]
+def strings(value: object) -> list[str]:
+    return [item for item in sequence_of_any(value) if isinstance(item, str)]
 
 
 _PARTY_CLASSES: TypeAdapter[tuple[PartyClass, ...]] = TypeAdapter(tuple[PartyClass, ...])
@@ -639,8 +639,8 @@ def _party_classes(value: object) -> tuple[PartyClass, ...]:
     Raises:
         pydantic.ValidationError: When it lists a class outside `PartyClass`.
     """
-    return _PARTY_CLASSES.validate_python(_strings(value))
+    return _PARTY_CLASSES.validate_python(strings(value))
 
 
-def _text(value: object) -> str | None:
+def text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None

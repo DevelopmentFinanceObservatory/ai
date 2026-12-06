@@ -19,11 +19,11 @@ from harness.plan.state.plan_slots import (
     PinSource,
     SessionState,
     WindowedPin,
-    _states_scope_choices,
     aligned_pins,
     earlier_blocks,
     found_sources,
     pin_sources,
+    states_scope_choices,
 )
 from harness.plan.terms.records import warn_left_out
 
@@ -70,7 +70,7 @@ READ_ROWS_BLOCK_KEY = "_rows_read"
 # asked with, the entity rows it bound (`harness.plan.search.envelope.outcome_from_envelope`),
 # the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
 # recorded those rows (`READ_ROWS_BLOCK_KEY`).
-_SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
+SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
 
 
 @overload
@@ -123,13 +123,13 @@ def standing_block(
             best, marks = rival, rival if moves_marks else holder
     if best is holder or best is None:
         return best
-    record = {key: holder[key] for key in _SHOWING_KEYS if holder is not None and key in holder}
+    record = {key: holder[key] for key in SHOWING_KEYS if holder is not None and key in holder}
     axes = (marks or {}).get(PLANNER_AXES_BLOCK_KEY)
     return {
         **{
             key: value
             for key, value in best.items()
-            if key not in _SHOWING_KEYS and key != PLANNER_AXES_BLOCK_KEY
+            if key not in SHOWING_KEYS and key != PLANNER_AXES_BLOCK_KEY
         },
         **record,
         **({PLANNER_AXES_BLOCK_KEY: axes} if axes else {}),
@@ -145,7 +145,7 @@ def _scope_rank(block: Mapping[str, Any] | None) -> int:
         return -1
     if block.get(SCOPE_UNREAD_BLOCK_KEY):
         return 0
-    return 2 if _states_scope_choices(block) else 1
+    return 2 if states_scope_choices(block) else 1
 
 
 def with_blocks(

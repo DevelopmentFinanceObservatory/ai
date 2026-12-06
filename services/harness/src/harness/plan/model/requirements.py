@@ -511,7 +511,7 @@ class AggregateRequirement(TaggedModel):
     @classmethod
     def _each_column_once(cls, group_by: tuple[GroupBy, ...]) -> tuple[GroupBy, ...]:
         """Reject a column named twice, which groups by nothing more than naming it once."""
-        _reject_repeats(group_by, what="`group_by` column")
+        reject_repeats(group_by, what="`group_by` column")
         return group_by
 
 
@@ -884,7 +884,7 @@ class FilterRequirement(TaggedModel):
         resolve to one entity, which only the sources show, and the
         compiler refuses those (`compiler.arguments.op_spec_errors`).
         """
-        _reject_repeats((predicate_key(p) for p in self.predicates), what="predicate")
+        reject_repeats((predicate_key(p) for p in self.predicates), what="predicate")
         return self
 
 
@@ -988,7 +988,7 @@ def _find_cycle(requirements_by_id: Mapping[str, EvidenceRequirement]) -> tuple[
     return None
 
 
-_TERMINAL_REQUIREMENTS: tuple[type, ...] = (ComparisonRequirement, JoinRequirement)
+TERMINAL_REQUIREMENTS: tuple[type, ...] = (ComparisonRequirement, JoinRequirement)
 
 MAX_DECLINE_ASK_CHARS = 300
 
@@ -1102,7 +1102,7 @@ class FirstYear(StrictModel):
     year: Year
 
 
-def _check_asks_accounted(
+def check_asks_accounted(
     asks: Sequence[str],
     answered: Sequence[AskAnswer],
     declined: Sequence[Decline],
@@ -1157,7 +1157,7 @@ def side_entities(
     of that name alone, or that name with no role when it reads no dataset
     requirement naming it. A side reading through any other kind names none.
     """
-    dataset = _side_dataset(requirements_by_id, side.input_id)
+    dataset = side_dataset(requirements_by_id, side.input_id)
     entities = () if dataset is None else dataset.entities
     if side.entity is None:
         return entities
@@ -1166,7 +1166,7 @@ def side_entities(
     )
 
 
-def _side_dataset(
+def side_dataset(
     requirements_by_id: Mapping[str, EvidenceRequirement], input_id: str
 ) -> DatasetRequirement | None:
     """The dataset requirement `input_id` reads, directly or through aggregates, or `None` through any other kind."""
@@ -1181,7 +1181,7 @@ def no_refs(_dataset: DatasetRequirement | None, _entity: Entity) -> frozenset[s
     return frozenset()
 
 
-def _pools_across(requirement: ShareOfRequirement | QuotientRequirement, word: str) -> bool:
+def pools_across(requirement: ShareOfRequirement | QuotientRequirement, word: str) -> bool:
     """Whether `requirement` is a share keyed by the party `word` names and pooled across it."""
     return (
         isinstance(requirement, ShareOfRequirement)
@@ -1191,7 +1191,7 @@ def _pools_across(requirement: ShareOfRequirement | QuotientRequirement, word: s
     )
 
 
-def _among_members(
+def among_members(
     resolved: tuple[Entity, frozenset[str]], part: Sequence[tuple[Entity, frozenset[str]]]
 ) -> bool:
     """Whether an entity of a whole, with the refs it resolves to, is among the members `part` names.
@@ -1207,7 +1207,7 @@ def _among_members(
     return any(one.name == entity.name for one, theirs in part if not (found and theirs))
 
 
-def _on_side(entities: Iterable[Entity], word: str) -> tuple[Entity, ...]:
+def on_side(entities: Iterable[Entity], word: str) -> tuple[Entity, ...]:
     """The entities of `entities` whose role names the party `word` names (`planner.parties.same_party`)."""
     return tuple(
         entity for entity in entities if entity.role is not None and same_party(entity.role, word)
@@ -1240,11 +1240,9 @@ def check_references(
             `requirements`.
         ValueError: If any other rule is broken.
     """
-    _reject_repeats(slots, what="decision slot")
-    _reject_repeats(declines, what="decline")
-    _reject_repeats(
-        [requirement.id for requirement in requirements], what="evidence requirement id"
-    )
+    reject_repeats(slots, what="decision slot")
+    reject_repeats(declines, what="decline")
+    reject_repeats([requirement.id for requirement in requirements], what="evidence requirement id")
     cited = {
         decision_id for requirement in requirements for decision_id in requirement.decision_ids
     }
@@ -1286,7 +1284,7 @@ def check_acyclic(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None
         raise ValueError(f"evidence requirements do not form a DAG; cycle: {list(cycle)!r}")
 
 
-def _check_wholes_name_their_parts(
+def check_wholes_name_their_parts(
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> None:
     """Reject a `whole_of` that cannot be compiled from its part (`whole_of_fault`)."""
@@ -1532,7 +1530,7 @@ def wholes_as_read(
     return read
 
 
-def _whole_and_part(
+def whole_and_part(
     requirements_by_id: Mapping[str, EvidenceRequirement], whole_id: str
 ) -> tuple[DatasetRequirement, DatasetRequirement] | None:
     """The whole `whole_id` names and its part, both dataset requirements of
@@ -1571,7 +1569,7 @@ def whole_sums_made(
     """The entries of `sums` whose aggregate `with_whole_sums` adds to `requirements`:
     each naming a whole `requirements` states with its part."""
     by_id = {requirement.id: requirement for requirement in requirements}
-    return tuple(entry for entry in sums if _whole_and_part(by_id, entry.whole_id) is not None)
+    return tuple(entry for entry in sums if whole_and_part(by_id, entry.whole_id) is not None)
 
 
 def with_whole_sums(
@@ -1588,12 +1586,12 @@ def with_whole_sums(
     made: dict[str, AggregateRequirement] = {
         entry.whole_id: whole_sum(*pair, entry)
         for entry in sums
-        if (pair := _whole_and_part(by_id, entry.whole_id)) is not None
+        if (pair := whole_and_part(by_id, entry.whole_id)) is not None
     }
     renamed = {whole_id: aggregate.id for whole_id, aggregate in made.items()}
     summed: list[EvidenceRequirement] = []
     for requirement in requirements:
-        summed.append(_reading(requirement, renamed))
+        summed.append(reading(requirement, renamed))
         if requirement.id in made:
             summed.append(made[requirement.id])
     return summed
@@ -1606,9 +1604,7 @@ def without_whole_sums(
     whole again: the inverse of `with_whole_sums`."""
     wholes = sum_origins(sums)
     return [
-        _reading(requirement, wholes)
-        for requirement in requirements
-        if requirement.id not in wholes
+        reading(requirement, wholes) for requirement in requirements if requirement.id not in wholes
     ]
 
 
@@ -1774,7 +1770,7 @@ def rolling_groups(
     ]
 
 
-def _rolling_reads(
+def rolling_reads(
     requirements_by_id: Mapping[str, EvidenceRequirement], *, joining: str | None = None
 ) -> tuple[dict[str, tuple[Identifier, ...]], list[str]]:
     """What each requirement reads, and the requirements that roll, `joining` among them when named."""
@@ -1818,7 +1814,7 @@ def _keeps_observation_years(
     step = requirements_by_id[step_id]
     if isinstance(step, DatasetRequirement):
         return True
-    if isinstance(step, GrowthRequirement) or _licence_for(step) is not None:
+    if isinstance(step, GrowthRequirement) or licence_for(step) is not None:
         return False
     return all(
         _keeps_observation_years(requirements_by_id, input_id) for input_id in inputs_of(step)
@@ -1982,8 +1978,8 @@ def _history_copies(
     between = {
         step_id
         for reader in readers
-        for step_id in _upstream(reader, requirements_by_id)
-        if step_id not in readers and dataset_id in _upstream(step_id, requirements_by_id)
+        for step_id in upstream(reader, requirements_by_id)
+        if step_id not in readers and dataset_id in upstream(step_id, requirements_by_id)
     }
     shared = {
         step_id
@@ -1993,7 +1989,7 @@ def _history_copies(
     }
     if not shared:
         return [], set()
-    copied = between & set().union(*(_upstream(step_id, requirements_by_id) for step_id in shared))
+    copied = between & set().union(*(upstream(step_id, requirements_by_id) for step_id in shared))
     taken = set(requirements_by_id)
     cloned = [
         (step_id, _copy_id(step_id, taken)) for step_id in requirements_by_id if step_id in copied
@@ -2026,16 +2022,16 @@ def _with_copies(
     split: list[EvidenceRequirement] = []
     for requirement in requirements:
         if requirement.id in rerouted:
-            split.append(_reading(requirement, renamed))
+            split.append(reading(requirement, renamed))
             continue
         split.append(requirement)
         if requirement.id in renamed:
-            copy = _reading(requirement, renamed).model_copy(update={"id": renamed[requirement.id]})
+            copy = reading(requirement, renamed).model_copy(update={"id": renamed[requirement.id]})
             split.append(copy)
     return split
 
 
-def _reading(requirement: EvidenceRequirement, renamed: Mapping[str, str]) -> EvidenceRequirement:
+def reading(requirement: EvidenceRequirement, renamed: Mapping[str, str]) -> EvidenceRequirement:
     """`requirement` reading, for each input `renamed` names, the requirement it maps to."""
     if isinstance(requirement, DatasetRequirement) or renamed.keys().isdisjoint(
         inputs_of(requirement)
@@ -2067,7 +2063,7 @@ def _reading(requirement: EvidenceRequirement, renamed: Mapping[str, str]) -> Ev
     return requirement.model_copy(update=update)
 
 
-def _check_rolling_reads_open_periods(
+def check_rolling_reads_open_periods(
     requirements_by_id: Mapping[str, EvidenceRequirement],
 ) -> None:
     """Reject a period that follows the newest data over a dataset retrieved with a closed end.
@@ -2104,7 +2100,7 @@ def _check_rolling_reads_open_periods(
         )
 
 
-def _rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, RelativePeriod]]:
+def rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, RelativePeriod]]:
     """Each year `requirement` states that follows the newest data, with its relative period."""
     if isinstance(requirement, GrowthRequirement | RankRequirement):
         rolling = requirement.rolling
@@ -2126,7 +2122,7 @@ def _rolling_years(requirement: EvidenceRequirement) -> list[tuple[int, Relative
     return []
 
 
-def _check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
+def check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
     """Reject rolling years that stand for different newest years where a run reads one, or for one the data lacks.
 
     The run resolves one newest year for each group of rolling requirements
@@ -2146,13 +2142,13 @@ def _check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirem
         RollingPlanError: `RollingIssue.YEARS_DISAGREE`, naming the group's
             requirements.
     """
-    reads, rolling = _rolling_reads(requirements_by_id)
+    reads, rolling = rolling_reads(requirements_by_id)
     for members in rolling_groups(reads, rolling=rolling):
         implied = {
             member: sorted(
                 {
                     period.latest_implied_by(year)
-                    for year, period in _rolling_years(requirements_by_id[member])
+                    for year, period in rolling_years(requirements_by_id[member])
                 }
             )
             for member in members
@@ -2183,7 +2179,7 @@ def _check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequirem
             )
 
 
-def _check_exclusions_fixed(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
+def check_exclusions_fixed(requirements_by_id: Mapping[str, EvidenceRequirement]) -> None:
     """Reject a filter's `ne` that follows the newest data, or that reads years newer data moves.
 
     A rolling `ne` removes another year each time newer data arrives. Over
@@ -2227,7 +2223,7 @@ def _check_exclusions_fixed(requirements_by_id: Mapping[str, EvidenceRequirement
         )
 
 
-def _growth_shape(requirement: GrowthRequirement, input_shape: FrameShape) -> FrameShape:
+def growth_shape(requirement: GrowthRequirement, input_shape: FrameShape) -> FrameShape:
     window = Period(start=requirement.window_start, end=requirement.window_end)
     reason = shape_rejects(ShapeVerb.GROWTH, input_shape, change=requirement.change, window=window)
     if reason is not None:
@@ -2264,7 +2260,7 @@ def _selected_role(roles: Sequence[RoleDimension], axis: str | None) -> RoleDime
     return selected
 
 
-def _rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameShape:
+def rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameShape:
     window = (
         Period(start=requirement.window_start, end=requirement.window_end)
         if requirement.window_start is not None and requirement.window_end is not None
@@ -2286,7 +2282,7 @@ def _rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameS
     if requirement.among is None:
         raise ValueError(
             f"{requirement.id!r} states no `among`, and axis {axis_role.role!r} admits only "
-            f"among={_admitted_among(axis_role).value!r}; state it"
+            f"among={admitted_among(axis_role).value!r}; state it"
         )
     if requirement.among is RankAmong.NAMED and not axis_role.narrowed:
         raise ValueError(
@@ -2308,7 +2304,7 @@ def _rank_shape(requirement: RankRequirement, input_shape: FrameShape) -> FrameS
     )
 
 
-def _admitted_among(axis_role: RoleDimension) -> RankAmong:
+def admitted_among(axis_role: RoleDimension) -> RankAmong:
     """The one `among` a rank over `axis_role` may state.
 
     A filter that narrowed the axis to named entities leaves only them to
@@ -2376,7 +2372,7 @@ def _rank_reduction_reason(requirement: RankRequirement, input_shape: FrameShape
     )
 
 
-def _requirements_behind(
+def requirements_behind(
     shape: FrameShape, requirements_by_id: Mapping[str, EvidenceRequirement]
 ) -> list[DatasetRequirement]:
     """The dataset requirements whose entities `shape`'s role dimensions hold, each once.
@@ -2473,7 +2469,7 @@ def _pools_one_member(
     )
 
 
-def _share_of_shape(
+def share_of_shape(
     requirement: ShareOfRequirement,
     shapes_by_id: dict[str, FrameShape],
     requirements_by_id: dict[str, EvidenceRequirement],
@@ -2539,7 +2535,7 @@ def _share_of_shape(
     )
 
 
-def _quotient_of_shape(
+def quotient_of_shape(
     requirement: QuotientRequirement,
     shapes_by_id: dict[str, FrameShape],
     requirements_by_id: dict[str, EvidenceRequirement],
@@ -2589,7 +2585,7 @@ def _quotient_of_shape(
     )
 
 
-def _comparison_shape(
+def comparison_shape(
     requirement: ComparisonRequirement,
     shapes_by_id: dict[str, FrameShape],
     requirements_by_id: dict[str, EvidenceRequirement],
@@ -2609,7 +2605,7 @@ def _comparison_shape(
     return compared(minuend_shape, subtrahend_shape)
 
 
-def _sum_of_shape(
+def sum_of_shape(
     requirement: SumOfRequirement,
     shapes_by_id: dict[str, FrameShape],
     requirements_by_id: dict[str, EvidenceRequirement],
@@ -2640,7 +2636,7 @@ _EMPTY_STATED = frozenset({"group_by"})
 _NESTED_FIXES = {"prices": ("unit", "prices")}
 
 
-def _held(requirement: EvidenceRequirement, field: str) -> Any:
+def held(requirement: EvidenceRequirement, field: str) -> Any:
     """The value `requirement` holds for `field`, read inside its own field for a `_NESTED_FIXES` one."""
     if field not in _NESTED_FIXES:
         return getattr(requirement, field)
@@ -2649,18 +2645,18 @@ def _held(requirement: EvidenceRequirement, field: str) -> Any:
     return getattr(value, inner) if value is not None else None
 
 
-def _declares(requirement: EvidenceRequirement, field: str) -> bool:
+def declares(requirement: EvidenceRequirement, field: str) -> bool:
     """Whether `requirement`'s kind states `field`, a `_NESTED_FIXES` one inside its own field."""
     return _NESTED_FIXES.get(field, (field,))[0] in type(requirement).model_fields
 
 
-def _stated(requirement: EvidenceRequirement, field: str) -> Any:
+def stated(requirement: EvidenceRequirement, field: str) -> Any:
     """The value `requirement` states for `field`, a field its kind declares, or `None`."""
-    value = _held(requirement, field)
+    value = held(requirement, field)
     return None if value == () and field not in _EMPTY_STATED else value
 
 
-def _same(first: Any, second: Any) -> bool:
+def same(first: Any, second: Any) -> bool:
     """Whether two stated values agree, tuples (`entities`, `group_by`, `predicates`) as sets."""
     if isinstance(first, tuple) and isinstance(second, tuple):
         return set(first) == set(second)
@@ -2671,12 +2667,12 @@ def _same(first: Any, second: Any) -> bool:
 # `source_spec_id` on the decisions a pin states and moves it with the pin
 # (`harness.agents.planner.submit.chain._measure_decisions`, `_scope_decisions`, `_repinned`);
 # a draft cannot name it.
-_UNCHECKED_FIXES = frozenset({"source_spec_id"})
+UNCHECKED_FIXES = frozenset({"source_spec_id"})
 
 
-def _stated_newest(requirement: EvidenceRequirement) -> int:
+def stated_newest(requirement: EvidenceRequirement) -> int:
     """The one newest year a rolling `requirement` of a validated plan states."""
-    (year,) = {period.latest_implied_by(year) for year, period in _rolling_years(requirement)}
+    (year,) = {period.latest_implied_by(year) for year, period in rolling_years(requirement)}
     return year
 
 
@@ -2762,7 +2758,7 @@ def one_year_followed(
     return followed
 
 
-def _keeps_licence(step: EvidenceRequirement | None, licence: PeriodLicence) -> bool:
+def keeps_licence(step: EvidenceRequirement | None, licence: PeriodLicence) -> bool:
     """Whether `step`, of the licence's id, keeps `licence`.
 
     It keeps it while it combines its years with the licensed reduction, or
@@ -2774,10 +2770,10 @@ def _keeps_licence(step: EvidenceRequirement | None, licence: PeriodLicence) -> 
         return False
     if isinstance(step, RankRequirement) and step.reduction is None:
         return not step.per_period
-    return _licence_for(step) == licence
+    return licence_for(step) == licence
 
 
-def _licence_for(step: EvidenceRequirement | None) -> PeriodLicence | None:
+def licence_for(step: EvidenceRequirement | None) -> PeriodLicence | None:
     """The licence `step` needs to combine its years; `None` when it keeps them.
 
     An `aggregate` whose `group_by` lacks `period`, and a `rank` with a
@@ -2837,7 +2833,7 @@ class YearsHeld(NamedTuple):
         return f"{start}-{end}"
 
 
-def _years_reduced(
+def years_reduced(
     requirement: EvidenceRequirement, shapes_by_id: Mapping[str, FrameShape]
 ) -> YearsHeld | None:
     """The years `requirement` turns into one figure per entity; `None` when it reduces none.
@@ -2847,7 +2843,7 @@ def _years_reduced(
     (`YearsHeld.several`). An `aggregate` that groups by `period`, and a
     `rank` that is `per_period` or states no `reduction`, keep them.
     """
-    if _licence_for(requirement) is None:
+    if licence_for(requirement) is None:
         return None
     assert isinstance(requirement, AggregateRequirement | RankRequirement)
     held = _years_held(requirement, shapes_by_id[requirement.input_id])
@@ -2923,7 +2919,7 @@ def _one_year_read(years: Period, drift: PeriodDrift) -> OneYearRead:
     return OneYearRead(year=years.end, offset=drift.end_offset)
 
 
-def _upstream(
+def upstream(
     requirement_id: str, requirements_by_id: Mapping[str, EvidenceRequirement]
 ) -> set[str]:
     """`requirement_id` and every requirement its result is computed from."""
@@ -2937,7 +2933,7 @@ def _upstream(
     return seen
 
 
-def _operand_roles(
+def operand_roles(
     requirement: EvidenceRequirement, shapes_by_id: Mapping[str, FrameShape]
 ) -> set[tuple[str | None, str]]:
     """The role dimensions `requirement` operates over by name, each as its role and dataset requirement.
@@ -2977,7 +2973,7 @@ def _operand_roles(
     return {(role.role, role.requirement_id) for role in selected}
 
 
-def _reject_repeats(names: Iterable[str], *, what: str) -> None:
+def reject_repeats(names: Iterable[str], *, what: str) -> None:
     repeated = sorted(name for name, n in Counter(names).items() if n > 1)
     if repeated:
         raise ValueError(f"every {what} must be unique; repeated: {repeated!r}")
@@ -3085,7 +3081,7 @@ def requirement_readings(requirements: Sequence[EvidenceRequirement]) -> dict[st
 
     def digest(requirement: EvidenceRequirement) -> str:
         if requirement.id not in digests:
-            read = _reading(
+            read = reading(
                 requirement,
                 {
                     input_id: digest(by_id[input_id])

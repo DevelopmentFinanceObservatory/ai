@@ -25,17 +25,17 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from harness.plan.search.families import _count, _elected_measure, open_entity_axes_of, slot_codes
+from harness.plan.search.families import count, elected_measure, open_entity_axes_of, slot_codes
 from harness.plan.search.groups import (
-    _flag,
-    _groups,
-    _identity,
-    _mapping,
-    _sequence,
-    _sequence_of_any,
-    _strings,
-    _text,
     block_concept_label,
+    flag,
+    groups,
+    identity,
+    mapping,
+    sequence,
+    sequence_of_any,
+    strings,
+    text,
 )
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -148,12 +148,12 @@ def resolved_source_mentions(part: Mapping[str, object]) -> tuple[ResolvedSource
     """The source constraints a part applied, excluding explicitly dropped wording."""
     dropped = [
         str(warning.get("message") or "").casefold()
-        for warning in _sequence(part.get("warnings"))
+        for warning in sequence(part.get("warnings"))
         if warning.get("code") == "query_qualifier_dropped"
     ]
     mentions = (
         ResolvedSourceMention.model_validate(mention)
-        for mention in _sequence(_mapping(part.get("restatement")).get("sources"))
+        for mention in sequence(mapping(part.get("restatement")).get("sources"))
     )
     return tuple(
         mention
@@ -189,21 +189,21 @@ def bound_refs(part: Mapping[str, object]) -> tuple[BoundEntity, ...]:
     one entry per text answers. Such a name is matched by label or through
     the graph's resolve door.
     """
-    rows = _sequence(_mapping(part.get("restatement")).get("entities"))
-    entries = _sequence(part.get("entity_refs"))
+    rows = sequence(mapping(part.get("restatement")).get("entities"))
+    entries = sequence(part.get("entity_refs"))
     if len(entries) != len(rows):
         return ()
     bound: list[BoundEntity] = []
     for row, entry in zip(rows, entries, strict=True):
-        text, refs = _text(row.get("text")), _strings(entry.get("refs"))
-        if text is None or not refs:
+        entity_text, refs = text(row.get("text")), strings(entry.get("refs"))
+        if entity_text is None or not refs:
             continue
-        identity = _text(row.get("dcid")) or _text(row.get("name")) or text
+        identity = text(row.get("dcid")) or text(row.get("name")) or entity_text
         bound.append(
             BoundEntity(
                 identity=identity,
-                text=text,
-                role=_text(row.get("role_text")),
+                text=entity_text,
+                role=text(row.get("role_text")),
                 refs=tuple(dict.fromkeys(refs)),
             )
         )
@@ -226,7 +226,7 @@ def outcome_from_envelope(
             ambiguous group of a `no_data` part is malformed or pins no row of
             `entities`.
     """
-    parts = _sequence(envelope.get("parts"))
+    parts = sequence(envelope.get("parts"))
     if len(parts) != 1:
         raise ValueError(f"search answered {len(parts)} parts; discovery asks one part per call")
     part = parts[0]
@@ -257,7 +257,7 @@ def outcome_from_envelope(
         )
 
     if status is DiscoveryStatus.DEFINITE:
-        spec = _mapping(part.get("spec"))
+        spec = mapping(part.get("spec"))
         if not spec:
             raise ValueError("a definite search part names no spec")
         blocks = constrained([spec])
@@ -265,16 +265,16 @@ def outcome_from_envelope(
             status=status, sources=_sources(blocks), blocks=blocks, warnings=warnings
         )
     if status is DiscoveryStatus.CANDIDATES:
-        blocks = constrained(_sequence(_mapping(part.get("candidates")).get("specs")))
+        blocks = constrained(sequence(mapping(part.get("candidates")).get("specs")))
         return DiscoveryOutcome(
             status=status, sources=_sources(blocks), blocks=blocks, warnings=warnings
         )
     if status is DiscoveryStatus.NO_DATA:
-        no_data = _mapping(part.get("no_data"))
+        no_data = mapping(part.get("no_data"))
         nearest = tuple(
-            dict(block) for block in _sequence(no_data.get("nearest_real")) if "spec_id" in block
+            dict(block) for block in sequence(no_data.get("nearest_real")) if "spec_id" in block
         )
-        reason = _text(no_data.get("reason"))
+        reason = text(no_data.get("reason"))
         return DiscoveryOutcome(
             status=status,
             sources=_sources(nearest),
@@ -284,15 +284,13 @@ def outcome_from_envelope(
             warnings=warnings,
             ambiguous_sources=tuple(
                 AmbiguousSourceReading.model_validate(group)
-                for group in _sequence(no_data.get("ambiguous_sources"))
+                for group in sequence(no_data.get("ambiguous_sources"))
             ),
             ambiguous_entities=ambiguous_entities(no_data, entities=entities),
         )
-    unsupported = _mapping(part.get("unsupported"))
+    unsupported = mapping(part.get("unsupported"))
     detail = " ".join(
-        part
-        for part in (_text(unsupported.get("detail")), _text(unsupported.get("pointer")))
-        if part
+        part for part in (text(unsupported.get("detail")), text(unsupported.get("pointer"))) if part
     )
     return DiscoveryOutcome(status=status, detail=detail or None, warnings=warnings)
 
@@ -327,9 +325,9 @@ def ambiguous_entities(
             differ in no row, an option pins no one candidate by dcid or by a
             group's name, or fewer than two of its candidates have an option.
     """
-    options = _sequence(no_data.get("options"))
+    options = sequence(no_data.get("options"))
     readings: list[AmbiguousEntityReading] = []
-    for index, group in enumerate(_sequence(no_data.get("ambiguous_entities"))):
+    for index, group in enumerate(sequence(no_data.get("ambiguous_entities"))):
         settling = [option for option in options if option.get("entity_choice") == index]
         rows = [_option_rows(option) for option in settling]
         if len(rows) < 2 or any(len(option_rows) != len(entities) for option_rows in rows):
@@ -348,7 +346,7 @@ def ambiguous_entities(
             EntityCandidate.model_validate(
                 {"ref": candidate.get("ref"), "label": candidate.get("label")}
             )
-            for candidate in _sequence(group.get("candidates"))
+            for candidate in sequence(group.get("candidates"))
         ]
         posted: set[str] = set()
         named: list[tuple[object, str | None]] = []
@@ -394,14 +392,14 @@ def _members_name(rows: Sequence[Mapping[str, object]]) -> str | None:
     """The group name `rows` all post asking for its members with no dcid, else `None`."""
     if any(row.get("dcid") is not None or row.get("members") is not True for row in rows):
         return None
-    names = {_text(row.get("text")) for row in rows}
+    names = {text(row.get("text")) for row in rows}
     return names.pop() if len(names) == 1 else None
 
 
 def _option_rows(option: Mapping[str, object]) -> list[Mapping[str, object]]:
     """The entity rows of an option's one-part `data_query`."""
-    parts = _sequence(_mapping(option.get("data_query")).get("parts"))
-    return _sequence(parts[0].get("entities")) if len(parts) == 1 else []
+    parts = sequence(mapping(option.get("data_query")).get("parts"))
+    return sequence(parts[0].get("entities")) if len(parts) == 1 else []
 
 
 def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
@@ -432,54 +430,54 @@ def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
             resolves lacks its role, value or label, or its `_bound_refs`
             are not a list of `BoundEntity` rows.
     """
-    resolved = _mapping(block.get("resolved"))
-    coverage = _mapping(resolved.get("coverage"))
-    coverage_kind = _text(coverage.get("kind"))
-    facets = _mapping(resolved.get("facets"))
-    unit = _mapping(facets.get("unit"))
-    provenance = _mapping(facets.get("provenance"))
-    shape = _mapping(resolved.get("shape"))
-    stat_vars = _mapping(resolved.get("stat_vars"))
+    resolved = mapping(block.get("resolved"))
+    coverage = mapping(resolved.get("coverage"))
+    coverage_kind = text(coverage.get("kind"))
+    facets = mapping(resolved.get("facets"))
+    unit = mapping(facets.get("unit"))
+    provenance = mapping(facets.get("provenance"))
+    shape = mapping(resolved.get("shape"))
+    stat_vars = mapping(resolved.get("stat_vars"))
     try:
         return SelectedSource(
             spec_id=str(block.get("spec_id")),
-            sentence=_text(resolved.get("rendered_sentence")) or "",
-            confidence=_text(resolved.get("confidence")),
-            has_data=_flag(coverage.get("has_data")),
-            measure_label=_text(shape.get("label")),
+            sentence=text(resolved.get("rendered_sentence")) or "",
+            confidence=text(resolved.get("confidence")),
+            has_data=flag(coverage.get("has_data")),
+            measure_label=text(shape.get("label")),
             concept_label=block_concept_label(block),
-            published_tables=_text(resolved.get("published_tables")),
-            elected_measure=_elected_measure(resolved),
-            stat_var_member_count=_count(stat_vars.get("member_count")),
-            stat_var_member_count_exact=_flag(stat_vars.get("member_count_exact")),
-            served_count=_count(stat_vars.get("served_count")),
+            published_tables=text(resolved.get("published_tables")),
+            elected_measure=elected_measure(resolved),
+            stat_var_member_count=count(stat_vars.get("member_count")),
+            stat_var_member_count_exact=flag(stat_vars.get("member_count_exact")),
+            served_count=count(stat_vars.get("served_count")),
             sums_components=True if stat_vars.get("sums_components") is True else None,
             splices_components=True if stat_vars.get("splices_components") is True else None,
-            shape_member_count=_count(shape.get("member_count")),
-            shape_member_digest=_text(shape.get("member_digest")),
-            entities=tuple(_entity(entity) for entity in _sequence(resolved.get("entities"))),
-            groups=_groups(_mapping(resolved.get("entity_groups"))),
+            shape_member_count=count(shape.get("member_count")),
+            shape_member_digest=text(shape.get("member_digest")),
+            entities=tuple(_entity(entity) for entity in sequence(resolved.get("entities"))),
+            groups=groups(mapping(resolved.get("entity_groups"))),
             bound_refs=_BOUND_ENTITIES.validate_python(block.get("_bound_refs", ())),
             open_entity_axes=open_entity_axes_of(resolved),
             provider_counted=_provider_counted(resolved),
-            unit_ref=_text(unit.get("ref")),
-            unit_label=_text(unit.get("label")),
+            unit_ref=text(unit.get("ref")),
+            unit_label=text(unit.get("label")),
             unit_per_series=True if unit.get("selection") == "per_series" else None,
             resolved_sources=tuple(
                 ResolvedSourceMention.model_validate(mention)
-                for mention in _sequence(block.get("_resolved_sources"))
+                for mention in sequence(block.get("_resolved_sources"))
             ),
-            provenance_ref=_text(provenance.get("ref")),
-            provenance_label=_text(provenance.get("label")),
-            provenance_account=_text(provenance.get("account")),
+            provenance_ref=text(provenance.get("ref")),
+            provenance_label=text(provenance.get("label")),
+            provenance_account=text(provenance.get("account")),
             exact_codes=_exact_codes(stat_vars),
             coverage_kind=coverage_kind,
             coverage_window=(
-                _window(_mapping(coverage.get("window")))
+                _window(mapping(coverage.get("window")))
                 if coverage_kind == EXACT_COVERAGE
                 else None
             ),
-            identity=_identity(_mapping(block.get("definition")).get("identity")),
+            identity=identity(mapping(block.get("definition")).get("identity")),
             open_axes=_open_axes(resolved),
             slot_codes=slot_codes(resolved),
         )
@@ -507,8 +505,8 @@ def _exact_codes(stat_vars: Mapping[str, object]) -> tuple[str, ...]:
     value, proves nothing about the dataset.
     """
     codes = (
-        _text(entry.get("code"))
-        for entry in _sequence(stat_vars.get("source_codes"))
+        text(entry.get("code"))
+        for entry in sequence(stat_vars.get("source_codes"))
         if entry.get("exact") is True
     )
     return tuple(dict.fromkeys(code.strip().upper() for code in codes if code and code.strip()))
@@ -527,15 +525,15 @@ def _open_axes(resolved: Mapping[str, object]) -> tuple[OpenAxis, ...]:
     absent) and is not listed in `unresolved_slots`, where some member
     carries a value apis could not decode and so could not sum.
     """
-    inapplicable = set(_strings(resolved.get("inapplicable_slots")))
-    unresolved = set(_strings(resolved.get("unresolved_slots")))
+    inapplicable = set(strings(resolved.get("inapplicable_slots")))
+    unresolved = set(strings(resolved.get("unresolved_slots")))
     axes: list[OpenAxis] = []
-    for slot in _sequence(resolved.get("slots")):
-        prop = _text(_mapping(_mapping(slot.get("key")).get("property")).get("ref"))
+    for slot in sequence(resolved.get("slots")):
+        prop = text(mapping(mapping(slot.get("key")).get("property")).get("ref"))
         if prop is None or prop in inapplicable:
             continue
-        binding_kind = _mapping(slot.get("binding")).get("kind")
-        expanded = bool(_sequence_of_any(_mapping(slot.get("expansion")).get("added")))
+        binding_kind = mapping(slot.get("binding")).get("kind")
+        expanded = bool(sequence_of_any(mapping(slot.get("expansion")).get("added")))
         if binding_kind == "value" and not expanded:
             continue
         axes.append(
@@ -547,23 +545,23 @@ def _open_axes(resolved: Mapping[str, object]) -> tuple[OpenAxis, ...]:
 
 
 def _entity(entity: Mapping[str, object]) -> ResolvedEntity:
-    role, ref = _text(entity.get("role")), _text(entity.get("ref"))
+    role, ref = text(entity.get("role")), text(entity.get("ref"))
     if role is None or ref is None:
         raise ValueError(f"a resolved entity lacks its role or ref: {dict(entity)!r}")
-    return ResolvedEntity(role=role, ref=ref, label=_text(entity.get("label")) or ref)
+    return ResolvedEntity(role=role, ref=ref, label=text(entity.get("label")) or ref)
 
 
 def _provider_counted(resolved: Mapping[str, object]) -> str | None:
     """The label of the provider option `resolved`, a spec block's `resolved`, counts:
     the active option of its provider scope choice (`scope_choices.choices`), `None`
     where it states none."""
-    for choice in _sequence(_mapping(resolved.get("scope_choices")).get("choices")):
+    for choice in sequence(mapping(resolved.get("scope_choices")).get("choices")):
         if not isinstance(choice, Mapping) or choice.get("axis") != "provider":
             continue
-        active = _text(choice.get("active"))
-        for option in _sequence(choice.get("options")):
-            if isinstance(option, Mapping) and _text(option.get("option_id")) == active:
-                return _text(option.get("label"))
+        active = text(choice.get("active"))
+        for option in sequence(choice.get("options")):
+            if isinstance(option, Mapping) and text(option.get("option_id")) == active:
+                return text(option.get("label"))
     return None
 
 
@@ -669,10 +667,8 @@ def _warnings(
     envelope: Mapping[str, object], part: Mapping[str, object]
 ) -> tuple[PartWarning, ...]:
     """The request-level warnings, then the part's own, in the order stated."""
-    request_level = _sequence(_mapping(envelope.get("diagnostics")).get("warnings"))
-    return tuple(
-        _warning(warning) for warning in (*request_level, *_sequence(part.get("warnings")))
-    )
+    request_level = sequence(mapping(envelope.get("diagnostics")).get("warnings"))
+    return tuple(_warning(warning) for warning in (*request_level, *sequence(part.get("warnings"))))
 
 
 def _warning(warning: Mapping[str, object]) -> PartWarning:
@@ -680,9 +676,9 @@ def _warning(warning: Mapping[str, object]) -> PartWarning:
     # envelope: the warning's presence is the signal, its wording is detail.
     return PartWarning(
         code=warning_code(warning),
-        severity=_text(warning.get("severity")) or "",
-        message=_text(warning.get("message")) or "",
-        spec_id=_text(warning.get("spec_id")),
+        severity=text(warning.get("severity")) or "",
+        message=text(warning.get("message")) or "",
+        spec_id=text(warning.get("spec_id")),
     )
 
 

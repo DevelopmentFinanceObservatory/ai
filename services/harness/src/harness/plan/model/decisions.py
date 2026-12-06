@@ -12,21 +12,21 @@ from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from harness.plan.model.requirements import (
-    _UNCHECKED_FIXES,
     MAX_ACROSS_WORDS,
     MAX_GROUP_BY,
     MAX_MEASURE_CHARS,
     MAX_PREDICATES,
+    UNCHECKED_FIXES,
     AcrossWord,
     Entity,
     EvidenceRequirement,
     ShareOfRequirement,
     Unit,
-    _declares,
-    _held,
-    _reject_repeats,
-    _same,
-    _stated,
+    declares,
+    held,
+    reject_repeats,
+    same,
+    stated,
 )
 from harness.plan.model.text import MAX_SCOPE_MENTIONS
 from harness.plan.terms.records import (
@@ -199,7 +199,7 @@ class _Choice(StrictModel):
                 "second option to pass this check -- a value the question already states outright is "
                 "not a decision at all and needs no `Decision` entry."
             )
-        _reject_repeats(self.options, what="decision option")
+        reject_repeats(self.options, what="decision option")
         return self
 
     @model_validator(mode="after")
@@ -440,7 +440,7 @@ class DecisionDraft(_Choice):
         return self
 
 
-def _check_population_claims_are_cited(
+def check_population_claims_are_cited(
     requirements: Iterable[EvidenceRequirement], decisions_by_slot: dict[str, Decision]
 ) -> None:
     """Reject a pooled share no cited decision states structurally.
@@ -491,7 +491,7 @@ def bound_fixes(requirement: EvidenceRequirement, decision: Decision) -> dict[st
     return {
         field: fixed
         for field, fixed in decision.fixes
-        if fixed is not None and _declares(requirement, field) and field not in _UNCHECKED_FIXES
+        if fixed is not None and declares(requirement, field) and field not in UNCHECKED_FIXES
     }
 
 
@@ -500,9 +500,9 @@ def fix_disagreements(
 ) -> list[FixDisagreement]:
     """Each value of `bound_fixes` that `requirement` states otherwise, tuples compared as sets (`_same`)."""
     return [
-        FixDisagreement(field, fixed, _held(requirement, field))
+        FixDisagreement(field, fixed, held(requirement, field))
         for field, fixed in bound_fixes(requirement, decision).items()
-        if not _same(fixed, _stated(requirement, field))
+        if not same(fixed, stated(requirement, field))
     ]
 
 
@@ -519,11 +519,11 @@ def fixes_changes(
     return [
         FixDisagreement(field, getattr(first, field), getattr(second, field))
         for field in DecisionFixes.model_fields
-        if not _same(getattr(first, field), getattr(second, field))
+        if not same(getattr(first, field), getattr(second, field))
     ]
 
 
-def _check_requirements_honour_their_decisions(
+def check_requirements_honour_their_decisions(
     requirements: Iterable[EvidenceRequirement], decisions_by_slot: Mapping[str, Decision]
 ) -> None:
     """Reject a requirement stating a value a decision it cites fixes otherwise.
@@ -585,9 +585,9 @@ def read_fixes(
     citing = [requirement for requirement in requirements if slot in requirement.decision_ids]
     fixed: dict[str, Any] = {}
     for field in dict.fromkeys(fields):
-        stated = [_stated(r, field) for r in citing if field in type(r).model_fields]
-        if stated and stated[0] is not None and all(_same(stated[0], v) for v in stated):
-            fixed[field] = stated[0]
+        claimed = [stated(r, field) for r in citing if field in type(r).model_fields]
+        if claimed and claimed[0] is not None and all(same(claimed[0], v) for v in claimed):
+            fixed[field] = claimed[0]
     return DecisionFixes(**fixed) if fixed else None
 
 

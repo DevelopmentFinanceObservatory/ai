@@ -837,7 +837,7 @@ def found_sources(state: SessionState) -> dict[str, dict[str, Any]]:
     return dict(state.get(FOUND_SOURCES_STATE_KEY) or {})
 
 
-def _states_scope_choices(block: Mapping[str, Any]) -> bool:
+def states_scope_choices(block: Mapping[str, Any]) -> bool:
     """Whether `block` states `resolved.scope_choices`, so it says how its series
     is counted: as a choice, or as no choice where it has none."""
     return (block.get("resolved") or {}).get("scope_choices") is not None
@@ -854,7 +854,7 @@ def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
     admission reads them first (`submission.service._aligned_bases`). A
     block stating them says how it is counted wherever it came from.
     """
-    if _states_scope_choices(block):
+    if states_scope_choices(block):
         return dict(block)
     return {**block, SCOPE_UNREAD_BLOCK_KEY: True}
 
