@@ -208,7 +208,7 @@ _SCOPE_REFUSALS = frozenset({_OPTION_UNAVAILABLE, "conflicting_requested_options
 # compile could not reach the calculation service, or Search's reader of the
 # provider scope the user stated did not answer. Every other refusal of a
 # revision, which calls no model, repeats.
-_RETRYABLE_REVISION_CODES = frozenset(
+RETRYABLE_REVISION_CODES = frozenset(
     {
         StopCode.TURN_WALL_TIME_SPENT.value,
         StopCode.DISCOVERY_UNAVAILABLE.value,
@@ -329,7 +329,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
             # A `resolve_definition` call this turn already made is served its
             # answer (`harness.pipeline.translation.discovery.discover_source.resolving_once`).
             with resolving_once(cast(SessionState, ctx.state)):
-                output = await _unless_stopped(
+                output = await unless_stopped(
                     ctx,
                     _switched_plan(
                         ctx,
@@ -376,7 +376,7 @@ def switch_failed_offer(
     )
 
 
-async def _unless_stopped(
+async def unless_stopped(
     ctx: NodeCtx[GraphEvent], revision: Awaitable[dict[str, Any]]
 ) -> dict[str, Any]:
     """`revision`'s payload, unless the user stops the switch first.
@@ -577,7 +577,7 @@ async def _switched_plan(
         raise SwitchFailedError(
             str(refused.get("reason") or f"The plan could not be revised to count {label}."),
             code=code,
-            retryable=code in _RETRYABLE_REVISION_CODES,
+            retryable=code in RETRYABLE_REVISION_CODES,
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
@@ -688,7 +688,7 @@ async def _switched_count(
         raise SwitchFailedError(
             str(refused.get("reason") or f"The plan could not be revised to count {label}."),
             code=code,
-            retryable=code in _RETRYABLE_REVISION_CODES,
+            retryable=code in RETRYABLE_REVISION_CODES,
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()
@@ -832,7 +832,7 @@ async def _switched_unit(
         raise SwitchFailedError(
             str(refused_revision.get("reason") or f"The plan could not be revised to {words}."),
             code=code,
-            retryable=code in _RETRYABLE_REVISION_CODES,
+            retryable=code in RETRYABLE_REVISION_CODES,
         )
     revised_plan = PlannerPlan.model_validate(revised["plan"])
     ctx.state["plan"] = revised_plan.model_dump_json()

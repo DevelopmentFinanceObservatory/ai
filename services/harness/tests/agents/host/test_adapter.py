@@ -3710,7 +3710,7 @@ async def test_a_revision_the_translation_refers_back_refuses_with_its_code_and_
     refused = result["refused"]
     assert (refused["code"], refused["final"], refused["reason"]) == (code, final, reason)
     assert refused["stage"] == "translation"
-    assert (refused["code"] in switch._RETRYABLE_REVISION_CODES) is retryable
+    assert (refused["code"] in switch.RETRYABLE_REVISION_CODES) is retryable
     assert f"for requirement {dataset.id!r}" in refused["text"]
     (logged,) = [
         record.args

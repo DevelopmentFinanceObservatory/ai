@@ -9795,7 +9795,7 @@ async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged_on_a_live_pa
 
     monkeypatch.setattr(switch_module, "_switched_plan", _revising)
     if deaf:
-        monkeypatch.setattr(switch_module, "_unless_stopped", _deaf)
+        monkeypatch.setattr(switch_module, "unless_stopped", _deaf)
     app = build_app(*_plan())
     taken = _StopsTaken(app.state.studio.store)
     stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
@@ -9958,7 +9958,7 @@ def _switch_held_by_a_stop(row: _Row, *, deaf: bool, ends: asyncio.Event | None 
 
     row.monkeypatch.setattr(switch_module, "_switched_plan", revising)
     if deaf:
-        row.monkeypatch.setattr(switch_module, "_unless_stopped", deaf_scope)
+        row.monkeypatch.setattr(switch_module, "unless_stopped", deaf_scope)
 
 
 def _stop_while_a_switch_runs(stops: int):
@@ -10891,7 +10891,7 @@ async def test_a_stop_from_another_instance_stops_a_switch_and_a_second_ends_its
             return await revision
 
     monkeypatch.setattr(switch_module, "_switched_plan", _revising)
-    monkeypatch.setattr(switch_module, "_unless_stopped", _deaf)
+    monkeypatch.setattr(switch_module, "unless_stopped", _deaf)
     app_a = build_app(*_plan(), heartbeat_seconds=0.05)
     app_b = build_app()
     taken = _StopsTaken(app_a.state.studio.store)

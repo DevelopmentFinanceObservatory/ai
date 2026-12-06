@@ -1505,7 +1505,7 @@ async def test_a_stopped_revision_ends_the_switch_as_stopped_however_it_unwinds(
     ctx = node_ctx()
     unwinding = asyncio.Event()
     revision = _unwinding_revision(unwinding, error=error)
-    switch = asyncio.ensure_future(switch_module._unless_stopped(ctx, revision()))
+    switch = asyncio.ensure_future(switch_module.unless_stopped(ctx, revision()))
     await asyncio.sleep(0)
     assert ctx.stop.take("stop_1")
 
@@ -1536,7 +1536,7 @@ async def test_no_stop_is_taken_once_the_revision_has_finished(
     async def revision() -> dict[str, Any]:
         return {"revised": True}
 
-    revised = await asyncio.wait_for(switch_module._unless_stopped(ctx, revision()), timeout=5)
+    revised = await asyncio.wait_for(switch_module.unless_stopped(ctx, revision()), timeout=5)
 
     assert taken == [False]
     assert revised == {"revised": True}
@@ -1552,7 +1552,7 @@ async def test_a_replan_that_asked_in_the_same_wait_as_the_stop_stays_paused() -
         assert ctx.stop.take("stop_1")
         return _ASKED
 
-    answered = await asyncio.wait_for(switch_module._unless_stopped(ctx, replan()), timeout=5)
+    answered = await asyncio.wait_for(switch_module.unless_stopped(ctx, replan()), timeout=5)
 
     assert answered == _ASKED
 
@@ -1568,7 +1568,7 @@ async def test_a_switch_cancelled_while_its_stopped_revision_unwinds_stays_cance
     unwinding = asyncio.Event()
     revision = _unwinding_revision(unwinding, error=error, linger=5)
 
-    switch = asyncio.ensure_future(switch_module._unless_stopped(ctx, revision()))
+    switch = asyncio.ensure_future(switch_module.unless_stopped(ctx, revision()))
     await asyncio.sleep(0)
     assert ctx.stop.take("stop_1")
     await asyncio.wait_for(unwinding.wait(), timeout=5)

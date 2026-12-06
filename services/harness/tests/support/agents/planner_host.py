@@ -164,7 +164,7 @@ class PlannerHarness:
         )
         self._live_state = ctx.state
         drafting = adapter(ctx=ctx, answer=answer, **kwargs)
-        drafted = await (switch._unless_stopped(ctx, drafting) if stoppable else drafting)
+        drafted = await (switch.unless_stopped(ctx, drafting) if stoppable else drafting)
         output: dict[str, Any] | None = drafted
         if isinstance(drafted, dict) and "asked" in drafted:
             paused = planner_ask_pause(drafted["asked"])
