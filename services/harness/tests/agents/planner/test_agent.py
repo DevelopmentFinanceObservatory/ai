@@ -1238,16 +1238,15 @@ def test_an_entity_role_outside_the_party_words_is_refused_and_records_nothing(
     tools = planner_tools()
     ctx = _FakeToolContext()
 
-    refused = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=[
+    refused = _propose_one(
+        tools,
+        ctx,
+        decision(),
+        [
             requirement(entities=[Entity(name="Kenya", role=role)]),
             derived_requirement(),
         ],
-        tool_context=ctx,
+        answer_mode=AnswerMode.SERIES,
     )
 
     assert refused["code"] == ProblemCode.INVALID_PLAN.value
@@ -2787,14 +2786,7 @@ def test_propose_plan_accepts_a_mixed_list_of_dataset_and_derived_dicts(
         "group_by": ["period"],
     }
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset_dict, derived_dict],
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), [dataset_dict, derived_dict])
 
     assert result["outcome"] == Outcome.OK.value
     assert result["status"] == PlanStatus.DRAFT.value
@@ -2908,14 +2900,7 @@ def test_propose_plan_needs_at_least_one_requirement(decision: DecisionFactory) 
     tools = planner_tools()
     ctx = _FakeToolContext()
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[],
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), [])
 
     assert result["code"] == ProblemCode.INVALID_PLAN.value
     assert "at least one evidence requirement" in result["message"]
@@ -2987,14 +2972,7 @@ def test_a_call_with_no_plan_recorded_needs_no_statement_of_intent(
     tools = planner_tools()
     ctx = _FakeToolContext()
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=list(requirements),
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), list(requirements))
 
     assert result["outcome"] == Outcome.OK.value, result
     assert result["version"] == 1
@@ -3443,13 +3421,8 @@ def test_propose_plan_accepts_a_user_election_ask_user_actually_chose(
         fixes=DecisionFixes(source_spec_id=SPEC),
     )
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([elected]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": SPEC}), derived],
-        tool_context=ctx,
+    result = _propose_one(
+        tools, ctx, elected, [dataset.model_copy(update={"source_spec_id": SPEC}), derived]
     )
 
     assert result["outcome"] == Outcome.OK.value
@@ -3582,14 +3555,13 @@ def _propose_pinned(
     *,
     amends_version: int | None = None,
 ) -> dict[str, object]:
-    return call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    return _propose_one(
+        tools,
+        ctx,
+        decision,
+        list(requirements),
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision]),
-        evidence_requirements=list(requirements),
         amends_version=amends_version,
-        tool_context=ctx,
     )
 
 
@@ -3729,14 +3701,7 @@ def test_a_verbatim_pin_of_a_settled_source_records_as_written(
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": SPEC})
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), [pinned, derived])
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -3892,13 +3857,8 @@ def test_a_pin_of_an_aid_measure_states_how_the_flow_is_counted(
     ctx.records = list(events)
     dataset, derived = requirements
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": pin}), derived],
-        tool_context=ctx,
+    result = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": pin}), derived]
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -3951,16 +3911,14 @@ def test_a_measure_the_question_named_is_the_users_decision(
     _show_block(ctx, block)
     dataset, derived = requirements
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[
+    result = _propose_one(
+        tools,
+        ctx,
+        decision(),
+        [
             dataset.model_copy(update={"source_spec_id": block["spec_id"]}),
             derived,
         ],
-        tool_context=ctx,
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -3986,14 +3944,7 @@ def test_a_pick_after_the_plan_pinned_the_measure_makes_its_decision_the_users(
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=pinned,
-        tool_context=ctx,
-    )
+    first = _propose_one(tools, ctx, decision(), pinned)
     assert first["outcome"] == Outcome.OK.value, first
     ctx.records = _measure_ask_events(_GROSS)
 
@@ -4032,13 +3983,8 @@ def test_a_re_pin_to_another_measure_is_the_planners_even_after_an_amendment(
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    first = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value, first
     if amended:
@@ -4112,13 +4058,12 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
         identities = {}
     token = current_recorded_identity.set(identities.get)
     try:
-        first = call_planner_tool(
-            tools["propose_plan"],
-            question="q",
+        first = _propose_one(
+            tools,
+            ctx,
+            decision(),
+            [dataset.model_copy(update={"source_spec_id": _GROSS})],
             answer_mode=AnswerMode.SERIES,
-            decisions=drafts([decision()]),
-            evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS})],
-            tool_context=ctx,
         )
         assert first["outcome"] == Outcome.OK.value, first
         second = call_planner_tool(
@@ -4197,13 +4142,8 @@ def test_propose_plan_patches_the_citation_on_a_round_that_already_knows_the_mea
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
 
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    first = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value
     plan = load_plan(ctx.state)
@@ -4211,14 +4151,12 @@ def test_propose_plan_patches_the_citation_on_a_round_that_already_knows_the_mea
     copied = _over_period(_FRANCE_KENYA, dataset.period)
     synthesized = next(d for d in plan.decisions if d.fixes and d.fixes.source_spec_id == copied)
 
-    second = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
+    second = _propose_one(
+        tools,
+        ctx,
+        decision(),
+        [dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
         amends_version=plan.version,
-        tool_context=ctx,
     )
 
     assert second["outcome"] == Outcome.OK.value
@@ -4277,13 +4215,8 @@ def test_a_pin_states_each_scope_choice_with_another_option_to_switch_to(
     _show_block(ctx, _scoped_gross(basis_alternative=basis_alternative))
     dataset, derived = requirements
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    result = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -4327,14 +4260,7 @@ def test_a_restated_requirement_citing_only_its_scope_decisions_still_cites_the_
     _show_block(ctx, _scoped_gross())
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    first = _propose_one(tools, ctx, decision(), [pinned, derived])
     assert first["outcome"] == Outcome.OK.value, first
     copied = _over_period(_FRANCE_KENYA, dataset.period)
     scope_slots = tuple(scope_choice_slot(copied, axis) for axis in ("sector", "region"))
@@ -4460,14 +4386,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
     )
     token = current_recorded_identity.set(_turn_identities({_GROSS: block}, ()).get)
     try:
-        result = call_planner_tool(
-            tools["propose_plan"],
-            question="q",
-            answer_mode=AnswerMode.SERIES,
-            decisions=drafts([decision()]),
-            evidence_requirements=[dataset],
-            tool_context=ctx,
-        )
+        result = _propose_one(tools, ctx, decision(), [dataset], answer_mode=AnswerMode.SERIES)
     finally:
         current_recorded_identity.reset(token)
 
@@ -6311,13 +6230,11 @@ def test_a_decision_over_a_pins_flow_count_is_refused(
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
 
-    refused = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision(fixes=_MEASURE_FIXED)]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    refused = _propose_one(
+        tools,
+        ctx,
+        decision(fixes=_MEASURE_FIXED),
+        [dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
     )
 
     assert refused["code"] == ProblemCode.MEASURE_FIXED_BY_PIN.value, refused
@@ -6359,13 +6276,11 @@ def test_a_decision_on_a_measure_no_pin_decides_is_recorded(
         _show(ctx, _GROSS)
     dataset, derived = requirements
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision(fixes=fixes)]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": pin}), derived],
-        tool_context=ctx,
+    result = _propose_one(
+        tools,
+        ctx,
+        decision(fixes=fixes),
+        [dataset.model_copy(update={"source_spec_id": pin}), derived],
     )
 
     assert result["outcome"] == Outcome.OK.value, result
@@ -6403,14 +6318,7 @@ def test_an_amendment_restating_a_measure_beside_no_second_flow_decision_is_reco
             fixes=_MEASURE_FIXED,
             resolved_by=ResolvedBy.USER if user else ResolvedBy.PLANNER_DEFAULT,
         )
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([first_decision]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    first = _propose_one(tools, ctx, first_decision, [pinned, derived])
     assert first["outcome"] == Outcome.OK.value, first
     if user:
         _recorded(ctx, first)
@@ -6453,14 +6361,7 @@ def test_an_amendment_removing_a_windowed_pins_decision_by_its_recorded_slot_is_
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    first = _propose_one(tools, ctx, decision(), [pinned, derived])
     assert first["outcome"] == Outcome.OK.value, first
     recorded = load_plan(ctx.state)
     assert recorded is not None
@@ -6493,14 +6394,7 @@ def test_a_stored_decision_over_a_pins_flow_count_loads_and_stands_through_an_am
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GROSS})
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    first = _propose_one(tools, ctx, decision(), [pinned, derived])
     assert first["outcome"] == Outcome.OK.value, first
     recorded = load_plan(ctx.state)
     assert recorded is not None
@@ -6721,6 +6615,26 @@ def _stated_provider(block: dict[str, Any]) -> dict[str, Any]:
         },
     ]
     return block
+
+
+def _french_health_compared(stated: Mapping[str, Any]) -> list[EvidenceRequirement]:
+    """French aid to health read from `stated`, compared with the part."""
+    return [
+        DatasetRequirement(
+            id="health_stated",
+            decision_ids=["measure"],
+            measure="French aid to health with imputed multilateral flows",
+            entities=[Entity(name="France", role="donor")],
+            period=Period(start=2023, end=2023),
+            source_spec_id=stated["spec_id"],
+        ),
+        ComparisonRequirement(
+            id=_COMPARE,
+            decision_ids=["measure"],
+            minuend=RequirementSide(input_id="health_stated"),
+            subtrahend=RequirementSide(input_id=_PART),
+        ),
+    ]
 
 
 def _us_2023(
@@ -7370,22 +7284,7 @@ async def test_a_declared_whole_follows_its_part_when_another_calculation_realig
         whole=None,
         declared=True,
         whole_axis="donor",
-        extra=[
-            DatasetRequirement(
-                id="health_stated",
-                decision_ids=["measure"],
-                measure="French aid to health with imputed multilateral flows",
-                entities=[Entity(name="France", role="donor")],
-                period=Period(start=2023, end=2023),
-                source_spec_id=stated["spec_id"],
-            ),
-            ComparisonRequirement(
-                id=_COMPARE,
-                decision_ids=["measure"],
-                minuend=RequirementSide(input_id="health_stated"),
-                subtrahend=RequirementSide(input_id=_PART),
-            ),
-        ],
+        extra=_french_health_compared(stated),
     )
 
     if refused == "whole_inclusive" and not admitted:
@@ -7441,22 +7340,7 @@ async def test_a_provider_whole_of_a_part_alignment_moves_to_the_inclusive_scope
         part="health",
         whole=None,
         declared=True,
-        extra=[
-            DatasetRequirement(
-                id="health_stated",
-                decision_ids=["measure"],
-                measure="French aid to health with imputed multilateral flows",
-                entities=[Entity(name="France", role="donor")],
-                period=Period(start=2023, end=2023),
-                source_spec_id=stated["spec_id"],
-            ),
-            ComparisonRequirement(
-                id=_COMPARE,
-                decision_ids=["measure"],
-                minuend=RequirementSide(input_id="health_stated"),
-                subtrahend=RequirementSide(input_id=_PART),
-            ),
-        ],
+        extra=_french_health_compared(stated),
     )
 
     assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
@@ -10922,17 +10806,7 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
         async def call_tool(self, **_: Any) -> ToolCallResult:
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
 
-    read = await planner_source_reads.pin_by_search(
-        cast(Any, _Searches()),
-        pins_.Unpinned(
-            requirement_id="r",
-            step_id="s",
-            requirement_key="k",
-            part={},
-            asked_roles=(),
-            open_roles=(),
-        ),
-    )
+    read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
@@ -10940,6 +10814,18 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
     assert pin_sources(state)[block["spec_id"]].warnings == (
         "role_text_not_recognised",
         "wide_scope",
+    )
+
+
+def _unpinned() -> pins_.Unpinned:
+    """A requirement `r` of step `s` with nothing asked or open."""
+    return pins_.Unpinned(
+        requirement_id="r",
+        step_id="s",
+        requirement_key="k",
+        part={},
+        asked_roles=(),
+        open_roles=(),
     )
 
 
@@ -10958,17 +10844,7 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
             envelope = {"parts": [{"status": "definite", "spec": block, "warnings": warnings}]}
             return ToolCallResult(is_error=False, meta={SEARCH_ENVELOPE_META_KEY: envelope})
 
-    read = await planner_source_reads.pin_by_search(
-        cast(Any, _Searches()),
-        pins_.Unpinned(
-            requirement_id="r",
-            step_id="s",
-            requirement_key="k",
-            part={},
-            asked_roles=(),
-            open_roles=(),
-        ),
-    )
+    read = await planner_source_reads.pin_by_search(cast(Any, _Searches()), _unpinned())
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
@@ -10992,17 +10868,7 @@ async def test_a_search_that_did_not_complete_is_asked_again_only_when_it_can_su
         async def call_tool(self, **_: Any) -> ToolCallResult:
             raise ToolSurfaceUnavailableError("data-mcp is down", retryable=retryable)
 
-    read = await planner_source_reads.pin_by_search(
-        cast(Any, _Unreachable()),
-        pins_.Unpinned(
-            requirement_id="r",
-            step_id="s",
-            requirement_key="k",
-            part={},
-            asked_roles=(),
-            open_roles=(),
-        ),
-    )
+    read = await planner_source_reads.pin_by_search(cast(Any, _Unreachable()), _unpinned())
     state: dict[str, Any] = {}
     assert read is not None
     refusal = read(state)
@@ -11019,17 +10885,7 @@ async def test_a_search_that_did_not_complete_is_asked_again_only_when_it_can_su
 
 
 async def test_a_search_against_a_server_that_is_down_is_asked_again() -> None:
-    read = await planner_source_reads.pin_by_search(
-        unreachable_surface(),
-        pins_.Unpinned(
-            requirement_id="r",
-            step_id="s",
-            requirement_key="k",
-            part={},
-            asked_roles=(),
-            open_roles=(),
-        ),
-    )
+    read = await planner_source_reads.pin_by_search(unreachable_surface(), _unpinned())
     state: dict[str, Any] = {}
     assert read is not None
     refusal = read(state)
@@ -12188,15 +12044,7 @@ def _propose_gdp(
     """Propose `requirements` with the dataset requirement pinning `_GDP_ALL` over `period`."""
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": _GDP_ALL["spec_id"], "period": period})
-    return call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision]),
-        evidence_requirements=[pinned, derived],
-        amends_version=amends_version,
-        tool_context=ctx,
-    )
+    return _propose_one(tools, ctx, decision, [pinned, derived], amends_version=amends_version)
 
 
 @pytest.mark.usefixtures("gdp_on_record")
@@ -12909,8 +12757,10 @@ def _propose_one(
     requirements: Sequence[Any],
     *,
     answer_mode: AnswerMode = AnswerMode.COMPUTED,
+    **fields: Any,
 ) -> dict[str, Any]:
-    """A first draft stating `requirements`."""
+    """One `propose_plan` call of question `q` deciding `decision` and stating
+    `requirements`, with `fields` passed to the call as given."""
     return call_planner_tool(
         tools["propose_plan"],
         question="q",
@@ -12918,6 +12768,7 @@ def _propose_one(
         decisions=drafts([decision]),
         evidence_requirements=list(requirements),
         tool_context=ctx,
+        **fields,
     )
 
 
@@ -13475,6 +13326,43 @@ def _landed(ctx: _FakeToolContext, answer: Mapping[str, Any]) -> None:
     ctx.records = [*ctx.records, tool_answers(("landed", "propose_plan", answer))]
 
 
+def _gross_2020_2024() -> dict[str, Any]:
+    """French gross aid to Kenya read over 2020-2024 (`_GROSS_2020`), a
+    second window of `_FRANCE_KENYA`'s measure."""
+    later = copy.deepcopy(_FRANCE_KENYA)
+    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
+    later["definition"]["identity"]["requested_window"] = {
+        "kind": "range",
+        "start_year": 2020,
+        "end_year": 2024,
+    }
+    return later
+
+
+def _eur_served_over_both_windows(ctx: _FakeToolContext) -> None:
+    """The `ask` node recorded both windows of the gross part read and served
+    in current euros (`_EUR_READ`, `_EUR_READ_2020`)."""
+    for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
+        record_unit_read(ctx.state, part, read)
+        record_unit_served(
+            ctx.state,
+            part,
+            read,
+            UnitChoice.model_validate(_EUR),
+            group=_GROSS,
+            chosen=UnitChoice.model_validate(_EUR),
+        )
+
+
+def _answered_in_eur(ctx: _FakeToolContext, parts: list[str]) -> None:
+    """The user answered one unit question covering `parts` with current euros."""
+    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": parts}}
+    ctx.records = [
+        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
+        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
+    ]
+
+
 def _unit_answered(
     ctx: _FakeToolContext, chose: dict[str, Any], fetched: str, served: dict[str, Any]
 ) -> None:
@@ -13614,32 +13502,10 @@ def test_a_unit_answer_holds_every_window_of_the_measure_its_question_covers(
     part, cited by both requirements."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     _show_blocks(ctx, _FRANCE_KENYA, later)
-    for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
-        record_unit_read(ctx.state, part, read)
-        record_unit_served(
-            ctx.state,
-            part,
-            read,
-            UnitChoice.model_validate(_EUR),
-            group=_GROSS,
-            chosen=UnitChoice.model_validate(_EUR),
-        )
-    question = {
-        **_UNIT_QUESTION,
-        "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-    }
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _eur_served_over_both_windows(ctx)
+    _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
 
     assert prices_chosen(session_call(ctx)) == {
         _GROSS: PricesChoice("current", _EUR_READ, unit=Unit(**_EUR), group=_GROSS),
@@ -13742,11 +13608,7 @@ def test_a_planner_window_in_the_currency_a_constant_part_is_held_to_cites_the_u
     record_unit_served(
         ctx.state, _CONSTANT_2015, _CONSTANT_2015_EUR, eur, group=_CONSTANT_2015, chosen=eur
     )
-    question = {**_UNIT_QUESTION, "unit": {**_UNIT_QUESTION["unit"], "parts": [_CONSTANT_2015]}}
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _answered_in_eur(ctx, [_CONSTANT_2015])
     dataset, _ = requirements
     in_eur = {"unit": Unit(**_EUR)}
 
@@ -13795,13 +13657,7 @@ def test_a_window_the_planner_pins_in_the_unit_the_user_answered_falls_under_tha
     cites the question's one unit decision beside the two windows."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     whole = _read_in(_EUR_WHOLE, _EUR)
     whole["definition"]["identity"]["requested_window"] = {
         "kind": "range",
@@ -13810,24 +13666,8 @@ def test_a_window_the_planner_pins_in_the_unit_the_user_answered_falls_under_tha
     }
     reads = (_read_in(_EUR_READ, _EUR), _read_in(_EUR_READ_2020, _EUR)) if reads_shown else ()
     _show_blocks(ctx, _FRANCE_KENYA, later, *reads, whole)
-    for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
-        record_unit_read(ctx.state, part, read)
-        record_unit_served(
-            ctx.state,
-            part,
-            read,
-            UnitChoice.model_validate(_EUR),
-            group=_GROSS,
-            chosen=UnitChoice.model_validate(_EUR),
-        )
-    question = {
-        **_UNIT_QUESTION,
-        "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-    }
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _eur_served_over_both_windows(ctx)
+    _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     dataset, _ = requirements
     in_eur = {"unit": Unit(**_EUR)}
 
@@ -13894,35 +13734,13 @@ def test_a_planner_decision_stating_the_unit_the_user_answered_goes_from_the_pla
     requirements it fixes."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     _show_blocks(ctx, _FRANCE_KENYA, later)
     answered = answer == "unit"
     unit = _EUR if answered else _USD
     if answered:
-        for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
-            record_unit_read(ctx.state, part, read)
-            record_unit_served(
-                ctx.state,
-                part,
-                read,
-                UnitChoice.model_validate(_EUR),
-                group=_GROSS,
-                chosen=UnitChoice.model_validate(_EUR),
-            )
-        question = {
-            **_UNIT_QUESTION,
-            "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-        }
-        ctx.records = [
-            turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-            user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-        ]
+        _eur_served_over_both_windows(ctx)
+        _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     elif answer == "bare-prices":
         ctx.records = _prices_ask_events(pick="o1")
     dataset, _ = requirements
@@ -14272,36 +14090,14 @@ def _two_windows_answered(ctx: _FakeToolContext) -> None:
     """The user answered one unit question covering the gross part over every
     year and over 2020-2024 with current euros, and Search re-read each
     window in them (`_EUR_READ`, `_EUR_READ_2020`), every block on record."""
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     later_read = _read_in(_EUR_READ_2020, _EUR)
     later_read["definition"]["identity"]["requested_window"] = later["definition"]["identity"][
         "requested_window"
     ]
     _show_blocks(ctx, _FRANCE_KENYA, later, _read_in(_EUR_READ, _EUR), later_read)
-    for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
-        record_unit_read(ctx.state, part, read)
-        record_unit_served(
-            ctx.state,
-            part,
-            read,
-            UnitChoice.model_validate(_EUR),
-            group=_GROSS,
-            chosen=UnitChoice.model_validate(_EUR),
-        )
-    question = {
-        **_UNIT_QUESTION,
-        "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-    }
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _eur_served_over_both_windows(ctx)
+    _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
 
 
 def test_a_window_the_first_plan_left_out_keeps_the_unit_its_answer_chose(
@@ -15107,32 +14903,10 @@ def test_a_carried_planner_decision_stating_the_unit_the_user_answered_goes_on_a
     the user's answer alone, and neither window cites the planner's."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     _show_blocks(ctx, _FRANCE_KENYA, later)
-    for part, read in ((_GROSS, _EUR_READ), (_GROSS_2020, _EUR_READ_2020)):
-        record_unit_read(ctx.state, part, read)
-        record_unit_served(
-            ctx.state,
-            part,
-            read,
-            UnitChoice.model_validate(_EUR),
-            group=_GROSS,
-            chosen=UnitChoice.model_validate(_EUR),
-        )
-    question = {
-        **_UNIT_QUESTION,
-        "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-    }
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _eur_served_over_both_windows(ctx)
+    _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     dataset, _ = requirements
     in_eur = {"unit": Unit(**_EUR)}
     windows = [
@@ -15228,13 +15002,7 @@ def test_a_window_search_refused_the_unit_keeps_a_prices_decision_of_its_own(
     refused window's own unit as a decision of its own."""
     tools = planner_tools()
     ctx = _FakeToolContext()
-    later = copy.deepcopy(_FRANCE_KENYA)
-    later["spec_id"] = later["definition"]["spec_id"] = _GROSS_2020
-    later["definition"]["identity"]["requested_window"] = {
-        "kind": "range",
-        "start_year": 2020,
-        "end_year": 2024,
-    }
+    later = _gross_2020_2024()
     _show_blocks(ctx, _FRANCE_KENYA, later)
     eur, usd = UnitChoice.model_validate(_EUR), UnitChoice.model_validate(_USD)
     read, refused = (_GROSS_2020, _GROSS) if lead_refused else (_GROSS, _GROSS_2020)
@@ -15242,14 +15010,7 @@ def test_a_window_search_refused_the_unit_keeps_a_prices_decision_of_its_own(
     record_unit_read(ctx.state, read, read_as)
     record_unit_served(ctx.state, read, read_as, eur, group=_GROSS, chosen=eur)
     record_unit_served(ctx.state, refused, refused, usd, group=_GROSS, chosen=eur)
-    question = {
-        **_UNIT_QUESTION,
-        "unit": {**_UNIT_QUESTION["unit"], "parts": [_GROSS, _GROSS_2020]},
-    }
-    ctx.records = [
-        turn_pause("ask", _ASK_PAUSE_ID, {"questions": [question]}),
-        user_answer(_ASK_PAUSE_ID, {"answers": {"q1": {"kind": "unit", **_EUR}}}),
-    ]
+    _answered_in_eur(ctx, [_GROSS, _GROSS_2020])
     dataset, _ = requirements
     pins = {read: (read_as, _EUR), refused: (refused, _USD)}
 
@@ -15400,22 +15161,7 @@ async def test_a_part_alignment_moves_is_held_to_the_user_s_prices(
         warnings=(),
     )
     ctx.records = _prices_ask_events(part=health["spec_id"])
-    extra = [
-        DatasetRequirement(
-            id="health_stated",
-            decision_ids=["measure"],
-            measure="French aid to health with imputed multilateral flows",
-            entities=[Entity(name="France", role="donor")],
-            period=Period(start=2023, end=2023),
-            source_spec_id=stated["spec_id"],
-        ),
-        ComparisonRequirement(
-            id=_COMPARE,
-            decision_ids=["measure"],
-            minuend=RequirementSide(input_id="health_stated"),
-            subtrahend=RequirementSide(input_id=_PART),
-        ),
-    ]
+    extra = _french_health_compared(stated)
 
     result = await _us_2023(
         functools.partial(
@@ -15890,13 +15636,8 @@ def test_a_user_decision_the_user_s_answer_supersedes_goes_with_it(
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     ctx.records = _measure_ask_events(_GROSS)
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    first = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value, first
     _recorded(ctx, first)
@@ -15930,13 +15671,8 @@ def test_an_amendment_at_approval_may_re_pin_a_measure_the_user_picked(
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
     ctx.records = _measure_ask_events(_GROSS)
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    first = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value, first
     _recorded(ctx, first)
@@ -16205,14 +15941,7 @@ def test_a_pin_no_search_settled_on_records_as_written(
     dataset, derived = requirements
     pinned = dataset.model_copy(update={"source_spec_id": SPEC})
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[pinned, derived],
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), [pinned, derived])
 
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
@@ -16246,13 +15975,8 @@ def test_propose_plan_accepts_a_user_election_from_the_graphs_clarify_interrupt(
         fixes=DecisionFixes(source_spec_id=SPEC),
     )
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([elected]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": SPEC}), derived],
-        tool_context=ctx,
+    result = _propose_one(
+        tools, ctx, elected, [dataset.model_copy(update={"source_spec_id": SPEC}), derived]
     )
 
     assert result["outcome"] == Outcome.OK.value
@@ -16296,13 +16020,11 @@ def test_propose_plan_accepts_an_explicit_null_for_an_optional_field(
     )
     dataset |= {"unit": None, "source": None, "stat_vars": None}
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        tool_context=ctx,
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision().model_dump(mode="json", exclude_none=True)]),
-        evidence_requirements=[dataset, derived],
+    result = _propose_one(
+        tools,
+        ctx,
+        decision().model_dump(mode="json", exclude_none=True),
+        [dataset, derived],
         amends_version=None,
     )
 
@@ -16738,14 +16460,13 @@ def test_a_plan_after_an_unsupported_answer_has_to_decline_the_ask(
         else []
     )
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    result = _propose_one(
+        tools,
+        ctx,
+        decision(),
+        _summed_join(requirement)[:2],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=_summed_join(requirement)[:2],
         declined=declined,
-        tool_context=ctx,
     )
 
     if code is None:
@@ -16795,15 +16516,7 @@ def test_a_translate_unsupported_answer_has_to_be_declined_too(
         else []
     )
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=list(requirements),
-        declined=declined,
-        tool_context=ctx,
-    )
+    result = _propose_one(tools, ctx, decision(), list(requirements), declined=declined)
 
     if declines:
         assert result["outcome"] == Outcome.OK.value, result
@@ -16953,29 +16666,27 @@ def test_a_decline_is_carried_through_an_amendment(
     tools = planner_tools()
     ctx = _FakeToolContext()
     record_unsupported(ctx.state, _COMBINED_DECLINE.code)
-    call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    _propose_one(
+        tools,
+        ctx,
+        decision(),
+        _summed_join(requirement)[:2],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=_summed_join(requirement)[:2],
         declined=[_COMBINED_DECLINE],
-        tool_context=ctx,
     )
     first = load_plan(ctx.state)
     assert first is not None
 
     clear_unsupported(ctx.state)
 
-    amended = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    amended = _propose_one(
+        tools,
+        ctx,
+        decision(rationale="Reconsidered."),
+        [],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision(rationale="Reconsidered.")]),
-        evidence_requirements=[],
         declined=[restated] if restated is not None else [],
         amends_version=first.version,
-        tool_context=ctx,
     )
 
     assert amended["outcome"] == Outcome.OK.value, amended
@@ -17085,15 +16796,14 @@ def test_a_plan_accounts_for_each_ask_once(
     for decline in declined:
         record_unsupported(ctx.state, decline.code)
 
-    result = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    result = _propose_one(
+        tools,
+        ctx,
+        decision(),
+        _summed_join(requirement)[:3],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=_summed_join(requirement)[:3],
         answered=answered,
         declined=declined,
-        tool_context=ctx,
     )
 
     if code is None:
@@ -18232,15 +17942,14 @@ def test_an_amendment_that_answers_a_declined_ask_replaces_the_decline(
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = _ASKS
     record_unsupported(ctx.state, _ASK_DECLINE.code)
-    call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    _propose_one(
+        tools,
+        ctx,
+        decision(),
+        _summed_join(requirement)[:2],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=_summed_join(requirement)[:2],
         answered=[AskAnswer(ask=0, outputs=("bilateral",))],
         declined=[_ASK_DECLINE],
-        tool_context=ctx,
     )
     clear_unsupported(ctx.state)
 
@@ -18284,15 +17993,14 @@ def test_an_amendment_under_other_asks_accounts_for_them_from_scratch(
     ctx = _FakeToolContext()
     ctx.state[ASKS_STATE_KEY] = _ASKS
     record_unsupported(ctx.state, _ASK_DECLINE.code)
-    call_planner_tool(
-        tools["propose_plan"],
-        question="q",
+    _propose_one(
+        tools,
+        ctx,
+        decision(),
+        _summed_join(requirement)[:2],
         answer_mode=AnswerMode.SERIES,
-        decisions=drafts([decision()]),
-        evidence_requirements=_summed_join(requirement)[:2],
         answered=[AskAnswer(ask=0, outputs=("bilateral",))],
         declined=[_ASK_DECLINE],
-        tool_context=ctx,
     )
     ctx.state[ASKS_STATE_KEY] = asks
     clear_unsupported(ctx.state)
@@ -19616,13 +19324,8 @@ def test_amendment_keeps_measure_choice_from_the_compiled_family(
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     dataset, derived = requirements
-    first = call_planner_tool(
-        tools["propose_plan"],
-        question="q",
-        answer_mode=AnswerMode.COMPUTED,
-        decisions=drafts([decision()]),
-        evidence_requirements=[dataset.model_copy(update={"source_spec_id": _GROSS}), derived],
-        tool_context=ctx,
+    first = _propose_one(
+        tools, ctx, decision(), [dataset.model_copy(update={"source_spec_id": _GROSS}), derived]
     )
     assert first["outcome"] == Outcome.OK.value, first
     translated = _translate(ctx)
