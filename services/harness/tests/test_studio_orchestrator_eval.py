@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 from google.genai import types
+from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.reply_figures import card_result
 from harness.studio_state import ConversationState
 from harness.studio_translate import (
@@ -33,7 +34,6 @@ from harness.studio_translate import (
     _sources_detail,
     _Translator,
 )
-from orchestrator.run import ModelResponded, ToolsAnswered
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .scripted_tools import (

@@ -14,8 +14,8 @@ Rewrite the files after a change that moves what the planner produces, then run
 the same tests again without the variable to check them:
 
     PLANNER_EXPECTATIONS=write \\
-        uv run --package harness pytest services/harness/tests/test_planner_turns.py \\
-        services/harness/tests/test_planner_events.py \\
+        uv run --package harness pytest services/harness/tests/agents/host/test_planner_turns.py \\
+        services/harness/tests/agents/host/test_planner_events.py \\
         services/harness/tests/telemetry/test_planner_spans.py
 
 A write run writes only a file whose JSON value it changes, and keeps each key of a

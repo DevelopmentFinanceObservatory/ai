@@ -42,7 +42,7 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness import mcp_client
-from harness.agents import build_studio_surface, studio_deadlines
+from harness.agents.host.surface import build_studio_surface, studio_deadlines
 from harness.mcp_client import McpExecutor
 from harness.pipeline.surface.context import (
     current_caller_turn,
@@ -52,7 +52,7 @@ from harness.pipeline.surface.context import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import current_spec_uses
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from presentation_mcp import server

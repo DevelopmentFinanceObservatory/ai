@@ -19,6 +19,8 @@ import pytest
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
+from harness.agents.orchestrator.run import ToolsAnswered
+from harness.agents.planner.call import _picks
 from harness.graph.approve import offer
 from harness.graph.orchestrate import answer_replies, ask_node, orchestrate_node
 from harness.graph.state import (
@@ -49,8 +51,6 @@ from harness.turn.transcript import Transcript
 from harness.turn_records import CandidateReading, SearchReading, WindowReading
 from harness.unit_offer import unit_offer
 from harness.wire import UnitChoice
-from orchestrator.run import ToolsAnswered
-from planner.call import _picks
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, given, no_carried, opening_graph, opening_nodes, visited
@@ -836,7 +836,7 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
         )
     }
     # The series fetched is a reading on record with its block, which the
-    # planner's entry shows it (`harness.planner_adapter`'s pin sources).
+    # planner's entry shows it (`harness.agents.host.adapter`'s pin sources).
     assert fetched in state[ORCHESTRATOR_SPECS_KEY]
     assert fetched in [reading["spec_id"] for reading in state[ORCHESTRATOR_SEARCHES_KEY]]
     # The unit the part is served in after the pick is the user's decision

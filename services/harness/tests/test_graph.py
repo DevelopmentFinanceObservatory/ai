@@ -25,6 +25,8 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
+from harness.agents.host.decision_pick import DecisionPick
+from harness.agents.host.events import PlannerStarted, StepProgress, StepSettled
 from harness.chart_binding import (
     FrameColumns,
     SeriesCount,
@@ -35,10 +37,8 @@ from harness.chart_binding import (
     select_binding_ok,
     series_bound,
 )
-from harness.decision_pick import DecisionPick
 from harness.graph import answer as answer_module
 from harness.graph import approve as approve_module
-from harness.graph.events import PlannerStarted, StepProgress, StepSettled
 from harness.graph.execute import (
     _failed_step,
     _planner_refusal,
@@ -137,7 +137,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.plan_display import decision_option_id
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface
 from harness.scripted_plan import scripted_fetch_series_stats
 from harness.seeds import stale_reason

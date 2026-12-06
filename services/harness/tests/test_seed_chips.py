@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from harness import scripted
+from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.graph.seed import chip_fetch
 from harness.graph.state import (
     APPLY_CHOICE_STATE_KEY,
@@ -25,12 +26,11 @@ from harness.graph.state import (
     frame_id_for,
 )
 from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED
-from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
 from harness.scripted import SCRIPTED_CV
+from harness.tools.build import build_orchestrator_tools
 from harness.turn_records import CHIP_STALE_NOTE, SearchReading
-from orchestrator.agent import orchestrator_agent
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub

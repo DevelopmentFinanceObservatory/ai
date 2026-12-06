@@ -22,8 +22,11 @@ from data_mcp.get_data import digest as get_data_digest
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from google.genai import types
 from harness import plan_display
+from harness.agents.host.adapter import PlannerAdapterError
+from harness.agents.host.events import AgentStatus
+from harness.agents.planner.call import CallSession
+from harness.agents.planner.session import SessionCall
 from harness.graph import execute as execute_module
-from harness.graph.events import AgentStatus
 from harness.graph.plan_done import _DROPPED
 from harness.graph.state import (
     ORCHESTRATOR_BRIEF_KEY,
@@ -38,7 +41,6 @@ from harness.graph.state import (
     PlanStepRef,
     frame_plan_ref,
 )
-from harness.orchestrator_tools import HANDED_OFF
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import PublishFault
 from harness.pipeline.execution.ledger import InMemoryRunLedger
@@ -53,16 +55,14 @@ from harness.plan.state.plan_slots import (
     AskBreakdown,
     load_asks,
 )
-from harness.planner_adapter import PlannerAdapterError
 from harness.provenance import ProvenanceStore
 from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
 from harness.sentences import DECLINE_REASONS
 from harness.studio_translate import _RecordingSurface
+from harness.tools.build import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
 from harness.turn_records import PlanRecord
 from harness.wiring import handing_back_planner_failures
-from planner.call import CallSession
-from planner.session import SessionCall
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -720,7 +720,7 @@ async def test_a_tool_that_raises_answers_the_agent_with_its_class_and_the_turn_
     )
     await open_session(runner)
 
-    with caplog.at_level(logging.ERROR, logger="orchestrator.agent"):
+    with caplog.at_level(logging.ERROR, logger="harness.agents.orchestrator.agent"):
         events = await run_turn(runner, "Kenya's GDP?")
 
     answer = _tool_answers(model.requests[-1])["search"]
@@ -728,7 +728,7 @@ async def test_a_tool_that_raises_answers_the_agent_with_its_class_and_the_turn_
     assert "internal.example" not in answer["error"]
     assert (answer["code"], answer["retry_mode"]) == (HarnessCode.RAISED, "do_not_retry")
     assert not [e for e in events if isinstance(e, TurnFailed)]
-    (record,) = [r for r in caplog.records if r.name == "orchestrator.agent"]
+    (record,) = [r for r in caplog.records if r.name == "harness.agents.orchestrator.agent"]
     assert record.levelno == logging.ERROR
     assert record.exc_info is not None and record.exc_info[0] is RuntimeError
     assert record.args[0] == "search"
@@ -742,13 +742,13 @@ async def test_a_made_up_tool_name_keeps_adk_answer_and_logs_no_failure(
     )
     await open_session(runner)
 
-    with caplog.at_level(logging.ERROR, logger="orchestrator.agent"):
+    with caplog.at_level(logging.ERROR, logger="harness.agents.orchestrator.agent"):
         events = await run_turn(runner, "Kenya's GDP?")
 
     answer = _tool_answers(model.requests[-1])["summon_data"]
     assert "The tools you can call are: " in answer["error"]
     assert not [e for e in events if isinstance(e, TurnFailed)]
-    assert not [r for r in caplog.records if r.name == "orchestrator.agent"]
+    assert not [r for r in caplog.records if r.name == "harness.agents.orchestrator.agent"]
 
 
 class _AmendedPlanner(ScriptedPlannerModel):

@@ -706,7 +706,7 @@ def _period_range_text(periods: Bounded[str]) -> str:
 # The facet axis naming the source a side was read from.
 PROVENANCE_AXIS = "provenance"
 # The most characters of a digest's first line a `run_steps` step line shows
-# (`harness.public_mcp.steps`), so a header puts what must reach it within them.
+# (`harness.public_mcp.tools.steps.run`), so a header puts what must reach it within them.
 LEAD_CHARS = 200
 # The most characters of each source a header names.
 _SOURCE_CHARS = 36

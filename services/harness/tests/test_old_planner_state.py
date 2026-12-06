@@ -27,8 +27,12 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from harness import planner_adapter
-from harness.decision_pick import decision_pick
+from harness.agents.host import adapter as planner_adapter
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.host.decision_pick import decision_pick
+from harness.agents.planner.draft.model import load_program
+from harness.agents.planner.tools import load_pending_ask
+from harness.agents.planner.translate.tool import build_translate
 from harness.graph.planning import planner_node
 from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.plan.model.decisions import PlanStatus
@@ -40,16 +44,12 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan_display import decision_option_id
-from harness.planner_adapter import PlannerAdapter
 from harness.settings import HistorySettings, Settings
 from harness.studio_state import ASKED_FOR_QUESTION, ConversationState
 from harness.studio_store import record_closed_turn
 from harness.turn.node import Next, NodeCtx, StopScope
 from harness.turn.store import AgentRecord, Cursor, TurnStatus
 from harness.turn.transcript import Transcript
-from planner.draft import load_program
-from planner.tools import load_pending_ask
-from translator.tool import build_translate
 
 from .planner_host import KEY
 

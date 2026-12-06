@@ -659,7 +659,7 @@ async def read_catalogue(
 
 # The arguments each op `/mcp` writes itself takes: the macros and `chart`, which answer
 # a refusal of a child tool they run with the child's row only where every argument that
-# row names is one of these (`harness.public_mcp.refusals.row_of`).
+# row names is one of these (`harness.public_mcp.ops.refusals.row_of`).
 OP_ARGUMENTS: Mapping[str, frozenset[str]] = {
     **{
         macro: frozenset(plain_schema(model)["properties"])

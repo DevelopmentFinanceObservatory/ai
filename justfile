@@ -547,9 +547,9 @@ analysis-digest-baseline:
 # Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's
 # instruction, its tool declarations, its brief or the history a run sends. The
-# diff of services/harness/tests/context_baseline.json is the review artifact.
+# diff of services/harness/tests/fixtures/agents/context_baseline.json is the review artifact.
 context-baseline:
-    CONTEXT_BASELINE_UPDATE=1 uv run pytest services/harness/tests/test_context_budget.py --confcutdir=. -q
+    CONTEXT_BASELINE_UPDATE=1 uv run pytest services/harness/tests/agents/host/test_context_budget.py --confcutdir=. -q
 
 # ── Diagnostics ──────────────────────────────────────
 

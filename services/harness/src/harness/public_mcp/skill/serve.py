@@ -72,7 +72,7 @@ from mcp.types import ResourceLink, TextContent
 from pydantic import AnyUrl, BaseModel, PrivateAttr
 
 from harness.public_mcp.catalogue import Catalogue
-from harness.public_mcp.ops import OpExecutor, OpResult, op_result
+from harness.public_mcp.ops.ops import OpExecutor, OpResult, op_result
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     MEDIA_TYPE,

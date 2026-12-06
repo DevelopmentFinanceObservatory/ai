@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.pipeline.surface.tool_surface import (
     FixtureSurface,
     ProgressCallback,
@@ -31,7 +32,6 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from submission.service import scope_choice_decisions
 
 SPEC_A = "spec_" + "a" * 32
 

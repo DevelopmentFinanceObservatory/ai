@@ -16,14 +16,22 @@ from typing import Any
 import pytest
 from common.service.logging import JSON_FIELDS
 from google.genai import types
+from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.generative import GeminiEdit
 from harness.pipeline.surface.context import current_model_usage, shared_work_context
-from orchestrator.model import orchestrator_model
-from planner.model import planner_model
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .agents.models.test_gemini_model import (
+    _PARAMETERS,
+    INSTRUCTION,
+    _After,
+    _budget,
+    _HangingGenai,
+    _pai,
+)
 from .planner_host import served_planner
 from .scripted_genai import (
     Reply,
@@ -38,7 +46,6 @@ from .scripted_genai import (
 from .scripted_tools import CannedSearch, definite_envelope, plan_call
 from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
 from .test_generative import _FakeClient
-from .test_planner_model import _PARAMETERS, INSTRUCTION, _After, _budget, _HangingGenai, _pai
 from .test_planner_node import _QUESTION, _ask
 from .test_studio import (
     COMPONENT,

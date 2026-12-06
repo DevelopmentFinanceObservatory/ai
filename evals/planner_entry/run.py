@@ -86,8 +86,9 @@ from entry import (
     translate_snapshot,
     with_translation,
 )
+from harness.agents.models.settings import AGENT_THINKING_CONFIG, AgentSettings
+from harness.agents.models.surface import check_surface_models
 from harness.settings import Settings
-from harness.surface import check_surface_models
 from harness.wiring import build_stated_scope_reader
 from house_policy import SearchWatch, departures, read_texts, words_of
 from langfuse import Langfuse
@@ -99,7 +100,6 @@ from live_surface import (
     apis_url,
     open_live_surface,
 )
-from planner.settings import AGENT_THINKING_CONFIG, AgentSettings
 from refresh import oldest_day, today
 from score_result import (
     REFERENCE_DIR,
@@ -346,7 +346,7 @@ async def _run_all(
     by_id = {task.id: task for task in tasks}
     model = AgentSettings().planner_model_name
     # Both models run on the surface every text the planner reads follows
-    # (`harness.surface`), as the served harness checks.
+    # (`harness.agents.models.surface`), as the served harness checks.
     check_surface_models(model_name=Settings().model_name, planner_model_name=model)
     at = revision()
     level = AGENT_THINKING_CONFIG.thinking_level

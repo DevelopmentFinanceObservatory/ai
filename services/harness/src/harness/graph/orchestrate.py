@@ -21,8 +21,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from orchestrator.agent import Orchestrator
-from orchestrator.run import (
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic_ai.messages import ModelResponse
+from pydantic_ai.models import Model
+
+from harness.agents.host.events import AgentStatus, GraphEvent
+from harness.agents.models.gemini_agent import RecordingState
+from harness.agents.orchestrator.agent import Orchestrator
+from harness.agents.orchestrator.run import (
     Answered,
     HandBack,
     HandedOff,
@@ -30,12 +36,6 @@ from orchestrator.run import (
     StoredHistory,
     run_orchestrator,
 )
-from pydantic import BaseModel, Field, ValidationError, model_validator
-from pydantic_ai.messages import ModelResponse
-from pydantic_ai.models import Model
-
-from harness.gemini_agent import RecordingState
-from harness.graph.events import AgentStatus, GraphEvent
 from harness.graph.state import (
     ORCHESTRATOR_CARRIES_KEY,
     ORCHESTRATOR_CHAIN_RESET_KEY,

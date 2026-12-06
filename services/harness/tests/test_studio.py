@@ -76,6 +76,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import frame_rows, studio_edit
+from harness.agents.planner.reads.reading_pins import _pin_sources
+from harness.agents.planner.submit.chain import measure_choices
 from harness.chart_intent import ChangeDropped, ChartRefusal, RefusalRule
 from harness.db import retire_legacy_plans
 from harness.db.plan_rewrite import Mode
@@ -126,8 +128,7 @@ from harness.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
-from harness.public_mcp.ops import vouched_executor
-from harness.reading_pins import _pin_sources
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.sentences import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.settings import Settings
@@ -195,7 +196,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import ClientDisconnect
-from submission.service import measure_choices
 
 from .data_mcp_definitions import DataMcpDefinitions, SearchStub
 from .failure_text import classed_sentence, is_user_sentence
@@ -231,8 +231,8 @@ from .studio_routes import (
     studio_client,
     turn_body,
 )
-from .test_orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
 from .test_turn_records import _top_donors
+from .tools.test_orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
 from .turn_driver import CONVERSATION
 
 SPEC_A = "spec_" + "a" * 32

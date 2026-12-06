@@ -96,7 +96,7 @@ class HarnessCode(StrEnum):
     PROVENANCE_UNAVAILABLE = "provenance_unavailable"
     NO_SEARCH_PARTS = "no_search_parts"
     UNSPECIFIED = "unspecified"
-    # `harness.orchestrator_tools`: a `fetch` that served no observations, one
+    # `harness.tools.build`: a `fetch` that served no observations, one
     # whose call did not complete, and one that ran past its deadline.
     EMPTY_RESULT = "empty_result"
     TRANSIENT_UNAVAILABLE = "transient_unavailable"

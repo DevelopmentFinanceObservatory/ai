@@ -23,25 +23,27 @@ import httpx
 import pytest
 from google import genai
 from google.genai import errors, types
-from harness import usage
+from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models import usage
+from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
+from harness.agents.planner.run import MINIMAL_AGENT_NAME
+from harness.agents.planner.session import ANSWERS, RESPONSE, session_steps
+from harness.agents.planner.submit.chain import scope_choice_decisions
+from harness.agents.planner.translate.tool import Translate
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult, ToolSurface
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, load_plan, save_plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
-from harness.planner_adapter import PlannerAdapter
 from harness.sentences import StopCode
 from harness.settings import Settings
 from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget
-from planner.minimal.agent import MINIMAL_AGENT_NAME
-from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.session import ANSWERS, RESPONSE, session_steps
 from sqlalchemy.ext.asyncio import AsyncEngine
-from submission.service import scope_choice_decisions
-from translator.tool import Translate
 
+from .agents.host.test_adapter import _sector_switched, _translated_plan
+from .agents.models.test_gemini_model import _HangingGenai
 from .planner_host import (
     PlannerHarness,
     ask_call,
@@ -64,8 +66,6 @@ from .scripted_genai import (
     thought_part,
     usage_metadata,
 )
-from .test_planner_adapter import _sector_switched, _translated_plan
-from .test_planner_model import _HangingGenai
 from .test_turn_records import _switchable_scope
 from .turn_driver import numbered_call_ids as _numbered_call_ids
 

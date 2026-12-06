@@ -31,8 +31,15 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from harness import studio_store
 from harness import studio_translate as studio_translate_module
-from harness.decision_pick import decision_pick
-from harness.graph.events import PlannerStarted, SeedWritten, StepProgress, StepSettled
+from harness.agents.host.adapter import PlannerAdapter, PlannerAdapterError
+from harness.agents.host.decision_pick import decision_pick
+from harness.agents.host.events import PlannerStarted, SeedWritten, StepProgress, StepSettled
+from harness.agents.host.switch_outcome import offered_slots
+from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
+from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
+from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
+from harness.agents.planner.session import PLANNER_ASK_PAUSE, session_steps
+from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, scope_choice_decisions
 from harness.graph.planning import planner_ask_pause
 from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -41,7 +48,6 @@ from harness.graph.state import (
     save_card_unit_offers,
 )
 from harness.mcp_client import _held_periods
-from harness.orchestrator_tools import _search_context
 from harness.pipeline.contracts import HarnessCode, ResolverError
 from harness.pipeline.execution.entry import RunAbandonedError
 from harness.pipeline.execution.ledger import InMemoryRunLedger
@@ -90,7 +96,6 @@ from harness.plan.terms.records import (
 )
 from harness.plan.texts import ASK_USER_NAME
 from harness.plan_display import decision_choice_id, decision_option_id
-from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
 from harness.scripted_plan import scripted_plan
@@ -118,7 +123,7 @@ from harness.studio_translate import (
     _Translator,
     plan_approved,
 )
-from harness.switch_outcome import offered_slots
+from harness.tools.build import _search_context
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.store import AgentRecord
 from harness.wire import (
@@ -145,16 +150,11 @@ from harness.wire import (
 )
 from mcp import MCPError
 from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR
-from orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
-from planner.minimal.declaration import NOT_RUN, PLAN_NAME
-from planner.pydantic_agent import PlannerAnswers, PlannerResponse
-from planner.session import PLANNER_ASK_PAUSE, session_steps
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
-from submission.service import COMBINATION_OPTIONS, scope_choice_decisions
 
 from .failure_text import classed_sentence, is_user_sentence
 from .graph_turns import opening_graph

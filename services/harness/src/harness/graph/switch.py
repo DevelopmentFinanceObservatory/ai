@@ -100,14 +100,13 @@ from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
 from data_mcp.search.scope import ScopeEntry
-from orchestrator.call import OrchestratorCall
-from planner.draft import repinned_program
-from planner.source_reads import run_together
 from pydantic import ValidationError
-from submission.service import part_scope, statement
 
-from harness.decision_pick import picks_the_chosen_option
-from harness.graph.events import GraphEvent
+from harness.agents.host.decision_pick import picks_the_chosen_option
+from harness.agents.host.events import GraphEvent
+from harness.agents.planner.draft.model import repinned_program
+from harness.agents.planner.reads.source_reads import run_together
+from harness.agents.planner.submit.chain import part_scope, statement
 from harness.graph.interfaces import PlannerModel
 from harness.graph.orchestrate import reread_in_unit, turn_id
 from harness.graph.state import (
@@ -187,6 +186,7 @@ from harness.plan_display import (
 )
 from harness.plan_display import choice_id as row_choice_id
 from harness.sentences import StopCode
+from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn_records import (
     CHIP_STALE_NOTE,
@@ -234,7 +234,7 @@ _DRAFTING_PREFIXES = ("planner:", "translator:")
 # The other state a revision writes, which a switch that fails or is stopped
 # puts back too: the plan, and the readings `store_search` stores for the
 # switched sources and for the datasets the revision searches
-# (`harness.planner_adapter.store_searched_pin_readings`), with their blocks. Each
+# (`harness.agents.host.adapter.store_searched_pin_readings`), with their blocks. Each
 # maps to the value it is put back as when unset, since the readers take the
 # readings and blocks as a list and a mapping. The blocks are the turn's whole
 # spec mapping, which the turn store writes as given (`harness.turn.store`), so
@@ -520,7 +520,7 @@ async def _switched_plan(
         # A part's prices row stating a whole unit, as for a part Search
         # refused to read in the unit its question chose, offers no switch.
         # A switchable prices row replans with the pick
-        # (`harness.decision_pick`).
+        # (`harness.agents.host.decision_pick`).
         raise _unit_not_switchable()
     counted = chosen_count_decision(plan, choice_id)
     if counted is not None:

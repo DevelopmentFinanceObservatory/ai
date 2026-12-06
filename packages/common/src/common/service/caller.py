@@ -103,7 +103,7 @@ USER_AGENT_HEADER = "x-dfo-user-agent"
 MCP_CLIENT_HEADER = "x-dfo-mcp-client"
 
 # The longest client-supplied name a combined MCP log line carries, and the
-# longest `MCP_CLIENT_NAME` keeps (`harness.public_parent._CLIENT_TEXT_LIMIT`).
+# longest `MCP_CLIENT_NAME` keeps (`harness.public_mcp.server.parent._CLIENT_TEXT_LIMIT`).
 MCP_CLIENT_NAME_LIMIT = 128
 
 # The `clientInfo` names `current_mcp_client` keeps: printable ASCII with no

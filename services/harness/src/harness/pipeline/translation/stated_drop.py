@@ -55,7 +55,7 @@ from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left
-# out a choice the searched words state (`submission.service.SearchedPin`).
+# out a choice the searched words state (`harness.agents.planner.submit.chain.SearchedPin`).
 STATED_DROP_STATUS = "stated_choice_not_applied"
 
 # The ids of the options the question offers. Code writes each label, so a pick of

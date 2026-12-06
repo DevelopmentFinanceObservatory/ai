@@ -19,8 +19,8 @@ from data_mcp.get_data import digest as get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness import model_facing_limits, plan_display
+from harness.agents.host.events import GraphEvent
 from harness.graph.delivery import Delivery, deliver, frame_read
-from harness.graph.events import GraphEvent
 from harness.graph.interfaces import (
     Executor,
 )

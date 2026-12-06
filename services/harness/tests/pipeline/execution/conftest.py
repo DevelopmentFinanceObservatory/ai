@@ -74,7 +74,7 @@ from harness.plan.terms.operations import (
 )
 from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod, RollingWindow
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from mcp.types import TextContent
 
 from ...support.requirement_builders import (

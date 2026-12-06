@@ -29,6 +29,7 @@ import pydantic
 import pytest
 import rfc8785
 from dfo_analysis_engine.hashed_fields import revision_content
+from harness.agents.orchestrator.run import StoredHistory
 from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
@@ -70,7 +71,6 @@ from harness.turn.store import SPECS_KEY, TurnStore
 from harness.turn.transcript import Transcript
 from harness.turn_records import PlanRecord
 from harness.wire import PlanApproved
-from orchestrator.run import StoredHistory
 from pydantic_ai import Conversation
 from pydantic_ai.messages import (
     ModelRequest,

@@ -31,17 +31,17 @@ from typing import Any, get_args
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
+from harness.agents.models.settings import agent_thinking_config
+from harness.agents.planner import run as minimal_agent
+from harness.agents.planner.draft.model import Readings, project
+from harness.agents.planner.submit.chain import COMBINATION_OPTIONS, Proposal
 from harness.pipeline.surface.skills import GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.settings import ThinkingLevelName
 from langfuse.api import DatasetItem, NotFoundError
 from mcp.types import TextContent
-from planner.draft import Readings, project
-from planner.minimal import agent as minimal_agent
-from planner.settings import agent_thinking_config
 from pydantic import ValidationError
-from submission.service import COMBINATION_OPTIONS, Proposal
 
 EVAL_DIR = Path(__file__).resolve().parents[3] / "evals" / "planner_entry"
 

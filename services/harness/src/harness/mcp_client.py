@@ -117,7 +117,7 @@ from presentation_mcp.assembler.contract import (
 )
 from presentation_mcp.server import mcp as presentation_mcp
 
-from harness.agents import studio_deadlines
+from harness.agents.host.surface import studio_deadlines
 from harness.db.best_effort import bounded_read
 from harness.derived_frames import derived_recipe, derived_warnings
 from harness.pipeline.contracts import (
@@ -161,7 +161,7 @@ from harness.provenance import (
     retrieval_frame_ref,
     summed_stat_var_count,
 )
-from harness.public_mcp.ops import vouched_executor
+from harness.public_mcp.ops.ops import vouched_executor
 from harness.rolling_cards import (
     AdmittedWrite,
     CardReplay,

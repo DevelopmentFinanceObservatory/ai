@@ -31,7 +31,7 @@ from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 from dfo_frame_grammar import Frame
-from harness import card_unit, frame_rows, orchestrator_tools, studio_edit
+from harness import card_unit, frame_rows, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
 from harness.chart_binding import FrameColumns
 from harness.chart_intent import (
@@ -64,6 +64,7 @@ from harness.studio_edit import (
 from harness.studio_state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.studio_store import StudioStore
 from harness.studio_translate import failure_detail
+from harness.tools import build as orchestrator_tools
 from harness.unit_series import Served, series_identity
 from harness.wire import (
     CardChanges,
@@ -89,7 +90,6 @@ from .scope_scenarios import _hashed_scope, _switched_answer
 from .scripted_genai import call_part, text_part
 from .scripted_tools import CannedSearch, chart, fetch_call, make_charts_call, search_call
 from .studio_routes import AUTH
-from .test_orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
 from .test_studio import (
     _VIEW,
     COMPONENT,
@@ -110,6 +110,7 @@ from .test_studio import (
     _turn_endpoint,
     _view_with,
 )
+from .tools.test_orchestrator_tools import FRANCE_KENYA_NET, _net_family_envelope
 from .turn_driver import CONVERSATION
 
 _ENVELOPE = _france_kenya_converted()

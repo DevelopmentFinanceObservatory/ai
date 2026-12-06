@@ -26,6 +26,7 @@ from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as real_data_mcp
 from data_mcp.upstream import resolution
 from fastmcp import FastMCP
+from harness.agents.planner.translate.tool import build_translate, build_translator_core
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
@@ -87,8 +88,7 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.public_mcp.ops import vouched_executor
-from translator.tool import build_translate, build_translator_core
+from harness.public_mcp.ops.ops import vouched_executor
 
 from ...support.requirement_builders import (
     aggregate_of,

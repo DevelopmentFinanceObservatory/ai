@@ -23,7 +23,7 @@ from data_mcp.get_data.mint import RootMint, mint_recorded_root
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
-from harness.agents import build_studio_surface
+from harness.agents.host.surface import build_studio_surface
 from harness.server import create_app
 from harness.settings import Settings
 from testkit.asgi import run_lifespan

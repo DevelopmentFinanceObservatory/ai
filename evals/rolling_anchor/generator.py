@@ -55,6 +55,7 @@ from enum import StrEnum
 from analysis_mcp.server import mcp as analysis_mcp
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import latest_anchor
+from harness.agents.planner.translate.tool import restated_to_the_data
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.compilation.rolling import anchor_groups
@@ -87,7 +88,6 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource, Workflow
-from translator.tool import restated_to_the_data
 
 # Search's newest year in every world drawn, which is the newest year any series holds.
 NEWEST = 2024

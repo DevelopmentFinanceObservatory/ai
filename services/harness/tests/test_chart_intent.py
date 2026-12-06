@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame
-from harness import chart_intent, frame_rows, orchestrator_tools
+from harness import chart_intent, frame_rows
 from harness.chart_binding import (
     ChartLimits,
     FrameColumns,
@@ -59,6 +59,7 @@ from harness.chart_intent import (
 from harness.frame_rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from harness.pipeline.contracts import HarnessCode
+from harness.tools import build as orchestrator_tools
 
 from .chart_limits import LIMITS
 from .chart_parity import surfaces

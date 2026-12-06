@@ -35,7 +35,7 @@ from dfo_analysis_engine.place_type import (
 )
 from dfo_analysis_engine.rolling import flat_populations
 
-from harness.graph.events import StepSettled
+from harness.agents.host.events import StepSettled
 from harness.pipeline.evidence.series import series_rank
 from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
 from harness.pipeline.execution.ledger import RunLedger, store_faults

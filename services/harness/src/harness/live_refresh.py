@@ -85,7 +85,7 @@ from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from harness.agents import build_studio_surface
+from harness.agents.host.surface import build_studio_surface
 from harness.auth import live_refresh_admits
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.recipe_replay import (

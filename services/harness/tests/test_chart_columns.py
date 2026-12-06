@@ -17,10 +17,11 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.opspec.units import coordinate_text
 from dfo_frame_grammar import Frame, UnitCell
-from harness import frame_rows, orchestrator_tools
+from harness import frame_rows
 from harness.chart_binding import FrameColumns, count_series, kept_points, series_bound
 from harness.chart_intent import latest_window
 from harness.reply_figures import DrawnSeries, Point, drawn_series
+from harness.tools import build as orchestrator_tools
 
 from . import row_binding
 from .chart_limits import LIMITS

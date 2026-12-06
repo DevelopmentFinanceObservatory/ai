@@ -9,7 +9,7 @@ reachable.
 
 from __future__ import annotations
 
-from .translator.outcome_metric import matches_subset
+from .support.outcome_metric import matches_subset
 
 DEBT_SPEC = "spec_" + "d" * 32
 OTHER_SPEC = "spec_" + "e" * 32
