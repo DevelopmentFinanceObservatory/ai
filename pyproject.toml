@@ -127,6 +127,11 @@ containers = ["harness.pipeline"]
 layers = ["translation | execution", "compilation", "evidence", "surface"]
 
 [[tool.importlinter.contracts]]
+name = "the tool layer and the public MCP are independent"
+type = "independence"
+modules = ["harness.tools", "harness.public_mcp"]
+
+[[tool.importlinter.contracts]]
 name = "pipeline and plan import no other harness module"
 type = "forbidden"
 source_modules = ["harness.pipeline", "harness.plan"]
