@@ -115,10 +115,12 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
+from harness.plan.model.decisions import Decision
 from harness.plan.model.phrasing import entities_phrase
-from harness.plan.model.plan import PLAN_STATE_KEY, DatasetRequirement, Decision
 from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.scope_choices import REASON_COPY
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.plan_card import PLAN_CARD_KEYS
 from harness.provenance import (
     CARD_FRAME_KEY,

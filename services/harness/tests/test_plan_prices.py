@@ -38,31 +38,30 @@ from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError, PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
-from harness.plan.model.plan import (
-    SCOPE_UNREAD_BLOCK_KEY,
+from harness.plan.model.decisions import ResolvedBy
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
     Entity,
     EvidenceRequirement,
-    GroupBy,
-    Period,
-    PinSource,
-    Plan,
     QuotientRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
-    load_plan,
+)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import (
+    SCOPE_UNREAD_BLOCK_KEY,
+    PinSource,
     save_pin_sources,
     windowed_origins,
     windowed_pins,
 )
-from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import RetrieveOperation, Translation
-from harness.plan.terms.records import Reduction
+from harness.plan.terms.records import GroupBy, Period, Reduction
 from harness.price_decisions import PRICES_BEFORE_DECISIONS, Part, decided, part_identity
 from harness.price_gate import (
     PRICE_SERIES_KEY,

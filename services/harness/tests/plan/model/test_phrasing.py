@@ -14,15 +14,13 @@ from collections.abc import Callable
 
 import pytest
 from harness.plan.model import phrasing
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     FilterRequirement,
-    Period,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
@@ -31,6 +29,7 @@ from harness.plan.model.plan import (
 from harness.plan.terms.records import (
     DenominatorScope,
     GroupBy,
+    Period,
     PlaceType,
     RankAmong,
     RankDirection,

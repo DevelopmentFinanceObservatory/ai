@@ -28,39 +28,37 @@ from harness.pipeline.evidence.check import RetrievalEvidence, check_evidence
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
-from harness.plan.model.plan import (
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, ResolvedBy
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.requirements import (
+    AskAnswer,
+    DatasetRequirement,
+    Entity,
+    EvidenceRequirement,
+    RequirementSide,
+    ShareOfRequirement,
+    WholeOf,
+)
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.plan_slots import (
     ALIGNED_PIN_WARNINGS_STATE_KEY,
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_STATE_KEY,
     PIN_VERDICTS_STATE_KEY,
-    AnswerMode,
-    AskAnswer,
     AskBreakdown,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    EvidenceRequirement,
-    Period,
     PinSource,
-    Plan,
     RecordedDefinition,
-    Reduction,
-    RequirementSide,
-    ResolvedBy,
-    ShareOfRequirement,
-    WholeOf,
     aligned_pins,
     alignments,
     current_recorded_identity,
-    held_sources,
-    load_plan,
     period_window,
     pin_sources,
     save_pin_sources,
     windowed_pins,
 )
-from harness.plan.search.envelope import source_from_spec_block
-from harness.plan.terms.records import EvidenceIssueCode
+from harness.plan.state.standing import held_sources
+from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.plan_display import choice_id, shown_decisions
 from harness.turn_records import SearchReading

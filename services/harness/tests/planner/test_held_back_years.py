@@ -28,26 +28,27 @@ from harness.pipeline.stated_scope import (
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import _PinRecords, _recorded_source
-from harness.plan.model.plan import (
-    ALIGNED_PINS_STATE_KEY,
-    ASKS_STATE_KEY,
-    AlignedPin,
-    AnswerMode,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision
+from harness.plan.model.plan import load_plan, plan_revision
+from harness.plan.model.requirements import (
     AskAnswer,
     DatasetRequirement,
-    Decision,
     Entity,
     EvidenceRequirement,
     GrowthRequirement,
-    Period,
+)
+from harness.plan.state.plan_slots import (
+    ALIGNED_PINS_STATE_KEY,
+    ASKS_STATE_KEY,
+    AlignedPin,
     PinSource,
     current_recorded_identity,
-    load_plan,
-    plan_revision,
     retrieves_period,
     save_pin_sources,
     windowed_pins,
 )
+from harness.plan.terms.records import Period
 from harness.studio import _turn_opening
 from harness.studio_state import ConversationState
 from harness.studio_store import keep_turn_records

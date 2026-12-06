@@ -43,14 +43,9 @@ from harness.pipeline.translation.referral import (
     clear_referral,
     load_referral,
 )
-from harness.plan.model.plan import (
-    Plan,
-    PlanStatus,
-    SessionState,
-    load_plan,
-    plan_revision,
-    split_of,
-)
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan, load_plan, plan_revision, split_of
+from harness.plan.state.plan_slots import SessionState
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from submission.service import (
     COMBINATION_OPTIONS,

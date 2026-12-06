@@ -109,18 +109,13 @@ from harness.pipeline.surface.tool_surface import (
     note_spec_use,
 )
 from harness.pipeline.translation.stated_drop import SERVED_READING
+from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
-    DatasetRequirement,
-    Decision,
-    Entity,
-    GrowthRequirement,
-    Period,
-    ResolvedBy,
-    plan_revision,
-)
 from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import plan_revision
+from harness.plan.model.requirements import DatasetRequirement, Entity, GrowthRequirement
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
+from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
 from harness.plan.texts import ASK_USER_NAME
 from harness.plan_display import decision_option_id

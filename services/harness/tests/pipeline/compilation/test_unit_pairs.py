@@ -18,7 +18,7 @@ from harness.pipeline.compilation.compile import CompileIssueCode, CompileResult
 from harness.pipeline.compilation.unit_pairs import unit_groups
 from harness.pipeline.surface.capabilities import ToolCapability
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import (
+from harness.plan.model.requirements import (
     ComparisonRequirement,
     EvidenceRequirement,
     QuotientRequirement,

@@ -33,15 +33,9 @@ from harness.pipeline.evidence.check import (
     open_axes_for,
     opens_place_axis,
 )
-from harness.plan.model.plan import (
-    DatasetRequirement,
-    Entity,
-    EvidenceRequirement,
-    anchored_over,
-    keeps_one_level,
-    retrieved_period,
-    states_period_threshold,
-)
+from harness.plan.model.plan import keeps_one_level, retrieved_period, states_period_threshold
+from harness.plan.model.requirements import DatasetRequirement, Entity, EvidenceRequirement
+from harness.plan.model.text import anchored_over
 from harness.plan.search.families import bound_codes, cuts_party_totals, stat_var_count
 from harness.plan.shapes.roles import (
     SEVERAL,

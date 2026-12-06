@@ -14,7 +14,6 @@ import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.discovery.discover_source import found_blocks
-from harness.plan.model.plan import pin_sources
 from harness.plan.search.envelope import outcome_from_envelope
 from harness.plan.search.scope_choices import (
     PLANNER_AXES_BLOCK_KEY,
@@ -22,6 +21,7 @@ from harness.plan.search.scope_choices import (
     StatedDrop,
     measure_changing_drops,
 )
+from harness.plan.state.plan_slots import pin_sources
 from planner import source_reads as planner_source_reads
 from submission.service import Unpinned
 

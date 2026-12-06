@@ -44,19 +44,16 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan, split_of
+from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
     DatasetRequirement,
-    Decision,
     Entity,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
-    Period,
-    Plan,
-    PlanStatus,
-    split_of,
 )
 from harness.plan.terms.operations import (
     AggregateOperation,
@@ -67,7 +64,7 @@ from harness.plan.terms.operations import (
     RetrieveOperation,
     Translation,
 )
-from harness.plan.terms.records import PeriodThreshold, RelativePeriod, RollingWindow
+from harness.plan.terms.records import Period, PeriodThreshold, RelativePeriod, RollingWindow
 from harness.plan.terms.workflow import (
     EvidenceBinding,
     SelectedSource,

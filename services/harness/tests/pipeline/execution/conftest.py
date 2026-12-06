@@ -45,21 +45,18 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
     DerivedRequirement,
     Entity,
     JoinRequirement,
-    Period,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
-    plan_revision,
 )
 from harness.plan.search.families import member_digest
 from harness.plan.terms.operations import (
@@ -75,6 +72,7 @@ from harness.plan.terms.operations import (
     Side,
     Translation,
 )
+from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
 from harness.public_mcp.ops import vouched_executor
 from mcp.types import TextContent

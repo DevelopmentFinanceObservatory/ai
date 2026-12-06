@@ -53,33 +53,30 @@ from harness.pipeline.surface.frame_columns import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
-from harness.plan.model.plan import (
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
+from harness.plan.model.plan import Plan, split_of
+from harness.plan.model.requirements import (
     AggregateRequirement,
-    AnswerMode,
     AskAnswer,
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
-    Plan,
-    PlanStatus,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     SumOfRequirement,
     open_window,
-    retrieves_period,
-    split_of,
 )
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import member_digest
 from harness.plan.shapes.rules import FIXED, EndDrift, PeriodDrift, StartDrift
+from harness.plan.state.plan_slots import retrieves_period
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

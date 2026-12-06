@@ -51,7 +51,7 @@ from harness.pipeline.translation.discovery.discover_source import (
     DefinitionNotResolvedError,
     resolve_definition_at,
 )
-from harness.plan.model.plan import AlignedPin, held_sources, load_plan, windowed_pins
+from harness.plan.model.plan import load_plan
 from harness.plan.search.groups import readable_wire_groups
 from harness.plan.search.scope_choices import (
     PartScope,
@@ -60,6 +60,8 @@ from harness.plan.search.scope_choices import (
     planner_axes,
     switch_entries,
 )
+from harness.plan.state.plan_slots import AlignedPin, windowed_pins
+from harness.plan.state.standing import held_sources
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 # The provider option the policy leaves open on a restricted total (a part binding a

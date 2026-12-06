@@ -54,7 +54,7 @@ from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.plan.model.plan import PlanStatus
+from harness.plan.model.decisions import PlanStatus
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.price_decisions import part_identity

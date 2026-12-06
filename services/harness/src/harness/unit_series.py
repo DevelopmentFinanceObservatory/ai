@@ -39,8 +39,8 @@ from harness.pipeline.translation.discovery.discover_source import (
     resolve_definition,
     resolved_spec,
 )
-from harness.plan.model.plan import scope_unread
 from harness.plan.search.groups import readable_wire_groups
+from harness.plan.state.plan_slots import scope_unread
 from harness.unit_offer import served_unit, unit_offer, unit_phrase, unit_words
 from harness.wire import UnitChoice
 

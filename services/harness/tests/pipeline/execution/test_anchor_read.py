@@ -34,20 +34,17 @@ from harness.pipeline.translation.discovery.discover_source import (
 )
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
+from harness.plan.model.decisions import Decision, PlanStatus
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     DatasetRequirement,
-    Decision,
     Entity,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
-    Plan,
-    PlanStatus,
-    current_discovery_time_left,
-    plan_revision,
 )
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.state.plan_slots import PLAN_STATE_KEY, current_discovery_time_left
 from harness.plan.terms.records import (
     EntityIn,
     Period,

@@ -45,20 +45,17 @@ from harness.pipeline.evidence.check import read_unit_currency, read_unit_dcid
 from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.translation.discovery.discover_source import NARROWING_WARNING_CODES
+from harness.plan.model.decisions import PlanStatus, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
     DatasetRequirement,
     Decline,
     FilterRequirement,
-    Plan,
-    PlanStatus,
-    RefusedSpec,
-    ResolvedBy,
     UnsupportedOperation,
-    cut_user_text,
     inputs_of,
-    plan_revision,
 )
+from harness.plan.model.text import cut_user_text
 from harness.plan.search.envelope import PROVIDER_ACCOUNT, warning_code
 from harness.plan.search.families import stat_var_count
 from harness.plan.search.groups import block_concept_label
@@ -76,6 +73,7 @@ from harness.plan.search.scope_choices import (
     block_dataset,
     dropped_changed_nothing,
 )
+from harness.plan.state.plan_slots import RefusedSpec
 from harness.plan.terms.parties import PARTY_ROLES, column_party_roles, party_role
 from harness.plan.terms.records import (
     AmbiguousSourceReading,

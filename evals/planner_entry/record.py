@@ -61,7 +61,7 @@ from fastmcp import Client
 from harness.pipeline.contracts import ResolverError, resolver_digest
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.plan.model.plan import SessionState
+from harness.plan.state.plan_slots import SessionState
 from harness.settings import Settings
 from mcp.types import TextContent
 from planner.source_reads import read_full_history

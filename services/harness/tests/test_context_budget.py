@@ -73,7 +73,8 @@ from data_mcp.skills.client import PAGE_CHARS, continuation_line, page_of, with_
 from google.genai import types
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
-from harness.plan.model.plan import ASKS_STATE_KEY, CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
+from harness.plan.state.plan_slots import ASKS_STATE_KEY
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
 from harness.wire import MAX_INTERRUPT_TEXT_CHARS

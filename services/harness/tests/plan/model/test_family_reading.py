@@ -17,20 +17,16 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from harness.plan.model.plan import (
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
+from harness.plan.model.plan import Plan, frame_shapes
+from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
-    Decision,
-    DecisionFixes,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     GrowthRequirement,
-    Period,
-    Plan,
-    PlanStatus,
     RankRequirement,
-    frame_shapes,
 )
 from harness.plan.shapes.rules import RoleDimension
 from harness.plan.terms.records import (
@@ -38,6 +34,7 @@ from harness.plan.terms.records import (
     BreakdownDimension,
     EntityIn,
     GroupBy,
+    Period,
     PeriodThreshold,
     RankAmong,
     RankDirection,

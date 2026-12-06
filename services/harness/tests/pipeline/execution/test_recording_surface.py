@@ -44,18 +44,11 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.plan import (
-    DatasetRequirement,
-    Decision,
-    DecisionFixes,
-    FilterRequirement,
-    JoinRequirement,
-    Period,
-    Plan,
-    PlanStatus,
-)
+from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import DatasetRequirement, FilterRequirement, JoinRequirement
 from harness.plan.search.families import member_digest
-from harness.plan.terms.records import PlaceLevel, PlaceType, StatVarReading
+from harness.plan.terms.records import Period, PlaceLevel, PlaceType, StatVarReading
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, SelectedSource
 from harness.provenance import ProvenanceInput, ProvenanceStore, merged_manifest
 from harness.scripted import SCRIPTED_SPEC

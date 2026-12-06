@@ -66,42 +66,44 @@ import re
 from typing import Any
 
 from google.genai import types
-from harness.plan.model.plan import (
-    MAX_ACROSS_WORDS,
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
     MAX_DECISION_RATIONALE_CHARS,
-    MAX_ENTITIES,
-    MAX_ENTITY_NAME_CHARS,
-    MAX_ENTITY_ROLE_CHARS,
-    MAX_MEASURE_CHARS,
     MAX_OPTION_CHARS,
-    MAX_PLAN_DECISIONS,
-    MAX_PREDICATES,
-    MAX_QUESTION_CHARS,
-    MAX_SOURCE_CHARS,
-    AggregateRequirement,
-    AnswerMode,
-    ComparisonRequirement,
-    DatasetRequirement,
     Decision,
     DecisionFixes,
+    ResolvedBy,
+)
+from harness.plan.model.requirements import (
+    MAX_ACROSS_WORDS,
+    MAX_MEASURE_CHARS,
+    MAX_PLAN_DECISIONS,
+    MAX_PREDICATES,
+    MAX_SOURCE_CHARS,
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
     Entity,
     FilterRequirement,
     GrowthRequirement,
     JoinRequirement,
-    Period,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     Unit,
 )
+from harness.plan.model.text import MAX_QUESTION_CHARS
 from harness.plan.terms.records import (
+    MAX_ENTITIES,
+    MAX_ENTITY_NAME_CHARS,
+    MAX_ENTITY_ROLE_CHARS,
     DenominatorScope,
     EntityIn,
     GroupBy,
+    Period,
     RankAmong,
     RankDirection,
     Reduction,

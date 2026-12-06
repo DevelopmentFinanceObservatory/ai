@@ -27,16 +27,9 @@ from harness.graph.state import (
     unit_row_offers,
 )
 from harness.pipeline.early_mint import EarlyMints
-from harness.plan.model.plan import (
-    Plan,
-    PlanStatus,
-    SessionState,
-    alignments,
-    plan_revision,
-    rests_on_stale_whole,
-    stored_plan,
-    windowed_origins,
-)
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan, plan_revision, rests_on_stale_whole, stored_plan
+from harness.plan.state.plan_slots import SessionState, alignments, windowed_origins
 from harness.switch_outcome import offered_slots
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.wire import UnitOffer

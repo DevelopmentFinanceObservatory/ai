@@ -61,50 +61,46 @@ from harness.pipeline.translation.referral import (
     load_referral,
     save_referral,
 )
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
+from harness.plan.model.decisions import DecisionFixes, PlanStatus
+from harness.plan.model.plan import Plan, authored, plan_revision, split_of
+from harness.plan.model.requirements import (
     AggregateRequirement,
     AlignedInput,
-    AlignedPin,
     AskAnswer,
     Coverage,
     DatasetRequirement,
-    DecisionFixes,
     Entity,
     FirstYear,
     GrowthRequirement,
-    Period,
-    PinSource,
-    Plan,
-    PlanStatus,
     RankRequirement,
     RequirementSide,
     ShareOfRequirement,
     Unit,
     UnsupportedOperation,
     WholeOf,
-    WindowedPin,
-    aligned_pins,
-    authored,
-    current_discovery_time_left,
-    load_optional_declines,
-    load_unsupported,
-    period_window,
-    plan_revision,
-    save_alignments,
-    save_found_sources,
-    save_pin_sources,
-    save_read_sources,
-    save_searched_sources,
-    save_windowed_pins,
-    split_of,
 )
+from harness.plan.model.text import save_read_sources, save_searched_sources
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
     source_from_spec_block,
 )
 from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.state.plan_slots import (
+    PLAN_STATE_KEY,
+    AlignedPin,
+    PinSource,
+    WindowedPin,
+    aligned_pins,
+    current_discovery_time_left,
+    load_optional_declines,
+    load_unsupported,
+    period_window,
+    save_alignments,
+    save_pin_sources,
+    save_windowed_pins,
+)
+from harness.plan.state.standing import save_found_sources
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -112,6 +108,7 @@ from harness.plan.terms.records import (
     EntityCandidate,
     EntityKey,
     GroupBy,
+    Period,
     RankAmong,
     RankDirection,
     RelativePeriod,

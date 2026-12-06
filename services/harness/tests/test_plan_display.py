@@ -25,36 +25,34 @@ from harness.decision_pick import DecisionPick, decision_pick
 from harness.graph.plan_done import _stop_causes
 from harness.pipeline.prices import PricesChoice, prices_slot, unit_slot
 from harness.pipeline.translation.mechanical import build_translation
-from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
-    AggregateRequirement,
-    ComparisonRequirement,
-    DatasetRequirement,
+from harness.plan.model.decisions import (
     Decision,
     DecisionFixes,
     DecisionScope,
+    ResolvedBy,
+    ScopeOptionState,
+    scope_choice_slot,
+    search_pin_slot,
+)
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import Plan, covered, frame_shapes, split_of
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
     Entity,
     EvidenceRequirement,
     FilterRequirement,
     FirstYear,
     GrowthRequirement,
     JoinRequirement,
-    Period,
-    Plan,
     QuotientRequirement,
     RankRequirement,
     RequirementSide,
-    ResolvedBy,
-    ScopeOptionState,
     ShareOfRequirement,
     SumOfRequirement,
     Unit,
     WholeOf,
-    covered,
-    frame_shapes,
-    scope_choice_slot,
-    search_pin_slot,
-    split_of,
 )
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.operations import (
@@ -81,6 +79,7 @@ from harness.plan.terms.records import (
     EvidenceIssueCode,
     GroupBy,
     GrowthChange,
+    Period,
     PeriodIn,
     PeriodThreshold,
     PlaceLevel,

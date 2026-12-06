@@ -89,7 +89,8 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError, field_valida
 
 from harness.pipeline.surface.frame_columns import columns_on_axes
 from harness.plan.model.phrasing import pluralize
-from harness.plan.model.plan import DatasetRequirement, Entity, Unit, truncate
+from harness.plan.model.requirements import DatasetRequirement, Entity, Unit
+from harness.plan.model.text import truncate
 from harness.plan.search.envelope import source_constraint_matches
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.groups import identity_side

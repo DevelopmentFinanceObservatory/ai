@@ -83,13 +83,8 @@ from harness.pipeline.translation.discovery.discover_source import (
     graph_describe,
     graph_resolve,
 )
-from harness.plan.model.plan import (
-    Plan,
-    SessionState,
-    current_recorded_identity,
-    load_plan,
-    unstated_period_reductions,
-)
+from harness.plan.model.plan import Plan, load_plan, unstated_period_reductions
+from harness.plan.state.plan_slots import SessionState, current_recorded_identity
 from harness.scripted import instruction_text
 from harness.settings import Settings
 from harness.studio_state import ConversationState

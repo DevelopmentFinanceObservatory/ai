@@ -13,7 +13,8 @@ from collections.abc import Collection, Mapping
 
 from submission.service import statement
 
-from harness.plan.model.plan import AlignedInput, DecisionPick, Plan
+from harness.plan.model.plan import DecisionPick, Plan
+from harness.plan.model.requirements import AlignedInput
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     chosen_count_decision,

@@ -33,24 +33,19 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source, load_log
 from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
-from harness.plan.model.plan import (
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import Decision, ResolvedBy
+from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
+from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PLAN_STATE_KEY,
-    AnswerMode,
-    AskAnswer,
-    DatasetRequirement,
-    Decision,
-    Entity,
-    Period,
     PinSource,
-    Plan,
-    Reduction,
-    ResolvedBy,
-    load_plan,
     pin_sources,
     save_pin_sources,
 )
-from harness.plan.search.scope_choices import planner_axes
+from harness.plan.terms.records import Period, Reduction
 from harness.plan.terms.workflow import SelectedSource, Workflow
 from harness.plan_display import choice_id, shown_decisions
 from harness.public_mcp.ops import vouched_executor

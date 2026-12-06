@@ -29,7 +29,7 @@ from harness.pipeline.execution.classify import (
 from harness.pipeline.execution.outcomes import RefusalKind
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.referral import ReferralKind
-from harness.plan.model.plan import UnsupportedOperation
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import EvidenceIssueCode
 from harness.sentences import (
     _CLASS_CODES,

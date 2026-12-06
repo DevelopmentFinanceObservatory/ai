@@ -62,19 +62,11 @@ from pydantic import ValidationError
 from submission.service import Proposal, statement
 
 from harness.pipeline.prices import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
-from harness.plan.model.plan import (
-    AnswerMode,
-    DecisionPick,
-    Plan,
-    ResolvedBy,
-    SessionState,
-    alignments,
-    is_code_written,
-    save_decision_pick,
-    windowed_origins,
-    without_stated_coverage,
-    without_whole_sums,
-)
+from harness.plan.checks.references import AnswerMode
+from harness.plan.model.decisions import ResolvedBy, is_code_written
+from harness.plan.model.plan import DecisionPick, Plan, save_decision_pick
+from harness.plan.model.requirements import without_stated_coverage, without_whole_sums
+from harness.plan.state.plan_slots import SessionState, alignments, windowed_origins
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
     decision_option_id,

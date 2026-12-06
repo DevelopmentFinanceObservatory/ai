@@ -23,7 +23,7 @@ from harness.pipeline.translation.referral import (
     save_referral,
     scope_repair,
 )
-from harness.plan.model.plan import UnsupportedOperation
+from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.terms.records import AmbiguousEntityReading, EntityCandidate, EntityKey
 from harness.plan.terms.workflow import (
     OpenEntityAxis,

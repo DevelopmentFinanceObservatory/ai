@@ -62,27 +62,26 @@ from harness.pipeline.translation.referral import (
     Referral,
     ReferralKind,
 )
-from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
-from harness.plan.model.plan import (
-    PLAN_STATE_KEY,
-    DatasetRequirement,
+from harness.plan.model.decisions import (
     Decision,
     DecisionFixes,
     DecisionScope,
-    Entity,
-    PinSource,
-    Plan,
-    RequirementSide,
     ResolvedBy,
     ScopeOptionState,
-    SessionState,
+)
+from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
+from harness.plan.model.plan import Plan, plan_revision
+from harness.plan.model.requirements import (
+    DatasetRequirement,
+    Entity,
+    RequirementSide,
     ShareOfRequirement,
     Unit,
     UnsupportedOperation,
     WholeOf,
-    plan_revision,
 )
 from harness.plan.search.scope_choices import PartScope, carried_entries
+from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource, SessionState
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,
