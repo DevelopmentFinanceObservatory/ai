@@ -123,13 +123,13 @@ def _attempts_made(records: Sequence[dict[str, Any]], case: cases.Case, arm: str
 def _score(
     case: cases.Case,
     trace: CaseTrace,
-    figures: dict[str, list[key_figures.KeyFigure]],
+    figures: dict[str, key_figures.Key],
     harm: dict[str, dict[str, Any]],
 ) -> list[tuple[str, bool, dict[str, Any]]]:
     """(set, passed, detail) for each way the run is scored."""
     scored = []
     if case.set == "main":
-        score = scoring.task_pass(figures[case.id], trace.answer)
+        score = scoring.key_pass(figures[case.id], trace.answer)
         scored.append(
             ("main", score.passed, {"matched": list(score.matched), "named": list(score.named)})
         )
@@ -165,13 +165,13 @@ async def main(argv: Sequence[str] | None = None) -> int:
     harm = {c["id"]: c for c in cases.load_no_harm()}
     if args.stage == "pilot":
         run_cases = cases.pilot_list(sets)
-        figures: dict[str, list[key_figures.KeyFigure]] = {}
+        figures: dict[str, key_figures.Key] = {}
     else:
         if args.key_figures is None:
             raise SystemExit("stages 0 to 2 score against --key-figures")
         run_cases = cases.run_list(sets, list(harm.values()))
         figures = {
-            t: key_figures.from_json(f)
+            t: key_figures.key_from_json(f)
             for t, f in json.loads(args.key_figures.read_text())["tasks"].items()
         }
         if missing := [c.id for c in run_cases if c.set == "main" and c.id not in figures]:

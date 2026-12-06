@@ -19,7 +19,9 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import httpx2
 import pytest
+from harness.wire import STUDIO_FRAME_ADAPTER
 
 EVALS = Path(__file__).resolve().parents[3] / "evals"
 sys.path.insert(0, str(EVALS / "x1_host"))
@@ -54,12 +56,19 @@ REFERENCES = EVALS / "planner_entry" / "reference_results"
 TASKS = EVALS / "planner_entry" / "tasks"
 
 
-def _figure(value: float, *alternatives: float, percent: bool = False, member: str | None = None):
+def _figure(
+    value: float,
+    *alternatives: float,
+    percent: bool = False,
+    member: str | None = None,
+    period: str | None = None,
+):
     return key_figures.KeyFigure(
         step="s",
         values=(value, *alternatives),
         percent=percent,
         members=(member,) if member else (),
+        periods=(period,) * (1 + len(alternatives)) if period else (),
     )
 
 
@@ -142,6 +151,197 @@ def test_a_task_passes_only_on_every_figure_and_its_member() -> None:
 
 
 @pytest.mark.parametrize(
+    ("answer", "period", "matched"),
+    [
+        ("- **2015:** 28.2%\n- **2021:** 25.0%", "2015", True),
+        ("- **2019:** 28.2%\n- **2021:** 25.0%", "2021", False),
+        ("| Year | Share |\n|---|---|\n| 2015 | 28.2% |", "2015/2022", False),
+        ("| Share | 2015 | 2016 |\n|---|---|---|\n| Health | 25.0% | 28.2% |", "2015", False),
+        ("Health took 28.2% of ODA over 2015\u20132022.", "2015/2022", True),
+        ("Health took 28.2% of ODA over 2015-22.", "2015/2022", True),
+        ("Health took 28.2% in 2024 (up from 27.1% in 2020).", "2024", True),
+        ("Health took 28.2% (up from 27.1% in 2020).", "2024", True),
+        ("Health took 28.2%, up from 27.1%, in 2020.", "2024", False),
+        ("It went from 28.2% at the end of 2010 to 25.0% in 2022.", "2022", False),
+        ("In 2015, health took 28.2%.", "2015", True),
+        ("Health took 28.2%.", "2021", True),
+    ],
+)
+def test_a_target_matches_only_a_figure_at_its_period(
+    answer: str, period: str, matched: bool
+) -> None:
+    target = _figure(28.2, percent=True, period=period)
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+@pytest.mark.parametrize(
+    ("answer", "matched"),
+    [
+        (
+            "Zambia, in current US$ millions:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7 |",
+            True,
+        ),
+        ("Zambia:\n\n| Year | Net ODA (US$ million) |\n|---|---|\n| 2022 | 1,823.7 |", True),
+        (
+            "Zambia got $4.5 million in grants:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7 |",
+            False,
+        ),
+        ("Zambia, in US$ billions:\n\n| Year | Net ODA |\n|---|---|\n| 2022 | 1,823.7m |", True),
+    ],
+)
+def test_a_table_figure_takes_the_multiplier_its_heading_names(answer: str, matched: bool) -> None:
+    target = _figure(1_823_696_026, period="2022")
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+_TWO_YEARS = "In 2015 and 2016 the figures were $61 million and $70 million."
+_HEADED = "**2015**\n- Kenya: $61 million\n\n### 2016\n- Kenya: $70 million"
+_LABELLED = "| Donor | 2015 | 2016 |\n|---|---|---|\n| US (2015 est.) | 61 | 70 |"
+
+
+@pytest.mark.parametrize(
+    ("answer", "value", "period", "matched"),
+    [
+        (_TWO_YEARS, 70e6, "2015", False),
+        (_TWO_YEARS, 61e6, "2016", False),
+        (_TWO_YEARS, 70e6, "2016", True),
+        ("In 2021/22 it was $5 million.", 5e6, "2019", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2022", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2021/2022", True),
+        ("In 2021/22 it was $5 million.", 22, "2022", False),
+        ("FY2022: $5 million; FY2021: $9 million", 9e6, "2022", False),
+        ("FY2022: $5 million; FY2021: $9 million", 9e6, "2021", True),
+        (_HEADED, 70e6, "2015", False),
+        (_HEADED, 70e6, "2016", True),
+        ("Kenya got $61 million and Uganda $70 million in 2016.", 61e6, "2015", False),
+        ("As of 2022-12, it held $5 million.", 5e6, "2012", False),
+        ("As of 2022-12, it held $5 million.", 5e6, "2022", True),
+        ("As of 2015-01-31, it held $5 million.", 5e6, "2001", False),
+        ("As of 2015-01-31, it held $5 million.", 5e6, "2015", True),
+        ("As of 2015-01-31, it held $5 million.", 31, None, False),
+        (_LABELLED, 70, "2015", False),
+        (_LABELLED, 70, "2016", True),
+        ("It reached $61.44 million in 2016, compared with 2015.", 61.44e6, "2015", False),
+        ("It reached $61.44 million in 2016 compared with 2015.", 61.44e6, "2015", False),
+        ("ODA grew 5.0% since 2015, reaching $3 billion in 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% since 2015.", 5.0, "2015/2022", False),
+        ("ODA grew 5.0% in the seven years to 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% in the six years to 2022.", 5.0, "2015/2022", False),
+        ("ODA grew 5.0% from 2015 to 2022.", 5.0, "2015/2022", True),
+        ("ODA grew 5.0% from 2015 to 2022.", 5.0, "2022", False),
+        ("ODA grew 5.0% since 2015, reaching $3 billion in 2022.", 5.0, "2022", False),
+        ("In 2021/22 it was $5 million.", 5e6, "2021", False),
+        ("| Period | Growth |\n|---|---|\n| 2015-2022 | 5.0% |", 5.0, "2022", False),
+        ("| Period | Growth |\n|---|---|\n| 2015-2022 | 5.0% |", 5.0, "2015/2022", True),
+        ("## 2015\u20132022\n\n- ODA grew 5.0%", 5.0, "2015", False),
+        (
+            "Debt fell from $37.9bn in 2023 to $29.1bn in 2025, a fall of 23.3%.",
+            23.3,
+            "2023/2025",
+            True,
+        ),
+        (
+            "Debt fell from $37.9bn in 2023 to $29.1bn in 2025, a fall of 23.3%.",
+            23.3,
+            "2025",
+            False,
+        ),
+        ("Kenya got $5 million (2022).", 5e6, "2021", False),
+        (
+            "- **2022\u20132024:** Dropped to 26.35% in 2022, 27.53% in 2023, and 27.38% in 2024",
+            27.38,
+            "2024",
+            True,
+        ),
+        (
+            "From 2015 to 2022, the gap narrowed from $825 million in 2015 to $482 million in 2022.",
+            482e6,
+            "2022",
+            True,
+        ),
+        (
+            "Among the 24 largest places for 2022, the US led at 26.1 trillion.",
+            26.1e12,
+            "2022",
+            True,
+        ),
+        ("In 2024, the top 10 donors were led by IDA at $506 million.", 506e6, "2024", True),
+        (
+            "| Year | GDP (Constant 2015 USD) |\n|---|---|\n| 2010 | $35,521,853,096 |",
+            35_521_853_096,
+            "2010",
+            True,
+        ),
+    ],
+)
+def test_a_figure_holds_the_years_its_reply_gives_it(
+    answer: str, value: float, period: str | None, matched: bool
+) -> None:
+    target = _figure(value, percent=answer.count("%") > 0 and value < 100, period=period)
+
+    assert (scoring.match_figure(target, answer) is not None) is matched
+
+
+_IN_MILLIONS = (
+    "In US$ millions:\n\n| Country | Debt | {growth} |\n|---|---|---|\n| Kenya | 61.44 | {cell} |"
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "value", "matched"),
+    [
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 3.2, True),
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 3.2e6, False),
+        (_IN_MILLIONS.format(growth="Growth (%)", cell="5.5"), 5.5e6, False),
+        (_IN_MILLIONS.format(growth="Debt per capita", cell="5.5"), 5.5, True),
+        (_IN_MILLIONS.format(growth="Growth", cell="3.2"), 61.44e6, True),
+        (
+            "| Item | 2015 | 2016 |\n|---|---|---|\n| Debt (US$ million) | 61.44 | 70 |",
+            61.44e6,
+            True,
+        ),
+        ("| Country | Debt (US$ m) |\n|---|---|\n| Kenya | 61.44 |", 61.44e6, True),
+        ("| Country | Debt (USD mn) |\n|---|---|\n| Kenya | 61.44 |", 61.44e6, True),
+    ],
+)
+def test_a_table_unit_scales_only_its_level_columns(
+    answer: str, value: float, matched: bool
+) -> None:
+    assert (scoring.match_figure(_figure(value), answer) is not None) is matched
+
+
+@pytest.mark.parametrize(
+    ("stated", "period", "agrees"),
+    [
+        ("2015-06", "2006", False),
+        ("2001-12", "2012", False),
+        ("2001-12", "2001", True),
+        ("2015-01-01", "2001", False),
+        ("2015-06", "2015", True),
+        ("2019/2022", "2019/2022", True),
+        ("2022", "2019/2022", False),
+        ("2023/2024", "2024", False),
+        ("2023/2024", "2023", False),
+    ],
+)
+def test_a_card_period_label_agrees_only_with_its_own_years(
+    stated: str, period: str, agrees: bool
+) -> None:
+    assert scoring.period_agrees(stated, period) is agrees
+
+
+def test_a_key_passes_on_any_one_of_its_groups() -> None:
+    key = ((_figure(5.0e9),), (_figure(2.5, percent=True),))
+
+    score = scoring.key_pass(key, "US bilateral aid to Kenya was 2.5% of US ODA.")
+
+    assert score.passed and score.group == 1
+    assert not scoring.key_pass(key, "US bilateral aid to Kenya was $3 billion.").passed
+
+
+@pytest.mark.parametrize(
     ("reference", "answer", "matched"),
     [
         (
@@ -210,6 +410,7 @@ def test_a_rank_gives_its_first_member_and_value() -> None:
             values=(542859710.0,),
             percent=False,
             members=("InternationalDevelopmentAssociation",),
+            periods=("2024",),
         )
     ]
 
@@ -325,6 +526,96 @@ def test_other_references_give_alternatives_in_the_same_place() -> None:
     )
 
     assert figure.values == (9.0, 11.0) and figure.members == ("country/GBR", "country/USA")
+
+
+def _two_asks() -> dict[str, Any]:
+    return {
+        "evidence_requirements": [
+            {"kind": "dataset", "id": "d"},
+            {"kind": "aggregate", "id": "yearly"},
+            {"kind": "aggregate", "id": "overall"},
+        ],
+        "answered": [{"ask": 0, "outputs": ["yearly"]}, {"ask": 1, "outputs": ["overall"]}],
+    }
+
+
+def test_a_group_holds_only_the_steps_its_asks_answer() -> None:
+    tables = [
+        _table("yearly", [("country/DEU", "2018", 1.0), ("country/DEU", "2023", 2.0)]),
+        _table("overall", [("country/DEU", "2018/2023", 9.0)]),
+    ]
+
+    (figure,) = key_figures.extract(
+        {"reference": _two_asks()}, _file(("reference", tables)), asks=[1]
+    )
+
+    assert (figure.step, figure.values, figure.periods) == ("overall", (9.0,), ("2018/2023",))
+
+
+def test_a_series_whose_question_names_no_period_is_met_at_either_end() -> None:
+    series = _table("total", [("country/KEN", "1990", 1.0), ("country/KEN", "2024", 3.0)])
+
+    figures = key_figures.extract(
+        {"reference": _payload({"kind": "aggregate", "id": "total"})},
+        _file(("reference", [series])),
+        either_end=True,
+    )
+
+    assert [(f.values, f.periods) for f in figures] == [((3.0, 1.0), ("2024", "1990"))]
+
+
+def test_an_alternative_keeps_its_own_period() -> None:
+    reference = _table("total", [("country/CHN", "2016/2020", 5.0)])
+    past = _table("total", [("country/CHN", "2021/2025", 7.0)])
+    payload = _payload({"kind": "aggregate", "id": "total"})
+
+    (figure,) = key_figures.extract(
+        {"reference": payload, "convention past": payload},
+        _file(("reference", [reference]), ("convention past", [past])),
+    )
+
+    assert figure.values == (5.0, 7.0) and figure.periods == ("2016/2020", "2021/2025")
+
+
+def test_a_key_of_one_flat_list_is_one_group() -> None:
+    figures = (_figure(5.0, period="2022"), _figure(7.0))
+
+    assert key_figures.key_from_json(key_figures.to_json(figures)) == (figures,)
+    grouped = key_figures.key_to_json(((_figure(5.0),), (_figure(6.0),)))
+    assert key_figures.key_from_json(grouped) == ((_figure(5.0),), (_figure(6.0),))
+    with pytest.raises(ValueError, match="key_from_json"):
+        key_figures.from_json(grouped)
+
+
+@pytest.mark.parametrize(
+    ("groups", "refused"),
+    [
+        (None, True),
+        ([], True),
+        ([[]], True),
+        ([[2]], True),
+        ([[0], [-1]], True),
+        ([[1], [0, 1]], False),
+    ],
+)
+def test_a_task_without_its_question_asks_is_refused(groups: Any, refused: bool) -> None:
+    build_key_figures = importlib.import_module("build_key_figures")
+    task = {"asks": [{"text": "yearly"}, {"text": "overall"}]}
+
+    assert bool(build_key_figures.ask_faults("t", task, groups)) is refused
+
+
+def test_the_question_asks_name_every_main_task() -> None:
+    build_key_figures = importlib.import_module("build_key_figures")
+    held = json.loads(build_key_figures.QUESTION_ASKS.read_text())["tasks"]
+    main = cases.load_sets().main
+
+    assert held.keys() == main.keys()
+    assert [
+        fault
+        for task_id in main
+        for fault in build_key_figures.ask_faults(task_id, cases.load_task(task_id), held[task_id])
+    ] == []
 
 
 def test_a_reference_that_did_not_run_is_refused() -> None:
@@ -1005,3 +1296,400 @@ def test_a_stage_stopped_on_its_wall_limit_records_its_end_build(
     assert len(asked) == 1
     (stage,) = json.loads((tmp_path / "manifest.json").read_text())["stages"]
     assert stage["build_end"] == stage["build"] == _BUILD
+
+
+# --- the Studio arm (`studio.py`) ----------------------------------------------------
+
+
+def _studio() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("x1_studio", EVALS / "x1_host" / "studio.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # Its dataclasses resolve their annotations through the module's entry.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_FRAME_FIXTURES = Path(__file__).resolve().parent / "wire_fixtures" / "studio"
+
+
+def _frame(name: str, **changes: Any) -> Any:
+    raw = json.loads((_FRAME_FIXTURES / f"{name}.json").read_text())
+    return STUDIO_FRAME_ADAPTER.validate_python({**raw, **changes})
+
+
+def _reply(text: str) -> list[Any]:
+    return [
+        STUDIO_FRAME_ADAPTER.validate_python({"event": "message.complete", "seq": 9, "text": text}),
+        _frame("event-12-done"),
+    ]
+
+
+def _scripted(segments: list[list[Any] | Exception], sent: list[tuple[str, dict[str, Any]]]):
+    """A Studio stream that answers each request with the next of `segments`,
+    raising it when it is an error, and keeps each request in `sent`."""
+
+    async def segment(path: str, body: dict[str, Any]):
+        sent.append((path, body))
+        frames = segments.pop(0)
+        if isinstance(frames, Exception):
+            raise frames
+        for frame in frames:
+            yield frame
+
+    return segment
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://x1eval---dfo-dev-ai-41292283861.northamerica-northeast1.run.app",
+        "https://dfo-prod-ai-41292283861.northamerica-northeast1.run.app",
+        "http://dfo-dev-ai-41292283861.northamerica-northeast1.run.app",
+        "https://dfo-dev-ai-99999999999.northamerica-northeast1.run.app",
+        "https://dfo-dev-ai-41292283861.europe-west1.run.app",
+        "https://developmentfinance.org",
+        "http://localhost:8080",
+    ],
+)
+def test_the_studio_arm_calls_the_plain_dev_service_alone(base_url: str) -> None:
+    studio = _studio()
+    assert studio.check_dev(target.DEV_BASE_URL + "/") == target.DEV_BASE_URL
+    with pytest.raises(studio.HostRefusedError):
+        studio.check_dev(base_url)
+
+
+def test_the_studio_arm_records_each_pause_it_answered() -> None:
+    studio = _studio()
+    sent: list[tuple[str, dict[str, Any]]] = []
+    elicitation = _frame("event-14-elicitation-questions")
+    stream = _scripted(
+        [[elicitation], [_frame("event-03-plan-proposed")], _reply("ODA was $3.3 billion.")], sent
+    )
+
+    turn = asyncio.run(studio.drive_turn(stream, "q", conversation_id="c1"))
+
+    (asked,) = turn.elicitations
+    first = elicitation.questions[0]
+    chosen = next((o for o in first.options if o.recommended), first.options[0])
+    assert asked["decision"] == "answer"
+    assert asked["questions"][0]["chosen"] == chosen.label
+    assert sent[1][1]["answers"][first.id] == {"kind": "option", "option_id": chosen.id}
+    assert turn.approvals == [{"version": 1, "decision": "approve"}]
+    assert sent[2][1]["decision"] == "approve"
+    assert [path for path, _ in sent] == ["/api/studio/turn"] + ["/api/studio/interrupt"] * 2
+    assert (turn.reply, turn.ending, turn.route) == ("ODA was $3.3 billion.", "done", "planner")
+
+
+@pytest.mark.parametrize(
+    ("first", "requests", "ending", "elicitations"),
+    [
+        # An error after the plan card ends the turn, as ask.py exits 1 on it.
+        (["event-03-plan-proposed", "event-11-error"], 1, "error", 0),
+        # Of two pauses in one segment, the last is answered.
+        (["event-14-elicitation-questions", "event-03-plan-proposed"], 2, "done", 0),
+        (["event-03-plan-proposed", "event-14-elicitation-questions"], 2, "done", 1),
+    ],
+)
+def test_the_last_terminal_frame_of_a_segment_ends_it(
+    first: list[str], requests: int, ending: str, elicitations: int
+) -> None:
+    studio = _studio()
+    sent: list[tuple[str, dict[str, Any]]] = []
+    frames = [_frame(name) for name in first]
+    stream = _scripted([frames, _reply("Done.")], sent)
+
+    turn = asyncio.run(studio.drive_turn(stream, "q", conversation_id="c1"))
+
+    assert (len(sent), turn.ending, len(turn.elicitations)) == (requests, ending, elicitations)
+    if requests == 2:
+        assert sent[1][1]["interrupt_id"] == frames[-1].interrupt_id
+
+
+def test_a_stream_closed_with_no_ending_is_void() -> None:
+    studio = _studio()
+    stream = _scripted([[_frame("event-02-message-complete")]], [])
+    case = cases.Case("t", "q", "main", 1)
+
+    turn, void, _, _, _ = asyncio.run(studio.run_task(stream, case))
+
+    assert (turn, void) == (None, "stream closed")
+
+
+@pytest.mark.parametrize(
+    ("status", "void"),
+    [(503, True), (500, True), (429, True), (408, True), (409, True), (422, False), (404, False)],
+)
+def test_a_studio_status_is_void_when_it_says_nothing_of_the_turn(status: int, void: bool) -> None:
+    studio = _studio()
+    assert (studio.void_reason(studio.StatusError(status, "x")) is not None) is void
+
+
+def test_the_studio_arm_scores_the_cards_a_turn_drew() -> None:
+    studio = _studio()
+    card = {
+        "payload": {
+            "component": {
+                "type": "line_chart",
+                "title": {"text": "Aid to Kenya"},
+                "series": [
+                    {
+                        "id": "s",
+                        "label": "Kenya",
+                        "unit": {"magnitude": "billions"},
+                        "points": [{"period": "2023", "value": 3.26}],
+                    }
+                ],
+            }
+        },
+        "fact_summary": {},
+    }
+    held = _figure(3_258_094_428)
+    assert studio.card_pass(((held,),), [card])[0]
+    assert not studio.card_pass(((_figure(5_334_406_079),),), [card])[0]
+    assert not studio.card_pass(((held,),), [])[0]
+    assert studio.card_pass(((_figure(3_258_094_428, period="2023"),),), [card])[0]
+    assert not studio.card_pass(((_figure(3_258_094_428, period="2022"),),), [card])[0]
+
+
+def test_a_stat_cards_change_stands_at_its_basis_span() -> None:
+    studio = _studio()
+    card = {
+        "payload": {
+            "component": {
+                "type": "stat_card",
+                "label": "Malaria grants to Ethiopia",
+                "value": 441.9,
+                "period": "2024",
+                "unit": {"magnitude": "millions"},
+                "change": {
+                    "basis": ["2023", "2024"],
+                    "derivation": "percent_change",
+                    "value": 1.89,
+                },
+            }
+        },
+        "fact_summary": {},
+    }
+
+    assert studio.card_pass(((_figure(1.89, percent=True, period="2023/2024"),),), [card])[0]
+    assert not studio.card_pass(((_figure(1.89, percent=True, period="2022/2024"),),), [card])[0]
+    assert not studio.card_pass(((_figure(1.89, percent=True, period="2024"),),), [card])[0]
+
+
+def test_figures_move_when_the_ask_groups_do() -> None:
+    studio = _studio()
+    old = {"question_asks_sha256": "a", "tasks": {"t": [{"step": "s", "values": [1.0]}]}}
+
+    assert studio.figures_moved(old, old) == []
+    assert studio.figures_moved(old, {**old, "question_asks_sha256": "b"}) == [
+        "question_asks_sha256"
+    ]
+
+
+def test_a_v2_key_passes_the_runners_on_its_second_group() -> None:
+    studio = _studio()
+    stored = key_figures.key_to_json(
+        ((_figure(9.9e9, period="2018/2023"),), (_figure(3_258_094_428, period="2023"),))
+    )
+    key = key_figures.key_from_json(json.loads(json.dumps(stored)))
+    card = {
+        "payload": {
+            "component": {
+                "type": "stat_card",
+                "label": "Aid to Kenya",
+                "value": 3.26,
+                "period": "2023",
+                "unit": {"magnitude": "billions"},
+            }
+        },
+        "fact_summary": {},
+    }
+    turn = studio.Turn(ending="done", reply="Kenya received $3.26 billion in 2023.", cards=[card])
+
+    record = studio.record_of(
+        cases.Case("t", "q", "main", 1),
+        key,
+        attempt=1,
+        turn=turn,
+        void=None,
+        failure=None,
+        wall_s=1.0,
+        conversation_id="c1",
+        base_url=target.DEV_BASE_URL,
+        expressible=True,
+    )
+
+    assert record["passed"] and record["card_passed"]
+    assert record["matched"] == ["$3.26 billion"]
+    trace = CaseTrace(
+        case_id="t",
+        host="gemini",
+        arm="seven",
+        model="m",
+        endpoint="e",
+        question="q",
+        stop_reason="answered",
+        answer=turn.reply,
+    )
+    ((_, passed, detail),) = _driver()._score(
+        cases.Case("t", "q", "main", 1), trace, {"t": key}, {}
+    )
+    assert passed and detail["matched"] == ["$3.26 billion"]
+
+
+def _studio_record(task: str, *, passed: bool, **extra: Any) -> dict[str, Any]:
+    return {
+        "task": task,
+        "attempt": 1,
+        "void": None,
+        "passed": passed,
+        "card_passed": passed,
+        "derived_steps": 1,
+        "expressible": True,
+        "elicited": False,
+        "route": "planner",
+        "ending": "done",
+        **extra,
+    }
+
+
+def _seven_records(outcomes: Sequence[tuple[str, bool]]) -> list[dict[str, Any]]:
+    return [
+        {"task": t, "arm": "seven", "rep": 1, "set": "main", "stage": "1", "attempt": 1}
+        | {"void": None, "passed": p}
+        for t, p in outcomes
+    ]
+
+
+def _write_records(directory: Path, records: Sequence[dict[str, Any]]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+
+
+def test_the_studio_summary_counts_wins_and_losses_against_the_seven_arm(tmp_path: Path) -> None:
+    studio = _studio()
+    seven = _seven_records((("a", True), ("b", False), ("c", True), ("d", False)))
+    # Rep 2, the plan arm, a void attempt and a later stage are not the comparison.
+    seven += [
+        {**seven[0], "rep": 2, "passed": False},
+        {**seven[1], "arm": "plan", "passed": True},
+        {**seven[3], "attempt": 2, "void": "status 503", "passed": True},
+        {**seven[2], "stage": "2", "attempt": 2, "passed": False},
+    ]
+    _write_records(tmp_path, seven)
+    records = [
+        _studio_record("a", passed=False),
+        _studio_record("b", passed=True, elicited=True, card_passed=False),
+        _studio_record("c", passed=True, route="direct"),
+        _studio_record("d", passed=False, card_passed=True, derived_steps=2),
+        _studio_record("d", passed=True, attempt=2, void="status 502"),
+        # A task the seven arm holds no outcome for is no part of the comparison.
+        _studio_record("e", passed=True),
+    ]
+
+    summary = studio.summarise(records, total=5, seven=studio._seven(tmp_path), aa_discordant=7)
+
+    assert summary["passed"] == "3/5"
+    versus = summary["versus_seven"]
+    assert versus["per_task"] == {"a": "L", "b": "W", "c": "=", "d": "="}
+    assert (versus["n"], versus["passed"], versus["seven_passed"]) == (4, 2, 2)
+    assert (versus["wins"], versus["losses"]) == (1, 1)
+    assert summary["no_elicitation"] == {
+        "n": 3,
+        "passed": 1,
+        "seven_passed": 2,
+        "wins": 0,
+        "losses": 1,
+    }
+    assert summary["strata"]["two or more derived steps"]["n"] == 1
+    assert summary["plan_vs_reply"]["plan_right_reply_wrong"] == ["d"]
+    assert summary["plan_vs_reply"]["reply_right_plan_wrong"] == ["b"]
+    assert summary["route"] == {"direct": {"n": 1, "passed": 1}, "planner": {"n": 4, "passed": 2}}
+
+
+def _studio_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, seven: Sequence[str] = ("t1", "t2")
+) -> tuple[ModuleType, list[str], Path]:
+    """The Studio arm over tasks t1 and t2, its argv, and its key-figures file."""
+    studio = _studio()
+    tasks = [cases.Case(t, f"question {t}", "main", 1) for t in ("t1", "t2")]
+    figures = tmp_path / "key_figures.json"
+    figures.write_text(
+        json.dumps({"tasks": {t.id: key_figures.to_json([_figure(5.0)]) for t in tasks}})
+    )
+    _write_records(tmp_path / "seven", _seven_records([(t, True) for t in seven]))
+    monkeypatch.setattr(studio.cases, "run_list", lambda *_: tasks)
+    monkeypatch.setattr(studio, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    monkeypatch.setenv("STUDIO_API_TOKEN", "t0k")
+    argv = ["--key-figures", str(figures), "--out", str(tmp_path / "run")]
+    argv += ["--versus", str(tmp_path / "seven"), "--aa", str(tmp_path / "aa")]
+    return studio, argv, figures
+
+
+def test_the_studio_arm_retries_a_void_turn_and_skips_finished_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio, argv, _ = _studio_main(tmp_path, monkeypatch)
+    # A run killed mid-write left a torn line; its task runs again.
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "records.jsonl").write_text('{"task": "t1", "atte')
+    builds = iter([build.Build("r1", DIGEST, COMMIT)])
+    monkeypatch.setattr(studio, "deployed_build", lambda _: next(builds))
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(studio, "_sleep", sleep)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    segments: list[Any] = [
+        studio.StatusError(503, "busy"),
+        httpx2.ConnectError("refused"),
+        _reply("It was 5.0."),
+        studio.StatusError(429, "slow down"),
+        [_frame("event-02-message-complete")],
+        studio.StatusError(422, "refused"),
+    ]
+
+    assert asyncio.run(studio.main(argv, segment=_scripted(segments, sent))) == 0
+
+    records = studio.read_records(tmp_path / "run")
+    assert [(r["task"], r["attempt"], r["void"], r["passed"]) for r in records] == [
+        ("t1", 1, "status 503", False),
+        ("t1", 2, "transport: ConnectError", False),
+        ("t1", 3, None, True),
+        ("t2", 1, "status 429", False),
+        ("t2", 2, "stream closed", False),
+        ("t2", 3, None, False),
+    ]
+    assert waits == [10.0, 30.0, 10.0, 30.0]
+    # The build at the end could not be read; the summary is written all the same.
+    (entry,) = json.loads((tmp_path / "run" / "manifest.json").read_text())["runs"]
+    assert entry["build_end"] is None and entry["build_end_error"]
+    assert json.loads((tmp_path / "run" / "summary.json").read_text())["passed"] == "1/2"
+
+    monkeypatch.setattr(studio, "deployed_build", lambda _: build.Build("r1", DIGEST, COMMIT))
+    assert asyncio.run(studio.main(argv, segment=_scripted([], sent))) == 0
+    assert len(studio.read_records(tmp_path / "run")) == 6
+    assert asyncio.run(studio.main([*argv, "--only", "t1"], segment=_scripted([], sent))) == 0
+    summary = json.loads((tmp_path / "run" / "summary.json").read_text())
+    assert (summary["passed"], summary["scored"], summary["unscored"]) == ("1/1", 1, 0)
+
+
+@pytest.mark.parametrize("refusal", ["seven arm lacks a task", "other key figures"])
+def test_the_studio_arm_refuses_a_run_it_cannot_compare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: str
+) -> None:
+    seven = ("t1",) if refusal == "seven arm lacks a task" else ("t1", "t2")
+    studio, argv, figures = _studio_main(tmp_path, monkeypatch, seven=seven)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    if refusal == "other key figures":
+        asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0"), _reply("5.0")], sent)))
+        figures.write_text(figures.read_text().replace("5.0", "6.0"))
+        sent.clear()
+
+    with pytest.raises(SystemExit):
+        asyncio.run(studio.main(argv, segment=_scripted([_reply("5.0")], sent)))
+    assert sent == []
