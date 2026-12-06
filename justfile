@@ -520,9 +520,9 @@ test-presentation-mcp:
 
 # Peak memory and wall time of the frame path at 50k, 60k and 250k rows, and the frame row
 # budget they imply at `--memory-mib` (default 2048). Pass `--out FILE` to keep the JSON,
-# `--rows N` or `--steps a,b` to narrow it (see scripts/bench_frames.py)
+# `--rows N` or `--steps a,b` to narrow it (see packages/common/benchmarks/bench_frames.py)
 bench-frames *args:
-    uv run python scripts/bench_frames.py "$@"
+    uv run python packages/common/benchmarks/bench_frames.py "$@"
 
 # Regenerate data-mcp's Graph API wire models from the committed schema snapshot
 graph-models:

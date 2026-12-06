@@ -166,6 +166,8 @@ def test_a_serving_commit_that_contains_this_one_skips(
         pytest.param("packages/common/tests/test_core.py", "false", id="member-tests"),
         pytest.param("packages/testkit/src/testkit/net.py", "false", id="testkit"),
         pytest.param("services/harness/tests/test_app.py", "false", id="service-tests"),
+        pytest.param("packages/common/benchmarks/bench_frames.py", "false", id="benchmarks"),
+        pytest.param("deploy/release_pair_check.py", "false", id="release-pair-check"),
         pytest.param("services/harness/README.md", "false", id="member-readme"),
         pytest.param("tests/test_x.py", "false", id="root-tests"),
         pytest.param(".github/dependabot.yml", "false", id="github-dot-dir"),
