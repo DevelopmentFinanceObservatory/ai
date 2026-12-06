@@ -77,14 +77,18 @@ from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import lower_settling
 from planner.plan import (
     AnswerMode,
+    DecisionDraft,
+    EvidenceRequirement,
     PinSource,
     Plan,
     current_earlier_blocks,
     load_plan,
+    settle_decisions,
     warning_codes,
 )
 from planner.stated_scope import StatedOption
 from planner.workflow import Workflow
+from pydantic import TypeAdapter
 from submission.service import COMBINE_OPTION, Proposal, refused_in_force
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
@@ -121,7 +125,7 @@ INEXPRESSIBLE = {
     "aggregate-health-population-oda-kenya-by-sector/reference": "series: .* stat_vars",
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
-    "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
+    "rank-france-bilateral-oda-recipients-2024/reference": "provider scope",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
@@ -1287,6 +1291,270 @@ def test_a_side_reading_every_member_whole_is_a_problem_its_fix_totals(
     lower(Draft.model_validate({"steps": [_ODA, *before, *added, fixed]}), _oda_readings())
 
 
+_GDP_SPEC = "spec_11111111111111111111111111111111"
+_GDP_2_SPEC = "spec_22222222222222222222222222222222"
+_WORLD_SPEC = "spec_33333333333333333333333333333333"
+_GDP = {"id": "gdp", "op": "read", "spec": _GDP_SPEC}
+_GDP_2 = {"id": "gdp_2", "op": "read", "spec": _GDP_2_SPEC}
+_WORLD_GDP = {"id": "world", "op": "read", "spec": _WORLD_SPEC}
+
+
+def _place_readings(*, oda_across: tuple[str, ...] = ("donor",)) -> Readings:
+    """`_oda_readings`, its ODA read across `oda_across`, beside two readings of
+    every country and one of the World alone, over the same years."""
+    readings = _oda_readings()
+    oda = dataclasses.replace(readings.readings[_ODA["spec"]], across=oda_across)
+    countries = {
+        spec: Reading(spec_id=spec, text="GDP", window=(2015, 2024), across=("country",))
+        for spec in (_GDP_SPEC, _GDP_2_SPEC)
+    }
+    world = Reading(
+        spec_id=_WORLD_SPEC, text="World GDP", window=(2015, 2024), parties=(Party(name="World"),)
+    )
+    return dataclasses.replace(
+        readings, readings={_ODA["spec"]: oda, **countries, _WORLD_SPEC: world}
+    )
+
+
+def _requirement(proposal: Proposal, kind: str) -> dict[str, Any]:
+    (found,) = (r for r in proposal.evidence_requirements if r["kind"] == kind)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("before", "step", "kind", "keys"),
+    [
+        # The three drafts of `test_a_side_reading_every_member_whole_is_a_problem_its_fix_totals`
+        # over the place axis: a share of two reads matches country to country, and a
+        # share of one read is each country's share of its total.
+        (
+            [_GDP, _GDP_2],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "gdp_2", "how": "share"},
+            "share_of",
+            {"axis": "country", "denominator_scope": "per_axis"},
+        ),
+        (
+            [_GDP],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "gdp", "how": "share"},
+            "share_of",
+            {"axis": "country", "denominator_scope": "pooled"},
+        ),
+        # A share of the ten largest over their own read, as rank-france's top_10_shares:
+        # each one's share of the total of every country.
+        (
+            [_GDP, {"id": "top", "op": "top_n", "of": "gdp", "by": "country", "n": 10}],
+            {"id": "part", "op": "share_of", "of": "top", "per": "gdp", "how": "share"},
+            "share_of",
+            {"axis": "country", "denominator_scope": "pooled"},
+        ),
+        # Each donor's ODA over each country's GDP.
+        (
+            [_GDP],
+            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "ratio"},
+            "quotient_of",
+            {"axis": "donor", "denominator_axis": "country"},
+        ),
+        (
+            [_GDP, _GDP_2],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "gdp_2", "how": "ratio"},
+            "quotient_of",
+            {"axis": "country", "denominator_axis": "country"},
+        ),
+        # Every country over the one World figure.
+        (
+            [_GDP, _WORLD_GDP],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "world", "how": "ratio"},
+            "quotient_of",
+            {"axis": "country"},
+        ),
+        (
+            [_GDP, _WORLD_GDP],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "world", "how": "share"},
+            "share_of",
+            {"axis": "country", "denominator_scope": "pooled"},
+        ),
+    ],
+    ids=[
+        "share-two-reads",
+        "share-one-read",
+        "share-of-its-top-n",
+        "donor-over-country",
+        "country-over-country",
+        "quotient-over-one-figure",
+        "share-of-one-figure",
+    ],
+)
+def test_a_step_over_every_country_answers_per_member(
+    before: list[dict[str, Any]], step: dict[str, Any], kind: str, keys: dict[str, str]
+) -> None:
+    """A share or quotient whose numerator reads every country, or whose denominator
+    does, answers member by member: on the numerator's side, matched to the
+    denominator's or over its one figure. A share over every member's total states
+    that total as the card's choice. Admission takes each plan."""
+    draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
+
+    proposal = lower(draft, _place_readings())
+
+    found = _requirement(proposal, kind)
+    keyed = ("axis", "denominator_axis", "denominator_scope")
+    assert {field: found[field] for field in keyed if field in found} == keys
+    if keys.get("denominator_scope") == "pooled":
+        (decision,) = proposal.decisions
+        assert found["decision_ids"] == [decision["slot"]]
+        assert decision["chosen"] == "pooled"
+    _admitted(proposal, "q")
+
+
+@pytest.mark.parametrize(
+    ("before", "step", "oda_across", "ratio"),
+    [
+        # Two reads of every country cannot be paired member by member, and their
+        # totals answer another question.
+        (
+            [_GDP, _GDP_2],
+            {"id": "gap", "op": "compare", "of": "gdp", "with": "gdp_2", "how": "difference"},
+            ("donor",),
+            False,
+        ),
+        # A part is a share of a whole on its own side; a ratio divides member by member.
+        (
+            [_GDP],
+            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "share"},
+            ("donor",),
+            True,
+        ),
+        # A numerator open on two sides names no one side to answer on.
+        (
+            [_GDP],
+            {"id": "part", "op": "share_of", "of": "oda", "per": "gdp", "how": "ratio"},
+            ("donor", "recipient"),
+            False,
+        ),
+        # A quotient divides by each member of the place side, never of a flow side.
+        (
+            [_GDP],
+            {"id": "part", "op": "share_of", "of": "gdp", "per": "oda", "how": "ratio"},
+            ("donor",),
+            False,
+        ),
+    ],
+    ids=["compare-two-reads", "share-of-another-side", "two-open-sides", "country-over-donor"],
+)
+def test_a_step_over_every_country_it_cannot_key_is_a_problem_with_no_fix(
+    before: list[dict[str, Any]], step: dict[str, Any], oda_across: tuple[str, ...], ratio: bool
+) -> None:
+    """A two-sided step over every country that cannot answer per member is refused
+    with no fix: totalling its sides would answer another question. A share a ratio
+    answers member by member names that ratio."""
+    draft = Draft.model_validate({"steps": [_ODA, *before, {**step, "ask": [0]}]})
+
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _place_readings(oda_across=oda_across))
+
+    (found,) = raised.value.problems
+    assert (found.step, found.code, found.fix) == (step["id"], "side_read_whole", ())
+    assert ("how=ratio" in found.say) is ratio
+
+
+def test_a_total_of_every_country_over_one_figure_stays_one_figure() -> None:
+    """An aggregate of a read of every country sums the countries away, so a ratio of
+    it over the World figure is one figure, keyed on no side."""
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                _ODA,
+                _GDP,
+                _WORLD_GDP,
+                {"id": "gdp_total", "op": "aggregate", "of": "gdp"},
+                {
+                    "id": "part",
+                    "op": "share_of",
+                    "of": "gdp_total",
+                    "per": "world",
+                    "how": "ratio",
+                    "ask": [0],
+                },
+            ]
+        }
+    )
+
+    proposal = lower(draft, _place_readings())
+
+    found = _requirement(proposal, "quotient_of")
+    assert "axis" not in found
+    assert "denominator_axis" not in found
+    _admitted(proposal, "q")
+
+
+# Steps between a keyed quotient and a ranking of it that keep its per-unit figures.
+# Admission refuses a rank over the last two for other reasons: an aggregate grouping
+# by entity sums the open countries away, and a rank over a limited rank ranks
+# neither the named members nor every member.
+@pytest.mark.parametrize(
+    ("between", "admits"),
+    [
+        pytest.param([], True, id="the-quotient"),
+        pytest.param(
+            [{"id": "grown", "op": "change_over", "of": "per", "change": "absolute"}],
+            True,
+            id="its-absolute-change",
+        ),
+        pytest.param(
+            [{"id": "ordered", "op": "top_n", "of": "per", "by": "country", "n": 0}],
+            True,
+            id="its-unlimited-rank",
+        ),
+        pytest.param(
+            [{"id": "mean", "op": "aggregate", "of": "per", "by": "country", "how": "mean"}],
+            False,
+            id="its-aggregate",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": "first",
+                    "op": "top_n",
+                    "of": "per",
+                    "by": "country",
+                    "n": 20,
+                    "per_period": True,
+                }
+            ],
+            False,
+            id="its-limited-per-period-rank",
+        ),
+    ],
+)
+def test_a_rank_over_a_keyed_quotient_ranks_its_countries(
+    between: list[dict[str, Any]], admits: bool
+) -> None:
+    """A top-n over a quotient matched country to country, or over a step keeping its
+    unit, ranks the quotient's countries by their mean, since per-person figures add up
+    to no per-person figure."""
+    ranked = between[-1]["id"] if between else "per"
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                _ODA,
+                _GDP,
+                _GDP_2,
+                {"id": "per", "op": "share_of", "of": "gdp", "per": "gdp_2", "how": "ratio"},
+                *between,
+                {"id": "top", "op": "top_n", "of": ranked, "by": "country", "n": 10, "ask": [0]},
+            ]
+        }
+    )
+
+    proposal = lower(draft, _place_readings())
+
+    quotient = _requirement(proposal, "quotient_of")
+    rank = next(r for r in proposal.evidence_requirements if r["id"] == "top")
+    assert (quotient["axis"], quotient["denominator_axis"]) == ("country", "country")
+    assert (rank["axis"], rank["reduction"]) == ("country", "mean")
+    if admits:
+        _admitted(proposal, "q")
+
+
 def test_a_filter_keeping_a_party_no_read_names_is_a_problem() -> None:
     """A filter keeps a party by the name a read under it states. A name the reading
     states is kept."""
@@ -1909,14 +2177,19 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
 
 
 def _searched(
-    fixture: str, question: str, *, places: list[dict[str, str]] | None = None
+    fixture: str,
+    question: str,
+    *,
+    places: list[dict[str, str]] | None = None,
+    uncounted: bool = False,
 ) -> Readings:
     """The readings a turn holds once the orchestrator stored a recorded dev Search answer,
-    the place scope Search defaulted listing `places` where given."""
+    the place scope Search defaulted listing `places` where given, or stating no list
+    with `uncounted`."""
     envelope = json.loads((_FIXTURES / fixture).read_text())
-    if places is not None:
+    if places is not None or uncounted:
         for part in envelope["parts"]:
-            part["spec"]["resolved"]["scope"]["members"] = places
+            part["spec"]["resolved"]["scope"]["members"] = None if uncounted else places
     digest = resolver_digest(envelope)
     state: dict[str, Any] = {ORCHESTRATOR_BRIEF_KEY: question}
     unasked = [[] for _ in digest["part_digests"]]
@@ -1925,13 +2198,22 @@ def _searched(
 
 
 def _admitted(proposal: Any, question: str) -> Plan:
-    """The plan `proposal` states for the one ask `question` makes."""
+    """The plan `proposal` states for the one ask `question` makes, its decisions
+    settled off the requirements citing them, as `propose_plan` settles them."""
+    requirements = [
+        TypeAdapter(EvidenceRequirement).validate_python(r) for r in proposal.evidence_requirements
+    ]
+    drafts = [DecisionDraft.model_validate(d) for d in proposal.decisions]
     return Plan.model_validate(
         {
             "question": question,
             "status": "pending_approval",
             "asks": [question],
             "evidence_requirements": list(proposal.evidence_requirements),
+            "decisions": [
+                d.model_dump(mode="json", exclude_none=True)
+                for d in settle_decisions(drafts, requirements)
+            ],
             "answered": list(proposal.answered),
         }
     )
@@ -1965,22 +2247,22 @@ def test_a_reading_of_every_place_ranks_its_countries() -> None:
 
 
 @pytest.mark.parametrize(
-    ("across", "filtered", "converts"),
+    ("across", "filtered", "refused"),
     [
-        pytest.param(["country"], True, True, id="as-lowered"),
-        pytest.param(["country"], False, True, id="no-place-filter"),
-        pytest.param(["donor"], False, False, id="no-open-place"),
+        pytest.param(["country"], True, None, id="as-lowered"),
+        pytest.param(["country"], False, "another plan: top ", id="no-place-filter"),
+        pytest.param(["donor"], False, "another plan: gdp ", id="no-open-place"),
     ],
 )
-def test_a_plan_over_every_place_converts_with_or_without_its_place_filter(
-    across: list[str], filtered: bool, converts: bool
+def test_a_plan_over_every_place_converts_only_as_lowering_writes_it(
+    across: list[str], filtered: bool, refused: str | None
 ) -> None:
     """A plan reading every country of a reading over every place converts to the
-    draft that lowers to it, whether or not it states the place-level filter after
-    the read, since lowering writes that filter itself. A read whose `across` holds
-    no place word reads no place open and lowers to another plan. A read stating
-    neither entities nor `across` is no requirement (`DatasetRequirement`), so no
-    plan was stored with one."""
+    draft that lowers to it. One that ranks the read past its place-level filter
+    ranks every place, regions and World among them, so it lowers to another plan,
+    and so does a read whose `across` holds no place word. A read stating neither
+    entities nor `across` is no requirement (`DatasetRequirement`), so no plan was
+    stored with one."""
     question = "Which countries had the largest GDP in 2022?"
     readings = _searched("search_gdp_every_place_2022.json", question)
     [spec] = readings.readings
@@ -1995,8 +2277,8 @@ def test_a_plan_over_every_place_converts_with_or_without_its_place_filter(
     stated = (read, countries, top) if filtered else (read, {**top, "input_id": read["id"]})
     stored = Proposal(evidence_requirements=stated, answered=({"ask": 0, "outputs": [top["id"]]},))
 
-    if not converts:
-        with pytest.raises(InexpressibleError, match="another plan: gdp "):
+    if refused is not None:
+        with pytest.raises(InexpressibleError, match=refused):
             project(stored, readings)
         return
     assert project(stored, readings) == draft
@@ -2020,6 +2302,25 @@ def test_a_reading_whose_open_place_axis_holds_one_place_reads_no_countries() ->
 
     (read,) = proposal.evidence_requirements
     assert read.get("across", []) == []
+
+
+def test_a_reading_whose_open_place_axis_is_uncounted_is_refused_by_name() -> None:
+    """A place scope Search states no member list for reads every country, and the
+    compiler refuses it by name: the source cannot show it holds every country."""
+    question = "What was GDP in 2022?"
+    readings = _searched("search_gdp_every_place_2022.json", question, uncounted=True)
+    [(spec, reading)] = readings.readings.items()
+    draft = Draft(steps=(Step(id="gdp", op="read", spec=spec, ask=(0,)),))
+
+    proposal = lower(draft, readings)
+    _admitted(proposal, question)
+
+    read = proposal.evidence_requirements[0]
+    assert read["across"] == ["country"]
+    assert reading.source is not None
+    refused = open_axes_for(read["across"], reading.source.open_entity_axes)
+    assert isinstance(refused, str)
+    assert "does not count the members of its open axis 'observationAbout'" in refused
 
 
 def test_a_latest_reading_with_no_headline_lowers_on_its_one_year() -> None:
@@ -2123,7 +2424,7 @@ LEGACY_INEXPRESSIBLE = {
     "rank-germany-aid-targeting-2024/reference": "another plan: top_10_recipients ",
     "rank-us-top-recipients-2023/reference": "another plan: top_10_recipients ",
     # No draft word: a share of a ranking, and a provider option per read.
-    "rank-france-bilateral-oda-recipients-2024/reference": "a keyed or scoped share",
+    "rank-france-bilateral-oda-recipients-2024/reference": "provider scope",
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
