@@ -894,16 +894,21 @@ async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: 
     assert holds_relative_period(intent) is False
 
 
+@pytest.mark.parametrize(
+    "later",
+    [pytest.param(["2023"], id="one-year-on"), pytest.param(["2023", "2024"], id="two-years-on")],
+)
 async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_period(
-    held: Hold,
+    held: Hold, later: list[str]
 ) -> None:
     """Four donors fit a ranked bar, so it draws all four, cut by none, at 2022, the
-    latest period all four hold."""
+    latest period all four hold, though one holds the years after. The answer names
+    2022, since it is not the latest period."""
     values = _growing(_MEMBERS[:4], _years(2015, 2022))
-    values[_MEMBERS[0]]["2023"] = 1.0
+    values[_MEMBERS[0]] |= dict.fromkeys(later, 1.0)
     await held(DEU, values)
     executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", later[-1]])],
         write_component=[_WROTE],
     )
 
@@ -915,27 +920,6 @@ async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_peri
     assert intent["select"] == {"financingProvider": _MEMBERS[:4]}
     assert intent["window"] == {"start": "2022", "end": "2022"}
     assert result.expansion == ("write_component",)
-
-
-async def test_a_ranked_bar_under_its_cap_names_a_period_other_than_the_latest(
-    held: Hold,
-) -> None:
-    """Four providers over 2015-2024, all four holding 2022 and one the years after: the
-    bars are drawn at 2022, which the answer names, since it is not the latest period."""
-    values = _growing(_MEMBERS[:4], _years(2015, 2022))
-    values[_MEMBERS[0]] |= {"2023": 1.0, "2024": 1.0}
-    await held(DEU, values)
-    executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2024"])],
-        write_component=[_WROTE],
-    )
-
-    result = await run_chart({"frame_ref": DEU, "recipe": "ranked_bar"}, executor)
-
-    assert result.ok, result.refusal
-    assert executor.tools() == ["describe_frame", "write_component"]
-    assert _write_of(executor)["intent"]["window"] == {"start": "2022", "end": "2022"}
-    # The answer names that period, since it is not the latest.
     assert "2022" in result.text
 
 
