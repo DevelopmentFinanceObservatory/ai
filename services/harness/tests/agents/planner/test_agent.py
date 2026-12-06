@@ -38,7 +38,7 @@ from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness import plan_display
-from harness.agents.host.adapter import _RevisionSession
+from harness.agents.host.answers import _RevisionSession
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner import tools as planner_tool_functions
 from harness.agents.planner.call import CallSession, elected_spec_ids, prices_chosen

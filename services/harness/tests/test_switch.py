@@ -39,7 +39,7 @@ from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client
 from google.genai import types
-from harness.agents.host.adapter import store_searched_pin_readings
+from harness.agents.host.answers import store_searched_pin_readings
 from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, PlannerCall
 from harness.agents.planner.session import session_steps

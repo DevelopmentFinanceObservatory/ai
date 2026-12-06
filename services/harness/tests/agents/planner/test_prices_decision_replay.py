@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 import pytest
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from harness.agents.host import adapter as planner_adapter
+from harness.agents.host import answers
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.graph.state import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
@@ -802,7 +802,7 @@ def test_a_plan_sentence_reads_the_block_admission_reads() -> None:
     save_pin_sources(ctx.state, {FOUND: PinSource(block=dict(block))})
     save_found_sources(ctx.state, {FOUND: _definite_found()})
 
-    blocks = planner_adapter._spec_blocks(ctx.state)
+    blocks = answers._spec_blocks(ctx.state)
 
     assert blocks[FOUND]["resolved"] == _definite_found()["resolved"]
     assert SCOPE_UNREAD_BLOCK_KEY not in blocks[FOUND]
@@ -818,7 +818,7 @@ def test_a_plan_sentence_reads_this_turns_definite_block_over_a_found_unread_one
     definite = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)[FOUND]
     save_found_sources(ctx.state, {FOUND: {**definite, SCOPE_UNREAD_BLOCK_KEY: True}})
 
-    blocks = planner_adapter._spec_blocks(ctx.state)
+    blocks = answers._spec_blocks(ctx.state)
 
     assert blocks[FOUND] == definite
 

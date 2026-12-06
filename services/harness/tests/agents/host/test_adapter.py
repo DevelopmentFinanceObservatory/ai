@@ -39,6 +39,7 @@ from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness import plan_display
 from harness.agents.host import adapter as planner_adapter
+from harness.agents.host import answers as answers_
 from harness.agents.host.adapter import (
     PlannerAdapter,
     PlannerAdapterError,
@@ -366,7 +367,7 @@ def _entry(
     ctx = _ToolContext(state)
     if prior_plan is not None:
         save_plan(ctx.state, prior_plan)
-    planner_adapter.open_entry(
+    answers_.open_entry(
         ctx.state,
         amending=bool(amendment),
         pick=pick,
@@ -1096,7 +1097,7 @@ def test_a_wave_with_two_refused_specs_names_both() -> None:
     refusal = _rediscovery_refusal(SPEC)
     refusal["also_stopped"] = [_rediscovery_refusal(SPEC_B)]
 
-    refused = planner_adapter._refused_specs(refusal)
+    refused = answers_._refused_specs(refusal)
 
     assert [(source[0], source[1]) for source in refused] == [
         (SPEC, "over_ceiling"),
@@ -1157,7 +1158,7 @@ def test_a_requirement_unmet_stop_names_its_spec_with_every_source_fault() -> No
         },
     ]
 
-    (source,) = planner_adapter._refused_specs(refusal)
+    (source,) = answers_._refused_specs(refusal)
 
     assert source == (SPEC, "unit_unverified")
 
@@ -1313,7 +1314,7 @@ async def test_a_refusal_built_from_a_manifests_unit_evidence_holds_only_an_unre
     }
     refusal = _as_executor_shapes_it(payload, origins={})
 
-    sources = planner_adapter._refused_specs(refusal)
+    sources = answers_._refused_specs(refusal)
 
     assert [(spec.spec_id, spec.code) for spec in sources] == (
         [(SPEC, "unit_unverified")] if held else []
@@ -1890,7 +1891,7 @@ async def test_an_entry_records_the_pick_it_replans_for() -> None:
 
 def _render(*, refusal: dict[str, Any]) -> str:
     """`refusal` as the planner reads a failed run's replan payload."""
-    return planner_adapter._refusal_text(refusal)
+    return answers_._refusal_text(refusal)
 
 
 def test_a_refusal_past_the_cap_is_cut_and_says_so() -> None:
@@ -3814,7 +3815,7 @@ def test_a_declared_wholes_compile_leaves_the_readings_unchanged() -> None:
     state: dict[str, Any] = {ORCHESTRATOR_SEARCHES_KEY: [origin]}
     save_aligned_pin(cast(SessionState, state), whole, warnings=())
 
-    planner_adapter.store_searched_pin_readings(cast(SessionState, state))
+    answers_.store_searched_pin_readings(cast(SessionState, state))
 
     assert state[ORCHESTRATOR_SEARCHES_KEY] == [origin]
 
@@ -3872,7 +3873,7 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
     )
     token = current_earlier_blocks.set(lambda: {HEALTH: block}.get)
     try:
-        sources = planner_adapter._sources_by_spec_id(cast(SessionState, state), plan)
+        sources = answers_._sources_by_spec_id(cast(SessionState, state), plan)
     finally:
         current_earlier_blocks.reset(token)
 
