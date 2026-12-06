@@ -428,16 +428,13 @@ def _answered_unit(answer: UnitAnswer) -> UnitChoice:
 def _elicitation_refusal(pending: _PendingInterrupt, body: InterruptResponse) -> str | None:
     """What is wrong with an `answer` or `skip` to an elicitation, or `None`.
     A skip dismisses a skippable pause and carries nothing. An answer
-    carries `answers` (`_answers_refusal`). A legacy entry
-    (`_PendingInterrupt.legacy`) also takes its one answer as `payload`."""
+    carries `answers` (`_answers_refusal`)."""
     if body.decision is InterruptDecision.SKIP:
         if body.payload is not None or body.answers is not None:
             return "decision 'skip' takes no payload or answers"
         return None if pending.skippable else "this elicitation cannot be skipped as a whole"
     if body.payload is not None:
-        if body.answers is not None or not pending.legacy:
-            return "an elicitation answer carries answers, not a payload"
-        return None if body.payload else "decision 'answer' requires answers"
+        return "an elicitation answer carries answers, not a payload"
     if body.answers is None:
         return "decision 'answer' requires answers, one per question id"
     return _answers_refusal(pending.questions, body.answers)
@@ -906,27 +903,6 @@ def _stale_plan_refusal(current: _PendingInterrupt) -> JSONResponse:
     )
 
 
-def _given_answers(
-    pending: _PendingInterrupt, body: InterruptResponse
-) -> dict[str, ElicitationAnswer]:
-    """An accepted `answer`'s answers by question id. A legacy entry's
-    `payload` is its one question's answer. An offered option id is a pick,
-    anything else free text."""
-    if body.answers is not None:
-        return body.answers
-    assert body.payload  # `_elicitation_refusal` admits only a non-empty legacy payload
-    (question,) = pending.questions
-    if body.payload in question.options:
-        return {question.id: OptionAnswer(kind="option", option_id=body.payload)}
-    # `body` holds the payload within the cap on a request's own words, or is rebuilt
-    # from a stored answer, which is carried whole (`STORED_INTERRUPT`).
-    return {
-        question.id: TextAnswer.model_validate(
-            {"kind": "text", "text": body.payload}, context={STORED_INTERRUPT: True}
-        )
-    }
-
-
 def _native_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> ElicitationAnswer:
     """`answer` in the form of `question`'s own input. A pick on a unit question,
     sent as one (`_answer_kinds`) or in another form (`_PendingQuestion.native_input`),
@@ -968,8 +944,7 @@ def _answered_lines(pending: _PendingInterrupt, answers: dict[str, ElicitationAn
     its spec_id when the option carries one, the labels of several picks, a
     unit in words ("Constant 2023 US dollars"), or the user's own words. A
     lone question's answer stands alone. With several, each follows its
-    question. Skipped questions, and a legacy pick whose label was never
-    kept, add nothing."""
+    question. Skipped questions add nothing."""
     lines: list[str] = []
     for question in pending.questions:
         said: str | None
@@ -1007,7 +982,8 @@ def _answer_turn_lines(
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:
             return []
-        answers = _given_answers(pending, body)
+        answers = body.answers
+        assert answers is not None  # `_elicitation_refusal` admits no answer without them
         user_words = not any(
             isinstance(answer, OptionAnswer)
             and answer.option_id.startswith(STATED_DROP_OPTION_PREFIX)
@@ -3755,7 +3731,8 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 if body.decision is InterruptDecision.SKIP:
                     answer: dict[str, Any] = {"skip": True}
                 else:
-                    given = _given_answers(pending, body)
+                    given = body.answers
+                    assert given is not None  # `_elicitation_refusal` admits no answer without them
                     answer = {
                         "answers": {
                             question.id: _resume_answer(question, given[question.id])

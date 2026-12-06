@@ -121,7 +121,6 @@ from harness.db.commit import (
 from harness.db.jsonb import json_or_none, to_json_param
 from harness.fatal_codes import recorded_code
 from harness.graph.state import (
-    ASK_FOR_QUESTION_KEY,
     NEW_QUESTION_KEY,
     ORCHESTRATOR_APPLIED_KEY,
     ORCHESTRATOR_CARRIES_KEY,
@@ -466,7 +465,8 @@ def _serialize_pending(pending: dict[str, _PendingInterrupt]) -> dict[str, Any]:
             "plan_revision": p.plan_revision,
             "questions": [_stored_question(q) for q in p.questions],
             "skippable": p.skippable,
-            "legacy": p.legacy,
+            # Part of the stored entry shape, which an earlier release reads.
+            "legacy": False,
             "step_order": list(p.step_order),
             "step_labels": dict(p.step_labels),
             "card_steps": dict(p.card_steps),
@@ -877,15 +877,6 @@ def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
     if "questions" in entry:
         pending.questions = tuple(_loaded_question(q) for q in entry["questions"])
         pending.skippable = entry["skippable"]
-        pending.legacy = entry["legacy"]
-    elif pending.kind == "elicitation":
-        # Saved before questions were kept. The flat `option_ids` lift into
-        # one question `q1` whose labels are unknown, and every such frame
-        # was skippable as a whole.
-        options: dict[str, str | None] = dict.fromkeys(entry.get("option_ids") or ())
-        pending.questions = (_PendingQuestion(id="q1", question="", options=options),)
-        pending.skippable = True
-        pending.legacy = True
     return pending
 
 
@@ -2114,14 +2105,6 @@ def set_aside_question(cursor: Cursor) -> str | None:
     return None
 
 
-def asked_for_question(cursor: Cursor) -> bool:
-    """Whether turn `cursor` closed `done` with its plan card set aside for a
-    new question no message of the user's states, asking them to send it
-    (`harness.graph.state.ASK_FOR_QUESTION_KEY`). Only a cursor stored before
-    the planner stopped naming such a question holds the key."""
-    return cursor.status is TurnStatus.DONE and cursor.state.get(ASK_FOR_QUESTION_KEY) is True
-
-
 def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
     """Record turn `cursor`, closed, on `conversation` as the client was told
     it ended, for a turn whose closing write never stored its record: keep
@@ -2143,7 +2126,6 @@ def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
         final_text="",
         error=error,
         new_question=set_aside_question(cursor),
-        asked_for_question=asked_for_question(cursor),
     )
     if carry_lost:
         conversation.mark_carry_lost(CHAIN_RESET_CLOSE_FAILED)

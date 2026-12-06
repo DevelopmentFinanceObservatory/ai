@@ -3,9 +3,7 @@
 Each fixture under `fixtures/old_planner_state` is a planner node's state and
 transcript as that planner left them, captured from its last build: a turn paused
 on its ask (`paused_on_ask.json`) and a turn that drafted a plan with no program
-stored beside it (`plan_without_program.json`). A third is the cursor the `planner`
-node stored on a turn it closed `done` asking the user for their question, when a
-planner could name no message as the new question (`asked_for_question.json`).
+stored beside it (`plan_without_program.json`).
 Nothing on the served path writes any of these shapes, so these fixtures are the
 only source of them. The served adapter
 resumes the first on the user's answer (`PlannerAdapter._run_planner`)
@@ -44,11 +42,10 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan_display import decision_option_id
-from harness.settings import HistorySettings, Settings
-from harness.studio_state import ASKED_FOR_QUESTION, ConversationState
-from harness.studio_store import record_closed_turn
+from harness.settings import Settings
+from harness.studio_state import ConversationState
 from harness.turn.node import Next, NodeCtx, StopScope
-from harness.turn.store import AgentRecord, Cursor, TurnStatus
+from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
 
 from .planner_host import KEY
@@ -242,35 +239,3 @@ async def test_a_pick_on_the_old_planners_card_is_applied_on_the_served_planner(
     (top_n,) = [d for d in plan.decisions if d.slot == "top_n"]
     assert top_n.chosen == "5"
     assert turn.model.requests == []
-
-
-def test_a_stored_turn_that_asked_for_the_question_is_recorded_as_it_ended() -> None:
-    """A turn closed `done` asking the user for their question, whose closing write
-    never stored its record, is recorded as it ended: `ended_by` says the user was
-    asked, with no question handed back."""
-    stored = json.loads((FIXTURES / "asked_for_question.json").read_text())
-    conversation = ConversationState(conversation_id="conv-asked")
-    conversation.begin_turn(history=HistorySettings(studio_history="full"))
-    cursor = Cursor(
-        id=1,
-        conversation=1,
-        turn_index=1,
-        node=stored["node"],
-        node_input=None,
-        status=TurnStatus(stored["status"]),
-        round=0,
-        pause=None,
-        owed=None,
-        inputs={},
-        state=stored["state"],
-        error=None,
-        version=1,
-        record_count=0,
-        spec_digests={},
-    )
-
-    record_closed_turn(conversation, cursor)
-
-    (turn,) = conversation.turns
-    assert turn["ended_by"] == ASKED_FOR_QUESTION
-    assert "new_question" not in turn

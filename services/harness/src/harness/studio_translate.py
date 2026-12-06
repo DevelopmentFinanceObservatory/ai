@@ -1704,7 +1704,7 @@ def _kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) 
         question=asked.question,
         # A unit question sent as one lists its whole units, which a page that was
         # sent it as a pick answers with (`harness.studio._answer_kinds`).
-        options=dict[str, str | None](whole_unit_options(unit))
+        options=whole_unit_options(unit)
         if unit is not None and asked.input is ElicitationInput.UNIT
         else {option.id: option.label for option in asked.options or ()},
         skippable=asked.skippable,

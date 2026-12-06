@@ -370,9 +370,8 @@ class _PendingQuestion:
 
     id: str
     question: str
-    # Each offered option id to its label. A label is `None` on a question
-    # restored from before questions were kept (`legacy`).
-    options: dict[str, str | None] = field(default_factory=dict)
+    # Each offered option id to its label.
+    options: dict[str, str] = field(default_factory=dict)
     skippable: bool = False
     # How the question is answered, which names the answer kinds it takes.
     input: ElicitationInput = ElicitationInput.SINGLE_SELECT
@@ -425,10 +424,6 @@ class _PendingInterrupt:
     # The elicitation frame's top-level `skippable`. When true, the whole
     # pause may be dismissed with `decision: "skip"`.
     skippable: bool = False
-    # An elicitation stored before questions were kept: its one question is
-    # lifted from the flat option ids, and `/interrupt` also takes the
-    # single-answer `payload` for it.
-    legacy: bool = False
     # A "plan" interrupt's workflow step order at the moment `plan.proposed`
     # was built. Nothing reads it; it stays in the stored shape of an
     # interrupt.
@@ -544,19 +539,6 @@ NEW_QUESTION = "new_question"
 SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new question."
 # What the conversation digest says of such a turn (`_history_turn`).
 _SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
-# A turn record's `ended_by` for a turn whose plan card the user set aside for
-# a new question no message of theirs states, which closed asking them for it
-# (`harness.graph.state.ASK_FOR_QUESTION_KEY`). No turn ends so now; stored
-# records, and a stored turn recorded as it closed
-# (`harness.studio_store.record_closed_turn`), still carry it.
-ASKED_FOR_QUESTION = "asked_for_question"
-
-
-# What the conversation digest says of such a turn (`_history_turn`).
-_ASKED_FOR = (
-    "The user set this plan aside unapproved to ask a new question, and was asked to send it."
-)
-
 
 # The salt ahead of the conversation id in the hash that assigns its history
 # arm (`history_arm`), so another split hashed on the same ids divides the
@@ -1279,7 +1261,6 @@ class ConversationState:
         basis_line: str | None = None,
         held_line: str | None = None,
         new_question: str | None = None,
-        asked_for_question: bool = False,
         reply_shown: bool = True,
         user_display: str | None = None,
         shown_answer: str | None = None,
@@ -1307,11 +1288,7 @@ class ConversationState:
         plan card set aside, since the user typed a different question on
         it. The record keeps them as `new_question`, with `ended_by` set to
         `NEW_QUESTION`, and the conversation digest tells a later turn's
-        model the plan was set aside (`_history_turn`). `asked_for_question`
-        marks a turn whose plan card was set aside for a new question no
-        message of the user's states, as a stored turn recorded as it closed
-        can be (`harness.studio_store.record_closed_turn`): its `ended_by` is
-        `ASKED_FOR_QUESTION`.
+        model the plan was set aside (`_history_turn`).
 
         A turn whose stream sent no `message.complete` (`reply_shown` false)
         keeps `final_text` for later turns' models and is marked
@@ -1364,8 +1341,6 @@ class ConversationState:
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
-        elif asked_for_question:
-            record["ended_by"] = ASKED_FOR_QUESTION
         if not reply_shown:
             record["reply_shown"] = False
         if user_display:
@@ -2230,8 +2205,6 @@ def _history_turn(
         record["error"] = _cut_text(turn["error"], _HISTORY_ERROR_BYTE_CAP >> shrink)
     if turn.get("ended_by") == NEW_QUESTION:
         record["ended"] = _SET_ASIDE
-    elif turn.get("ended_by") == ASKED_FOR_QUESTION:
-        record["ended"] = _ASKED_FOR
     return record
 
 
