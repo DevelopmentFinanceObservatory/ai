@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from harness.db.engine import DATABASE_NOW
 from harness.pipeline.execution.ledger import (
     Attempt,
     Complete,
@@ -31,7 +32,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key
 from harness.studio.store import writes
-from harness.studio.store.store import DATABASE_NOW, StudioStore
+from harness.studio.store.store import StudioStore
 from harness.turn.conversation import segment
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.ledger import StudioRunLedger

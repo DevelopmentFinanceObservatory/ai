@@ -122,7 +122,7 @@ from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
-from harness.db.engine import run_job
+from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.db.plan_rewrite import (
@@ -136,7 +136,6 @@ from harness.db.plan_rewrite import (
     analyse,
 )
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.studio.store.store import DATABASE_NOW
 
 TARGETS_NAME: Final = "retire_legacy_plans"
 _log = logging.getLogger(__name__)

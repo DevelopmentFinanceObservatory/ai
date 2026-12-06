@@ -109,6 +109,7 @@ from harness.db.commit import (
     transaction_committed,
     xact_status,
 )
+from harness.db.engine import DATABASE_NOW
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
 from harness.studio.store.serialize import (
@@ -203,11 +204,6 @@ _PROCESS_LOCAL_FIELDS = frozenset(
         "turn_carried",
     }
 )
-
-# The time every lease statement reads, in epoch seconds: the database's
-# clock, so instances whose clocks disagree still agree on when a lease
-# lapses. `now()` is the transaction's start time.
-DATABASE_NOW = "CAST(extract(epoch FROM now()) AS double precision)"
 
 # Frame numbers a segment's claim reserves (`StudioStore.claim_segment`),
 # more than any segment sends, so a stream numbers its frames with no write
