@@ -127,7 +127,7 @@ from dfo_analysis_engine.hashed_fields import revision_content
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db.engine import run_job
+from harness.db.engine import DATABASE_NOW, run_job
 from harness.db.jsonb import to_json_param
 from harness.db.legacy_request_runs import legacy_graph_digest
 from harness.db.legacy_steps import (
@@ -144,7 +144,6 @@ from harness.pipeline.surface.context import ledger_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import Workflow
 from harness.plan_card import PLAN_CARD_KEYS, PLAN_CARD_REQUIRED_KEYS
-from harness.studio.store.store import DATABASE_NOW
 
 type Json = dict[str, JsonValue]
 type Rewrite = Callable[[Json], Json]
@@ -1713,7 +1712,7 @@ async def run(
 
     `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
     expression a lease's expiry is compared with, the store's clock
-    (`harness.studio_store.DATABASE_NOW`). The summary line prints however the
+    (`harness.db.engine.DATABASE_NOW`). The summary line prints however the
     run ends.
     """
     if mode is Mode.DROP_BACKUP and conversations:

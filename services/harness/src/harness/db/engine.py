@@ -65,6 +65,11 @@ _LINEAGE_POOL: dict[str, Any] = {"pool_size": 3, "max_overflow": 0, "pool_timeou
 # ends and gives its connection back.
 _LINEAGE_COMMAND_TIMEOUT_S = 3.0
 
+# The time every lease statement reads, in epoch seconds: the database's
+# clock, so instances whose clocks disagree still agree on when a lease
+# lapses. `now()` is the transaction's start time.
+DATABASE_NOW = "CAST(extract(epoch FROM now()) AS double precision)"
+
 
 @dataclass
 class DatabaseHandle:
