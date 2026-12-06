@@ -103,7 +103,8 @@ from harness.orchestrator_tools import HANDED_OFF, current_chart_entry, cut_card
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.execution.artifacts import declared_ranked_before_limit
 from harness.pipeline.execution.outcomes import RefusalKind
-from harness.pipeline.execution.run import RESULT_RECEIVED, current_step_id
+from harness.pipeline.execution.records import current_step_id
+from harness.pipeline.execution.statistics import RESULT_RECEIVED
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.arguments import step_verb
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key

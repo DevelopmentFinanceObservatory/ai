@@ -260,7 +260,7 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
         del dcids
         return {}
 
-    monkeypatch.setattr("harness.pipeline.execution.run.describe_nodes", describe_nothing)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe_nothing)
 
 
 @pytest.fixture(autouse=True)

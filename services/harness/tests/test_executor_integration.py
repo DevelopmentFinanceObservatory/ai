@@ -45,8 +45,8 @@ from harness.orchestrator_tools import build_orchestrator_tools
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.execution.completion import ResultPublisher
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.outcomes import Accepted, MethodChoiceNeeded
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
     ProgressCallback,
@@ -182,7 +182,9 @@ def _stub_fetch_series_statistics(
         del artifact
         return series_statistics_table(_models(subject_id, content_version))
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", _table_stub)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", _table_stub
+    )
     monkeypatch.setattr("data_mcp.get_data.mint.fetch_series_statistics", _stub)
 
 

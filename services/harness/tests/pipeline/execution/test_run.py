@@ -45,6 +45,7 @@ from harness.pipeline.execution.classify import (
     retry_delay,
 )
 from harness.pipeline.execution.completion import FramePublished, ResultPublisher
+from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
 from harness.pipeline.execution.ledger import Attempt, InMemoryRunLedger, RunChange, RunRecord
 from harness.pipeline.execution.outcomes import (
     Accepted,
@@ -60,17 +61,16 @@ from harness.pipeline.execution.outcomes import (
     stop_cause,
     stop_terms,
 )
-from harness.pipeline.execution.run import (
+from harness.pipeline.execution.records import (
     EVIDENCE_ALLOWANCE_S,
-    MAX_ATTEMPTS_PER_STEP,
-    RunAbandonedError,
+    current_step_deadline,
+    step_budget_s,
+)
+from harness.pipeline.execution.run import MAX_ATTEMPTS_PER_STEP, _series_labels
+from harness.pipeline.execution.statistics import (
     StatisticsUnreachableError,
     StatisticsUnusableError,
-    _series_labels,
-    current_step_deadline,
     default_fetch_series_stats,
-    execute_approved_plan,
-    step_budget_s,
 )
 from harness.pipeline.surface.capabilities import CAPABILITIES, ToolCapability
 from harness.pipeline.surface.tool_surface import (
@@ -742,9 +742,10 @@ def short_budget(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolCapability, ...]:
     """Capabilities whose `get_data` call times out at 50ms, with no retry delay
     counted and a 50ms evidence allowance: a 200ms step budget for the retrieval.
     """
-    monkeypatch.setattr("harness.pipeline.execution.run.MAX_RETRY_AFTER_SECONDS", 0.0)
-    monkeypatch.setattr("harness.pipeline.execution.run.BACKOFF_SECONDS", 0.0)
-    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_ALLOWANCE_S", 0.05)
+    monkeypatch.setattr("harness.pipeline.execution.records.MAX_RETRY_AFTER_SECONDS", 0.0)
+    monkeypatch.setattr("harness.pipeline.execution.records.BACKOFF_SECONDS", 0.0)
+    monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 0.05)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 0.05)
     return tuple(
         c.model_copy(update={"call_timeout_s": 0.05}) if c.tool.name == "get_data" else c
         for c in CAPABILITIES
@@ -864,6 +865,7 @@ async def test_a_slow_statistics_fetch_stops_the_step_as_transient_before_its_bu
     the fetch ever starts, which would not tell `default_fetch_series_stats`'s own deadline
     apart from a deadline of zero.
     """
+    monkeypatch.setattr("harness.pipeline.execution.statistics._EVIDENCE_DEADLINE_MARGIN_S", 0.01)
     monkeypatch.setattr("harness.pipeline.execution.run._EVIDENCE_DEADLINE_MARGIN_S", 0.01)
 
     async def slow_fetch_series_statistics(*, deadline: Any, **_kwargs: Any) -> None:
@@ -871,7 +873,8 @@ async def test_a_slow_statistics_fetch_stops_the_step_as_transient_before_its_bu
             await asyncio.Event().wait()
 
     monkeypatch.setattr(
-        "harness.pipeline.execution.run.fetch_series_statistics_table", slow_fetch_series_statistics
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table",
+        slow_fetch_series_statistics,
     )
 
     outcome = await asyncio.wait_for(
@@ -1766,7 +1769,7 @@ async def test_a_short_series_entity_the_source_labels_none_for_is_named_by_the_
         await asyncio.Event().wait()
         return {}
 
-    monkeypatch.setattr("harness.pipeline.execution.run.describe_nodes", describe)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe)
     monkeypatch.setattr("harness.pipeline.execution.run.LABEL_ALLOWANCE_S", 0.05)
     plan = approved_plan(requirement=requirement(coverage=Coverage(on_missing="report_gaps")))
     chosen = {} if lookup.startswith("graph") else {"label_refs": injected}
@@ -1840,7 +1843,7 @@ async def test_a_series_breakdown_cell_is_named_by_the_graph_only_as_a_code_of_i
         }
         return {dcid: held.get(dcid, NotHeldEntry(ref=dcid, status="not_held")) for dcid in dcids}
 
-    monkeypatch.setattr("harness.pipeline.execution.run.describe_nodes", describe)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.describe_nodes", describe)
     plan = approved_plan(requirement=requirement(coverage=Coverage(on_missing="report_gaps")))
 
     outcome = await _run(plan, surface=_surface(real_schemas, sparse), sleep=_Sleeps())
@@ -2576,7 +2579,9 @@ async def test_default_fetch_series_stats_passes_the_manifests_series_count_and_
         captured.update(kwargs)
         return []
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fake_fetch)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
+    )
     stripped = strip_manifest(manifest())
     stripped = stripped.model_copy(
         update={
@@ -2615,7 +2620,9 @@ async def test_default_fetch_series_stats_reads_the_artifact_when_series_count_i
         captured.update(kwargs)
         return SERIES_STATISTICS_ARROW_SCHEMA.empty_table()
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fake_fetch)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
+    )
     stripped = strip_manifest(manifest(series_count=None))
 
     result = await default_fetch_series_stats(stripped)
@@ -2633,7 +2640,9 @@ async def test_default_fetch_series_stats_answers_none_for_an_old_record(
     async def fake_fetch(**kwargs: Any) -> pa.Table:
         raise AssertionError("an old record has no artifact to fetch")
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fake_fetch)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
+    )
     stripped = strip_manifest(manifest(series_count=None, artifacts=[]))
 
     assert await default_fetch_series_stats(stripped) is None
@@ -2668,7 +2677,9 @@ async def test_a_statistics_fetch_failure_is_unreachable_only_when_a_later_try_c
     async def fails(**kwargs: Any) -> pa.Table:
         raise raised
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fails)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fails
+    )
 
     with pytest.raises(StatisticsUnreachableError if reachable_later else StatisticsUnusableError):
         await default_fetch_series_stats(strip_manifest(manifest()))
@@ -2737,8 +2748,12 @@ async def test_default_fetch_series_stats_bounds_the_deadline_by_the_smaller_of_
         captured["deadline"] = deadline
         return []
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", fake_fetch)
-    monkeypatch.setattr("harness.pipeline.execution.run.EVIDENCE_ALLOWANCE_S", 10.0)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", fake_fetch
+    )
+    monkeypatch.setattr("harness.pipeline.execution.records.EVIDENCE_ALLOWANCE_S", 10.0)
+    monkeypatch.setattr("harness.pipeline.execution.statistics.EVIDENCE_ALLOWANCE_S", 10.0)
+    monkeypatch.setattr("harness.pipeline.execution.statistics._EVIDENCE_DEADLINE_MARGIN_S", 1.0)
     monkeypatch.setattr("harness.pipeline.execution.run._EVIDENCE_DEADLINE_MARGIN_S", 1.0)
     stripped = strip_manifest(manifest())
 

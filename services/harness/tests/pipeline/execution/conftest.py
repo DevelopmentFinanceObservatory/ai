@@ -155,7 +155,9 @@ def _stub_fetch_series_statistics(
         rows = _stats_by_manifest.get((subject_id, content_version), [])
         return series_statistics_table([SeriesStatisticsModel.model_validate(row) for row in rows])
 
-    monkeypatch.setattr("harness.pipeline.execution.run.fetch_series_statistics_table", _stub)
+    monkeypatch.setattr(
+        "harness.pipeline.execution.statistics.fetch_series_statistics_table", _stub
+    )
 
 
 class ScriptedSurface:

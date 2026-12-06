@@ -20,9 +20,9 @@ import jsonschema
 import pytest
 from harness.graph.answer import link_evidence_to_terminal_frames
 from harness.pipeline.execution.classify import Disposition, ExecutorCode, classify_refusal
+from harness.pipeline.execution.entry import execute_approved_plan
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.execution.outcomes import Accepted, RefusalKind, Refused
-from harness.pipeline.execution.run import execute_approved_plan
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.plan.model.plan import Plan
 from harness.plan.search.families import member_digest

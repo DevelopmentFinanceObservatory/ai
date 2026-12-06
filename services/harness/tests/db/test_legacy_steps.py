@@ -51,6 +51,7 @@ from harness.db.legacy_steps import (
     migrate_step,
 )
 from harness.pipeline.compilation.compile import compile_plan
+from harness.pipeline.execution.entry import ApprovedWork, approved_work, run_candidate
 from harness.pipeline.execution.ledger import (
     RequestAuthorisation,
     RunRecord,
@@ -59,7 +60,7 @@ from harness.pipeline.execution.ledger import (
     submission_content,
 )
 from harness.pipeline.execution.outcomes import RunOutcome, outcome_from_json
-from harness.pipeline.execution.run import ApprovedWork, Submission, approved_work, run_candidate
+from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin

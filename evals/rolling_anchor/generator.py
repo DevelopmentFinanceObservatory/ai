@@ -59,7 +59,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileResult
 from harness.pipeline.compilation.rolling import anchor_groups
 from harness.pipeline.execution.outcomes import AnchorResult
-from harness.pipeline.execution.run import AnchorRead, planned_anchor
+from harness.pipeline.execution.records import AnchorRead, planned_anchor
 from harness.pipeline.surface.parent import list_tool_schemas
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.pipeline.translation.mechanical import build_translation
