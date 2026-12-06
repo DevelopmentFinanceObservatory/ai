@@ -38,7 +38,7 @@ from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ...described_nodes import stat_var_node
+from ...support.described_nodes import stat_var_node
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32

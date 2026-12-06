@@ -9,8 +9,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from ..studio_routes import AUTH
-from ..turn_driver import CONVERSATION
+from .studio_routes import AUTH
+from .turn_driver import CONVERSATION
 
 # Every wait in this file is bounded by this, so a turn that hangs fails.
 DEADLINE_S = 10.0

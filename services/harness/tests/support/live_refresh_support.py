@@ -36,7 +36,7 @@ DATASET_CARD = "cmp_000000000000000000000001"
 
 RECORDED: dict[str, dict[str, Any]] = json.loads(
     (
-        Path(__file__).parents[3]
+        Path(__file__).parents[4]
         / "packages/common/tests/fixtures/dfo_apis_live_refresh_wire_pairs.json"
     ).read_text()
 )["pairs"]

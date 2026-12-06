@@ -41,15 +41,23 @@ from harness.settings import Settings
 from harness.studio.refresh import LiveRefresh
 from testkit.env import clean_env
 
-from ..live_refresh_support import (
+from ..support.live_refresh_support import (
     CARD,
     LIVE_PRINCIPAL,
     RECORDED_RENDER,
     RecordedApis,
     refuse_mcp_http,
 )
-from ..replay_support import FIRST, SECOND, SECOND_VALUES, SPEC, Upstream, data_mcp_client, pair
-from ..runner_frames import result_table
+from ..support.replay_support import (
+    FIRST,
+    SECOND,
+    SECOND_VALUES,
+    SPEC,
+    Upstream,
+    data_mcp_client,
+    pair,
+)
+from ..support.runner_frames import result_table
 
 _KEPT = ["dcid:FRA", "dcid:GBR"]
 # The headers that name a dfo-apis call's caller.

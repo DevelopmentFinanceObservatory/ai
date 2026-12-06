@@ -66,14 +66,14 @@ from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 
-from ...chart_limits import LIMITS
-from ...chart_parity import surfaces
-from ...chart_parity_platform import Platform, platform
 from ...support.chart_intent_parity import (
     ROWS,
     held_frame,
     requests,
 )
+from ...support.chart_limits import LIMITS
+from ...support.chart_parity import surfaces
+from ...support.chart_parity_platform import Platform, platform
 
 __all__ = ["platform"]
 

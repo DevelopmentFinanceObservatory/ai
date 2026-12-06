@@ -48,9 +48,9 @@ from harness.plan.terms.records import GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
 from harness.public_mcp.ops.ops import vouched_executor
 
-from ...described_nodes import stat_var_node
-from ...search_results import search_result_parts
+from ...support.described_nodes import stat_var_node
 from ...support.requirement_builders import aggregate_of
+from ...support.search_results import search_result_parts
 
 SPEC = "spec_" + "a" * 32
 

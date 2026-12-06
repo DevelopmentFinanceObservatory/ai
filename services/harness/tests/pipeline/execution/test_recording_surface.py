@@ -58,9 +58,9 @@ from harness.studio.clients.summaries import _envelope_partial_period, _wire_pro
 from harness.studio.translate.recording import _RecordingSurface
 from harness.wire.base import Freshness, HeldPeriod
 
-from ...resolved_revision import resolved_revision
 from ...support.requirement_builders import filter_of
-from ...unreachable_surface import unreachable_surface
+from ...support.resolved_revision import resolved_revision
+from ...support.unreachable_surface import unreachable_surface
 from .conftest import (
     CONTENT_VERSION,
     RESULT_FRAME,

@@ -9,7 +9,7 @@ Two drivers on one engine are two instances, so a test can pause a turn on
 one and answer it on the other.
 
 `ScriptedModels` holds one scripted google-genai client per agent
-(`tests.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
+(`tests.support.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
 AI code over `harness.gemini_wire.GeminiStream`: `gemini_model`
 builds the agents' models on the scripted clients, and each
 client records the requests it was sent. `numbered_call_ids` makes the ids
@@ -17,7 +17,7 @@ given calls the model sent without one stable across runs, and
 `request_text` reads a recorded request back as text.
 
 The orchestrator's tools over a scripted surface are in
-`tests.scripted_tools`.
+`tests.support.scripted_tools`.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def scripted_models(
 ) -> ScriptedModels:
     """Scripted clients answering the orchestrator from `orchestrator` and
     the planner from `planner`. A call past its agent's script raises
-    `tests.scripted_genai.ScriptExhaustedError`."""
+    `tests.support.scripted_genai.ScriptExhaustedError`."""
     return ScriptedModels(orchestrator=ScriptedGenai(orchestrator), planner=ScriptedGenai(planner))
 
 
@@ -151,7 +151,7 @@ class TurnDriver:
 
     `studio` is the instance's `StudioStore`, which holds the conversation's
     lease and its Stop flag, and `turns` its `TurnStore`. `store_kwargs`
-    reach the `StudioStore`, such as a `tests.store_clock.StoreClock`'s.
+    reach the `StudioStore`, such as a `tests.support.store_clock.StoreClock`'s.
     `observe`, when set, hears each event as the segment emits it, as
     Studio's segment work does (`harness.studio._SegmentWork.drive`).
     """

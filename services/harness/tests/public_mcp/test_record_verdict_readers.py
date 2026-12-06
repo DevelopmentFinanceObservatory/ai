@@ -486,7 +486,7 @@ def test_the_table_covers_every_outcome() -> None:
 def test_every_reader_of_a_verdict_is_in_the_table() -> None:
     """The modules that read a frame's verdict are those this table walks; a module that
     reads an outcome itself would answer outside it."""
-    root = Path(__file__).resolve().parents[3]
+    root = Path(__file__).resolve().parents[4]
     readers: set[str] = set()
     outcome_readers: set[str] = set()
     for path in [*root.glob("services/*/src/**/*.py"), *root.glob("packages/*/src/**/*.py")]:

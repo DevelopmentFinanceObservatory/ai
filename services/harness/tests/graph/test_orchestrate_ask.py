@@ -3,7 +3,7 @@ Postgres: an answered turn, the `ask` node's pause, and what the agent reads
 once the user answers.
 
 The real `seed`, `orchestrate` and `ask` nodes run in a test-only graph that
-ends where they end (`tests.graph_turns.opening_graph`), the orchestrator on
+ends where they end (`tests.support.graph_turns.opening_graph`), the orchestrator on
 its real tools over a scripted Gemini client.
 """
 
@@ -47,9 +47,14 @@ from harness.turn.transcript import Transcript
 from harness.wire.units import UnitChoice
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..graph_turns import agent_read, given, no_carried, opening_graph, opening_nodes, visited
-from ..scripted_genai import call_part, reply, text_part
-from ..scripted_tools import scripted_orchestrator
+from ..support.graph_turns import (
+    agent_read,
+    given,
+    no_carried,
+    opening_graph,
+    opening_nodes,
+    visited,
+)
 from ..support.orchestrate_ask import (
     AID,
     BOTH_BASES,
@@ -60,7 +65,9 @@ from ..support.orchestrate_ask import (
     open_reading,
     other_window,
 )
-from ..turn_driver import ScriptedModels, SegmentRun, TurnDriver, scripted_models
+from ..support.scripted_genai import call_part, reply, text_part
+from ..support.scripted_tools import scripted_orchestrator
+from ..support.turn_driver import ScriptedModels, SegmentRun, TurnDriver, scripted_models
 
 
 async def _turn(

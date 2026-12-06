@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from harness.cards.charts.binding import enriched_member
 
-from ..chart_parity import (
+from .chart_parity import (
     COMMITMENTS_BY_DONOR,
     EXPORT_CREDITS_BY_DONOR,
     KENYA_BY_DONOR,

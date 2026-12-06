@@ -10,7 +10,7 @@ turn that fetches or draws.
 
 `search_call`, `fetch_call`, `make_charts_call` with `chart`, `plan_call` and
 `ask_user_call` build the function call parts a scripted model reply sends
-(`tests.scripted_genai.reply`).
+(`tests.support.scripted_genai.reply`).
 """
 
 from __future__ import annotations

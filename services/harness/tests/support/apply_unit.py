@@ -30,11 +30,11 @@ from harness.wire.units import (
     WindowOffer,
 )
 
-from ..resolved_revision import resolved_revision
-from ..scripted_genai import text_part
-from ..scripted_tools import chart, fetch_call, make_charts_call, search_call
-from ..turn_driver import CONVERSATION
+from .resolved_revision import resolved_revision
+from .scripted_genai import text_part
+from .scripted_tools import chart, fetch_call, make_charts_call, search_call
 from .studio_app import COMPONENT, VIEW, france_kenya_converted
+from .turn_driver import CONVERSATION
 
 ENVELOPE = france_kenya_converted()
 

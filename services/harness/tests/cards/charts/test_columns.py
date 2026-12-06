@@ -23,8 +23,8 @@ from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.reply_figures import DrawnSeries, Point, drawn_series
 from harness.tools import charts
 
-from ... import row_binding
-from ...chart_limits import LIMITS
+from ...support import row_binding
+from ...support.chart_limits import LIMITS
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
 

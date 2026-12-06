@@ -168,12 +168,8 @@ from mcp.types import CONNECTION_CLOSED, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import tools as presentation_mcp_tools
 from presentation_mcp.assembler.contract import Refusal
 
-from .. import drawn_cards, row_binding
-from ..chart_limits import LIMITS, admit
-from ..replay_support import REPORTERS
-from ..resolved_revision import resolved_revision
-from ..runner_frames import hold_root
-from ..search_results import search_result_parts
+from ..support import drawn_cards, row_binding
+from ..support.chart_limits import LIMITS, admit
 from ..support.orchestrator_tools import (
     _CONSTANT_2024,
     _TREND,
@@ -195,11 +191,16 @@ from ..support.orchestrator_tools import (
     _UnitSearch,
     mint_record,
 )
+from ..support.replay_support import REPORTERS
+from ..support.resolved_revision import resolved_revision
 from ..support.rolling_cards import (
     Platform,
     Replays,
     one_reporter_ahead,
 )
+from ..support.runner_frames import hold_root
+from ..support.search_results import search_result_parts
+from ..support.turn_driver import unconnected_store
 from ..support.turn_records import (
     example_part,
     scoped_part,
@@ -207,8 +208,7 @@ from ..support.turn_records import (
     served_manifest,
     top_donors_plan,
 )
-from ..turn_driver import unconnected_store
-from ..unreachable_surface import unreachable_surface
+from ..support.unreachable_surface import unreachable_surface
 
 # The `make_charts` tests whose charts run the passes over a frame's rows, each
 # pass checked against its row form (`row_binding.checked_pass`).

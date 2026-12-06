@@ -51,7 +51,7 @@ from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ..store_clock import StoreClock
+from .store_clock import StoreClock
 
 CORPUS = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()

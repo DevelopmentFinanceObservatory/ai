@@ -7,7 +7,7 @@
 request's body, and `frame_for` the frame a `fetch` of a spec_id registers
 when `harness.scripted.ScriptedExecutor` answers it.
 
-The parts a script holds are built with `tests.scripted_tools`.
+The parts a script holds are built with `tests.support.scripted_tools`.
 """
 
 from __future__ import annotations

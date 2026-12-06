@@ -42,7 +42,7 @@ from harness.public_mcp.tools.steps.validate import validate_plan
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from ...move_facts_cases import AXES, move_facts_cases
+from ...support.move_facts_cases import AXES, move_facts_cases
 from ...support.public_mcp_macros import (
     DIGEST,
     ETH,

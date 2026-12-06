@@ -44,11 +44,6 @@ from typing import Any
 
 import pytest
 
-from ...chart_parity import (
-    Outcome,
-    surfaces,
-)
-from ...chart_parity_platform import Platform, platform
 from ...support.chart_intent_parity import (
     ROWS,
     Divergence,
@@ -56,6 +51,11 @@ from ...support.chart_intent_parity import (
     held_frame,
     requests,
 )
+from ...support.chart_parity import (
+    Outcome,
+    surfaces,
+)
+from ...support.chart_parity_platform import Platform, platform
 
 __all__ = ["platform"]
 

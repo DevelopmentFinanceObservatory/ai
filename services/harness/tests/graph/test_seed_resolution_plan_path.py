@@ -10,14 +10,14 @@ import pytest
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..planner_host import RefusingPlanner
-from ..scripted_tools import CannedSearch, fetch_call, plan_call
-from ..studio_routes import orchestrator_app, stream, studio_client, turn_body
+from ..support.planner_host import RefusingPlanner
+from ..support.scripted_tools import CannedSearch, fetch_call, plan_call
 from ..support.seed_resolution import (
     KENYA,
     QUESTION,
     seeds,
 )
+from ..support.studio_routes import orchestrator_app, stream, studio_client, turn_body
 
 
 @pytest.mark.usefixtures("definition_store")

@@ -99,7 +99,7 @@ from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity
 from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import JsonValue
 
-from ...runner_frames import hold_root, result_table
+from ...support.runner_frames import hold_root, result_table
 from .conftest import ScriptedSurface, ok, refusal
 
 SPEC_CRS = "spec_" + "e" * 32

@@ -116,7 +116,7 @@ from harness.plan.terms.workflow import (
 from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio.translate.recording import _RecordingSurface
 
-from ..split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
+from ..support.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan
 
 _BLOCKS: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "family_spec_blocks.json").read_text()

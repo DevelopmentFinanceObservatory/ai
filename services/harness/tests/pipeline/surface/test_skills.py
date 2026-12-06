@@ -21,7 +21,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 
-from ...planner_tools import call_planner_tool, planner_tools
+from ...support.planner_tools import call_planner_tool, planner_tools
 
 
 class _RecordingSurface:

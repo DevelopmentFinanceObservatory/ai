@@ -53,7 +53,7 @@ from harness.wire.units import ApplyUnit, UnitChoice, UnitPrices
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..scripted_tools import (
+from ..support.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -62,15 +62,7 @@ from ..scripted_tools import (
     plan_call,
     search_call,
 )
-from ..store_clock import StoreClock
-from ..studio_routes import (
-    AUTH,
-    frame_for,
-    orchestrator_app,
-    stream,
-    studio_client,
-    turn_body,
-)
+from ..support.store_clock import StoreClock
 from ..support.studio_resume import (
     DEADLINE_S,
     decoded_frames,
@@ -78,7 +70,15 @@ from ..support.studio_resume import (
     post_then_leave,
     resume_body,
 )
-from ..turn_driver import CONVERSATION
+from ..support.studio_routes import (
+    AUTH,
+    frame_for,
+    orchestrator_app,
+    stream,
+    studio_client,
+    turn_body,
+)
+from ..support.turn_driver import CONVERSATION
 
 # The principal `AUTH`'s bearer token resolves to.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]

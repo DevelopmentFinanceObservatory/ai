@@ -5,7 +5,7 @@
 node the graph lacks ending the turn there, so a `plan` hand-off ends the turn
 on `orchestrate`'s `plan` edge. A `given` node opens it when a test hands the
 turn spec blocks or state an earlier part of the turn would have written,
-since a turn opens with none. Run it with `tests.turn_driver.TurnDriver`.
+since a turn opens with none. Run it with `tests.support.turn_driver.TurnDriver`.
 
 `agent_read` reads a request the orchestrator sent back as the agent reads it:
 each text part, and each hand-back as its text, its structured fields and its

@@ -86,7 +86,7 @@ SECOND = version_of(SECOND_VALUES)
 
 _DESCRIPTION_PATH = re.compile(r"/api/datasets/[^/]+/[^/]+/description")
 DATASETS_CAPABILITIES = GATED_PREFIXES[DATASETS_PREFIX]
-_RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
+_RUNNER_REPLIES = Path(__file__).resolve().parents[1] / "fixtures" / "runner_replies.json"
 _IDENTITY_FIELDS = ("engine_version", "frame_grammar_version", "reduction_policy_version")
 
 

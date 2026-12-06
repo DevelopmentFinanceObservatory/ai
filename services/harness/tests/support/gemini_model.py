@@ -14,7 +14,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
-from ..scripted_genai import Reply, ScriptedGenai
+from .scripted_genai import Reply, ScriptedGenai
 
 MODEL = "gemini-3.8-flash"
 

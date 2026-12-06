@@ -15,13 +15,13 @@ from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import open_side_column
 
-from .support.turn_records import (
+from .turn_records import (
     switchable_scope,
 )
 
 _FRANCE_KENYA = json.loads(
     (
-        Path(__file__).parents[2]
+        Path(__file__).parents[3]
         / "data-mcp"
         / "tests"
         / "fixtures"
@@ -266,7 +266,7 @@ class ProviderCompiles:
 # parts' wholes and a grants part with no sector choice, each a one-part
 # envelope's part, by name.
 US_2023: dict[str, dict[str, Any]] = json.loads(
-    (Path(__file__).parent / "fixtures" / "share_whole_us_2023.json").read_text()
+    (Path(__file__).parents[1] / "fixtures" / "share_whole_us_2023.json").read_text()
 )
 
 

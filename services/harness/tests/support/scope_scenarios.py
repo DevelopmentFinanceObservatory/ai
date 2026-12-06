@@ -9,7 +9,7 @@ from typing import Any
 
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 
-from .support.turn_records import (
+from .turn_records import (
     switchable_scope,
 )
 

@@ -125,7 +125,7 @@ from testkit.asgi import run_lifespan
 from testkit.env import no_jev_key  # noqa: F401 -- a fixture, found by name
 from testkit.postgres import create_database, database_url, drop_database, server_url
 
-from .chart_limits import LIMITS, admit
+from .support.chart_limits import LIMITS, admit
 
 SPEC_KENYA = "spec_" + "a" * 32
 

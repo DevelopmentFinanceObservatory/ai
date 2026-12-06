@@ -36,7 +36,7 @@ from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.translate.recording import _RecordingSurface
 
-from ...resolved_revision import resolved_revision
+from ...support.resolved_revision import resolved_revision
 from .conftest import CONTENT_VERSION, SPEC_KENYA, ScriptedSurface, ok
 
 ManifestFactory = Callable[..., dict[str, Any]]

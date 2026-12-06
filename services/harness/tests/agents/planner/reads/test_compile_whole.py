@@ -18,7 +18,7 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
 from harness.plan.state.plan_slots import PinSource, SessionState, aligned_pins, save_pin_sources
 
-from ....basis_alignment import (
+from ....support.basis_alignment import (
     TOTAL,
     BasisCompiles,
     WholeCompiles,

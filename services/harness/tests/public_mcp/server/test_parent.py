@@ -58,7 +58,6 @@ from presentation_mcp.server import mcp as presentation_mcp
 from testkit.clock import until
 from testkit.env import clean_env
 
-from ...resolved_revision import resolved_revision
 from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
     COMBINED,
     TOKEN,
@@ -67,6 +66,7 @@ from ...support.public_mcp_server import (  # noqa: F401  # the autouse fixture
     minted_with_a_scalar_rank_by,
     serve_recorded_release,
 )
+from ...support.resolved_revision import resolved_revision
 
 _clean_env = clean_env(("DATABASE_URL", "PORT"))
 

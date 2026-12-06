@@ -99,7 +99,7 @@ from ...support.requirement_builders import (
     share_of,
 )
 from ...support.tool_result_keys import ENVELOPE_KEYS, flat_keys
-from ...unreachable_surface import unreachable_surface
+from ...support.unreachable_surface import unreachable_surface
 from .conftest import FakeCall, _spec
 
 RequirementFactory = Callable[..., DatasetRequirement]

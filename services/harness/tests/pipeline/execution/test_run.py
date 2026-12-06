@@ -111,7 +111,7 @@ from harness.plan.terms.workflow import (
 )
 
 from ...support.requirement_builders import share_of
-from ...unreachable_surface import unreachable_surface
+from ...support.unreachable_surface import unreachable_surface
 from .conftest import (
     RESULT_FRAME,
     SPEC_KENYA,

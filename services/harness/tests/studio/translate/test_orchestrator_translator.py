@@ -58,9 +58,9 @@ from harness.wire.cards import CompositionActor, CompositionManifest
 from harness.wire.frames import ActivityStep, StepStatus
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...failure_text import classed_sentence, is_user_sentence
-from ...translating import translated
-from ...turn_driver import unconnected_store
+from ...support.failure_text import classed_sentence, is_user_sentence
+from ...support.translating import translated
+from ...support.turn_driver import unconnected_store
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")

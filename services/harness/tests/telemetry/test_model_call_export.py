@@ -16,9 +16,9 @@ from google.genai import types
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ..scripted_genai import Reply
-from ..studio_routes import orchestrator_app, stream, studio_client, turn_body
-from ..turn_driver import MODEL
+from ..support.scripted_genai import Reply
+from ..support.studio_routes import orchestrator_app, stream, studio_client, turn_body
+from ..support.turn_driver import MODEL
 
 CHUNKS = ["Life ", "expectancy ", "rose."]
 
