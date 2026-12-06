@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import pydantic
 from google.cloud.sql.connector import IPTypes, create_async_connector
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -158,6 +160,36 @@ def build_database(*, settings: Settings) -> DatabaseHandle | None:
 
         return DatabaseHandle(engine=engine, lineage_engine=lineage_engine, aclose=aclose_url)
     return None
+
+
+def run_job(name: str, work: Callable[[AsyncEngine], Awaitable[int]]) -> int:
+    """Run the command-line job `name`'s `work` on the engine of the
+    database `Settings` selects, close the database after it, and return
+    `work`'s exit status. Returns 2, with a line headed `name` on stderr,
+    when the settings are invalid or name no database."""
+    try:
+        settings = Settings()
+    except pydantic.ValidationError as exc:
+        # Each error's location and message only: an error's input can hold a
+        # secret, such as the password in `DATABASE_URL`.
+        errors = "\n".join(
+            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
+            for error in exc.errors(include_input=False)
+        )
+        print(f"{name}: the database settings are invalid:\n{errors}", file=sys.stderr)
+        return 2
+    database = build_database(settings=settings)
+    if database is None:
+        print(f"{name}: set DATABASE_URL or the SESSION_STORE_* variables", file=sys.stderr)
+        return 2
+
+    async def go() -> int:
+        try:
+            return await work(database.engine)
+        finally:
+            await database.aclose()
+
+    return asyncio.run(go())
 
 
 def build_lineage_engine(

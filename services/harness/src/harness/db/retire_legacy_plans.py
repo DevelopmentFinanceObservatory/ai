@@ -118,12 +118,11 @@ from enum import StrEnum
 from typing import Any, Final, TextIO
 
 import asyncpg
-import pydantic
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness.db import plan_rewrite
-from harness.db.engine import build_database
+from harness.db.engine import run_job
 from harness.db.jsonb import to_json_param
 from harness.db.migrate import MIGRATION_CALL_TIMEOUT_S, bound_and_lock
 from harness.db.plan_rewrite import (
@@ -137,7 +136,6 @@ from harness.db.plan_rewrite import (
     analyse,
 )
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.settings import Settings
 from harness.studio.store.store import DATABASE_NOW
 
 TARGETS_NAME: Final = "retire_legacy_plans"
@@ -1126,38 +1124,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if mode is Mode.APPLY and expect is None:
         print("retire_legacy_plans: --apply requires --expect", file=sys.stderr)
         return 2
-    try:
-        settings = Settings()
-    except pydantic.ValidationError as exc:
-        # Each error's location and message only: an error's input can hold a
-        # secret, such as the password in `DATABASE_URL`.
-        errors = "\n".join(
-            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
-            for error in exc.errors(include_input=False)
-        )
-        print(f"retire_legacy_plans: the database settings are invalid:\n{errors}", file=sys.stderr)
-        return 2
-    database = build_database(settings=settings)
-    if database is None:
-        print(
-            "retire_legacy_plans: set DATABASE_URL or the SESSION_STORE_* variables",
-            file=sys.stderr,
-        )
-        return 2
-
-    async def go() -> int:
-        try:
-            return await run(
-                database.engine,
-                mode=mode,
-                expect=expect,
-                conversations=arguments.conversation,
-                time_limit=arguments.time_limit,
-            )
-        finally:
-            await database.aclose()
-
-    return asyncio.run(go())
+    return run_job(
+        "retire_legacy_plans",
+        lambda engine: run(
+            engine,
+            mode=mode,
+            expect=expect,
+            conversations=arguments.conversation,
+            time_limit=arguments.time_limit,
+        ),
+    )
 
 
 if __name__ == "__main__":
