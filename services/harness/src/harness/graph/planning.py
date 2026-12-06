@@ -9,6 +9,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, cast
 
+from harness.agents.host import switch_outcome
 from harness.agents.host.decision_pick import DecisionPick
 from harness.agents.host.events import GraphEvent, PlannerStarted
 from harness.agents.planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE
@@ -426,7 +427,7 @@ def _pick_snapshot(ctx: NodeCtx[GraphEvent], *, resuming: bool) -> dict[str, Any
     held = ctx.state.get(PICK_REPLAN_KEY)
     if resuming and isinstance(held, dict):
         return held
-    return switch_module._restorable_state(ctx)
+    return switch_outcome._restorable_state(ctx)
 
 
 def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None = None) -> None:
@@ -435,7 +436,7 @@ def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None =
     the pick so no later entry or revision of the plan holds it, and clear
     the snapshot a pause recorded."""
     if before is not None:
-        switch_module._restore(ctx, before)
+        switch_outcome._restore(ctx, before)
     save_decision_pick(cast(SessionState, ctx.state), None)
     ctx.state[PICK_REPLAN_KEY] = None
 
