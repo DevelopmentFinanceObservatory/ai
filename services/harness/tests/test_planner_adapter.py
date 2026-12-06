@@ -141,7 +141,7 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.plan.terms.workflow import Workflow as PlanWorkflow
-from harness.plan.texts import ASK_USER_NAME
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 from harness.plan_display import decision_option_id
 from harness.planner_adapter import (
     PlannerAdapter,
@@ -156,7 +156,6 @@ from harness.studio_state import ConversationState
 from harness.turn.node import NodeCtx
 from harness.turn.store import AgentRecord
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_events import PLANNER_ASK
 from harness.turn_records import RecordedIdentity, SearchReading
 from harness.wiring import handing_back_planner_failures
 from planner.call import elected_spec_ids

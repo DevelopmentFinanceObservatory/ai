@@ -20,10 +20,10 @@ from typing import Any, cast
 import pytest
 from google.genai import types
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.plan.texts import PLANNER_ASK
 from harness.planner_adapter import PlannerAdapter
 from harness.turn import transcript
 from harness.turn.store import AgentRecord
-from harness.turn_events import PLANNER_ASK
 from planner.call import Step
 from planner.minimal.declaration import PLAN_NAME
 from planner.session import ASKED_CALL_ID, PLANNER_ASK_PAUSE, session_steps

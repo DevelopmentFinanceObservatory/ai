@@ -68,8 +68,7 @@ from harness.plan.model.plan import (
 )
 from harness.plan.search.envelope import readable_source
 from harness.plan.terms.workflow import SelectedSource
-from harness.plan.texts import ASK_USER_NAME
-from harness.turn_events import PLANNER_ASK
+from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
 _LABELS: dict[PriceBasis, str] = {"current": CURRENT_PRICES, "constant": CONSTANT_PRICES}
 # Each measurement qualifier a series states its prices by.
