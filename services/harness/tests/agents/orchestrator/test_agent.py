@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 from google.genai import types
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import model_retry_options
-from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import Opening, run_orchestrator
@@ -43,7 +43,13 @@ async def _first_request(
         history=None,
         state={"surface": "studio"},
         turn_id="t",
-        model=orchestrator_model("gemini-test", client=scripted.client, budget=None),
+        model=gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=None,
+            role="orchestrator",
+            passes_text=True,
+        ),
         opening=Opening(
             question="and Ghana?",
             today=date(2026, 10, 5),

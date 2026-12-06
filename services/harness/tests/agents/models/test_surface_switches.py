@@ -19,7 +19,7 @@ import pytest
 from google.genai import types
 from harness import model_facing_limits
 from harness import server as server_module
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.surface import (
     ModelNameRefusedError,
     SurfaceRefusedError,
@@ -86,7 +86,13 @@ async def _request_of(orchestrator: Orchestrator) -> Request:
         history=None,
         state={"surface": "studio", **DIGESTS},
         turn_id="turn-1",
-        model=orchestrator_model("gemini-test", client=scripted.client, budget=None),
+        model=gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=None,
+            role="orchestrator",
+            passes_text=True,
+        ),
         opening=Opening(question="Hello", today=TODAY, **DIGESTS),
     ):
         pass

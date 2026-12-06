@@ -26,7 +26,7 @@ from common.telemetry.tracing import (
     init_telemetry,
     turn_segment,
 )
-from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.run import MINIMAL_AGENT_NAME as AGENT_NAME
 from harness.turn_budget import COMPLETION_START_TIME, TurnBudget
@@ -364,10 +364,11 @@ async def test_a_call_closed_unsent_after_a_sent_attempt_without_usage_stays_a_g
     retried. The call cap closes the retry before it sends. The span carries a
     sent attempt, so it stays a generation."""
     scripted = ScriptedGenai([malformed_call_reply(usage=None)])
-    model = planner_model(
+    model = gemini_model(
         _PLANNER_MODEL,
         client=scripted.client,
         budget=TurnBudget(model_time_s=60.0, model_calls_max=1, wall_s=60.0, first_chunk_s=30.0),
+        role="planner",
     )
 
     with trace.get_tracer(__name__).start_as_current_span("chat"):

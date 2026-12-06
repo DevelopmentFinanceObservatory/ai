@@ -34,7 +34,7 @@ from harness import __version__
 from harness.agents.host.answers import content_on_spans
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.surface import build_studio_surface
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import check_surface_models, resolved_model_name
 from harness.agents.orchestrator.agent import orchestrator_agent
@@ -543,10 +543,12 @@ def create_app(
 
     def model() -> GoogleModel:
         # One per orchestrator run, on the turn's budget (`harness.turn_budget`).
-        return orchestrator_model(
+        return gemini_model(
             model_name,
             client=genai_client(),
             budget=current_turn_budget.get(),
+            role="orchestrator",
+            passes_text=True,
         )
 
     # Runs are kept in the conversation's `runs` table, and a run completes

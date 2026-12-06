@@ -5,7 +5,7 @@ a model or an upstream would answer:
 
 - the orchestrator agent is the real Pydantic AI agent
   (`orchestrator.agent.orchestrator_agent`) on its real model
-  (`orchestrator.model.orchestrator_model`), whose google-genai client
+  (`harness.agents.models.gemini_model.gemini_model`), whose google-genai client
   (`harness.scripted.scripted_client`) answers from a script of tool calls
   and text, one entry per model call, across every turn of a case;
 - the planner is the served one (`harness.planner_adapter.PlannerAdapter`),
@@ -54,7 +54,7 @@ from google.genai import types
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.answers import content_on_spans
 from harness.agents.host.events import GraphEvent
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import check_surface_models
 from harness.agents.orchestrator.agent import orchestrator_agent
@@ -550,8 +550,12 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
             planner=planner,
             orchestrator=orchestrator_agent(tools, include_content=content_on_spans()),
             # One model per orchestrator run, on the turn's budget, as served.
-            model=lambda: orchestrator_model(
-                _ORCHESTRATOR_MODEL, client=orchestrator_genai, budget=current_turn_budget.get()
+            model=lambda: gemini_model(
+                _ORCHESTRATOR_MODEL,
+                client=orchestrator_genai,
+                budget=current_turn_budget.get(),
+                role="orchestrator",
+                passes_text=True,
             ),
             # Read at call time, once `store` below is bound.
             carried=make_carried_history(store),

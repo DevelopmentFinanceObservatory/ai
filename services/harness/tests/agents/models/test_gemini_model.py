@@ -1,4 +1,4 @@
-"""Tests for `planner.model`, the planner's Gemini model.
+"""Tests for `harness.agents.models.gemini_model`, the agents' Gemini model.
 
 Bounds are fractions of a second, so a cut fires at once.
 """
@@ -13,7 +13,7 @@ from typing import Any, cast
 import pytest
 from google.genai import Client, _api_client, errors, types
 from harness.agents.models.gemini_agent import without_unsigned_thoughts
-from harness.agents.models.gemini_model import planner_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import (
     CLIENT_CALL_ID_PREFIX,
     UnexpectedRequestFormError,
@@ -21,7 +21,6 @@ from harness.agents.models.gemini_wire import (
     in_canonical_form,
     model_retry_options,
 )
-from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.sentences import StopCode, refusal_sentence
 from harness.turn_budget import TurnBudget
 from opentelemetry import trace
@@ -130,7 +129,13 @@ async def test_a_cut_after_a_function_call_chunk_delivers_only_the_closing_sente
     after = _After()
 
     response = await _pai(
-        planner_model(MODEL, client=pai_scripted.client, budget=pai_budget, after_response=after)
+        gemini_model(
+            MODEL,
+            client=pai_scripted.client,
+            budget=pai_budget,
+            after_response=after,
+            role="planner",
+        )
     )
 
     sentence = refusal_sentence({"code": StopCode.TURN_MODEL_TIME_SPENT})
@@ -149,7 +154,9 @@ async def test_a_first_chunk_stall_is_resent_once_and_the_second_answer_delivere
     pai_scripted = ScriptedGenai(script)
 
     response = await _pai(
-        planner_model(MODEL, client=pai_scripted.client, budget=_budget(first_chunk_s=0.05))
+        gemini_model(
+            MODEL, client=pai_scripted.client, budget=_budget(first_chunk_s=0.05), role="planner"
+        )
     )
 
     assert len(pai_scripted.requests) == 2
@@ -177,7 +184,9 @@ async def test_each_bound_closes_the_call_with_its_code(
     pai_scripted = ScriptedGenai(script)
     pai_budget = _budget(**budget)
 
-    response = await _pai(planner_model(MODEL, client=pai_scripted.client, budget=pai_budget))
+    response = await _pai(
+        gemini_model(MODEL, client=pai_scripted.client, budget=pai_budget, role="planner")
+    )
 
     assert len(pai_scripted.requests) == sent
     assert pai_budget.closed == {"code": code, "detail": {}}
@@ -211,17 +220,20 @@ _ENDINGS = [
 ]
 
 
-@pytest.mark.parametrize("build", [planner_model, orchestrator_model])
+@pytest.mark.parametrize(
+    "stream",
+    [{"role": "planner"}, {"role": "orchestrator", "passes_text": True}],
+)
 @pytest.mark.parametrize(("replies", "finish", "error"), _ENDINGS)
 async def test_each_call_records_how_it_ended_on_its_span(
-    build: Any,
+    stream: dict[str, Any],
     replies: list[Reply],
     finish: str | None,
     error: str | None,
     exported_spans: InMemorySpanExporter,
 ) -> None:
     scripted = ScriptedGenai(replies)
-    model = build(MODEL, client=scripted.client, budget=_budget())
+    model = gemini_model(MODEL, client=scripted.client, budget=_budget(), **stream)
 
     with trace.get_tracer(__name__).start_as_current_span("chat"):
         if error is None:
@@ -244,7 +256,9 @@ async def test_after_response_sees_the_reported_usage_and_its_turn_replaces_the_
     after = _After(replace=replacement)
 
     response = await _pai(
-        planner_model(MODEL, client=scripted.client, budget=_budget(), after_response=after)
+        gemini_model(
+            MODEL, client=scripted.client, budget=_budget(), after_response=after, role="planner"
+        )
     )
 
     assert after.calls == [(None, usage)]
@@ -256,7 +270,7 @@ async def test_after_response_sees_the_reported_usage_and_its_turn_replaces_the_
 async def test_every_request_carries_the_model_retries() -> None:
     scripted = ScriptedGenai([reply(text_part("Accra"))])
 
-    await _pai(planner_model(MODEL, client=scripted.client, budget=_budget()))
+    await _pai(gemini_model(MODEL, client=scripted.client, budget=_budget(), role="planner"))
 
     http_options = scripted.requests[0].generate_config.http_options
     assert http_options is not None
@@ -292,7 +306,7 @@ async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
 
     monkeypatch.setattr(_api_client.BaseApiClient, "_async_request_once", answer)
     monkeypatch.setattr(asyncio, "sleep", no_wait)
-    model = planner_model(MODEL, client=Client(api_key="test-key"), budget=None)
+    model = gemini_model(MODEL, client=Client(api_key="test-key"), budget=None, role="planner")
 
     response = await _pai(model)
 
@@ -303,7 +317,7 @@ async def test_a_503_is_retried_by_google_genai_before_the_planner_sees_it(
 
 async def test_a_non_streamed_request_refuses() -> None:
     scripted = ScriptedGenai([reply(text_part("Accra"))])
-    model = planner_model(MODEL, client=scripted.client, budget=_budget())
+    model = gemini_model(MODEL, client=scripted.client, budget=_budget(), role="planner")
 
     with pytest.raises(TypeError, match="streams every request"):
         await model.request(
@@ -318,7 +332,7 @@ async def test_a_call_sent_without_an_id_is_stored_under_a_client_id_and_replaye
     scripted = ScriptedGenai(
         [reply(call_part("lookup", {"key": "gh"}), call_part("lookup", id="sent")), reply()]
     )
-    model = planner_model(MODEL, client=scripted.client, budget=None)
+    model = gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
 
     response = await _pai(model)
     calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
@@ -412,7 +426,7 @@ async def test_a_response_reaches_the_agent_with_the_thoughts_the_rule_keeps(
     scripted = ScriptedGenai([Reply(chunks=chunks)])
 
     response = without_unsigned_thoughts(
-        await _pai(planner_model(MODEL, client=scripted.client, budget=_budget()))
+        await _pai(gemini_model(MODEL, client=scripted.client, budget=_budget(), role="planner"))
     )
 
     assert [

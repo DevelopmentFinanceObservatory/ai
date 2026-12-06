@@ -22,7 +22,7 @@ import httpx2
 from fastapi import FastAPI
 from google.genai import types
 from harness.agents.host.answers import content_on_spans
-from harness.agents.models.orchestrator_model import orchestrator_model
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.graph.state import frame_id_for, frame_store_keys
 from harness.graph.workflow import studio_graph
@@ -78,8 +78,14 @@ class ScriptLlm(ScriptedGenai):
         self.model_name = model_name
 
     def model(self, *, budget: TurnBudget | None = None) -> GoogleModel:
-        """The orchestrator's model (`orchestrator.model.orchestrator_model`) on this client."""
-        return orchestrator_model(self.model_name, client=self.client, budget=budget)
+        """The orchestrator's model (`harness.agents.models.gemini_model.gemini_model`) on this client."""
+        return gemini_model(
+            self.model_name,
+            client=self.client,
+            budget=budget,
+            role="orchestrator",
+            passes_text=True,
+        )
 
     async def _open(self, *, model: str, contents: Any, config: Any = None) -> Any:
         request = Request(

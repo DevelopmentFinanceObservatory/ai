@@ -1,7 +1,7 @@
 """The orchestrator: a Pydantic AI agent on the harness's orchestrator tools.
 
 `orchestrator_agent` builds the agent once per process; each run names its
-model (`orchestrator.model.orchestrator_model`) and is driven by
+model (`harness.agents.models.gemini_model.gemini_model`) and is driven by
 `orchestrator.run.run_orchestrator`. Each tool is a function from
 `harness.orchestrator_tools.build_orchestrator_tools`, declared as
 `orchestrator.declarations.tool_declaration` states it, and run over the
@@ -108,7 +108,7 @@ def orchestrator_agent(
     and each tool as `orchestrator.declarations` declares it.
 
     With no model of its own, each run names its model
-    (`orchestrator.model.orchestrator_model`), so one agent serves concurrent
+    (`harness.agents.models.gemini_model.gemini_model`), so one agent serves concurrent
     runs. Thinking runs at `thinking_level`, with thought summaries requested
     for the traces; Studio does not show them. Each tool is declared not
     strict, which keeps the request's function calling mode `AUTO`. A run ends

@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 from google.genai import types
 from harness.agents.models.gemini_agent import EmptyResponseError
+from harness.agents.models.gemini_model import gemini_model
 from harness.agents.models.gemini_wire import StreamResumedError
-from harness.agents.models.orchestrator_model import orchestrator_model
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.agents.orchestrator.run import (
@@ -126,7 +126,9 @@ async def _run(
         else build_orchestrator_tools(resolver=searches or _Searches(), executor=_no_executor)
     )
     state: dict[str, Any] = {"surface": "studio", **(held or {})}
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=budget)
+    model = gemini_model(
+        "gemini-test", client=scripted.client, budget=budget, role="orchestrator", passes_text=True
+    )
     events = [
         event
         async for event in run_orchestrator(
@@ -220,7 +222,13 @@ async def test_answer_text_streams_as_it_arrives_and_thoughts_wait_for_it() -> N
         history=None,
         state={"surface": "studio"},
         turn_id="t",
-        model=orchestrator_model("gemini-test", client=scripted.client, budget=_budget()),
+        model=gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=_budget(),
+            role="orchestrator",
+            passes_text=True,
+        ),
         opening=Opening(question="q", today=TODAY),
     ):
         if isinstance(event, TextDelta):
@@ -393,7 +401,13 @@ async def test_a_plan_call_hands_off_and_the_hand_back_answers_it_after_storage(
     state: dict[str, Any] = {"surface": "studio"}
 
     def model() -> Any:
-        return orchestrator_model("gemini-test", client=scripted.client, budget=None)
+        return gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=None,
+            role="orchestrator",
+            passes_text=True,
+        )
 
     first = [
         e
@@ -451,7 +465,9 @@ async def test_a_stored_history_holds_no_copy_of_the_instruction_and_resumes_as_
     orchestrator = orchestrator_agent(
         build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
     )
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=None)
+    model = gemini_model(
+        "gemini-test", client=scripted.client, budget=None, role="orchestrator", passes_text=True
+    )
     (handed,) = [
         e
         async for e in run_orchestrator(
@@ -525,7 +541,9 @@ async def test_a_resumed_run_names_the_conversation_its_caller_gives(
         build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
     )
     state: dict[str, Any] = {"surface": "studio"}
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=None)
+    model = gemini_model(
+        "gemini-test", client=scripted.client, budget=None, role="orchestrator", passes_text=True
+    )
     (handed,) = [
         e
         async for e in run_orchestrator(
@@ -655,7 +673,9 @@ async def test_a_resumed_run_with_no_answer_ends_answered_only_on_a_card_it_drew
         "surface": "studio",
         _DRAWN_CARDS_KEY: {"turn": "turn-1", "drawn": drawn},
     }
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=None)
+    model = gemini_model(
+        "gemini-test", client=scripted.client, budget=None, role="orchestrator", passes_text=True
+    )
     (handed,) = [
         e
         async for e in run_orchestrator(
@@ -686,7 +706,9 @@ async def test_a_hand_back_for_a_call_that_does_not_wait_is_refused() -> None:
         build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
     )
     state: dict[str, Any] = {"surface": "studio"}
-    model = orchestrator_model("gemini-test", client=scripted.client, budget=None)
+    model = gemini_model(
+        "gemini-test", client=scripted.client, budget=None, role="orchestrator", passes_text=True
+    )
     (handed,) = [
         e
         async for e in run_orchestrator(
@@ -752,7 +774,13 @@ async def test_a_stop_mid_answer_cancels_the_model_stream() -> None:
             history=None,
             state={"surface": "studio"},
             turn_id="t",
-            model=orchestrator_model("gemini-test", client=scripted.client, budget=_budget()),
+            model=gemini_model(
+                "gemini-test",
+                client=scripted.client,
+                budget=_budget(),
+                role="orchestrator",
+                passes_text=True,
+            ),
             opening=Opening(question="q", today=TODAY),
         ):
             if isinstance(event, TextDelta):
@@ -974,7 +1002,13 @@ async def test_a_removal_reply_ends_the_agent_run_before_it_is_yielded() -> None
         history=None,
         state={"surface": "studio"},
         turn_id="turn-1",
-        model=orchestrator_model("gemini-test", client=scripted.client, budget=_budget()),
+        model=gemini_model(
+            "gemini-test",
+            client=scripted.client,
+            budget=_budget(),
+            role="orchestrator",
+            passes_text=True,
+        ),
         opening=Opening(question="Remove the first chart.", today=TODAY),
     )
     async for event in run:

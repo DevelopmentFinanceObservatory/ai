@@ -269,7 +269,7 @@ async def run_orchestrator(
     call. `state` is the turn's state and `turn_id` its id, the same on every
     run of the turn: each tool call reads them as its
     `orchestrator.call.OrchestratorCall`. `model` is the run's model
-    (`orchestrator.model.orchestrator_model`, on the turn's budget).
+    (`harness.agents.models.gemini_model.gemini_model`, on the turn's budget).
     `conversation_id` is the conversation the run's spans name
     (`gen_ai.conversation.id`). On a resume it takes the place of the id the
     stored conversation opened with. None keeps the stored id, or leaves
