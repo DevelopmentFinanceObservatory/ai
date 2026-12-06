@@ -94,9 +94,10 @@ from evals.planner_entry.live_surface import (
     open_live_surface,
 )
 from evals.planner_entry.recordings import (
+    CASES_DIR,
     EVAL_DIR,
-    RECORDINGS_DIR,
     Task,
+    cases_of,
     load_every_task,
     load_recording,
 )
@@ -112,8 +113,6 @@ from evals.planner_entry.run_types import (
     run_from_record,
 )
 from evals.planner_entry.score_result import (
-    REFERENCE_DIR,
-    REFERENCE_SET_DIR,
     TRANSLATE_STAGE,
     ResultMatch,
     Verdict,
@@ -240,26 +239,27 @@ def broken(entry: Entry) -> Entry:
 
 @dataclasses.dataclass(frozen=True)
 class RecordingSet:
-    """Where a run reads its recordings and its references, and whether a live run
-    was let read ones older than its day (`stale`). `name` is the set's directory
-    name, `None` for the committed recordings."""
+    """The case folders a run reads its recordings and its references from, and
+    whether a live run was let read ones older than its day (`stale`). `name` is the
+    set's directory name, `None` for the committed recordings."""
 
-    recordings: Path = RECORDINGS_DIR
-    references: Path = REFERENCE_DIR
+    cases: Path = CASES_DIR
     name: str | None = None
     stale: bool = False
 
     @classmethod
     def of(cls, directory: Path | None, *, stale: bool = False) -> RecordingSet:
-        """The set in `directory`, as `refresh.py` writes one, else the committed one."""
+        """The set in `directory`, as `refresh.py` writes one, else the committed one.
+
+        Raises:
+            SystemExit: `directory` holds no `cases/`.
+        """
         if directory is None:
             return cls(stale=stale)
-        return cls(
-            recordings=directory,
-            references=directory / REFERENCE_SET_DIR,
-            name=directory.resolve().name,
-            stale=stale,
-        )
+        cases = cases_of(directory)
+        if not cases.is_dir():
+            raise SystemExit(f"{directory} holds no cases/, so it is no set refresh.py wrote")
+        return cls(cases=cases, name=directory.resolve().name, stale=stale)
 
 
 def check_fresh(tasks: Sequence[Task], recorded: RecordingSet, *, on: datetime.date) -> None:
@@ -269,10 +269,10 @@ def check_fresh(tasks: Sequence[Task], recorded: RecordingSet, *, on: datetime.d
     Raises:
         SystemExit: A file is older and `recorded.stale` is false.
     """
-    oldest = oldest_day(tasks, recordings=recorded.recordings, references=recorded.references)
+    oldest = oldest_day(tasks, cases=recorded.cases)
     if oldest is None or oldest >= on:
         return
-    where = f"{recorded.recordings} and {recorded.references}"
+    where = str(recorded.cases)
     if not recorded.stale:
         raise SystemExit(
             f"the recordings or references in {where} go back to {oldest}, before today "
@@ -330,7 +330,7 @@ async def run_all(
             scorer=(
                 result_scorer(
                     surface,
-                    directory=recorded.references,
+                    cases=recorded.cases,
                     verdicts=VerdictStore(args.out / "verdicts"),
                 )
                 if surface is not None
@@ -352,14 +352,14 @@ async def _run_all(
     recorded: RecordingSet,
 ) -> int:
     records_path: Path = args.out / "records.jsonl"
-    recordings = {task.id: load_recording(task.recording_id, recorded.recordings) for task in tasks}
+    recordings = {task.id: load_recording(task.recording_id, recorded.cases) for task in tasks}
     by_id = {task.id: task for task in tasks}
     model = AgentSettings().planner_model_name
     # The texts the planner reads were written for one model (`harness.agents.models.surface`).
     check_studio_models(model_name=Settings().model_name, planner_model_name=model)
     at = revision()
     level = AGENT_THINKING_CONFIG.thinking_level
-    references = references_digest(by_id, recorded.references)
+    references = references_digest(by_id, recorded.cases)
     treatment = {
         "surface": "live" if live is not None else "recorded",
         "recordings": recorded.name,

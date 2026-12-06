@@ -17,6 +17,7 @@ from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from dfo_frame_grammar import Frame
 from evals.planner_entry import live_surface as live
 from evals.planner_entry import score_result as score
+from evals.planner_entry.recordings import CASES_DIR
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.outcomes import RefusalKind, Refused
 
@@ -51,7 +52,7 @@ def _shift_year(table: Any, row: Any) -> Any:
 
 
 @pytest.mark.parametrize(
-    "task_id", sorted(path.stem for path in score.REFERENCE_DIR.glob("*.json")), ids=str
+    "task_id", sorted(path.parent.name for path in CASES_DIR.glob("*/*/reference.json")), ids=str
 )
 def test_each_reference_matches_itself_and_the_tasks_other_correct_plan(task_id: str) -> None:
     stored = score.ReferenceFile.load(task_id)

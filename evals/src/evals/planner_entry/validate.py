@@ -27,7 +27,9 @@ planner takes (`check_amendment`).
 
 The set has to hold at least `MINIMUM_TASKS` tasks, a task requiring each kind, and,
 filed under each kind, a task naming a neighbour: the kind it is most easily mistaken
-for, which no correct plan for it uses.
+for, which no correct plan for it uses. Each case folder under `cases/` is named for
+the task or amendment it holds and filed under the task's kind, and holds only the
+files of the layout `recordings.CASES_DIR` describes (`layout_faults`).
 
     just eval-planner-entry-validate
     just eval-planner-entry-validate --only share-health-oda-kenya
@@ -45,6 +47,7 @@ import traceback
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
@@ -89,8 +92,8 @@ from evals.planner_entry.entry import (
     recorded_surface,
 )
 from evals.planner_entry.recordings import (
+    CASES_DIR,
     KINDS,
-    TASKS_DIR,
     PeriodReduction,
     Task,
     load_amendment_tasks,
@@ -497,8 +500,8 @@ async def check_task(task: Task) -> list[str]:
         )
     if task.reference_payload.get("question") != task.brief:
         faults.append("the reference payload's question is not the brief")
-    if not (TASKS_DIR / f"{task.id}.json").exists():
-        faults.append("the task file is not named for its id")
+    if not (CASES_DIR / task.kind / task.id / "task.json").exists():
+        faults.append("the task's folder is not named for its id")
     witnessed: set[str] = set()
     try:
         held = load_recording(task.id).get("translation") or {}
@@ -633,6 +636,57 @@ def coverage_faults(tasks: Sequence[Task]) -> list[str]:
         faults.append(f"{refusals} refusal tasks, at least {MINIMUM_REFUSAL_TASKS} wanted")
     stray = stray_recordings({task.id for task in tasks})
     faults += [f"{path.parent.name}/{path.name} is recorded for no task" for path in stray]
+    return faults + layout_faults()
+
+
+def _in_layout(parts: Sequence[str]) -> bool:
+    """Whether a file at `parts` under `cases/` is one the case layout holds."""
+    match tuple(parts):
+        case (_, _, "task.json" | "recording.json" | "reference.json"):
+            return True
+        case (_, _, "answers", name):
+            return name.endswith(".json")
+        case (_, _, "amendments", _, "amendment.json" | "reference.json"):
+            return True
+        case _:
+            return False
+
+
+def layout_faults(cases: Path = CASES_DIR) -> list[str]:
+    """Each file under `cases` the case layout refuses: a case or amendment folder not
+    named for the task or amendment its file names, a task filed under another kind,
+    an amendment filed under another base, and a file where the layout holds none.
+    Names starting with `.`, such as the `.DS_Store` a file browser leaves, are left
+    alone."""
+    faults = []
+    for path in sorted(cases.rglob("*")):
+        parts = path.relative_to(cases).parts
+        if not path.is_file() or any(part.startswith(".") for part in parts):
+            continue
+        where = "/".join(parts)
+        if not _in_layout(parts):
+            faults.append(f"{where} is outside the case layout")
+            continue
+        if parts[-2] == "answers":
+            continue
+        body = json.loads(path.read_text(encoding="utf-8"))
+        folder = path.parent.name
+        match parts[-1]:
+            case "task.json":
+                if body.get("id") != folder:
+                    faults.append(f"{where} holds task {body.get('id')!r}")
+                if body.get("kind") != parts[0]:
+                    faults.append(f"{where} is a {body.get('kind')} task filed under {parts[0]}")
+            case "recording.json" if body.get("task") != folder:
+                faults.append(f"{where} records task {body.get('task')!r}")
+            case "reference.json" if body.get("task_id") != folder:
+                faults.append(f"{where} holds the references of {body.get('task_id')!r}")
+            case "amendment.json":
+                if body.get("id") != folder:
+                    faults.append(f"{where} holds amendment {body.get('id')!r}")
+                base = (body.get("amendment") or {}).get("base")
+                if base != parts[1]:
+                    faults.append(f"{where} amends {base!r}, filed under {parts[1]}")
     return faults
 
 

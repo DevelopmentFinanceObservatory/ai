@@ -79,7 +79,7 @@ from harness.pipeline.surface.tool_surface import (
 
 from evals.planner_entry.entry import TranslationCalls, quiet_logs, surface_key
 from evals.planner_entry.minimal_entry import STATED_SCOPE_READ, minimal_entry
-from evals.planner_entry.recordings import Task, load_every_task, load_recording
+from evals.planner_entry.recordings import Task, cases_of, load_every_task, load_recording
 from evals.planner_entry.run_types import EntrySettings, EntrySurface
 from evals.planner_entry.validate import SCRIPTED_USAGE, ScriptedModel
 
@@ -488,12 +488,13 @@ async def replay_record(
 
 async def replay(
     records: Sequence[Path],
-    recordings: Path,
+    cases: Path,
     *,
     arms: frozenset[str] = frozenset({BASELINE}),
     only: frozenset[str] = frozenset(),
 ) -> list[Replayed]:
-    """Every draft of `arms` in `records` (directories holding `records.jsonl`), replayed."""
+    """Every draft of `arms` in `records` (directories holding `records.jsonl`),
+    replayed over the recordings under the case folders `cases`."""
     quiet_logs()
     tasks = {task.id: task for task in load_every_task()}
     found: list[Replayed] = []
@@ -504,7 +505,7 @@ async def replay(
             if record.get("arm") not in arms or (only and task_id not in only):
                 continue
             task = tasks[task_id]
-            recording = load_recording(task.recording_id, recordings)
+            recording = load_recording(task.recording_id, cases)
             kept = keeps_calls(record)
             found += [
                 Replayed(task_id, directory.name, int(record["rep"]), call, stage, codes, kept)
@@ -590,7 +591,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rows = asyncio.run(
         replay(
             options.records,
-            options.recordings,
+            cases_of(options.recordings),
             arms=frozenset(options.arms),
             only=frozenset(options.only),
         )

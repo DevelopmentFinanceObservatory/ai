@@ -8,7 +8,8 @@ are. Production's translation then runs on the accepted plan over dev too, so th
 plan's sources are found and its definitions registered by the same in-process
 data-mcp that runs it. The plan is approved and run on dev (`score_result.execute_plan`), and its
 terminal tables, the labels of the datasets it reads, and the hashes of its plan
-and workflow are stored in `reference_results/<id>.json` (`score_result.ReferenceFile`).
+and workflow are stored in the task's case folder as `reference.json`
+(`score_result.ReferenceFile`).
 A payload that does not translate or run is stored with the reason, and scores
 nothing. A plan-change amendment's reference is its re-draft, proposed as a first
 draft of its base task (`entry.plan_change_task`) and stored under the amendment's id.
@@ -18,7 +19,7 @@ was recorded on; record again before a run that compares against an older one.
 `refresh.py` records the searches and the references of one day together into a
 dated set, which `run.py --live --recordings` reads; `--recordings DIR` here reads
 that set's searches and its re-pinned payloads (`<set>/payloads/`, where it holds a
-task's) and writes into its `reference_results/`.
+task's) and writes into its case folders (`<set>/cases/`).
 
 Needs dev's dfo-apis behind `just apis-proxy` at `DFO_APIS_URL`
 (`http://localhost:8083` by default); it refuses to start, and stops mid-run, when
@@ -57,17 +58,16 @@ from evals.planner_entry.live_surface import (
     open_live_surface,
 )
 from evals.planner_entry.recordings import (
-    RECORDINGS_DIR,
+    EVAL_DIR,
     Alternative,
     Task,
+    cases_of,
     load_amendment_tasks,
     load_recording,
     load_tasks,
     plan_change_task,
 )
 from evals.planner_entry.score_result import (
-    REFERENCE_DIR,
-    REFERENCE_SET_DIR,
     Reference,
     ReferenceFile,
     RunFailure,
@@ -176,15 +176,15 @@ async def record_task(
     live: LiveSurface,
     tolerance: Tolerance,
     texts: Texts,
-    recordings: Path = RECORDINGS_DIR,
+    root: Path = EVAL_DIR,
     refused: Mapping[str, str] | None = None,
 ) -> ReferenceFile:
     """`task`'s references, one per correct plan, in `task_payloads` order, its
-    searches replayed from its recording in `recordings`. A payload `refused` names,
-    by label, is stored as failed with the reason it gives, and not run."""
-    recording = load_recording(task.recording_id, recordings)
+    searches replayed from its recording in the set at `root`. A payload `refused`
+    names, by label, is stored as failed with the reason it gives, and not run."""
+    recording = load_recording(task.recording_id, cases_of(root))
     refused = refused or {}
-    aligned = set_aligned(task, recordings)
+    aligned = set_aligned(task, root)
     references = [
         Reference(label=payload.label, failure=refused[payload.label])
         if payload.label in refused
@@ -198,10 +198,11 @@ async def record_task(
     )
 
 
-def set_payloads(task: Task, recordings: Path) -> Task:
-    """`task` with the payloads a dated set re-pinned for it (`refresh.save_repinned`,
-    `<recordings>/payloads/<id>.json`), or as it is where the set holds none."""
-    path = recordings / PAYLOADS_DIR / f"{task.id}.json"
+def set_payloads(task: Task, root: Path) -> Task:
+    """`task` with the payloads the dated set at `root` re-pinned for it
+    (`refresh.save_repinned`, `<root>/payloads/<id>.json`), or as it is where the set
+    holds none."""
+    path = root / PAYLOADS_DIR / f"{task.id}.json"
     if not path.exists():
         return task
     body = json.loads(path.read_text(encoding="utf-8"))
@@ -215,10 +216,10 @@ def set_payloads(task: Task, recordings: Path) -> Task:
     )
 
 
-def set_aligned(task: Task, recordings: Path) -> list[dict[str, Any]]:
-    """The compiled pins a dated set holds for `task` (`ALIGNED_KEY`), none where it
-    holds no payloads for it."""
-    path = recordings / PAYLOADS_DIR / f"{task.id}.json"
+def set_aligned(task: Task, root: Path) -> list[dict[str, Any]]:
+    """The compiled pins the dated set at `root` holds for `task` (`ALIGNED_KEY`), none
+    where it holds no payloads for it."""
+    path = root / PAYLOADS_DIR / f"{task.id}.json"
     if not path.exists():
         return []
     return list(json.loads(path.read_text(encoding="utf-8")).get(ALIGNED_KEY) or ())
@@ -249,26 +250,22 @@ async def record(
     tasks: Sequence[Task],
     *,
     trust_listener: bool,
-    recordings: Path = RECORDINGS_DIR,
-    directory: Path = REFERENCE_DIR,
+    root: Path = EVAL_DIR,
     words: Mapping[str, Sequence[str]] | None = None,
 ) -> int:
-    """Store each of `tasks`' references in `directory`, their searches replayed from
-    `recordings`, each task's words those `words` holds for it (`record_on`),
-    printing a line per reference. Answers 1 when any reference failed to translate
-    or run."""
+    """Store each of `tasks`' references in its case folder in the set at `root`, their
+    searches replayed from that set's recordings, each task's words those `words`
+    holds for it (`record_on`), printing a line per reference. Answers 1 when any
+    reference failed to translate or run."""
     async with open_live_surface(trust_listener=trust_listener) as live:
-        return await record_on(
-            tasks, live=live, recordings=recordings, directory=directory, words=words
-        )
+        return await record_on(tasks, live=live, root=root, words=words)
 
 
 async def record_on(
     tasks: Sequence[Task],
     *,
     live: LiveSurface,
-    recordings: Path,
-    directory: Path,
+    root: Path,
     concurrency: int = 1,
     words: Mapping[str, Sequence[str]] | None = None,
     refused: Mapping[str, Mapping[str, str]] | None = None,
@@ -293,7 +290,7 @@ async def record_on(
                     live=live,
                     tolerance=Tolerance(),
                     texts=read,
-                    recordings=recordings,
+                    root=root,
                     refused=(refused or {}).get(task.id),
                 )
             except DevApisUnavailableError:
@@ -303,7 +300,7 @@ async def record_on(
                 failed += 1
                 print(f"{task.id}  FAIL  {type(exc).__name__}: {exc}", flush=True)
                 return
-            path = stored.save(directory)
+            path = stored.save(cases_of(root))
         lines = [f"{task.id}  {time.perf_counter() - started:.0f}s  {path}"]
         for reference in stored.references:
             if reference.result is None:
@@ -368,8 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         record(
             [set_payloads(task, args.recordings) for task in tasks],
             trust_listener=args.trust_listener,
-            recordings=args.recordings,
-            directory=args.recordings / REFERENCE_SET_DIR,
+            root=args.recordings,
             words=words,
         )
     )
