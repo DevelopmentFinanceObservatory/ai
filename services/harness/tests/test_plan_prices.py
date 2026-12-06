@@ -34,7 +34,7 @@ from harness.graph.state import (
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import resolver_digest
-from harness.pipeline.evidence.check import resolve_group
+from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.pipeline.translation.discovery.discover_source import NoTimeLeftError, PartFault

@@ -55,12 +55,9 @@ from harness.graph.state import (
 from harness.orchestrator_tools import _search_context
 from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.contracts import reading_facts, resolver_digest
-from harness.pipeline.evidence.check import (
-    check_evidence,
-    errors,
-    evidence_from_manifest,
-    resolve_name,
-)
+from harness.pipeline.evidence.check import check_evidence, errors
+from harness.pipeline.evidence.entities import resolve_name
+from harness.pipeline.evidence.series import evidence_from_manifest
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.outcomes import RediscoveryNeeded, Refused
 from harness.pipeline.results import ProblemCode

@@ -63,7 +63,8 @@ from harness.graph.state import (
     frame_store_ref,
 )
 from harness.pipeline.early_mint import MAX_CONVERSATIONS, EarlyMints
-from harness.pipeline.evidence.check import check_evidence, evidence_from_source
+from harness.pipeline.evidence.check import check_evidence
+from harness.pipeline.evidence.series import evidence_from_source
 from harness.pipeline.execution.classify import ToolFailure
 from harness.pipeline.execution.completion import FramePublished
 from harness.pipeline.execution.ledger import InMemoryRunLedger

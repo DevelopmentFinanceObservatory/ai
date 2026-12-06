@@ -19,7 +19,7 @@ from harness.pipeline.compilation.shapes import (
     rolls,
 )
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import named_members
+from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.frame_columns import ROLLING_PARAMETER
 from harness.plan.model.plan import entities_named, keeps_one_level
 from harness.plan.model.requirements import DatasetRequirement

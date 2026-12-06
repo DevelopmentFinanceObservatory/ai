@@ -60,7 +60,7 @@ from common.reading.lists import joined
 from data_mcp.search.scope import ChoiceOrigin, ScopeAxis
 from data_mcp.settings import Settings as DataMcpSettings
 from harness.graph.state import conversation_readings, units_reread, units_served
-from harness.pipeline.evidence.check import named_members, named_refs, open_axes_for
+from harness.pipeline.evidence.entities import named_members, named_refs, open_axes_for
 from harness.pipeline.prices import (
     USER_PRICES_SLOT_PREFIXES,
     AbsorbedRows,

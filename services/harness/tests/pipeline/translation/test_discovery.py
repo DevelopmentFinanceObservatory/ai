@@ -25,7 +25,6 @@ from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode
 from harness.pipeline.contracts import resolver_digest
-from harness.pipeline.evidence.check import BoundEntity
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import (
@@ -127,7 +126,12 @@ from harness.plan.terms.records import (
     RollingWindow,
     StatVarReading,
 )
-from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
+from harness.plan.terms.workflow import (
+    BoundEntity,
+    OpenEntityAxis,
+    ResolvedEntity,
+    SelectedSource,
+)
 from harness.turn_records import RecordedIdentity
 
 from ...data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub

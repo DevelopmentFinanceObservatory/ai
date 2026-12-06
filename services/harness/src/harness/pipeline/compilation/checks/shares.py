@@ -10,7 +10,7 @@ from harness.pipeline.compilation.issues import CompileIssueCode
 from harness.pipeline.compilation.readings import Upstream, _keyed_axes, _Parties
 from harness.pipeline.compilation.shapes import ResolvedRole
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import named_members
+from harness.pipeline.evidence.entities import named_members
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import countries_apart
 from harness.plan.search.groups import (

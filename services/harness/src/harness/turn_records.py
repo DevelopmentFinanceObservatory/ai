@@ -41,7 +41,7 @@ from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from harness import plan_display
 from harness.pipeline.contracts import reading_facts, requested_range, series_description
-from harness.pipeline.evidence.check import read_unit_currency, read_unit_dcid
+from harness.pipeline.evidence.units import read_unit_currency, read_unit_dcid
 from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.translation.discovery.discover_source import NARROWING_WARNING_CODES

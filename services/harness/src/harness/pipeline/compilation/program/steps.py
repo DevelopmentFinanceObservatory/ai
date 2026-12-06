@@ -27,7 +27,7 @@ from harness.pipeline.compilation.rolling import (
     with_population,
 )
 from harness.pipeline.compilation.state import _BuildBase
-from harness.pipeline.evidence.check import named_members
+from harness.pipeline.evidence.entities import named_members
 from harness.pipeline.surface.arguments import (
     literal_argument_errors,
     op_spec_errors,

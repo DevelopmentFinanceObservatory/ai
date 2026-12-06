@@ -45,13 +45,13 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import ValidationError
 
-from harness.pipeline.evidence.check import (
+from harness.pipeline.evidence.series import requested_unit as requested_unit_of
+from harness.pipeline.evidence.units import (
     PriceBasis,
     UnitReading,
     read_unit_currency,
     read_unit_dcid,
 )
-from harness.pipeline.evidence.check import requested_unit as requested_unit_of
 from harness.pipeline.results import Action, Outcome, ProblemCode, problem
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
