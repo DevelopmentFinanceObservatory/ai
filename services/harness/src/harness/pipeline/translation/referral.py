@@ -101,7 +101,7 @@ from harness.plan.terms.records import (
     warn_left_out,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.turn_events import PLANNER_ASK
+from harness.plan.texts import PLANNER_ASK
 
 logger = logging.getLogger(__name__)
 

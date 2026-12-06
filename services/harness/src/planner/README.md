@@ -415,7 +415,7 @@ a plan that is still a `DRAFT` or carries no workflow, answering
 draft states what to do rather than what to run, so declaring one ready would
 put nothing real in front of the user. A pending referral is checked first and
 refused the same way, as `referral_pending`, with the referral itself in
-`detail`. Its `action.call` names the ask (`harness.turn_events.PLANNER_ASK`)
+`detail`. Its `action.call` names the ask (`harness.plan.texts.PLANNER_ASK`)
 for an `unsupported_ask` or `requirement_unmeetable` referral the user has not
 answered, and `propose_plan` for every other case.
 
