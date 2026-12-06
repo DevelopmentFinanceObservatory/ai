@@ -50,8 +50,8 @@ Scripted mode (`orchestrator_scripted.py`) serves the studio routes over the rea
 turn graph, the real orchestrator agent and tools and the served planner
 (`harness.agents.host.adapter.PlannerAdapter`), and scripts what a model or an
 upstream would answer. Both agents' model calls are answered by scripted google-genai
-clients (`harness.scripted.scripted_client`). CI runs the same battery via
-`services/harness/tests/studio/translate/test_studio_orchestrator_eval.py`. A case's `scenario` (inline,
+clients (`testkit.harness.scripted.scripted_client`). CI runs the same battery via
+`evals/tests/studio/test_studio_orchestrator_eval.py`. A case's `scenario` (inline,
 or the name of an entry in the file's `scenarios`) holds:
 
 - `orchestrator`: the orchestrator model's replies, one per model call across every

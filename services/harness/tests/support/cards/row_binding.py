@@ -33,8 +33,7 @@ from harness.cards.frames.reply_figures import DrawnSeries
 from harness.cards.frames.rows import Unranked, narrowed
 from harness.tools import charts
 from presentation_mcp.assembler.contract import ChartLimits
-
-from ..chart_limits import LIMITS
+from testkit.harness.chart_limits import LIMITS
 
 # The frame columns that are not coordinates of a series.
 _NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})

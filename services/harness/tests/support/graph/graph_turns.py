@@ -30,11 +30,10 @@ from harness.turn.executor import Executor
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, TurnKey
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
-
-from ..data_mcp_definitions import DataMcpDefinitions
-from ..scripted_genai import Request
-from ..scripted_tools import no_executor
-from ..turn.turn_driver import ScriptedModels
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.scripted_genai import Request
+from testkit.harness.scripted_tools import no_executor
+from testkit.harness.turn_driver import ScriptedModels
 
 GIVEN = "given"
 

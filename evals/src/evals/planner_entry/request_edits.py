@@ -11,7 +11,7 @@ from typing import Any, cast
 from google.genai import Client, types
 from google.genai.client import AsyncClient
 from harness.agents.models.gemini_wire import model_retry_options
-from harness.scripted import instruction_text
+from testkit.harness.scripted import instruction_text
 
 
 @dataclass
@@ -29,7 +29,7 @@ class ModelRequest:
 
     @property
     def system_text(self) -> str:
-        """The system instruction's text (`harness.scripted.instruction_text`)."""
+        """The system instruction's text (`testkit.harness.scripted.instruction_text`)."""
         return instruction_text(self.config.system_instruction)
 
     @property

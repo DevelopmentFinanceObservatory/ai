@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from harness import scripted
 from harness.agents.orchestrator.agent import orchestrator_agent
 from harness.cards.records.chips import CHIP_STALE_NOTE
 from harness.cards.records.text import SearchReading
@@ -22,7 +21,6 @@ from harness.graph.nodes.seed import chip_fetch
 from harness.graph.nodes.switch import SCOPE_CHOICE_NOT_APPLIED
 from harness.pipeline.contracts import HarnessCode, reading_facts
 from harness.pipeline.surface.tool_surface import ProgressCallback
-from harness.scripted import SCRIPTED_CV
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
@@ -33,8 +31,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness import scripted
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, SearchStub
+from testkit.harness.scripted import SCRIPTED_CV
+from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
+from testkit.harness.scripted_tools import no_resolver, search_call
+from testkit.harness.turn_driver import TurnDriver, scripted_models
 
-from ...support.data_mcp_definitions import DataMcpDefinitions, SearchStub
 from ...support.graph.graph_turns import agent_read, opening_graph, opening_nodes
 from ...support.graph.scope_scenarios import (
     _AFRICA_TOTAL,
@@ -43,13 +46,10 @@ from ...support.graph.scope_scenarios import (
     _hashed_scope,
     _switched_answer,
 )
-from ...support.scripted_genai import ScriptedGenai, reply, text_part
-from ...support.scripted_tools import no_resolver, search_call
-from ...support.turn.turn_driver import TurnDriver, scripted_models
 
 
 class _RecordingExecutor(scripted.ScriptedExecutor):
-    """`harness.scripted.ScriptedExecutor`, recording each call and each step a node records."""
+    """`testkit.harness.scripted.ScriptedExecutor`, recording each call and each step a node records."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -78,7 +78,7 @@ class _BrokenFetchExecutor(_RecordingExecutor):
 
 def _frame_for(spec_id: str) -> str:
     """The frame id a `fetch` of `spec_id` registers when
-    `harness.scripted.ScriptedExecutor` answers its `get_data`."""
+    `testkit.harness.scripted.ScriptedExecutor` answers its `get_data`."""
     return frame_id_for({"spec_id": spec_id, "content_version": SCRIPTED_CV})
 
 

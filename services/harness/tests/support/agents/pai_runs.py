@@ -24,11 +24,17 @@ from harness.agents.orchestrator.run import (
     run_orchestrator,
 )
 from harness.pipeline.contracts import resolver_digest
-from harness.scripted import SCRIPTED_SPEC
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget
-
-from ..scripted_genai import ScriptedGenai, Step, call_part, reply, text_part, thought_part
+from testkit.harness.scripted import SCRIPTED_SPEC
+from testkit.harness.scripted_genai import (
+    ScriptedGenai,
+    Step,
+    call_part,
+    reply,
+    text_part,
+    thought_part,
+)
 
 RECORDED = Path(__file__).parents[2] / "fixtures" / "agents" / "orchestrator_requests"
 TODAY = date(2026, 11, 17)

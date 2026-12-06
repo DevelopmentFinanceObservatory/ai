@@ -16,11 +16,11 @@ from harness.cards.charts.binding import (
     top_members,
     window_periods,
 )
+from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_binding import (
     COVERAGES,
 )
-from ...support.chart_limits import LIMITS
 
 KENYA = {"financingRecipient": "country/KEN"}
 

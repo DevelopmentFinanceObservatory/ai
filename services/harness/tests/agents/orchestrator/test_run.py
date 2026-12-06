@@ -48,9 +48,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessagesTypeAdapter
-
-from ...support.agents.pai_runs import TODAY, CannedSearch, definite_envelope
-from ...support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
     call_part,
@@ -60,6 +58,8 @@ from ...support.scripted_genai import (
     text_part,
     thought_part,
 )
+
+from ...support.agents.pai_runs import TODAY, CannedSearch, definite_envelope
 
 _STALL = object()
 _SEARCH = call_part("search", {"parts": [{"variable": "life expectancy"}]})

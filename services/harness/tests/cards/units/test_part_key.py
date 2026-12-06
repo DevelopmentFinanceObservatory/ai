@@ -29,7 +29,7 @@ from ...support.tools.orchestrator_tools import _sibling_part
 _ROOT = Path(__file__).parents[5]
 # Where the recorded spec blocks are: the planner-entry recordings and the
 # harness fixtures.
-_RECORDED = ("evals/**/*.json", "services/harness/tests/fixtures/**/*.json")
+_RECORDED = ("evals/src/**/*.json", "services/harness/tests/fixtures/**/*.json")
 _WINDOW = {"kind": "range", "start_year": 2001, "end_year": 2003}
 
 

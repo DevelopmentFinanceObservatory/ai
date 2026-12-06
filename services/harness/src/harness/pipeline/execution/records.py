@@ -77,7 +77,7 @@ current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id",
 # `_run_step`'s body -- calls and evidence check alike, unlike `current_step_id`
 # above, which only covers `_call`. `default_fetch_series_stats` reads this
 # to bound `fetch_series_statistics_table`'s own deadline without `FetchSeriesStats`
-# naming a budget every injected implementation (`harness.scripted_plan
+# naming a budget every injected implementation (`testkit.harness.scripted_plan
 # .scripted_fetch_series_stats` among them) would otherwise have to accept
 # and ignore. `None` when the step's tool pins no call timeout, the same
 # case `_budget_s` answers `None` for.
@@ -88,7 +88,7 @@ current_step_deadline: ContextVar[CallDeadline | None] = ContextVar(
 Sleep = Callable[[float], Awaitable[None]]
 
 # `evidence_from_manifest`'s `series_stats` argument, resolved for one manifest. Injectable
-# so a caller whose tool surface is itself fully virtualised -- `harness.scripted`'s
+# so a caller whose tool surface is itself fully virtualised -- `testkit.harness.scripted`'s
 # deterministic mode states "no upstream" as its whole point -- can answer this from its own
 # canned data instead of `fetch_series_statistics_table`'s real signed-URL fetch, the same way it
 # already supplies its own `surface`/`executor`/`resolver` in place of the real ones.

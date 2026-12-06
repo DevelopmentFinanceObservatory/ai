@@ -99,6 +99,7 @@ from harness.plan.terms.licence import Licence
 from harness.studio import routes as studio_module
 from harness.turn.slots.searches import readable_plan
 from harness.turn.store import AgentRecord
+from testkit.harness.scripted_genai import ScriptedGenai
 
 from ....support.agents.basis_alignment import (
     HEALTH,
@@ -112,7 +113,6 @@ from ....support.agents.minimal_planner import _Turn
 from ....support.agents.planner_entry import MALAWI, MALAWI_PROGRAM
 from ....support.agents.planner_host import node_ctx, served_planner
 from ....support.agents.planner_tools import call_planner_tool, planner_tools
-from ....support.scripted_genai import ScriptedGenai
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(

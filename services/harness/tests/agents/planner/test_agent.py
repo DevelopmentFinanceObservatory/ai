@@ -294,6 +294,8 @@ from harness.turn.store import AgentRecord
 from harness.wire.units import UnitChoice
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions
+from testkit.harness.turn_driver import unconnected_store
 
 from ...support.agents.basis_alignment import (
     HEALTH,
@@ -396,10 +398,8 @@ from ...support.agents.session_events import (
 from ...support.cards.turn_records import (
     switchable_scope,
 )
-from ...support.data_mcp_definitions import DataMcpDefinitions
 from ...support.pipeline.unreachable_surface import unreachable_surface
 from ...support.plan.split_plan import split_draft
-from ...support.turn.turn_driver import unconnected_store
 
 DerivedRequirementFactory = Callable[..., AggregateRequirement]
 RequirementPair = tuple[EvidenceRequirement, ...]

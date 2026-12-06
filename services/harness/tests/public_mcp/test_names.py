@@ -65,8 +65,7 @@ from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_r
 from harness.public_mcp.tools.chart.run import in_public_words
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
-
-from ..support.chart_limits import LIMITS
+from testkit.harness.chart_limits import LIMITS
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 _DATA_FIXTURES = Path(__file__).resolve().parents[3] / "data-mcp/tests/fixtures"

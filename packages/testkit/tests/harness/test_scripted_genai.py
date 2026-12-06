@@ -12,8 +12,7 @@ from google.genai import errors, types
 from pydantic_ai import Agent
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
-
-from .support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
     ScriptExhaustedError,

@@ -22,9 +22,9 @@ from harness.cards.charts.facts import latest_window
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.reply_figures import DrawnSeries, Point, drawn_series
 from harness.tools import charts
+from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards import row_binding
-from ...support.chart_limits import LIMITS
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
 

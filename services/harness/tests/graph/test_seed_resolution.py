@@ -36,7 +36,6 @@ from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.translation.discovery.pins import resolved_spec
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import wire_groups
-from harness.scripted import ScriptedSurface
 from harness.studio.clients.summaries import _refusal_outcome
 from harness.tools.call import OrchestratorCall
 from harness.turn.loop import Outcome
@@ -49,8 +48,17 @@ from harness.turn.slots.keys import (
 )
 from harness.turn.transcript import Transcript
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub
+from testkit.harness.scripted import ScriptedSurface
+from testkit.harness.scripted_genai import ScriptedGenai, Step, reply, text_part
+from testkit.harness.scripted_tools import (
+    ask_user_call,
+    fetch_call,
+    plan_call,
+    scripted_orchestrator,
+)
+from testkit.harness.turn_driver import SegmentRun, TurnDriver, scripted_models
 
-from ..support.data_mcp_definitions import DataMcpDefinitions, GroupsSearchStub, SearchStub
 from ..support.graph.graph_turns import agent_read, opening_graph, opening_nodes, visited
 from ..support.graph.plan_turns import approve_answer, plan_nodes
 from ..support.graph.seed_resolution import (
@@ -59,9 +67,6 @@ from ..support.graph.seed_resolution import (
     RANK,
     seeds,
 )
-from ..support.scripted_genai import ScriptedGenai, Step, reply, text_part
-from ..support.scripted_tools import ask_user_call, fetch_call, plan_call, scripted_orchestrator
-from ..support.turn.turn_driver import SegmentRun, TurnDriver, scripted_models
 
 # Each recorded parsed-door answer's own resolve time, in milliseconds
 # (`diagnostics.timing_ms.total`).

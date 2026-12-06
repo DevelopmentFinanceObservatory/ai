@@ -9,7 +9,7 @@ Two drivers on one engine are two instances, so a test can pause a turn on
 one and answer it on the other.
 
 `ScriptedModels` holds one scripted google-genai client per agent
-(`tests.support.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
+(`testkit.harness.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
 AI code over `harness.gemini_wire.GeminiStream`: `gemini_model`
 builds the agents' models on the scripted clients, and each
 client records the requests it was sent. `numbered_call_ids` makes the ids
@@ -17,7 +17,7 @@ given calls the model sent without one stable across runs, and
 `request_text` reads a recorded request back as text.
 
 The orchestrator's tools over a scripted surface are in
-`tests.support.scripted_tools`.
+`testkit.harness.scripted_tools`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from unittest import mock
@@ -41,7 +41,7 @@ from harness.turn.store import AgentRecord, Cursor, TurnStore
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ..scripted_genai import Request, ScriptedGenai, Step
+from testkit.harness.scripted_genai import Request, ScriptedGenai, Step
 
 PRINCIPAL = "user-1"
 CONVERSATION = "conv_01test0000"
@@ -80,12 +80,12 @@ def scripted_models(
 ) -> ScriptedModels:
     """Scripted clients answering the orchestrator from `orchestrator` and
     the planner from `planner`. A call past its agent's script raises
-    `tests.support.scripted_genai.ScriptExhaustedError`."""
+    `testkit.harness.scripted_genai.ScriptExhaustedError`."""
     return ScriptedModels(orchestrator=ScriptedGenai(orchestrator), planner=ScriptedGenai(planner))
 
 
 @contextlib.contextmanager
-def numbered_call_ids() -> Iterator[None]:
+def numbered_call_ids() -> Generator[None]:
     """Number the ids `harness.gemini_wire.client_call_id` gives calls the
     model sent without one, from `adk-1`, so each call carries the same id
     every time a test runs."""

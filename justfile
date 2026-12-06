@@ -27,7 +27,8 @@ PG_PORT      := "55432"
 PG_URL       := "postgresql+asyncpg://postgres:postgres@127.0.0.1:" + PG_PORT + "/postgres"
 
 # The database the test recipes point the Postgres-backed fixtures at
-# (services/harness/tests/conftest.py). Set it to use another one.
+# (testkit.postgres, testkit.harness.fixtures, services/harness/tests/conftest.py).
+# Set it to use another one.
 export HARNESS_TEST_DATABASE_URL := env("HARNESS_TEST_DATABASE_URL", PG_URL)
 
 # The dfo-apis local runs call. `just apis-proxy` serves the dev deployment on
@@ -392,7 +393,7 @@ sync:
 # The real workflow and the served planner run with scripted models, and every model
 # request is recorded and checked. Cases marked xfail hold a known gap (see
 # evals/src/evals/studio/README.md). CI runs the same battery via
-# services/harness/tests/studio/translate/test_studio_orchestrator_eval.py.
+# evals/tests/studio/test_studio_orchestrator_eval.py.
 # The studio's model-free contract: deterministic, in-process, no key.
 eval-studio-contract: pg-up
     uv run --package evals python -m evals.studio.run --mode scripted
@@ -411,7 +412,7 @@ eval-planner-entry arm *args: _check-env
     uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.run "$@"
 
 # No model and no network. CI runs the same check via
-# services/harness/tests/test_planner_entry_eval.py.
+# evals/tests/planner_entry/test_planner_entry_eval.py.
 # Check every planner-entry task's plans and the set's coverage
 eval-planner-entry-validate *args:
     uv run --package evals python -m evals.planner_entry.validate "$@"

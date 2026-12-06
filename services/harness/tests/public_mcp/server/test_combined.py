@@ -143,8 +143,8 @@ from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 from testkit.clock import until
 from testkit.env import clean_env
+from testkit.harness.chart_limits import admit
 
-from ...support.chart_limits import admit
 from ...support.public_mcp.public_mcp_server import (
     COMBINED,
     STUB_RELEASE,

@@ -28,8 +28,7 @@ from harness.studio.translate.recording import _RecordingExecutor
 from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ...support.scripted_tools import (
+from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
     definite_envelope,
@@ -37,17 +36,20 @@ from ...support.scripted_tools import (
     make_charts_call,
     search_call,
 )
-from ...support.studio.studio_routes import (
+from testkit.harness.studio_routes import (
     frame_for,
     orchestrator_app,
     stream,
     studio_client,
     turn_body,
 )
-from ...support.studio.translating import translated
-from ...support.turn.turn_driver import unconnected_store
+from testkit.harness.translating import translated
+from testkit.harness.turn_driver import unconnected_store
 
-FIXTURES = Path(__file__).parents[2] / "fixtures"
+FIXTURES = Path(__file__).parent / "fixtures"
+HARNESS_FIXTURES = (
+    Path(__file__).resolve().parents[3] / "services" / "harness" / "tests" / "fixtures"
+)
 CASES_PATH = Path(run.__file__).parent / "harness-studio-orchestrator-v1.cases.json"
 
 
@@ -1744,7 +1746,7 @@ def test_a_figure_at_a_named_past_year_grounds_once_the_case_lists_it() -> None:
 def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() -> None:
     """A recorded bar chart of the 24 largest donors to Malawi, whose fact
     summary lists twelve. Iceland is fifteenth."""
-    drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},
@@ -1776,7 +1778,7 @@ def test_a_card_of_24_series_gives_its_smallest_and_a_series_past_its_twelfth() 
 def test_a_cards_counts_ground_the_reply_that_cites_them() -> None:
     """The card draws 24 series and its title says they are the largest of
     70. No step frame is here to repeat the title."""
-    drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
     title = {"text": drawn["title"], "authorship": "model"}
     frame = {
         "event": "component.created",
@@ -1818,7 +1820,7 @@ def test_a_reply_listing_a_ranking_under_the_period_note_is_held_value_by_value(
     """The case lists no figure and the card's own figures are its largest
     and smallest, so each listed value is held to the point drawn for its
     series in 2024. Iceland is past the twelve series the summary lists."""
-    drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},
@@ -1840,7 +1842,7 @@ def test_a_value_of_a_series_called_by_another_name_is_undecided() -> None:
     """The reply shortens "United States of America", which no label matches,
     so its value sits beside a label that is not its own. Once the message
     spells the label out elsewhere, the value is held to the label beside it."""
-    drawn = json.loads((FIXTURES / "drawn_bar_of_24_donors.json").read_text())
+    drawn = json.loads((HARNESS_FIXTURES / "drawn_bar_of_24_donors.json").read_text())
     frame = {
         "event": "component.created",
         "payload": {"component": {key: drawn[key] for key in ("type", "title", "series")}},

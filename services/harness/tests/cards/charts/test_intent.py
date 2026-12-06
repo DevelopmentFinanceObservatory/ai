@@ -65,6 +65,7 @@ from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
 from presentation_mcp.assembler.contract import ChartLimits
+from testkit.harness.chart_limits import LIMITS
 
 from ...support.cards.chart_intent_parity import (
     ROWS,
@@ -73,7 +74,6 @@ from ...support.cards.chart_intent_parity import (
 )
 from ...support.cards.chart_parity import surfaces
 from ...support.cards.chart_parity_platform import Platform, platform
-from ...support.chart_limits import LIMITS
 
 __all__ = ["platform"]
 

@@ -60,6 +60,7 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
 
 from ..support.agents.basis_alignment import WholeCompiles, us_2023_block
 from ..support.agents.planner_agent import (
@@ -87,7 +88,6 @@ from ..support.graph.graph_runs import (
 )
 from ..support.graph.plan_cards import _Planner
 from ..support.graph.plan_turns import approve_answer
-from ..support.scripted_genai import ScriptedGenai, reply, text_part
 
 _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]

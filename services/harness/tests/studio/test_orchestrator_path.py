@@ -45,7 +45,6 @@ from harness.plan.state.plan_slots import (
     AskBreakdown,
     load_asks,
 )
-from harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
 from harness.studio.translate.recording import _RecordingSurface
 from harness.tools.call import HANDED_OFF
 from harness.turn.events import Paused, TurnEvent, TurnFailed
@@ -64,6 +63,10 @@ from harness.turn.slots.searches import UNREADABLE_PLAN_NOTE
 from harness.wiring import handing_back_planner_failures
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface, scripted_publish_result
+from testkit.harness.scripted_genai import ScriptedGenai, call_part, reply, text_part
+from testkit.harness.scripted_tools import no_executor, no_resolver, scripted_orchestrator
+from testkit.harness.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
 
 from ..support.agents.planner_host import FailingPlanner, RefusingPlanner, served_planner
 from ..support.graph.graph_turns import agent_read, given, opening_graph
@@ -75,9 +78,6 @@ from ..support.graph.plan_path import (
 )
 from ..support.graph.plan_turns import approve_answer, plan_nodes
 from ..support.replay_support import RUNNER_EXECUTION_IDENTITY
-from ..support.scripted_genai import ScriptedGenai, call_part, reply, text_part
-from ..support.scripted_tools import no_executor, no_resolver, scripted_orchestrator
-from ..support.turn.turn_driver import CONVERSATION, SegmentRun, TurnDriver, scripted_models
 
 
 def call(name: str, **args: Any) -> types.Part:

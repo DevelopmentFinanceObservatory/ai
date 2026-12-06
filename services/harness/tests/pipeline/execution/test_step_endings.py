@@ -56,9 +56,9 @@ from harness.studio.translate.recording import _RecordingExecutor, _RecordingSur
 from harness.studio.translate.translator import _Translator
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import ActivityStep, StepStatus
+from testkit.harness.translating import translated
+from testkit.harness.turn_driver import unconnected_store
 
-from ...support.studio.translating import translated
-from ...support.turn.turn_driver import unconnected_store
 from .conftest import (
     RESULT_FRAME,
     ScriptedSurface,

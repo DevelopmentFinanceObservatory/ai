@@ -82,6 +82,14 @@ from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.public_mcp.catalogue import compact_json
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY, ORCHESTRATOR_SEARCHES_KEY
 from harness.wire.requests import MAX_INTERRUPT_TEXT_CHARS
+from testkit.harness.scripted_genai import (
+    Reply,
+    Request,
+    ScriptedGenai,
+    call_part,
+    reply,
+    text_part,
+)
 
 from ...support.agents.context_probe import (
     BRIEF_BUCKET,
@@ -97,7 +105,6 @@ from ...support.agents.context_probe import (
 )
 from ...support.agents.planner_host import PlannerHarness, ask_call, plan_call, served_planner
 from ...support.agents.session_events import one_answer
-from ...support.scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
 
 # The budget guards the prompts that ship, which are Hydrogen's (`hydrogen_studio`).
 pytestmark = pytest.mark.usefixtures("hydrogen_studio")

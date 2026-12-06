@@ -657,7 +657,7 @@ column, through `data_mcp.frames.series_statistics.fetch_series_statistics_table
 25,000 series that table holds about 8 MiB where one pydantic model a series
 held about 180 MiB. A caller whose tool surface allows no real
 upstream call, such as the scripted studio eval
-(`harness.scripted_plan.scripted_fetch_series_stats`), injects its own. A
+(`testkit.harness.scripted_plan.scripted_fetch_series_stats`), injects its own. A
 series short of its period, or missing years, keeps its entities and its
 largest absolute value on the finding; the entities the approved source names none
 for, such as the donors of an open population, are named through

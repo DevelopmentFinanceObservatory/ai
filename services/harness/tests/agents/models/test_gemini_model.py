@@ -33,17 +33,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import ModelRequestParameters
-
-from ...support.agents.gemini_model import (
-    INSTRUCTION,
-    MODEL,
-    PARAMETERS,
-    After,
-    HangingGenai,
-    budget_with,
-    pai,
-)
-from ...support.scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
     call_part,
@@ -53,6 +43,16 @@ from ...support.scripted_genai import (
     text_part,
     thought_part,
     usage_metadata,
+)
+
+from ...support.agents.gemini_model import (
+    INSTRUCTION,
+    MODEL,
+    PARAMETERS,
+    After,
+    HangingGenai,
+    budget_with,
+    pai,
 )
 
 

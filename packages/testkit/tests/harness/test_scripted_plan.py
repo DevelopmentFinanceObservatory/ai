@@ -1,7 +1,7 @@
 """`scripted_plan` and `ScriptedSurface`: the canned plan `ScriptedPlannerModel` drafts.
 
 The pins on `scripted_plan`'s workflow are computed from `ScriptedSurface`'s
-own declared schemas at build time (`harness.scripted_plan`'s module
+own declared schemas at build time (`testkit.harness.scripted_plan`'s module
 docstring), so the proof that they hold is to drive the plan through the real
 comparison that would refuse them: `executor.run.execute_approved_plan`,
 which calls `_surface_as_compiled` before running a single step. Perturbing
@@ -27,14 +27,14 @@ from harness.pipeline.surface.tool_surface import (
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS, cut_user_text
-from harness.scripted import (
+from pydantic import ValidationError
+from testkit.harness.scripted import (
     SCRIPTED_SPEC,
     ScriptedPlannerModel,
     ScriptedSurface,
     scripted_client,
 )
-from harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
-from pydantic import ValidationError
+from testkit.harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
 
 
 class _DriftedSurface(ScriptedSurface):
@@ -147,7 +147,7 @@ def test_a_compile_that_yields_no_workflow_raises_instead_of_returning_none(
             issues=(CompileIssue(code=CompileIssueCode.CYCLE, reason="forced by test"),)
         )
 
-    monkeypatch.setattr("harness.scripted_plan.compile_plan", _broken_compile)
+    monkeypatch.setattr("testkit.harness.scripted_plan.compile_plan", _broken_compile)
 
     with pytest.raises(RuntimeError, match="did not compile"):
         scripted_plan("What is life expectancy in Kenya?", spec_id=SCRIPTED_SPEC)

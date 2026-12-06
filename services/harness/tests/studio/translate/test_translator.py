@@ -93,8 +93,6 @@ from harness.plan.terms.records import (
     EntityKey,
 )
 from harness.plan.texts import ASK_USER_NAME
-from harness.scripted import SCRIPTED_SPEC, ScriptedSurface
-from harness.scripted_plan import scripted_plan
 from harness.studio.answers import _chip_label
 from harness.studio.clients.summaries import _held_periods
 from harness.studio.routes import _closed_turn
@@ -150,6 +148,20 @@ from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import SCRIPTED_SPEC, ScriptedSurface
+from testkit.harness.scripted_genai import (
+    Reply,
+    Request,
+    ScriptedGenai,
+    call_part,
+    reply,
+    text_part,
+)
+from testkit.harness.scripted_genai import held as held_until
+from testkit.harness.scripted_plan import scripted_plan
+from testkit.harness.scripted_tools import plan_call, scripted_orchestrator
+from testkit.harness.translating import Relay, translated
+from testkit.harness.turn_driver import TurnDriver, scripted_models, unconnected_store
 
 from ...support.agents.planner_host import PlannerHarness, planner_answers, served_planner
 from ...support.cards.plan_display import (
@@ -172,12 +184,7 @@ from ...support.graph.plan_path import (
 )
 from ...support.graph.plan_turns import approve_answer, plan_nodes
 from ...support.resolved_revision import resolved_revision
-from ...support.scripted_genai import Reply, Request, ScriptedGenai, call_part, reply, text_part
-from ...support.scripted_genai import held as held_until
-from ...support.scripted_tools import plan_call, scripted_orchestrator
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
-from ...support.studio.translating import Relay, translated
-from ...support.turn.turn_driver import TurnDriver, scripted_models, unconnected_store
 
 # The recorders these tests drive run with no Studio work around them (`in_a_segment`).
 pytestmark = pytest.mark.usefixtures("in_a_segment")
@@ -408,7 +415,7 @@ def test_an_agent_ask_puts_each_question_with_its_own_options(
 
 def _plan_payload(**extra: object) -> dict[str, object]:
     """The planner node's `"ok"`-routed payload shape (`harness.graph`'s
-    `planner` node), built from `harness.scripted_plan.scripted_plan`."""
+    `planner` node), built from `testkit.harness.scripted_plan.scripted_plan`."""
     plan = scripted_plan("kenya life expectancy", spec_id=None)
     return {
         **plan.model_dump(mode="json"),

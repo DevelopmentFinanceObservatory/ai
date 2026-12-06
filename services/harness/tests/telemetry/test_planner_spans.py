@@ -34,6 +34,14 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
+from testkit.harness.scripted_genai import (
+    Reply,
+    ScriptedGenai,
+    call_part,
+    malformed_call_reply,
+    reply,
+    thought_part,
+)
 
 from ..support.agents.gemini_model import (
     MODEL as _PLANNER_MODEL,
@@ -50,14 +58,6 @@ from ..support.agents.planner_node import (
     refused_plan,
     run_planner_entry,
     texts,
-)
-from ..support.scripted_genai import (
-    Reply,
-    ScriptedGenai,
-    call_part,
-    malformed_call_reply,
-    reply,
-    thought_part,
 )
 
 _SESSION = "conv_01planner_spans"

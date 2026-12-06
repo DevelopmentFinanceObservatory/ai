@@ -8,9 +8,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from fastapi import FastAPI
-
-from ..turn.turn_driver import CONVERSATION
-from .studio_routes import AUTH
+from testkit.harness.studio_routes import AUTH
+from testkit.harness.turn_driver import CONVERSATION
 
 # Every wait in this file is bounded by this, so a turn that hangs fails.
 DEADLINE_S = 10.0

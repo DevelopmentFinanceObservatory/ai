@@ -1,7 +1,7 @@
-"""The chart limits this suite's admitted release states, and the release
-that carries them.
+"""The chart limits the harness suites' admitted release states, and the
+release that carries them.
 
-The autouse `_admitted_release` fixture in `conftest.py` holds `RELEASE` for
+The autouse `_admitted_release` fixture in `testkit.harness.guards` holds `RELEASE` for
 every test, so `harness.model_facing_limits.limits()` returns `LIMITS`, the
 table dfo-apis states today (8 series on a line chart, 24 in one component,
 2,000 table rows, 500 points per series). A test that needs another table

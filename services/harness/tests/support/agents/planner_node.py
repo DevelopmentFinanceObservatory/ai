@@ -14,8 +14,7 @@ from harness.agents.planner.translate.tool import Translate
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.store import AgentRecord
-
-from ..scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     Request,
     ScriptedGenai,
@@ -25,7 +24,8 @@ from ..scripted_genai import (
     thought_part,
     usage_metadata,
 )
-from ..turn.turn_driver import numbered_call_ids as _numbered_call_ids
+from testkit.harness.turn_driver import numbered_call_ids as _numbered_call_ids
+
 from .planner_host import PlannerHarness, ask_call, served_planner
 
 # The planner model the tests name.

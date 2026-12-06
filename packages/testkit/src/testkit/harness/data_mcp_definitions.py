@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -123,7 +123,7 @@ class GroupsSearchStub(SearchStub):
 
 
 @contextmanager
-def search_api(search: SearchStub) -> Iterator[None]:
+def search_api(search: SearchStub) -> Generator[None]:
     """`search` as the Search API data-mcp's tools post to while the block runs.
 
     For a test that reaches data-mcp's `resolve_definition` through a surface
@@ -172,7 +172,7 @@ class DataMcpDefinitions:
         return []
 
     @contextmanager
-    def _installed(self) -> Iterator[None]:
+    def _installed(self) -> Generator[None]:
         if self._running == 0:
             client_holder.set_client(self._upstream)
             if self._store is not None:

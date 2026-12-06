@@ -34,7 +34,6 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.scripted import ScriptedSurface
 from harness.studio.store.standing import SegmentClose
 from harness.studio.store.store import StudioStore
 from harness.turn.conversation.segment import SEGMENT_TTL_S
@@ -43,15 +42,16 @@ from harness.turn.slots.frames import frame_id_for
 from harness.turn.store import TurnStatus
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import ScriptedSurface
+from testkit.harness.scripted_tools import chart, make_charts_call, plan_call
+from testkit.harness.studio_routes import AUTH, orchestrator_app, stream, studio_client, turn_body
+from testkit.harness.turn_driver import CONVERSATION
 
 from ..support.graph.graph_turns import agent_read
 from ..support.pipeline.run_completion import (
     FlakyPublisher,
 )
-from ..support.scripted_tools import chart, make_charts_call, plan_call
 from ..support.studio.store_clock import StoreClock
-from ..support.studio.studio_routes import AUTH, orchestrator_app, stream, studio_client, turn_body
-from ..support.turn.turn_driver import CONVERSATION
 
 # The principal `tests.support.studio.studio_routes.AUTH`'s token names.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
@@ -167,7 +167,7 @@ async def test_the_default_ledger_keeps_one_conversations_runs_from_another(
 # --- carry-on after a client leaves mid-run -------------------------------------------
 
 # The frame the canned plan's `aggregate` step answers with
-# (`harness.scripted_plan.scripted_aggregate_result`).
+# (`testkit.harness.scripted_plan.scripted_aggregate_result`).
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
 
 

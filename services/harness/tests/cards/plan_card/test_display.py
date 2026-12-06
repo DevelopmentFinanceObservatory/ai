@@ -145,8 +145,8 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.scripted_plan import scripted_plan
 from pydantic import BaseModel
+from testkit.harness.scripted_plan import scripted_plan
 
 from ...support.cards.plan_display import (
     CRS_TABLES,
