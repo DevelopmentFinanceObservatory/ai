@@ -16,14 +16,11 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import importlib.util
 import json
 import re
-import sys
 import warnings
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from types import ModuleType
 from typing import Any, cast
 
 import pytest
@@ -82,28 +79,7 @@ from harness.turn_records import (
 )
 from pydantic import TypeAdapter
 
-EVAL_DIR = Path(__file__).resolve().parents[6] / "evals" / "planner_entry"
-
-
-def _load(name: str) -> ModuleType:
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-# `entry` imports these by name, and `validate` imports `entry`.
-_load("attribution")
-_load("cells")
-_load("live_surface")
-_load("score_result")
-_load("house_policy")
-entry = _load("entry")
-validate = _load("validate")
+from ....support.planner_entry import entry, validate
 
 # The payloads that do not round-trip, each pinned with its cause: every other
 # payload projects to a draft that lowers to the workflow it compiles to itself.

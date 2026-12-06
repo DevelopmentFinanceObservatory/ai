@@ -135,6 +135,7 @@ from ....described_nodes import stat_var_node
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import FakeCall, _spec
 from ....split_plan import SPEC_DEBT_HISTORY, split_draft
+from ....support.planner_translation import GOOD_TRANSLATION, SPEC_KENYA, SPEC_OTHER, SPEC_THIRD
 from ....unreachable_surface import unreachable_surface
 
 DraftFactory = Callable[..., Plan]
@@ -150,32 +151,6 @@ context_holding = translation_fixtures.context_holding
 draft = translation_fixtures.draft
 empty_context = translation_fixtures.empty_context
 real_schemas = translation_fixtures.real_schemas
-
-SPEC_KENYA = "spec_" + "a" * 32
-SPEC_OTHER = "spec_" + "b" * 32
-SPEC_THIRD = "spec_" + "c" * 32
-
-# A translation mirroring the `requirements` pair: retrieve the dataset
-# requirement, total it per period for the aggregate that reads it.
-GOOD_TRANSLATION: dict[str, Any] = {
-    "operations": [
-        {
-            "kind": "retrieve",
-            "id": "debt",
-            "requirement_id": "annual_debt_service",
-            "spec_id": SPEC_KENYA,
-        },
-        {
-            "kind": "aggregate",
-            "id": "totals",
-            "requirement_id": "annual_totals",
-            "input": "debt",
-            "reduction": "sum",
-            "group_by": ["period"],
-        },
-    ],
-    "terminal": ["totals"],
-}
 
 
 class _UnreadableSurface(FixtureSurface):
