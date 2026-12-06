@@ -21,6 +21,8 @@ from data_mcp.refusals.codes import ToolErrorCode
 from harness.agents.host.events import GraphEvent
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import populations
+from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import DECLINE_REASONS, failure_cause, failure_sentence
 from harness.cards.records.plan import PlanAsk, PlanRecord
 from harness.cards.records.text import AlignedBasis, aligned_basis
@@ -655,7 +657,7 @@ def _stop_causes(plan: Plan, step_id: str | None) -> dict[str, str]:
     steps = plan.workflow.steps if plan.workflow is not None else ()
     hidden: set[str] = set()
     if plan.rolling_copies:
-        shown = plan_display.shown_plan(plan).workflow
+        shown = steps_.shown_plan(plan).workflow
         kept = {step.id for step in shown.steps} if shown is not None else set()
         hidden = {step.id for step in steps} - kept
     landed: dict[str, str | None] = {step_id: None if step_id in hidden else step_id}
@@ -893,7 +895,7 @@ def record_plan(
     """
     readings = dict(stored_mapping(state, ORCHESTRATOR_READINGS_KEY))
     unavailable = dict(state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {})
-    for row in plan_display.step_rows(plan):
+    for row in steps_.step_rows(plan):
         args = cast("dict[str, Any]", row["args"])
         if args.get("spec_id") and args.get("stat_vars"):
             readings[args["spec_id"]] = args["stat_vars"]
@@ -1143,7 +1145,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             )
             return Next("next", refused.model_dump(mode="json"))
         plan = readable_plan(ctx, ctx.state.get("plan"))
-        wholes = plan_display.share_wholes(plan) if plan is not None else {}
+        wholes = populations.share_wholes(plan) if plan is not None else {}
         changes = plan_display.change_inputs(plan) if plan is not None else {}
         # Final step id -> its output's status, as `_ask_status` reports it.
         ran: dict[str, dict[str, Any]] = {}

@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from harness.agents.host.events import GraphEvent, StepProgress
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps as steps_
 from harness.cards.plan_card.sentences import worded_fix
 from harness.cards.records.text import SearchReading
 from harness.graph.answer import (
@@ -349,7 +350,7 @@ def _computed_asks(plan: PlannerPlan, answers: Collection[str]) -> list[int]:
     finished as terminal steps (`answers`, `answer_frames`'s keys)."""
     return [
         number
-        for number, row in enumerate(plan_display.ask_rows(plan))
+        for number, row in enumerate(steps_.ask_rows(plan))
         if row["answered_by"]
         and all(step in answers for step in cast("list[str]", row["answered_by"]))
     ]
@@ -374,7 +375,7 @@ def _kept_asks(
     call runs."""
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
-    rows = plan_display.ask_rows(plan)
+    rows = steps_.ask_rows(plan)
     kept = dict(kept or {})
     for number in _computed_asks(plan, answers):
         row = rows[number]

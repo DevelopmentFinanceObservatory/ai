@@ -79,7 +79,7 @@ from harness.agents.planner.tools import (
     ready_and_end,
 )
 from harness.agents.planner.translate.tool import authored_answer
-from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import populations as populations_
 from harness.cards.plan_card.display import (
     card_questions,
     plan_words,
@@ -9410,9 +9410,9 @@ async def test_a_provider_whole_reads_its_parts_names_by_the_party_each_resolved
     compiled_plan = plan.with_translation(translation=translation, workflow=compiled.workflow)
     viewed = compiled_source(compiled_plan, _WHOLE)
     assert viewed == approved[_WHOLE]
-    named = plan_display._named_entities(covered(whole, compiled_plan), viewed)
+    named = populations_._named_entities(covered(whole, compiled_plan), viewed)
     assert [population.named for population in named.values()] == [True]
-    assert plan_display._named_entities(covered(whole, compiled_plan), stored[_WHOLE]) == {}
+    assert populations_._named_entities(covered(whole, compiled_plan), stored[_WHOLE]) == {}
 
 
 # The codes of findings that say a named entity was not met.

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from harness.cards.plan_card.display import answer_scopes, step_rows
+from harness.cards.plan_card.steps import answer_scopes, step_rows
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes

@@ -12,6 +12,7 @@ from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from harness.agents.host.events import StepProgress
 from harness.agents.planner.submit.chain import SEARCH_DEFAULT_RATIONALE
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import titles as titles_
 from harness.cards.plan_card.sentences import MAX_SENTENCE_CHARS
 from harness.cards.units.offer import offers_another_unit, row_units, unit_option_id, unit_words
 from harness.graph.nodes.switch import APPLY_CHOICE_STEP_TOOL
@@ -468,7 +469,7 @@ def _caveats(plan: PlannerPlan) -> list[str]:
     (`plan_display.card_decision_text`), each sentence once."""
     return list(
         dict.fromkeys(
-            plan_display.card_decision_text(decision.rationale, plan, decision=decision)
+            titles_.card_decision_text(decision.rationale, plan, decision=decision)
             for decision in plan.decisions
             if decision.caveat is not None
         )

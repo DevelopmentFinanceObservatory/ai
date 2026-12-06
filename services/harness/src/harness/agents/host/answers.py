@@ -24,6 +24,7 @@ from harness.agents.planner.submit.alignment.pins import searched_pins
 from harness.agents.planner.submit.pins import pinned_sources
 from harness.agents.planner.tools import AcceptedAsk, clear_pending_ask
 from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import steps, titles
 from harness.cards.plan_card.sentences import PlanWords, StopCode
 from harness.cards.records.text import SearchReading
 from harness.pipeline.execution.classify import RECOVERABLE_SPEC_CODES
@@ -417,14 +418,14 @@ def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:
             decision = decisions.get(slot)
             if decision is None or decision.resolved_by is not ResolvedBy.USER:
                 continue
-            chosen = plan_display.card_choice_text(
+            chosen = titles.card_choice_text(
                 str(decision.chosen), plan, options=decision.options, decision=decision
             )
-            question = plan_display.card_decision_text(
+            question = titles.card_decision_text(
                 decision.description, plan, decision=decision
             ).rstrip(".?")
             clause = f'"{chosen}" for {question[:1].lower()}{question[1:]}'
-            label = plan_display.step_label(requirement.id, plan)
+            label = steps.step_label(requirement.id, plan)
             if label not in shares.setdefault(clause, []):
                 shares[clause].append(label)
     return [f"{clause}, on {' and '.join(labels)}" for clause, labels in shares.items()]

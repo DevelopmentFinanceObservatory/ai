@@ -18,7 +18,7 @@ from data_mcp.search.scope import ScopeAxis
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
 from pydantic import Field, model_validator
 
-from harness.cards.plan_card import display as plan_display
+from harness.cards.plan_card import titles
 from harness.pipeline.contracts import reading_facts, series_description
 from harness.pipeline.evidence.units import read_unit_currency
 from harness.pipeline.translation.discovery.pins import NARROWING_WARNING_CODES
@@ -1188,7 +1188,7 @@ def _narrowed(plan: Plan, spec_id: str) -> tuple[RoleNarrowing, ...]:
             if isinstance(predicate, PlaceLevel) and predicate.role is not None:
                 kept.setdefault(
                     predicate.role,
-                    plan_display.place_level_words(predicate.level, role=predicate.role),
+                    titles.place_level_words(predicate.level, role=predicate.role),
                 )
     return tuple(RoleNarrowing(role=role, words=words) for role, words in kept.items())
 

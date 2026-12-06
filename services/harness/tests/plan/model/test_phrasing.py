@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from harness.cards.plan_card.display import requirement_rows
+from harness.cards.plan_card.steps import requirement_rows
 from harness.plan.model import phrasing
 from harness.plan.model.decisions import Decision, DecisionFixes
 from harness.plan.model.plan import Plan
