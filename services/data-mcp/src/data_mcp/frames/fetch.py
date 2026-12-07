@@ -120,7 +120,7 @@ async def _fetch_artifact_bytes_uncapped(
     incremented once per GET actually attempted, whatever its outcome.
 
     `artifact_link` is imported here, not at module level: `data_mcp.export.artifact_resource`
-    itself imports `_SPEC_ID_PATTERN` from `data_mcp.get_data.tool`, which imports
+    itself imports `SPEC_ID_PATTERN` from `data_mcp.get_data.tool`, which imports
     `materialise_and_register` from this module -- a module-level import here would be
     circular. Deferred to first call, well after both modules have finished loading.
     """

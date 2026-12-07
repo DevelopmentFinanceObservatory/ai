@@ -129,7 +129,7 @@ class _Records:
     append-only queue that the task running a segment fills and that the
     segment's stream owner alone drains (`take`). `count` is how many records
     a conversation has had appended, which an event carries
-    (`_EventRecords`), so that the owner takes exactly the records made
+    (`EventRecords`), so that the owner takes exactly the records made
     before it. The counts never start afresh while the segment's stream
     owner runs: an event still queued holds a count from before any drain,
     so a count reused after a drain emptied the queue would hand that

@@ -866,7 +866,7 @@ async def test_invalid_utf8_search_response_refuses_rather_than_raising() -> Non
 
 
 async def test_malformed_envelope_refuses_rather_than_raising() -> None:
-    """A warning entry that isn't a mapping breaks `_warning_lines`' `.get()` walk in
+    """A warning entry that isn't a mapping breaks `warning_lines`' `.get()` walk in
     `render_digest`. No spec node here gives `_register_definitions` anything to trip
     over first, so this proves the render-side guard specifically.
     """

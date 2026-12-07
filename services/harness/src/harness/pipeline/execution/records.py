@@ -103,15 +103,15 @@ LabelRefs = Callable[[Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
 
 # What `execute_approved_plan` hands each progress report to, with the id of
 # the plan step it describes: a wave's steps run concurrently, so a report
-# means nothing without its step. `_Run._run_step` reports a step's start,
+# means nothing without its step. `Run._run_step` reports a step's start,
 # `ProgressReport(progress=0)` with no message, once its arguments resolve.
-# `_Run._call` binds the step id and passes the result to
+# `Run._call` binds the step id and passes the result to
 # `ToolSurface.call_tool` as that call's `on_progress`, and reports its own
 # retries through the same binding. It runs on the event loop, so it must
 # return promptly.
 type StepProgressCallback = Callable[[str, ProgressReport], None]
 
-# What a run hands each step's ending to as the step ends (`_Run._end`): its
+# What a run hands each step's ending to as the step ends (`Run._end`): its
 # call answered and its result stood, its tool or a check refused it, or its
 # budget cut its call off (`harness.pipeline.execution.outcomes.StepEnding`). A step ends at
 # most once in a run. A run that then stops or raises has still ended these
@@ -132,7 +132,7 @@ class Stopped(Exception):  # noqa: N818 -- a control-flow signal carrying an out
 
     `siblings` holds the other stops the same wave produced, wave order,
     when `outcome` is the wave's first and so the one a run raises
-    (`_Run.execute`); empty for every stop that is not a wave's first.
+    (`Run.execute`); empty for every stop that is not a wave's first.
     """
 
     def __init__(
@@ -268,12 +268,12 @@ class HeldAnchor(StrictModel):
     """What a read of one group of rolling steps found, kept so a later read of the
     same group can stand on it without running its retrievals again.
 
-    `key` is `_Run._group_key`: the group's population, and each retrieval's
+    `key` is `Run._group_key`: the group's population, and each retrieval's
     tool, arguments, approved source and requirement, so it names the same
     calls and checks whatever the steps are called. `result` is what
     `resolve_anchor` answered, and `left_out` the entities each retrieval left
     out, in the order of the group's `roots`, which the check of the steps
-    narrowing to them reads (`_Run._check_left_out_narrowings`).
+    narrowing to them reads (`Run._check_left_out_narrowings`).
     """
 
     key: str

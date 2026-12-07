@@ -57,7 +57,7 @@ class StatisticsUnreachableError(Exception):
 
     A timeout, a failed connection, an HTTP 429 or 5xx, or a link lookup the
     data service refused with a transient code (`TRANSIENT_CODES`). A later
-    try can get past it, so `_Run._check_evidence` stops the step
+    try can get past it, so `Run._check_evidence` stops the step
     `TRANSPORT_FAILED`.
     """
 
@@ -68,7 +68,7 @@ class StatisticsUnusableError(Exception):
     The manifest names series but carries no statistics artifact, the
     artifact fails its digest, size, schema or series-count check, or the data
     service refused its link or download for good. Nothing the user asked for
-    is wrong, so `_Run._check_evidence` stops the step
+    is wrong, so `Run._check_evidence` stops the step
     `STEP_RESULT_UNUSABLE`.
     """
 
@@ -100,12 +100,12 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
     never carried statistics at all. One that carries the artifact but no
     `series_count` (apis mints an all-years definition that way) is
     fetched with no row count to check. `series_count == 0` answers an empty
-    table directly, with no fetch either -- `_series_issues` treats `None`
+    table directly, with no fetch either -- `series_issues` treats `None`
     and no rows alike as
     `STATISTICS_UNAVAILABLE`, so there is nothing a fetch could add for
     a mint that resolved to no series. Otherwise this fetches every row,
-    with no cap: unlike the MCP digest's own `_STATISTICS_SERIES_CAP`,
-    which only bounds what a model reads, `_series_issues` is a bulk
+    with no cap: unlike the MCP digest's own `STATISTICS_SERIES_CAP`,
+    which only bounds what a model reads, `series_issues` is a bulk
     coverage check that reads every series a retrieval carries, as Arrow
     columns rather than one model a series. The fetch runs under its own
     deadline -- `current_step_deadline`'s remaining seconds, capped at

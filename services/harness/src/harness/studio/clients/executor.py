@@ -294,7 +294,7 @@ class McpExecutor:
         self._clock = clock
         self._deadlines = studio_deadlines(settings=settings)
         # `harness.server.create_app` builds one `ProvenanceStore` and passes
-        # it here and to `_RecordingSurface` alike; a caller with no plan
+        # it here and to `RecordingSurface` alike; a caller with no plan
         # path to share it with (a test, `McpResolver`'s doubles) gets a
         # private one.
         self._provenance = provenance if provenance is not None else ProvenanceStore()
@@ -587,10 +587,10 @@ class McpExecutor:
         summary = f"{component['type']}: {title}" if title else None
         outcome = {"outcome": "ok", "frame_refs": [], "component": component, "summary": summary}
         if isinstance(written.write_token, str) and written.write_token:
-            # `_RecordingExecutor.__call__` pops this into the conversation's
+            # `RecordingExecutor.__call__` pops this into the conversation's
             # `write_tokens` before the outcome reaches any other reader.
             outcome[WRITE_TOKEN_KEY] = written.write_token
-        # Taken off by `_RecordingExecutor.__call__` too, for the card's write,
+        # Taken off by `RecordingExecutor.__call__` too, for the card's write,
         # which commits the lineage the card was assembled from.
         outcome[CARD_LINEAGE_KEY] = CardLineage(
             component_id=str(component["component_id"]),

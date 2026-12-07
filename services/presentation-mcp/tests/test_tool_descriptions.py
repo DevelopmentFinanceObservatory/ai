@@ -2,7 +2,7 @@
 
 The three tool docstrings and the schema constants they compose with are the
 model-facing surface (`server.py`'s module docstring explains why).
-`server.py::_reply` mirrors a tool's payload into `content` and
+`tools.py::_reply` mirrors a tool's payload into `content` and
 `structured_content` alike. The harness reads `structured_content` in code,
 and is this deployment's only consumer of it. These tests read the same
 strings a caller sees in `tools/list`. They check the wording, not whether

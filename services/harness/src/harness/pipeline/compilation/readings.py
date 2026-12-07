@@ -24,7 +24,7 @@ from harness.plan.terms.operations import (
 from harness.plan.terms.records import DenominatorScope
 from harness.plan.terms.workflow import Binding, SelectedSource
 
-# What `_Build` writes for one step: its literal arguments and its bindings.
+# What `Build` writes for one step: its literal arguments and its bindings.
 Arguments = tuple[dict[str, JsonValue], dict[str, Binding]]
 
 # What a single-input chain rests on: the source discovery selected for its
@@ -38,7 +38,7 @@ SINGLE_INPUT = (AggregateOperation, GrowthOperation, RankOperation, FilterOperat
 
 class Parties(NamedTuple):
     """The parties a frame still holds on the donor and recipient columns
-    (`_Build._parties_behind`).
+    (`Build._parties_behind`).
 
     `sources` is the source of each dataset requirement the frame rests on, by its
     id. `kept` holds, for each such requirement and donor or recipient column its
@@ -50,7 +50,7 @@ class Parties(NamedTuple):
 
 
 class Ratio(Enum):
-    """The ratio a frame holds (`_Build._ratio_held`): a share, in `PERCENT_UNIT`; a
+    """The ratio a frame holds (`Build._ratio_held`): a share, in `PERCENT_UNIT`; a
     relative growth, a fraction in `RELATIVE_CHANGE_UNIT`, or a change of one; or a rank
     position, which has no unit."""
 

@@ -132,7 +132,7 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
     The bare signed-URL GET is the one hop nothing in `data_mcp.get_data.tool`
     threads a test transport into (see `data_mcp.frames.register.materialise_and_register`'s
     own `transport` parameter, which only `data_mcp`'s own suite exercises directly);
-    patched here at `_fetch_artifact_bytes`, the same function `data-mcp`'s own
+    patched here at `fetch_artifact_bytes`, the same function `data-mcp`'s own
     `get_data/test_tool.py::test_successful_get_data_call_registers_a_frame_end_to_end`
     uses to prove the tool-to-store wiring without opening a real socket.
     """

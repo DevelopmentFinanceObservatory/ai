@@ -2506,7 +2506,7 @@ def _scope_decisions(
         wholes: The decision each whole compiled from its part states, by
             requirement id (`_whole_decisions`).
         moved: The compile each input alignment moves is pinned to, by
-            requirement id (`_aligned_bases`).
+            requirement id (`aligned_bases`).
         lines: The words of each dataset input's provider row that the row's own
             sentence does not give (`_provider_line`), by requirement id.
         unpublished: The caveat each dataset input states where the user's words
@@ -2696,7 +2696,7 @@ def _scope_decisions(
 
 def _scope_words(record: StatedScopeRecord | None, previous: Plan | None) -> ScopeWords | None:
     """The provider options the user's words name, which the plan card's lines are
-    judged against (`_provider_records`): those of this turn's words where they name an
+    judged against (`provider_records`): those of this turn's words where they name an
     option or ask for a total (`record`, `TextReading.mentions`, `TextReading.total`),
     else those the plan this call amends (`previous`) holds. A first plan whose words
     name none holds none, read; `None` where no words were read at all."""
@@ -2830,7 +2830,7 @@ def stated_compile_unanswered(
     later, on the provider option its requirement declares (`Realignment.stated`).
     `cause` is the code Search answered, kept in `detail` only. The same plan proposed
     again can be served. A compile Search refuses for good is recorded instead
-    (`record_stated_uncompiled`), and `_declared_claims` refuses
+    (`record_stated_uncompiled`), and `declared_claims` refuses
     the pin as one that cannot count the option."""
     (option_id,) = [o for o in realignment.option_ids if option_axis(o) == PROVIDER_AXIS]
     sources = SourceReadings.of_shown(shown)
@@ -2896,7 +2896,7 @@ def _whole_sums(
     disagrees with Search's statement of how it derived the whole
     (`_whole_fault`). The compiler holds the plan's sum to
     the same axes on the whole's source, which every answer for its spec_id
-    states (`_Build._check_whole_sum`), and refers the whole
+    states (`Build._check_whole_sum`), and refers the whole
     back where they disagree. An open side is summed by period under the first
     free id of `{whole}_sum`, `{whole}_sum_2` and on (`whole_sum`).
     """

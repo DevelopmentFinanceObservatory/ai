@@ -858,7 +858,7 @@ async def test_a_slow_statistics_fetch_stops_the_step_as_transient_before_its_bu
     so the step stops `transport_failed` with the fetch's own detail rather than as a
     requirement the data does not meet.
 
-    `_EVIDENCE_DEADLINE_MARGIN_S` is shrunk to fit `short_budget`'s millisecond scale --
+    `EVIDENCE_DEADLINE_MARGIN_S` is shrunk to fit `short_budget`'s millisecond scale --
     production's 1s margin would swallow the whole 50ms evidence allowance and refuse before
     the fetch ever starts, which would not tell `default_fetch_series_stats`'s own deadline
     apart from a deadline of zero.
@@ -1130,7 +1130,7 @@ async def test_an_unexpected_exception_in_one_step_waits_for_its_wave_before_pro
     real_schemas: list[ToolSchema],
 ) -> None:
     # `two_source_plan`'s two retrievals, "debt" and "pop", share wave 0. An
-    # exception `_attempt` never caught (anything but `_Stopped`) must still
+    # exception `_attempt` never caught (anything but `Stopped`) must still
     # let the wave's other step run to completion, not abandon it unawaited
     # the moment the first exception surfaces.
     # The run is recorded failed, and what is raised names it, the defect
@@ -2287,7 +2287,7 @@ async def test_two_refusals_in_one_wave_carry_the_second_as_a_sibling(
     two_source_plan: PlanFactory,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`stopped = stopped or outcome` used to keep only the first `_Stopped` in
+    """`stopped = stopped or outcome` used to keep only the first `Stopped` in
     wave order and drop `pop`'s own refusal; a wave that surfaces two stale
     sources should let one replan fix both. Both retrievals refuse with
     `upstream_version_changed`, one of the refusals the existing fixtures
@@ -2769,7 +2769,7 @@ async def test_default_fetch_series_stats_bounds_the_deadline_by_the_smaller_of_
     monkeypatch: pytest.MonkeyPatch, manifest: ManifestFactory
 ) -> None:
     """The fetch's own deadline is `current_step_deadline`'s remaining seconds, capped at
-    `EVIDENCE_ALLOWANCE_S`, less `_EVIDENCE_DEADLINE_MARGIN_S` -- whichever of the step
+    `EVIDENCE_ALLOWANCE_S`, less `EVIDENCE_DEADLINE_MARGIN_S` -- whichever of the step
     deadline and the allowance is smaller, never the other one.
     """
     captured: dict[str, Any] = {}

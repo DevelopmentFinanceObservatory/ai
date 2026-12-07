@@ -997,7 +997,7 @@ async def test_an_entry_that_raises_after_an_accepted_ask_leaves_no_ask_waiting(
 
 async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes() -> None:
     """The planner node runs a pick's replan under the switch's
-    `_unless_stopped`, which runs the adapter as a task so a Stop can reach it.
+    `unless_stopped`, which runs the adapter as a task so a Stop can reach it.
     A planner-side ask pauses the run, the pick survives the pause in the
     stored state, and the answer resumes the run, which reports its ending from
     inside the task."""

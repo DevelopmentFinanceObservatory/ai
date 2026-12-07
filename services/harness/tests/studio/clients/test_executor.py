@@ -136,7 +136,7 @@ from ...support.cards.turn_records import (
 from ...support.resolved_revision import resolved_revision
 from ...support.studio.stand_in_child import serve_children
 
-# --- a call's request timeout is raised tagged so `_stream_fatal` can recognise it --
+# --- a call's request timeout is raised tagged so `stream_fatal` can recognise it --
 
 
 def test_a_request_timeout_is_raised_tagged_with_its_tool_name() -> None:
@@ -2159,7 +2159,7 @@ async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     assert with_defaults["fact_summary"]["defaults"] == [
         {"pointer": "/intent/select", "detail": "Drew every recipient."}
     ]
-    # The strict wire model sees only the members `_wire_fact_summary` names, so a
+    # The strict wire model sees only the members `wire_fact_summary` names, so a
     # member the platform adds later does not break the frame.
     FactSummary.model_validate(with_defaults["fact_summary"])
 

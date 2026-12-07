@@ -26,7 +26,7 @@ class CompileIssueCode(StrEnum):
     RANK_AXIS_REQUIRED = "rank_axis_required"
     # A rank stating no reduction over a retrieval that leaves a party open
     # which the rank neither keeps nor names, so each entity holds several
-    # rows a period (`_Build._check_rank`).
+    # rows a period (`Build._check_rank`).
     RANK_REDUCTION_REQUIRED = "rank_reduction_required"
     SHARE_AXIS_REQUIRED = "share_axis_required"
     SHARE_KEY_UNKNOWN = "share_key_unknown"
@@ -64,10 +64,10 @@ class CompileIssueCode(StrEnum):
     SUM_UNITS_DIFFER = "sum_units_differ"
     SHARE_UNITS_DIFFER = "share_units_differ"
     # A share whose denominator shows it does not hold a party its numerator
-    # names on a donor or recipient side (`_Build._check_share_holds_part`).
+    # names on a donor or recipient side (`Build._check_share_holds_part`).
     SHARE_PART_OUTSIDE_WHOLE = "share_part_outside_whole"
     # A whole whose source Search derived summed over the side it opens with no sum
-    # over it in the plan, or as one total with one (`_Build._check_whole_sum`).
+    # over it in the plan, or as one total with one (`Build._check_whole_sum`).
     WHOLE_SUM_UNMATCHED = "whole_sum_unmatched"
     FRAME_UNITS_DIFFER = "frame_units_differ"
     FRAME_UNIT_UNBOUND = "frame_unit_unbound"
@@ -82,7 +82,7 @@ class CompileIssueCode(StrEnum):
     CAPABILITY_SCHEMA_DRIFT = "capability_schema_drift"
     CAPABILITY_UNPINNED = "capability_unpinned"
     ARTIFACT_MISMATCH = "artifact_mismatch"
-    # The engine refused rolling steps the compiler wrote itself (`_Build._populations`).
+    # The engine refused rolling steps the compiler wrote itself (`Build._populations`).
     ROLLING_STEPS_REFUSED = "rolling_steps_refused"
     BAD_ARGS = "bad_args"
 

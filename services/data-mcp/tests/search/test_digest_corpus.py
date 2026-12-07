@@ -3,7 +3,7 @@ status, and frame pairs render identically.
 
 `_STATUS_SHAPE_PATTERNS` below asserts only each status's opening-line *shape*, with
 any count left unbound as `\\d+`; it leaves counts, truncation lines, and how many
-specs appear unchecked, so `_CANDIDATE_CAP` can change the candidates header for
+specs appear unchecked, so `CANDIDATE_CAP` can change the candidates header for
 over-cap cases without breaking this check.
 Content and size assertions belong to `test_digest_budget.py`; this module
 only proves the corpus is self-consistent.

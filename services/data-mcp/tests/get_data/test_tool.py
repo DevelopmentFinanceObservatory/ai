@@ -2979,7 +2979,7 @@ async def test_successful_get_data_call_registers_a_frame_end_to_end(
     signed-URL GET is the one hop `get_data/tool.py` never threads a test transport
     into (see `data_mcp.frames.register.materialise_and_register`'s own `transport`
     parameter, which `frames/test_register.py` exercises directly); patched here
-    at `_fetch_artifact_bytes` so this test proves the tool-to-store wiring without
+    at `fetch_artifact_bytes` so this test proves the tool-to-store wiring without
     opening a real socket.
     """
     monkeypatch.undo()  # remove this module's own autouse stub for this one test

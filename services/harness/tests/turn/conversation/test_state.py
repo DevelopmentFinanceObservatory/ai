@@ -3665,7 +3665,7 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
     await store_b.mutate_composition("principal", CONVERSATION, pin)
 
     def land(work: ConversationState) -> str:
-        # The create's write token lands with its card (`_Translator._land`).
+        # The create's write token lands with its card (`Translator._land`).
         work.write_tokens = {**work.write_tokens, "cmp_two": "token-two"}
         return land_component(work, _CARD)
 
