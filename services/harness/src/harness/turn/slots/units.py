@@ -33,9 +33,9 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
     ORCHESTRATOR_UNIT_READ_KEY,
     ORCHESTRATOR_UNIT_REREAD_KEY,
@@ -51,9 +51,9 @@ logger = logging.getLogger(__name__)
 
 def _turn_readings(state: SessionState) -> list[tuple[SearchReading, Mapping[str, Any]]]:
     """Each reading of the turn with a spec_id, with its stored spec block, oldest first."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     found = []
-    for stored in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY):
+    for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state):
         reading = SearchReading.model_validate(stored)
         block = specs.get(reading.spec_id) if reading.spec_id is not None else None
         if block is not None:
@@ -195,7 +195,7 @@ def read_price_decision(
     (`harness.cards.units.price_decisions.read_decision`) over this turn's decisions and
     the earlier turns' (the prior ledger's `price_decisions`), each raw
     spec_id key resolved as `resolve_part` resolves it."""
-    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     on_record: dict[str, Mapping[str, Any]] | None = None
 
     def key_of(spec_id: str) -> str:
@@ -216,7 +216,7 @@ def keep_price_decision(state: SessionState, key: str, decision: Mapping[str, An
     under `key`; any other is written only where none is."""
     held = stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY)
     turn_or_earlier = held.get(key) or (
-        stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
+        ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("price_decisions") or {}
     ).get(key)
     if decision.get("source") == "user" or turn_or_earlier is None:
         state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {**held, key: dict(decision)}
@@ -240,7 +240,7 @@ def prices_before_decisions(state: SessionState) -> bool:
     """Whether the conversation holds a turn record with no `price_decisions`
     (the prior ledger's `PRICES_BEFORE_DECISIONS`): no part of it is served in
     a default unit."""
-    return stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get(PRICES_BEFORE_DECISIONS) is True
+    return ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get(PRICES_BEFORE_DECISIONS) is True
 
 
 def spec_price_decision(state: SessionState, spec_id: str) -> dict[str, Any] | None:
@@ -389,7 +389,7 @@ def unit_defaults(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The links of each series a `fetch` or a card change served by default,
     over the conversation: the earlier turns' (the prior ledger's
     `unit_defaults`), then this turn's (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
-    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("unit_defaults") or {}
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("unit_defaults") or {}
     return merged_links(earlier, stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY))
 
 
@@ -415,7 +415,7 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     """Every spec block on record, by spec_id: this turn's searches'
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
     (`harness.plan.state.standing.held_sources`)."""
-    blocks: dict[str, Mapping[str, Any]] = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    blocks: dict[str, Mapping[str, Any]] = dict(ORCHESTRATOR_SPECS_SLOT.read(state))
     earlier = earlier_blocks()
     for spec_id, source in held_sources(state).items():
         if spec_id not in blocks and (block := source.spec_block(spec_id, earlier)) is not None:

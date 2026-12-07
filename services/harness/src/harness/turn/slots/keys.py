@@ -11,11 +11,11 @@ plan (`readable_plan`) in `harness.turn.slots.searches`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Final, Required, TypedDict
 
-from harness.plan.state.slot import SessionState, Slot, view_of
+from harness.plan.state.slot import SessionState, Slot, tuple_of, view_of
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 
 # The kind of the pause the `approve` node puts the plan card to the user
@@ -56,6 +56,7 @@ FRAME_PLAN_REVISION = "plan_revision"
 PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
 # spec_id -> its search spec block, kept by the turn store as rows of their own.
 ORCHESTRATOR_SPECS_KEY = SPECS_KEY
+ORCHESTRATOR_SPECS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ORCHESTRATOR_SPECS_KEY, load=view_of)
 # The action the agent's `plan` or `ask_user` call recorded, which the
 # `orchestrate` node takes once the run hands off (`pending_action`).
 ORCHESTRATOR_PENDING_KEY = "orchestrator:pending"
@@ -63,27 +64,45 @@ ORCHESTRATOR_CALLS_KEY = "orchestrator:calls"  # tool name -> calls this turn
 ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(ORCHESTRATOR_CALLS_KEY, load=view_of)
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
 ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
+ORCHESTRATOR_READINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_READINGS_KEY, load=view_of
+)
 # Every search part this turn read, oldest first, as `SearchReading` JSON
 # (`harness.cards.records.plan`), failed parts included; `fetch` adds its outcome
 # to the readings of its spec_id.
 ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
+ORCHESTRATOR_SEARCHES_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_SEARCHES_KEY, load=tuple_of
+)
 # Every plan this turn ran, oldest first, as `PlanRecord` JSON, written by
 # `plan_done`; `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record.
 ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
+ORCHESTRATOR_PLAN_RECORDS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_PLAN_RECORDS_KEY, load=tuple_of
+)
 # Compile spec_id -> how a plan step's retrieval of it was served, as
 # `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
 # inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no search reading holds.
 # Written by `execute` (`record_served_scopes`), read by `plan_done`
 # (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
 ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
+ORCHESTRATOR_ALIGNED_SERVED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_ALIGNED_SERVED_KEY, load=view_of
+)
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
 ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"
+ORCHESTRATOR_SPEC_WARNINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_SPEC_WARNINGS_KEY, load=view_of
+)
 # skill id -> its description, as the search envelope that named it states it,
 # for each skill a search this turn named (`store_search`). The planner's brief
 # lists each skill its readings name with this description
 # (`harness.agents.planner.prompt.brief`).
 ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
+ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY, load=view_of
+)
 # The spec_ids whose unit the user settled this turn: each part a unit
 # question covered and the count picked beside it, whether Search served,
 # re-read or refused the chosen unit, and each spec_id it re-read them as.
@@ -135,6 +154,9 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # earlier turn read any. The blocks
 # themselves resolve through `harness.plan.state.plan_slots.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
+ORCHESTRATOR_PRIOR_LEDGER_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_PRIOR_LEDGER_KEY, load=view_of
+)
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
 # `orchestrate` node. The write that closes the turn drops it.
@@ -158,6 +180,9 @@ ORCHESTRATOR_CARRIES_KEY = "orchestrator:carries"
 # was refused `capability_unavailable` this turn; `fetch` refuses it again
 # without a call.
 ORCHESTRATOR_UNAVAILABLE_KEY = "orchestrator:unavailable"
+ORCHESTRATOR_UNAVAILABLE_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
+    ORCHESTRATOR_UNAVAILABLE_KEY, load=view_of
+)
 # The chip a turn applies, `{"choice_id", "option_id", "spec_id"}`
 # (`harness.wire.units.ApplyChoice`), in the opening state of a turn requested
 # with `apply_choice`; `seed` applies it

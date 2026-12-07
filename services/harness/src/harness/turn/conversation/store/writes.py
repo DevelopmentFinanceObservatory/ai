@@ -69,10 +69,14 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CARRIES_KEY,
     ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_SPECS_SLOT,
     ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
 from harness.turn.store import Cursor, TurnStatus
@@ -438,18 +442,18 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(state[LICENCE_STATE_KEY] or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
-        conversation.turn_plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY] or [])
+        conversation.turn_plans = list(ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state))
     if STATED_SCOPE_STATE_KEY in state:
         raw = state[STATED_SCOPE_STATE_KEY]
         record = StatedScopeRecord.model_validate(raw) if raw else None
         reading = record.readings.get(record.words) if record is not None else None
         conversation.turn_projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
-        conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY] or [])
+        conversation.turn_readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
-        conversation.turn_skills = dict(state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] or {})
+        conversation.turn_skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
     if ORCHESTRATOR_SPECS_KEY in state:
-        conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+        conversation.turn_specs = dict(ORCHESTRATOR_SPECS_SLOT.read(state))
     # A card's unit change may have added to them this turn.
     conversation.turn_price_decisions = merged_decisions(
         conversation.turn_price_decisions,

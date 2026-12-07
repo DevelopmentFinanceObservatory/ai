@@ -76,7 +76,7 @@ from harness.plan.state.standing import with_blocks
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT, stored_mapping
 from harness.turn.slots.units import (
     decide_price,
     keep_price_decision,
@@ -1554,8 +1554,8 @@ def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None
     }
     block = served.block if served.block is not None else block_of(served.spec_id)
     if block is not None:
-        state[ORCHESTRATOR_SPECS_KEY] = with_blocks(
-            stored_mapping(state, ORCHESTRATOR_SPECS_KEY), {served.spec_id: block}
+        ORCHESTRATOR_SPECS_SLOT.write(
+            state, with_blocks(ORCHESTRATOR_SPECS_SLOT.read(state), {served.spec_id: block})
         )
     record_unit_default(state, series=served.spec_id, link=served.link)
 

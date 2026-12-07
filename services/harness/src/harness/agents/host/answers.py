@@ -61,10 +61,9 @@ from harness.plan.terms.workflow import SelectedSource
 from harness.turn.node import NodeCtx
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, store_search
 
@@ -294,8 +293,8 @@ def pick_change(stated: Plan, pick: DecisionPick) -> str:
 def skill_descriptions(state: SessionState) -> dict[str, str]:
     """The description of each skill a reading names, by id: the earlier turns'
     (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), then this turn's, which decide."""
-    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("skills") or {}
-    return {**earlier, **(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {})}
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("skills") or {}
+    return {**earlier, **ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state)}
 
 
 def picks_not_held(prior: Plan, held: list[str]) -> RunEnd:
@@ -471,7 +470,7 @@ def _spec_blocks(state: SessionState) -> dict[str, Mapping[str, Any]]:
     `harness.plan.state.standing.standing_block` decides which says more about its scope
     choices: the one on record on a tie, with the scope content of this
     turn's search where that says more."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     blocks = dict(specs)
     for spec_id, held in held_sources(state).items():
         if (block := held.spec_block(spec_id)) is not None:

@@ -39,7 +39,10 @@ from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
 from harness.turn.slots.asks import CarriedRef, TurnInput
-from harness.turn.slots.keys import APPLY_CHOICE_STATE_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
+from harness.turn.slots.keys import (
+    APPLY_CHOICE_STATE_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+)
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import ComponentRefIntent, CompositionManifest
 from harness.wire.frames import ElicitationInput, PlanRevisionStaleError
@@ -592,7 +595,7 @@ def turn_opening(
     # their blocks stay in the conversation (`current_earlier_blocks`).
     ledger = conversation.prior_ledger_state()
     if ledger:
-        state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = ledger
+        ORCHESTRATOR_PRIOR_LEDGER_SLOT.write(state, ledger)
     # The conversation's licence to read partly reported and projected
     # years, which the turn's read of the user's words updates and
     # `keep_turn_records` keeps back.

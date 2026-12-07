@@ -78,11 +78,10 @@ from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
     APPROVED_RUN_KEY,
-    ORCHESTRATOR_ALIGNED_SERVED_KEY,
+    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_REPLANNED_STOP_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    stored_sequence,
+    ORCHESTRATOR_SEARCHES_SLOT,
 )
 from harness.turn.slots.searches import readable_plan
 
@@ -129,20 +128,24 @@ def record_served_scopes(
         return
     compiles = {pin.spec_id for pin in aligned_pins(state)} & served.keys()
     if compiles:
-        state[ORCHESTRATOR_ALIGNED_SERVED_KEY] = {
-            **(state.get(ORCHESTRATOR_ALIGNED_SERVED_KEY) or {}),
-            **{spec_id: served[spec_id] for spec_id in compiles},
-        }
+        ORCHESTRATOR_ALIGNED_SERVED_SLOT.write(
+            state,
+            {
+                **ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state),
+                **{spec_id: served[spec_id] for spec_id in compiles},
+            },
+        )
     readings = [
-        SearchReading.model_validate(stored)
-        for stored in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
     updated = [
         reading.with_served(served[reading.spec_id]) if reading.spec_id in served else reading
         for reading in readings
     ]
     if updated != readings:
-        state[ORCHESTRATOR_SEARCHES_KEY] = [reading.model_dump(mode="json") for reading in updated]
+        ORCHESTRATOR_SEARCHES_SLOT.write(
+            state, [reading.model_dump(mode="json") for reading in updated]
+        )
 
 
 def _replan_refusal(

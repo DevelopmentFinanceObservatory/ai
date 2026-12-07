@@ -47,22 +47,20 @@ from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_ALIGNED_SERVED_KEY,
+    ORCHESTRATOR_ALIGNED_SERVED_SLOT,
     ORCHESTRATOR_AMENDMENTS_KEY,
     ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
-    ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
+    ORCHESTRATOR_PLAN_RECORDS_SLOT,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_READINGS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_KEY,
     ORCHESTRATOR_RETRY_NOTE_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_UNAVAILABLE_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_SPECS_SLOT,
+    ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan
 from harness.turn.slots.units import record_user_priced
@@ -895,8 +893,8 @@ def record_plan(
     planner prices answer, are decided `user` in the unit the plan holds
     them to (`harness.turn.slots.units.record_user_priced`).
     """
-    readings = dict(stored_mapping(state, ORCHESTRATOR_READINGS_KEY))
-    unavailable = dict(state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {})
+    readings = dict(ORCHESTRATOR_READINGS_SLOT.read(state))
+    unavailable = dict(ORCHESTRATOR_UNAVAILABLE_SLOT.read(state))
     for row in steps_.step_rows(plan):
         args = cast("dict[str, Any]", row["args"])
         if args.get("spec_id") and args.get("stat_vars"):
@@ -910,15 +908,15 @@ def record_plan(
                 unavailable[str(step.args["spec_id"])] = str(
                     authored_report(failed, plan).get("message") or ""
                 )
-    state[ORCHESTRATOR_READINGS_KEY] = readings
-    state[ORCHESTRATOR_UNAVAILABLE_KEY] = unavailable
+    ORCHESTRATOR_READINGS_SLOT.write(state, readings)
+    ORCHESTRATOR_UNAVAILABLE_SLOT.write(state, unavailable)
     plan_record = PlanRecord.from_plan(
         plan,
         # A source an earlier turn's search returned is a searched one too,
         # and keeps its block in that turn's record.
         searched={
-            *stored_mapping(state, ORCHESTRATOR_SPECS_KEY),
-            *stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("spec_ids", []),
+            *ORCHESTRATOR_SPECS_SLOT.read(state),
+            *ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("spec_ids", []),
         },
         failed_steps=frozenset(stopped.values()),
         run_id=run_id,
@@ -926,10 +924,13 @@ def record_plan(
         aligned_from=aligned_stated_pins(state),
         aligned_bases=_aligned_bases(state),
     )
-    state[ORCHESTRATOR_PLAN_RECORDS_KEY] = [
-        *stored_sequence(state, ORCHESTRATOR_PLAN_RECORDS_KEY),
-        plan_record.model_dump(mode="json"),
-    ]
+    ORCHESTRATOR_PLAN_RECORDS_SLOT.write(
+        state,
+        [
+            *ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state),
+            plan_record.model_dump(mode="json"),
+        ],
+    )
     # What the plan holds to the user's prices is the user's decision.
     record_user_priced(state, plan)
     return plan_record
@@ -947,7 +948,7 @@ def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     words = {
         reading.get("spec_id"): reading.get("text") for reading in conversation_readings(state)
     }
-    served = state.get(ORCHESTRATOR_ALIGNED_SERVED_KEY) or {}
+    served = ORCHESTRATOR_ALIGNED_SERVED_SLOT.read(state)
     bases: dict[str, AlignedBasis] = {}
     for pin in aligned_pins(state):
         block = pin.block

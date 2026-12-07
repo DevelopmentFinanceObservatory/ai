@@ -27,12 +27,10 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPEC_WARNINGS_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 
 
@@ -57,11 +55,10 @@ class HeldReadings:
         return cls(
             earlier=tuple(
                 SearchReading.model_validate(raw)
-                for raw in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", ())
+                for raw in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings", ())
             ),
             own=tuple(
-                SearchReading.model_validate(raw)
-                for raw in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+                SearchReading.model_validate(raw) for raw in ORCHESTRATOR_SEARCHES_SLOT.read(state)
             ),
             blocks=earlier_blocks(),
         )
@@ -97,8 +94,8 @@ def pin_sources(
     entry over `state`, whose readings `held` holds, admits
     (`_pin_sources`). An earlier turn's spec_id pins from the block its
     own turn stored; this turn's search of one replaces it."""
-    prior = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY)
-    blocks = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    prior = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state)
+    blocks = ORCHESTRATOR_SPECS_SLOT.read(state)
     searched = {*_named(held.own), *blocks}
     sources = _pin_sources(
         held.readings,
@@ -107,7 +104,7 @@ def pin_sources(
         earlier=_named(held.earlier) - searched,
         warnings={
             **prior.get("warnings", {}),
-            **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
+            **ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state),
         },
     )
     return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
