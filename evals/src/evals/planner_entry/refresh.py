@@ -8,7 +8,7 @@ come from dev on one day:
 
 1. For each task, the orchestrator's searches run on dev through the orchestrator's
    own `search` tool (`entry.orchestrator_state`, `record.RecordingResolver`), the
-   calls a replay makes. A task whose searches now differ from the ones its held
+   calls a replay makes. A task whose searches differ from the ones its held
    recording made is named, since the task, which the replay checks against, wins.
 2. Each recording is written to its case folder under `<set>/cases/`, as
    `recording.json` beside the `answers/` it names (`recordings.save_recording`),
@@ -39,9 +39,9 @@ refresh on the same day adds to it or replaces the tasks it names.
 Needs dev's dfo-apis behind `just apis-proxy` at `DFO_APIS_URL`
 (`http://localhost:8083` by default).
 
-    uv run --package harness python evals/planner_entry/refresh.py --only share-health-oda-kenya
-    uv run --package harness python evals/planner_entry/run.py baseline --live \\
-        --recordings evals/planner_entry/.results/recordings/<day>
+    uv run --package evals python -m evals.planner_entry.refresh --only share-health-oda-kenya
+    uv run --package evals python -m evals.planner_entry.run baseline --live \\
+        --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ async def fresh_recording(client: Any, task: Task) -> dict[str, Any]:
 
     Raises:
         entry.TaskStateError: A search answered an error.
-        harness.tool_contracts.ResolverError: Search refused a call.
+        harness.pipeline.contracts.ResolverError: Search refused a call.
     """
     resolver = RecordingResolver(client)
     await orchestrator_state(task, resolver)
@@ -295,7 +295,7 @@ async def repin(
 ) -> tuple[Task, list[dict[str, Any]]]:
     """`task` with its reference payload and alternatives re-pinned where the house
     policy pins each part they pin in `fresh` (`pinned`), and an entry for every
-    pin. A pin that failed stays as it was; its entry names the payloads holding it,
+    pin. A pin that failed is left as it was; its entry names the payloads holding it,
     which `refresh` stores as failed."""
     payloads = [task.reference_payload, *(alt.payload for alt in task.alternative_payloads)]
     labels = ["reference", *(f"alternative {i}" for i in range(len(task.alternative_payloads)))]
@@ -387,8 +387,7 @@ async def refresh(
     """Record `tasks`' searches and then their references on dev into the set `out`,
     comparing each recording with the one held under the case folders `held`. Answers
     how many recordings failed, and how many tasks hold a reference that failed to
-    translate or run, such as one pinning a definition today's search no longer
-    offers."""
+    translate or run, such as one pinning a definition the fresh search does not offer."""
     failed = 0
     gate = asyncio.Semaphore(concurrency)
     recording_tasks = {task.recording_id: task for task in tasks}

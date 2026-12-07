@@ -7,13 +7,13 @@ answered: each search's envelope, and the answers to each skill a planner may lo
 stored in the case's `answers/`, and under `translation` every call the translation of
 each of the task's payloads makes. An entry replays them through production code:
 
-- the orchestrator's own `search` tool (`harness.orchestrator_tools`) reads each
+- the orchestrator's own `search` tool (`harness.tools`) reads each
   recorded envelope through `resolver_digest` and stores the readings, spec blocks and
-  warnings as a served turn does (`harness.graph.state.store_search`), and its `plan`
+  warnings as a served turn does (`harness.turn.slots.searches.store_search`), and its `plan`
   tool checks the asks and records the hand-off (`orchestrator_state`);
 - the planner's tool calls read the recording through `RecordedSurface`, and
-  production's translation (`translator.tool.build_translate`) reads it through
-  `TranslationCalls`, its calls to data-mcp and the graph's resolve door answered from
+  production's translation (`harness.agents.planner.translate.tool.build_translate`) reads it
+  through `TranslationCalls`, its calls to data-mcp and the graph's resolve door answered from
   the recording;
 - the planner's model calls go through a google-genai client the eval wraps
   (`Probe.client`), where it notes each request and answer and applies an arm's
@@ -128,14 +128,14 @@ class TranslationCalls:
     `nodes`, the envelope it answered.
 
     A call `held` lacks is answered as an unreachable server is and listed in `misses`,
-    so a payload whose translation now asks anything its recording does not hold
+    so a payload whose translation asks anything its recording does not hold
     fails. With `live` (`record.py`), it is made instead: a tool call through `live`, a
-    name through the graph's own door (`translator.discovery.graph_resolve`), a dcid
-    through its node door (`translator.discovery.graph_describe`), and kept.
-    A live call that raised, or answered a refusal to retry later
-    (`retry_mode: retry_after_delay`), is kept out and listed in `failures`. `kept` is
-    what a recording of the calls made so far holds. The tools listed are `schemas`,
-    the real servers' own.
+    name through the graph's own door
+    (`harness.pipeline.translation.discovery.definitions.graph_resolve`), a dcid through its node
+    door (`harness.pipeline.translation.discovery.definitions.graph_describe`), and kept. A live
+    call that raised, or answered a refusal to retry later (`retry_mode: retry_after_delay`), is
+    kept out and listed in `failures`. `kept` is what a recording of the calls made so far holds.
+    The tools listed are `schemas`, the real servers' own.
     """
 
     def __init__(
@@ -265,7 +265,7 @@ class TaskStateError(RuntimeError):
 
 
 def search_context_meta(context: SearchContext | None) -> dict[str, Any] | None:
-    """The `_meta` a search carries for `context`, as `harness.mcp_client.McpResolver`
+    """The `_meta` a search carries for `context`, as `harness.studio.clients.resolver.McpResolver`
     sends it, or `None` when `context` states nothing Search reads
     (`data_mcp.search.tool.to_wire_request`): no user message and no carried
     entries send the same request as no context."""
@@ -547,9 +547,8 @@ def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
     """A digest of what a run of `task` shows the planner: the question, the searches,
     the brief and asks, and the recorded search envelopes and tool answers. Runs pair
     only where their digests agree. An ask not marked `across_years` digests without
-    that field, so a baseline stored before asks carried the mark still pairs on it. The
-    searches are digested as `Search` models, so a baseline stored before they took `parts`
-    and `text` pairs with no task."""
+    that field, and the searches digest as `Search` models, so a baseline stored with an
+    older shape of either pairs only where the digests agree."""
     asks = [
         ask
         if isinstance(ask, str)
@@ -575,8 +574,8 @@ def inputs_digest(task: Task, recording: Mapping[str, Any]) -> str:
 
 async def first_year_gaps(state: Mapping[str, Any], recording: Mapping[str, Any]) -> list[str]:
     """The first-year reads an entry that left `state` can make
-    (`submission.service.first_year_reads`) that `recording` holds no answer for, by the key
-    `RecordedSurface` looks each up under."""
+    (`harness.agents.planner.submit.chain.first_year_reads`) that `recording` holds no answer for,
+    by the key `RecordedSurface` looks each up under."""
     surface = RecordedSurface(recording["tools"])
     for identity in first_year_reads(cast(SessionState, state)):
         with contextlib.suppress(DefinitionNotResolvedError):

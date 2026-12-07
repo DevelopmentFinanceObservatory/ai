@@ -24,10 +24,6 @@ from evals.studio.checks import (
     round_significant,
 )
 
-# ---------------------------------------------------------------------------
-# The closing message against the figures its cards supplied
-# ---------------------------------------------------------------------------
-
 # The rules `check_reply` reports a fault under.
 REPLY_RULES = (
     "figure_missing",
@@ -128,7 +124,7 @@ def reply_card(
       result, when the caller holds it;
     - every point the card draws, when `any_point`: nothing says which of
       them the model was given, so any may be stated;
-    - what `harness.reply_figures.card_result` gives a card none of whose
+    - what `harness.cards.frames.reply_figures.card_result` gives a card none of whose
       series the model named: the latest value of a lone series, the largest
       and smallest of one period, and nothing for a card whose every series
       is `on_canvas`, the ids drawn in earlier turns.
@@ -155,8 +151,7 @@ def reply_card(
 def reply_expect_problems(expect: Any) -> list[str]:
     """Why a turn's `reply` expectation is malformed. It is an object of
     `states`, a list of `{series, which, period?}` figures the closing message
-    must state. `which` is
-    one of `STATED_WHICH` and `period` goes with `at` alone. `series` names
+    must state. `which` is one of `STATED_WHICH` and `period` goes with `at` alone. `series` names
     the series by its label or a coordinate; left out, any drawn series
     answers. A mark takes none, since a card has one largest and one smallest."""
     if not isinstance(expect, dict) or "states" not in expect:
@@ -446,7 +441,7 @@ class _Stated:
     """A number of a statement that writes a value of a card: where it
     starts, the figures the reply may state that it writes, and the labels
     of the series that draw it. `rough` marks a number of two figures, which
-    states no figure and is still held to the series and year beside it."""
+    states no figure and is held to the series and year beside it."""
 
     start: int
     citation: Citation

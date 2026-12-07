@@ -396,11 +396,11 @@ def _named_answers(body: Mapping[str, Any]) -> list[str]:
 
 def load_recording(task_id: str, cases: Path = CASES_DIR) -> dict[str, Any]:
     """The recording of `task_id`, its tool answers read back in under `tools`, and its
-    translation's under `translation["calls"]`. A translation recorded before the node
-    door was recorded holds no `nodes`, so a replay asking for one misses it.
+    translation's under `translation["calls"]`. A translation that read no node holds no
+    `nodes`, so a replay asking for one misses it.
 
     Refuses a recording written under another schema, one naming an answer its case's
-    `answers/` lacks, and an answer whose content no longer matches its address.
+    `answers/` lacks, and an answer whose content does not match its address.
     """
     case = case_dir(task_id, cases)
     recording = json.loads((case / "recording.json").read_text(encoding="utf-8"))
@@ -424,8 +424,7 @@ def save_recording(task_id: str, recording: Mapping[str, Any], cases: Path = CAS
     case = case_dir(task_id, cases)
     body = {key: value for key, value in recording.items() if key != "tools"}
     if (translation := recording.get("translation")) is not None:
-        # A translation that read no node keeps the form it had before nodes were
-        # recorded.
+        # A translation that read no node omits `nodes`.
         nodes = translation.get("nodes") or {}
         body["translation"] = {
             "answers": _store_answers(translation["calls"], case),

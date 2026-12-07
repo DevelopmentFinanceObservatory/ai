@@ -8,10 +8,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Case checks: properties a case names in its `checks` list
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class Evidence:
@@ -299,8 +295,8 @@ def translation_stops_on_a_repeated_failure(evidence: Evidence) -> list[str]:
 
 
 # The search warning codes under which a source answers a narrower question
-# than the plan's (`harness.pipeline.translation.discovery.discover_source.NARROWING_WARNING_CODES`). A part that
-# dropped only the question's years is retrieved over the plan's own period,
+# than the plan's (`harness.pipeline.translation.discovery.pins.NARROWING_WARNING_CODES`). A part
+# that dropped only the question's years is retrieved over the plan's own period,
 # so `time_text_not_parsed` is not among them.
 _NARROWING_WARNING_CODES = frozenset({"role_text_not_recognised"})
 
@@ -371,8 +367,9 @@ def _handed_back_asks(evidence: Evidence) -> dict[str, dict[str, Any]]:
 def every_ask_accounted_for(evidence: Evidence) -> list[str]:
     """Each output the orchestrator listed as an ask when it called `plan` is on
     the plan card, answered by steps the card shows, declined with a reason,
-    or answered in part with the part not computed named, and comes back in the plan's hand-back with the status of each step that
-    answers it, or its decline. An ask listed and then dropped is the output
+    or answered in part with the part not computed named. It comes back in
+    the plan's hand-back with the status of each step that answers it, or its
+    decline. An ask listed and then dropped is the output
     the user asked for and never got."""
     if missing := _need_log(evidence, "every_ask_accounted_for"):
         return missing

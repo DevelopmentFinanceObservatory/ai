@@ -4,7 +4,7 @@ The contract layer of harness-studio-v1: mechanical, model-free assertions
 that any recorded stream (a scripted run or a live run) obeys the
 invariants `docs/frontend-interface.md` promises the frontend:
 
-- every frame validates against `harness.wire.STUDIO_FRAME_ADAPTER`
+- every frame validates against `harness.wire.frames.STUDIO_FRAME_ADAPTER`
 - `seq` starts at 0 per turn and strictly increases across resumed segments
 - a turn ends on `done` or `error`, exactly once, with nothing after it
   (which also rules out `done` following a stream-fatal `error`)
@@ -325,9 +325,9 @@ def round_significant(value: float, figures: int) -> float:
 
 def _drawn_ends(frame: dict[str, Any]) -> set[float]:
     """The first and last value by period (`series_ends`) of every series a
-    component draws, rounded as the platform's fact summary rounds them. The summary lists twelve series
-    of a card and `make_charts` gives a reply those two values of any series
-    drawn, so each grounds the citation that writes it at that precision,
+    component draws, rounded as the platform's fact summary rounds them. The
+    summary lists twelve series of a card and `make_charts` gives a reply those two values of any
+    series drawn, so each grounds the citation that writes it at that precision,
     whichever series it is of."""
     component = (frame.get("payload") or {}).get("component") or {}
     return {
@@ -384,9 +384,9 @@ def _grounded(
 
 
 def _fact_corpus(frame: dict[str, Any]) -> set[float]:
-    """What narration may cite from one frame — the fact summary, step
-    results, plan text, and error/elicitation prose. Deliberately NOT the
-    whole frame: ids, revisions, catalog versions, provenance timestamps,
+    """What narration may cite from one frame: the fact summary, step
+    results, plan text, and error/elicitation prose. The whole frame is
+    excluded: ids, revisions, catalog versions, provenance timestamps,
     and composition counts are structure and must not launder
     an invented number."""
     event = frame.get("event")

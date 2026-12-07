@@ -5,7 +5,7 @@ streams, and when the turn pauses on a plan or an elicitation, prompt for a
 decision and resume on POST /api/studio/interrupt -- no interrupt_id to copy
 by hand. The stream ending on a pause frame is the contract, not a hang.
 
-    uv run --package harness python scripts/ask.py "how has Ethiopia's health aid changed since 2020?"
+    uv run --package evals python -m evals.tools.ask "how has Ethiopia's health aid changed since 2020?"
 
 `STUDIO_API_TOKEN` supplies the bearer token; a server started with it
 unset accepts any non-empty token. `--url` points at a different harness
@@ -239,7 +239,7 @@ def _short(identifier: str) -> str:
 
 def _component_title(payload: dict[str, Any]) -> str | None:
     """The resolved revision's `component.title.text`, as
-    `harness.studio_state._block_title` reads it. Returns `None` for a
+    `harness.turn.conversation.digest.block_title` reads it. Returns `None` for a
     member that carries no title (a note, a source card)."""
     component = payload.get("component")
     if isinstance(component, dict):
@@ -247,11 +247,6 @@ def _component_title(payload: dict[str, Any]) -> str | None:
         if isinstance(title, dict) and isinstance(title.get("text"), str):
             return title["text"]
     return None
-
-
-# ---------------------------------------------------------------------------
-# Frame rendering
-# ---------------------------------------------------------------------------
 
 
 def _render_plan(frame: PlanProposed, console: Console) -> None:
@@ -404,10 +399,9 @@ def _render_unhandled(frame: StudioFrame, console: Console) -> None:
     `_read_frames.handle` already guards the sibling failure -- a raw SSE
     payload whose `event` doesn't match any wire model at all -- by printing
     it and moving on. This is the other half: a frame that DID parse as a
-    `StudioFrame` (so it is one of the union's current members) but that
-    `render_frame`'s own `match` has no case for, because a variant was
-    added to the union after this file's case list, or the two drifted
-    apart some other way. A frame type silently rendering as nothing is
+    `StudioFrame` (so it is a member of the union) but that
+    `render_frame`'s own `match` has no case for, because the union gained
+    a variant or the two drifted apart some other way. A frame type silently rendering as nothing is
     exactly the failure this CLI exists to make visible, so this prints to
     both stdout (in the transcript, where a person reading along sees it)
     and stderr (so a redirected or piped run doesn't bury it), and the
@@ -460,11 +454,6 @@ def render_frame(frame: StudioFrame, console: Console, state: RenderState) -> bo
             _render_unhandled(frame, console)
             return False
     return True
-
-
-# ---------------------------------------------------------------------------
-# Prompts
-# ---------------------------------------------------------------------------
 
 
 async def _ainput(prompt: str = "") -> str:
@@ -589,11 +578,6 @@ async def _prompt_question(
             + (", or 's' to skip" if skippable else "")
             + ")"
         )
-
-
-# ---------------------------------------------------------------------------
-# Streaming
-# ---------------------------------------------------------------------------
 
 
 async def _read_frames(
@@ -752,37 +736,27 @@ async def ask(
         body = resume.model_dump(mode="json", exclude_none=True)
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Ask the studio harness a question and read the answer."
     )
-    # nargs="+": `just ask <question>` hands the question to `just` as one
-    # shell-quoted argument, but just's variadic recipe parameter re-splits
-    # it on spaces before this script ever sees it, so it arrives as several
-    # argv entries. Joining them back is the fix, not `nargs=1`.
+    # nargs="+": just's variadic recipe parameter re-splits a quoted
+    # `just ask <question>` on spaces, so the question arrives as several
+    # argv entries and `_main` joins them.
     parser.add_argument("question", nargs="+", help="the message to send as the turn")
     parser.add_argument(
         "--url",
         # `or`, not `.get(key, default)`: `just env` carries a var forward
-        # from .env.example even when its value is blank (see STUDIO_URL /
-        # STUDIO_API_TOKEN below), so a present-but-empty value must fall
-        # back the same way an absent one does.
+        # from .env.example even when its value is blank, so a present but
+        # empty value falls back the same way an absent one does.
         default=os.environ.get("STUDIO_URL") or _DEFAULT_URL,
         help=f"harness base URL (default: {_DEFAULT_URL})",
     )
     parser.add_argument(
         "--token",
-        # Same `or` fallback, and for the same reason `settings.py`'s
-        # `_blank_token_is_unset` validator and evals/src/evals/studio/run.py's
-        # `_AUTH` both treat a blank `STUDIO_API_TOKEN` as unset: a bare
-        # `STUDIO_API_TOKEN=` line in .env must not become a literal empty
-        # bearer token, which httpx2 rejects before any request leaves the
-        # process.
+        # Same `or` fallback: a bare `STUDIO_API_TOKEN=` line in .env is
+        # unset, not a literal empty bearer token, which httpx2 rejects
+        # before any request leaves the process.
         default=os.environ.get("STUDIO_API_TOKEN") or _DEFAULT_TOKEN,
         help="bearer token (default: $STUDIO_API_TOKEN, else a placeholder any unauthenticated server accepts)",
     )

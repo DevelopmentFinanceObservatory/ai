@@ -2,12 +2,12 @@
 
 Each record of the arms `--arms` names is run again through the served planner's
 entry (`minimal_entry.minimal_entry`), and so through Studio's adapter
-(`harness.planner_adapter.PlannerAdapter`), on one state per record, with a
+(`harness.agents.host.adapter.PlannerAdapter`), on one state per record, with a
 scripted model in place of Gemini that answers each generation with the calls the
 record says it made, in order (`script`). Everything the served run does to a draft,
 from lowering to admission, is the adapter's own. No model is called, and
 translation does not run: each plan admission records is answered as not compiled
-(`untranslated`), so the run goes on to the record's next generation, as it did live
+(`untranslated`), so the run goes on to the record's next generation, as the live run did
 wherever a draft followed.
 
 Each tool call and each stated-scope read the replayed run makes is answered with
@@ -36,7 +36,7 @@ the pin holds or more are refused as `invalid_plan`, and 2 when another number o
 drafts replays than the pin holds, as when a path names the wrong run. Without
 `--corpus` the run only reports.
 
-    uv run --package harness python evals/planner_entry/replay_drafts.py \\
+    uv run --package evals python -m evals.planner_entry.replay_drafts \\
         --records .results/<run 1> ... .results/<run 5> \\
         --recordings .results/recordings/<refresh> --corpus minimal-five-runs --arms <arm>
 
@@ -48,7 +48,7 @@ one of schema 7 as `minimal_<name>` under any arm, and an earlier one as
 whose directory `--recordings` names. `minimal-five-runs` is five live runs of the
 served planner on one refresh, all written under one arm: three over every task and
 two over 17 of them (`--only`). `SOURCES` names its run directories, its refresh
-and its arm. A corpus made again holds other drafts, so it is pinned anew.
+and its arm. A corpus made again holds other drafts and needs a new pin.
 
 The report gives totals by stage and code, how many drafts replay, each draft that
 diverged, and for each task the outcome of each record's first draft. `--json` writes
@@ -138,7 +138,7 @@ class Source:
 # planner sent in five live runs of the task set, each run's records in a
 # directory of its own, replayed over the recordings those runs read. Its records keep
 # no tool call and no stated-scope read, so 366 of them replay, with no stated-scope
-# reader: the 40 others follow a tool call. A corpus recorded since keeps both.
+# reader: the 40 others follow a tool call. A newer corpus keeps both.
 PINS: Mapping[str, Pin] = {"minimal-five-runs": Pin(drafts=366, admitted=320, invalid_plan=22)}
 SOURCES: Mapping[str, Source] = {
     "minimal-five-runs": Source(
@@ -322,7 +322,7 @@ class ReplayedTools:
         self._stop(UNREPLAYABLE, self._generation, f"{key} raised {raised.get('type')}")
 
     async def read_stated_scope(self, texts: Sequence[str]) -> Sequence[TextReading]:
-        """The stated-scope reader (`planner.stated_scope.StatedScopeReader`), each
+        """The stated-scope reader (`harness.pipeline.stated_scope.StatedScopeReader`), each
         read served as a call of `minimal_entry.STATED_SCOPE_READ`."""
         try:
             return self._read(texts)
