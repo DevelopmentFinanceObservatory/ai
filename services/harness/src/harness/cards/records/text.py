@@ -705,7 +705,7 @@ BASIS_LEAD = "Counted as: "
 CLAUSE_JOIN = " · "
 
 
-# The keys of a `turn_components` entry stating the card's partial and
+# The keys of a `turn.components` entry stating the card's partial and
 # projected runs (`harness.turn.conversation.digest.card_runs`): every run its manifests
 # state, from its own first year, as `HeldPeriod` JSON with `source` and
 # `reached`. Also whether any manifest states a projected run (`None` for a

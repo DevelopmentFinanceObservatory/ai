@@ -224,14 +224,14 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     the earlier blocks (`current_earlier_blocks`)."""
     state, recorded = await _turn_one(decision)
     conversation = ConversationState(conversation_id="conv_aligned")
-    conversation.turn_user_message = _COMPARISON
-    conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY])
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.user_message = _COMPARISON
+    conversation.turn.readings = list(state[ORCHESTRATOR_SEARCHES_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     record_plan(state, recorded)
-    conversation.turn_plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY])
+    conversation.turn.plans = list(state[ORCHESTRATOR_PLAN_RECORDS_KEY])
     (aligned,) = [
         source
-        for source in PlanRecord.model_validate(conversation.turn_plans[0]).sources
+        for source in PlanRecord.model_validate(conversation.turn.plans[0]).sources
         if source.spec_id == _MULTILATERAL
     ]
     assert aligned.aligned_basis is not None
@@ -495,10 +495,10 @@ async def test_a_declared_wholes_dataset_reaches_a_later_turn_under_the_wholes_o
     recorded = await _compiled(plan, {health["spec_id"]: health, whole["spec_id"]: covered})
 
     conversation = ConversationState(conversation_id="conv_whole")
-    conversation.turn_user_message = plan.question
-    conversation.turn_readings = [_searched(health, "US aid to health")]
-    conversation.turn_specs = {health["spec_id"]: health}
-    conversation.turn_plans = [
+    conversation.turn.user_message = plan.question
+    conversation.turn.readings = [_searched(health, "US aid to health")]
+    conversation.turn.specs = {health["spec_id"]: health}
+    conversation.turn.plans = [
         PlanRecord.from_plan(recorded, searched=[health["spec_id"]]).model_dump(mode="json")
     ]
     conversation.close_turn(final_text="About a tenth.")

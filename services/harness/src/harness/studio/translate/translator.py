@@ -454,7 +454,7 @@ class Translator:
                 # A `full` turn's conversation as its run closed on the reply
                 # (`harness.graph.nodes.orchestrate.carried_record`), handed on once
                 # the write that closed the turn committed.
-                self._conversation.turn_carried = carried
+                self._conversation.turn.carried = carried
             case NodeDone(node="orchestrate", label=label) if label in HAND_OFF_EDGES.values():
                 # A hand-off no `ToolsAnswered` drew: the response made the
                 # hand-off call alone.
@@ -525,7 +525,7 @@ class Translator:
                 # (`_node_done`).
                 self._pick_replan = pick
                 if not pick:
-                    self._conversation.turn_choice_baseline = {}
+                    self._conversation.turn.choice_baseline = {}
                 frames.extend(
                     self._open_status("Revising the plan" if revising else WORKING_ON_PLAN)
                 )
@@ -548,7 +548,7 @@ class Translator:
                 approved = plan_approved(
                     self._approving,
                     seq=self._conversation.next_seq(),
-                    baseline=self._conversation.turn_choice_baseline,
+                    baseline=self._conversation.turn.choice_baseline,
                 )
                 self._conversation.record_approved(approved)
                 frames.append(approved)
@@ -562,11 +562,11 @@ class Translator:
                 # named by its slot and its options by their labels, so a
                 # pick's replan keeps those rows' labels, and the row the
                 # user switched names the label it was switched from.
-                self._conversation.turn_choice_baseline = (
+                self._conversation.turn.choice_baseline = (
                     {
                         choice_id: choice_label
                         for choice_id, choice_label in (
-                            self._conversation.turn_choice_baseline.items()
+                            self._conversation.turn.choice_baseline.items()
                         )
                         if choice_id.startswith(plan_display.DECISION_CHOICE_PREFIX)
                     }
@@ -596,7 +596,7 @@ class Translator:
         """The plan step whose frame the card `record` wrote draws, as
         `make_charts` read it off the frame's registration
         (`ExecutorRecord.plan_step`): the wire id of the approved plan of its
-        revision (`ConversationState.turn_approved`) and the step's id. `None`
+        revision (`TurnDraft.approved`) and the step's id. `None`
         for a card on a frame of no plan step, and for one whose plan the turn
         approved no card of, as a frame registered in an earlier turn has."""
         step = record.plan_step
@@ -605,7 +605,7 @@ class Translator:
         approved = next(
             (
                 kept
-                for kept in self._conversation.turn_approved
+                for kept in self._conversation.turn.approved
                 if kept.get("revision") == step.revision
             ),
             None,
@@ -1066,7 +1066,7 @@ class Translator:
         (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
-        blocks = ConversationBlocks(c.turn_specs, c.turns)
+        blocks = ConversationBlocks(c.turn.specs, c.turns)
         card = unit_card(component, lineage, blocks, total=total)
         if card is None:
             return None

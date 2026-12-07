@@ -302,7 +302,7 @@ class World:
         state = self.holder.current(PRINCIPAL, CONVERSATION)
         assert state is not None
         cursor = await self._turn(row.turn_index)
-        if cursor is not None and cursor.status in CLOSED and not state.turn_recorded:
+        if cursor is not None and cursor.status in CLOSED and not state.turn.recorded:
             state.close_turn(
                 final_text="",
                 error=None if cursor.status is TurnStatus.DONE else cursor.status.value,

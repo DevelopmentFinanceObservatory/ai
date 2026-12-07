@@ -321,8 +321,8 @@ def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSO
         if turn.get("assistant") and not turn.get("error")
     ]
     readings = [reading for turn in conversation.turns for reading in turn.get("readings") or ()]
-    if not conversation.turn_recorded:
-        readings.extend(conversation.turn_readings)
+    if not conversation.turn.recorded:
+        readings.extend(conversation.turn.readings)
     if is_count_choice(pick.choice_id):
         refused = _count_chip_refusal(readings, pick, latest=answered[-1:] == [pick.turn])
     else:
@@ -423,9 +423,9 @@ async def card_move(
         move: UnitMove | ChangeMove | tuple[str, str] = unit_move(
             conversation.composition,
             conversation.components,
-            conversation.turn_specs,
+            conversation.turn.specs,
             conversation.turns,
-            conversation.turn_readings,
+            conversation.turn.readings,
             body.apply_unit,
         )
     elif body.apply_change is not None:
@@ -434,7 +434,7 @@ async def card_move(
         move = await change_move(
             conversation.composition,
             conversation.components,
-            conversation.turn_specs,
+            conversation.turn.specs,
             conversation.turns,
             conversation.conversation_id,
             body.apply_change,
@@ -571,7 +571,7 @@ def turn_opening(
     # conversation where it carried one, with the digest's tail; the planner
     # reads the whole digest either way. The arm is the one `begin_turn`
     # fixed for the turn.
-    arm = conversation.turn_usage.history or "digest"
+    arm = conversation.turn.usage.history or "digest"
     carried = (
         conversation.carried_opening(model_name=model_name, loads=loads_as_history)
         if arm == "full"

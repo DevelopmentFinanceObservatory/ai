@@ -230,7 +230,7 @@ async def release_claim(
         try:
             if turn is not None:
                 record_unstreamed_span(
-                    conversation_id, trace_id=turn.trace_id, status=status, usage=turn.turn_usage
+                    conversation_id, trace_id=turn.trace_id, status=status, usage=turn.turn.usage
                 )
         finally:
             hold.release()
@@ -381,10 +381,10 @@ async def _save_turn_closed(
     it was."""
     work = studio.store.draft(principal, conversation_id)
     work.pending.clear()
-    if work.turn_index and not work.turn_recorded:
+    if work.turn_index and not work.turn.recorded:
         if open_turn is not None:
             keep_turn_records(work, open_turn.state)
-        work.close_turn(final_text=work.turn_final_text, error=ErrorCode.CANCELLED.value)
+        work.close_turn(final_text=work.turn.final_text, error=ErrorCode.CANCELLED.value)
     if clear_lease:
         work.segment = None
     try:

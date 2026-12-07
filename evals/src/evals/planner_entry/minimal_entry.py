@@ -447,7 +447,7 @@ async def served_run(
     state = json.loads(json.dumps(ctx.state, allow_nan=False))
     ctx = dataclasses.replace(ctx, state=state)
     conversation = ConversationState(conversation_id=ctx.key.conversation_id)
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     translation = (
         _Translation(surface.translation)
         if translate is None

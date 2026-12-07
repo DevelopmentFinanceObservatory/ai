@@ -4,7 +4,8 @@ A conversation is one `conversations` row (defined in
 `harness/db/migrations/0001_conversations.sql`) and its per-item rows: closed turns, the digest
 entry and write token of each component, and approvals. Every durable field of a
 `ConversationState` lives there, which is everything but the identity field `conversation_id`
-and the process-local fields `_PROCESS_LOCAL_FIELDS` names, so any instance can load a
+and the process-local fields `_PROCESS_LOCAL_FIELDS` and
+`harness.turn.conversation.draft.PROCESS_LOCAL` name, so any instance can load a
 conversation and continue it. The store keeps only runtime objects and each instance's own live
 `ConversationState` in process, like `harness.cards.frames.provenance.ProvenanceStore`.
 
@@ -112,6 +113,7 @@ from harness.db.commit import (
 from harness.db.engine import DATABASE_NOW
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
+from harness.turn.conversation.draft import PROCESS_LOCAL, TurnDraft
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
@@ -193,21 +195,9 @@ logger = logging.getLogger(__name__)
 # Fencing compares segment ids.
 _OWNER_ID = uuid.uuid4().hex[:12]
 
-# Identity, the process-local runtime objects, and the turn's spec blocks
-# (`turn_specs`, held by the open turn's `turn_specs` rows,
-# `harness.turn.store.TurnStore.specs`), and the conversation the open turn's
-# orchestrator closed on (`turn_carried`), which `serialize_durable` and
-# `apply_delta` skip.
-_PROCESS_LOCAL_FIELDS = frozenset(
-    {
-        "conversation_id",
-        "lock",
-        "renew_now",
-        "_removal_unreported",
-        "turn_specs",
-        "turn_carried",
-    }
-)
+# Identity and the process-local runtime objects, which `serialize_durable`
+# and `apply_delta` skip. The open turn's own are `PROCESS_LOCAL`.
+_PROCESS_LOCAL_FIELDS = frozenset({"conversation_id", "lock", "renew_now"})
 
 # Frame numbers a segment's claim reserves (`StudioStore.claim_segment`),
 # more than any segment sends, so a stream numbers its frames with no write
@@ -549,11 +539,11 @@ class StudioStore:
         apply_delta(state, flat)
         lease = row_segment(row)
         live = lease is not None and lease.expires_at > row.db_now
-        if not live and state.turn_index and not state.turn_recorded:
+        if not live and state.turn_index and not state.turn.recorded:
             if disagreeing is not None:
                 record_closed_turn(state, disagreeing)
             elif status is None:
-                state.close_turn(final_text=state.turn_final_text, error="abandoned")
+                state.close_turn(final_text=state.turn.final_text, error="abandoned")
         return StoredConversation(
             state=state,
             turn_status=status,
@@ -575,7 +565,7 @@ class StudioStore:
         version = row.version
         lease = row_segment(row)
         if disagreeing is not None and (lease is None or lease.expires_at <= row.db_now):
-            if durable.turn_recorded:
+            if durable.turn.recorded:
                 await self._close_recorded_cursor(row.id, row.version, durable, disagreeing)
             else:
                 recorded = await self._record_closed_turn(row.id, row.version, durable, disagreeing)
@@ -584,13 +574,17 @@ class StudioStore:
         entry.pk, entry.version, entry.read_at = row.id, version, row.db_now
         entry.read_stamp = stamp
         entry.seq_reserved, entry.claimed_reserved = row.seq_reserved, None
-        held = entry.state.turn_usage if entry.state is not None else None
+        held = entry.state.turn.usage if entry.state is not None else None
         if entry.state is None:
             durable.lock = entry.lock
             entry.state = durable
         else:
             for f in dataclasses.fields(ConversationState):
-                if f.name not in _PROCESS_LOCAL_FIELDS:
+                if f.name == "turn":
+                    for g in dataclasses.fields(TurnDraft):
+                        if g.name not in PROCESS_LOCAL:
+                            setattr(entry.state.turn, g.name, getattr(durable.turn, g.name))
+                elif f.name not in _PROCESS_LOCAL_FIELDS:
                     setattr(entry.state, f.name, getattr(durable, f.name))
         entry.baseline = serialize_durable(entry.state)
         if held is not None and held.trace_id == entry.state.trace_id:
@@ -602,12 +596,12 @@ class StudioStore:
             for spec_id in held.drawn_specs:
                 entry.state.note_spec_use("drawn", spec_id)
             # So is a chain reset its orchestrator recorded as it opened.
-            keep_chain_reset(entry.state.turn_usage, held)
+            keep_chain_reset(entry.state.turn.usage, held)
         segment = entry.state.segment
         if segment is None or segment.id != entry.held:
             entry.held = None
-        if entry.state.turn_index and not entry.state.turn_recorded:
-            entry.state.turn_specs = {}
+        if entry.state.turn_index and not entry.state.turn.recorded:
+            entry.state.turn.specs = {}
         return entry.state
 
     async def _record_closed_turn(
@@ -1327,7 +1321,7 @@ class StudioStore:
         from it the durable keys the write's `change` changed, the baseline
         reloads the keys the write wrote, the version and the canvas are the
         row's, and the write is marked `landed`. A process-local field
-        `change` set (`ConversationState._removal_unreported`) is set on the
+        `change` set (`TurnDraft.removal_unreported`) is set on the
         live state. A write whose id the row lacks did not commit: it is
         dropped, and its call's retry runs `change` again on a fresh copy.
         Each landed write's attempt raised before it wrote the lines of the
@@ -1368,6 +1362,10 @@ class StudioStore:
                 value = getattr(write.work, name)
                 if value != getattr(write.base, name):
                     setattr(state, name, value)
+            for name in PROCESS_LOCAL:
+                value = getattr(write.work.turn, name)
+                if value != getattr(write.base.turn, name):
+                    setattr(state.turn, name, value)
             write.landed = True
             entry.canvas_pending.remove(write)
         for write in [w for w in entry.canvas_pending if w.id not in row.canvas_writes]:
@@ -1606,7 +1604,7 @@ class StudioStore:
             # A Stop on this segment's own lease is live for it whatever
             # the cursor. A turn with no cursor (an Edit Card's) is open
             # until its record closes.
-            stopped = stop.live and (stop.cursor_status is not None or not state.turn_recorded)
+            stopped = stop.live and (stop.cursor_status is not None or not state.turn.recorded)
             base = shallow_copy(state)
             work = shallow_copy(state)
             work.composition = (
@@ -1623,7 +1621,7 @@ class StudioStore:
                 else:
                     await end_unfinished(conn, row.id, now=now)
                 work.pending = {}
-                if work.turn_recorded:
+                if work.turn.recorded:
                     # The work's own close recorded the turn on its failure
                     # while its cursor stayed open. The Stop closes it
                     # `cancelled`, as the cursor and the stream say.
@@ -1635,9 +1633,9 @@ class StudioStore:
                     if cursor is not None:
                         keep_turn_records(work, cursor.state)
                     work.close_turn(
-                        final_text=work.turn_final_text, error=ErrorCode.CANCELLED.value
+                        final_text=work.turn.final_text, error=ErrorCode.CANCELLED.value
                     )
-            elif work.turn_recorded and work.turn_index:
+            elif work.turn.recorded and work.turn_index:
                 await self._close_cursor_with_record(conn, row.id, work, segment_id)
             changed = changed_since(serialize_durable(work), entry.baseline)
             lines = committed_lines(changed, stored=entry.baseline)

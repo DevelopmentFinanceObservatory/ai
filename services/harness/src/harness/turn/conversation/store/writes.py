@@ -433,43 +433,43 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     defaulted, and applied chip `state`, a turn's state, holds, for
     `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
-    projections (`ConversationState.turn_projection_asked`), the
+    projections (`TurnDraft.projection_asked`), the
     conversation's licence that read left (`ConversationState.licence`), and
     on the `full` history arm a reset of the chain its orchestrator met as
     it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
     `history_chain`. Each key holds the whole value, so the latest write
     replaces, but the decisions on prices, which a user's pick replaces
     (`harness.cards.units.price_decisions.merged_decisions`), and the defaulted series,
-    which only grow. The blocks stay in process (`turn_specs`) until the turn
+    which only grow. The blocks stay in process (`turn.specs`) until the turn
     closes."""
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(LICENCE_SLOT.read(state) or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
-        conversation.turn_plans = list(ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state))
+        conversation.turn.plans = list(ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state))
     if STATED_SCOPE_STATE_KEY in state:
         raw = STATED_SCOPE_SLOT.read(state)
         record = StatedScopeRecord.model_validate(raw) if raw else None
         reading = record.readings.get(record.words) if record is not None else None
-        conversation.turn_projection_asked = reading is not None and reading.projection
+        conversation.turn.projection_asked = reading is not None and reading.projection
     if ORCHESTRATOR_SEARCHES_KEY in state:
-        conversation.turn_readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
+        conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
-        conversation.turn_skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
+        conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
     if ORCHESTRATOR_SPECS_KEY in state:
-        conversation.turn_specs = dict(ORCHESTRATOR_SPECS_SLOT.read(state))
+        conversation.turn.specs = dict(ORCHESTRATOR_SPECS_SLOT.read(state))
     # A card's unit change may have added to them this turn.
-    conversation.turn_price_decisions = merged_decisions(
-        conversation.turn_price_decisions,
+    conversation.turn.price_decisions = merged_decisions(
+        conversation.turn.price_decisions,
         lasting(ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)),
     )
-    conversation.turn_unit_defaults = merged_links(
-        conversation.turn_unit_defaults, ORCHESTRATOR_UNIT_DEFAULTS_SLOT.read(state)
+    conversation.turn.unit_defaults = merged_links(
+        conversation.turn.unit_defaults, ORCHESTRATOR_UNIT_DEFAULTS_SLOT.read(state)
     )
     if ORCHESTRATOR_APPLIED_KEY in state:
-        conversation.turn_applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
+        conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
     if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):
-        conversation.turn_usage.history_chain = f"reset:{reset}"
-        conversation.turn_usage.carried_tokens = None
+        conversation.turn.usage.history_chain = f"reset:{reset}"
+        conversation.turn.usage.carried_tokens = None
 
 
 def set_aside_question(cursor: Cursor) -> str | None:

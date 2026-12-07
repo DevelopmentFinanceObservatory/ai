@@ -359,7 +359,7 @@ class _Malawi:
         """One entry, as `PlannerHarness.run` runs it, on the conversation's specs."""
         state = await self.harness.state()
         conversation = ConversationState(conversation_id=KEY.conversation_id)
-        conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+        conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:

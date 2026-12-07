@@ -594,7 +594,7 @@ class _Owner[E, R]:
         client reads them, and the work keeps none).
 
         A lost segment sends them too. The removal they report is process
-        state (`ConversationState._removal_unreported`), so the instance that
+        state (`TurnDraft.removal_unreported`), so the instance that
         took the lease cannot report it. They carry a manifest this instance
         committed, so it is never newer than the stored one, and a page drops
         a manifest no newer than one it rendered."""
@@ -742,7 +742,7 @@ class _Owner[E, R]:
         if finish is Finish.CANCELLED:
             try:
                 conversation.close_turn(
-                    final_text=conversation.turn_final_text, error=ErrorCode.CANCELLED.value
+                    final_text=conversation.turn.final_text, error=ErrorCode.CANCELLED.value
                 )
             except Exception:
                 # The closing write still runs and clears the lease. While
@@ -824,7 +824,7 @@ async def own_segment[E, R](
         channel=channel,
         gone=gone,
     )
-    usage = conversation.turn_usage
+    usage = conversation.turn.usage
     span = start_turn_segment(
         conversation.trace_id,
         session_id=conversation_id,

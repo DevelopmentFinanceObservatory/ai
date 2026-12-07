@@ -216,7 +216,7 @@ APPLY_CHOICE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(APPLY_CHOICE_STA
 # the option it moved from and the spec_id
 # Search compiled. For a count chip, they are the spec_ids of the count it
 # moved from and of the count it moved to. `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record
-# (`ConversationState.turn_applied_choice`), where the next turn reads whether
+# (`TurnDraft.applied_choice`), where the next turn reads whether
 # the user kept it.
 ORCHESTRATOR_APPLIED_KEY = "orchestrator:applied_choice"
 ORCHESTRATOR_APPLIED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(

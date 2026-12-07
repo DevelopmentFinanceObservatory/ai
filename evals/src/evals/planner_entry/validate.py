@@ -380,7 +380,7 @@ async def accepted_run(
         await propose(2)
 
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     error: str | None = None
     limit = asyncio.timeout(timeout_s)
     budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))

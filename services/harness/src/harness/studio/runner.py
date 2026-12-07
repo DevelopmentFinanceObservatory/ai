@@ -260,7 +260,7 @@ class SegmentWork:
         in process is dropped."""
         self._conversation.renew_now = self._renew_now
         _open_recorders(self._runner)
-        self._conversation.turn_carried = None
+        self._conversation.turn.carried = None
         keep_turn_records(self._conversation, self._cursor.state)
         for approved in self._restored:
             self._conversation.record_approved(approved)

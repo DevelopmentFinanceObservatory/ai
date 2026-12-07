@@ -168,7 +168,7 @@ async def test_run_items_stay_out_of_conversation_state_and_survive_its_saves(
     state = store.current(PRINCIPAL, CONVERSATION)
     segment_id = state.segment.id
 
-    state.turn_final_text = "answered"
+    state.turn.final_text = "answered"
     await store.save(PRINCIPAL, CONVERSATION)
     await store.close_segment(PRINCIPAL, CONVERSATION, segment_id)
 
