@@ -19,7 +19,6 @@ import time
 import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import cache
 from typing import TYPE_CHECKING
 
 import httpx2
@@ -30,7 +29,7 @@ from common.moves.rules import CHART, NEXT_LINE_LOG, normalise_goal, tier_one_li
 from common.service.call_limit import CallDeadline
 from common.service.flight import wait_within
 from common.service.logging import JSON_FIELDS
-from common.service.settings import blank_is_unset
+from common.service.settings import SettingsAccessor, blank_is_unset
 
 if TYPE_CHECKING:
     from common.moves.rules import Fallback, Move
@@ -85,10 +84,8 @@ class JevSettings(BaseSettings):
     _blank_key_is_unset = field_validator("dfo_jev_api_key", mode="before")(blank_is_unset)
 
 
-@cache
-def jev_settings() -> JevSettings:
-    """The process's `JevSettings`, read once."""
-    return JevSettings()
+# The process's `JevSettings`, read once.
+jev_settings = SettingsAccessor(JevSettings)
 
 
 async def next_line(

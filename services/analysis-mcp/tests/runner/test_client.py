@@ -3866,6 +3866,6 @@ async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
     monkeypatch.chdir(tmp_path)
-    jev_settings.cache_clear()
+    jev_settings.set(None)
 
     assert jev_settings().dfo_jev_api_key is None

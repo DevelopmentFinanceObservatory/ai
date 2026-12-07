@@ -1,8 +1,10 @@
-"""Shared pydantic-settings base for dfo-ai services."""
+"""Shared pydantic-settings base for dfo-ai services, and `SettingsAccessor`, the one
+place a process reads a settings class that module-level tools reach."""
 
 from __future__ import annotations
 
-from typing import Self
+from collections.abc import Callable
+from typing import Any, Self
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -80,3 +82,31 @@ class FrameServiceSettings(BaseServiceSettings):
                 "could never run; lower MAX_FRAME_ROWS or raise FRAME_ROWS_IN_FLIGHT_MAX"
             )
         return self
+
+
+_ACCESSORS: list[SettingsAccessor[Any]] = []
+
+
+class SettingsAccessor[S: BaseSettings]:
+    """This process's one `S`, read from the environment on the first call and kept.
+    `set(value)` holds `value` in its place, for a test; `set(None)` drops it, so the
+    next call reads the environment again."""
+
+    def __init__(self, read: Callable[[], S]) -> None:
+        self._read = read
+        self._value: S | None = None
+        _ACCESSORS.append(self)
+
+    def __call__(self) -> S:
+        if self._value is None:
+            self._value = self._read()
+        return self._value
+
+    def set(self, value: S | None) -> None:
+        self._value = value
+
+
+def reset_settings() -> None:
+    """Drop what every accessor holds. The workspace conftest calls it around each test."""
+    for accessor in _ACCESSORS:
+        accessor.set(None)

@@ -95,7 +95,7 @@ from dfo_analysis_engine.recipe import replay_key, root_identity
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from presentation_mcp.settings import Settings as PresentationSettings
+from presentation_mcp.settings import settings as presentation_settings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harness.agents.host.surface import build_studio_surface
@@ -836,11 +836,10 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     (`harness.agents.host.surface.build_studio_surface`), through the vouched executor on the
     child servers in process.
     """
-    presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)
     apis = LiveApisClient(
         base_url=settings.dfo_apis_url,
-        datasets_principal=presentation.datasets_first_party_principal,
+        datasets_principal=presentation_settings().datasets_first_party_principal,
         live_refresh_principal=settings.live_refresh_principal,
         auth=auth,
     )

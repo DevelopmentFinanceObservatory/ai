@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import functools
 import ipaddress
 import re
 from urllib.parse import urlsplit
 
-from common.service.settings import BaseServiceSettings, blank_is_unset
+from common.service.settings import BaseServiceSettings, SettingsAccessor, blank_is_unset
 from pydantic import Field, SecretStr, field_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -210,14 +209,9 @@ class Settings(BaseServiceSettings):
         )
 
 
-@functools.cache
-def settings() -> Settings:
-    """This process's presentation-mcp `Settings`, read from the environment on the
-    first call.
-
-    Importing presentation-mcp reads no settings, so a process that never calls its
-    tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
-    `PRESENTATION_PUBLIC_URL`. The server's lifespan calls this at startup, so a
-    deployment missing a required value fails to start.
-    """
-    return Settings()
+# This process's presentation-mcp `Settings`, read from the environment on the first
+# call. Importing presentation-mcp reads no settings, so a process that never calls its
+# tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
+# `PRESENTATION_PUBLIC_URL`. The server's lifespan calls it at startup, so a deployment
+# missing a required value fails to start.
+settings = SettingsAccessor(Settings)

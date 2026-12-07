@@ -115,12 +115,6 @@ RELEASE = load_release()
 _BASE_URL = server.settings().presentation_public_url
 
 
-def _use_settings(monkeypatch: pytest.MonkeyPatch, value: Settings) -> None:
-    """Have the server read `value` as its settings for the test."""
-    monkeypatch.setattr(server, "settings", lambda: value)
-    monkeypatch.setattr(presentation_mcp_tools, "settings", lambda: value)
-
-
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 _RENDERER_URI = renderer_uri(_BASE_URL)
 
@@ -438,7 +432,7 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
-    _use_settings(monkeypatch, Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
+    server.settings.set(Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
     stub_factory = _stub_platform_assembler(StubAssembler())
     auths: list[AuthProvider | None] = []
 
@@ -465,7 +459,7 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
     if installed_before:
         # Another service of the process holds the lookup already.
         install_record_lookup(base_url="http://apis.test")
@@ -508,7 +502,7 @@ async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
 
     with pytest.raises(RuntimeError, match=f"assembler {where}"):
         async with server._lifespan(mcp):
@@ -526,7 +520,7 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
 
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
     monkeypatch.setattr(server, "install_record_lookup", failing)
-    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
+    server.settings.set(Settings(frame_store_bucket="test-bucket"))
 
     with caplog.at_level(logging.ERROR, logger=server.logger.name):
         async with Client(mcp) as client:
@@ -554,8 +548,7 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
     """
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
     )
 
@@ -571,8 +564,7 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
 ) -> None:
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         Settings(
             frame_store_bucket="test-bucket",
             frame_store_verify_content_version=True,
@@ -690,7 +682,7 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
-    _use_settings(monkeypatch, Settings(presentation_release_required=True))
+    server.settings.set(Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match=reason):
         async with Client(mcp):
@@ -740,7 +732,7 @@ async def test_an_unreachable_platform_fails_startup_without_ever_yielding_when_
     never mounted its tools: the lifespan raises before it yields."""
     platform = _PlatformDownAtBoot(failures=10**6)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required(deadline_s=0.1))
+    server.settings.set(_required(deadline_s=0.1))
 
     with pytest.raises(
         RuntimeError, match=r"could not reach the platform within 0.1s \(fetches: \d+"
@@ -759,7 +751,7 @@ async def test_a_platform_that_answers_on_the_third_attempt_mounts_every_tool_be
 ) -> None:
     platform = _PlatformDownAtBoot(failures=2)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
 
     async with server._lifespan(mcp):
         assert platform.fetches == 3
@@ -778,7 +770,7 @@ async def test_startup_ends_once_the_chart_worker_is_warm(
     monkeypatch.setattr(
         server, "PlatformAssembler", _stub_platform_assembler(_PlatformDownAtBoot(failures=0))
     )
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
     worker = ChartWorker(timeout_s=5.0, warm=True)
     monkeypatch.setattr(server, "chart_worker", lambda: worker)
 
@@ -798,7 +790,7 @@ async def test_an_in_flight_fetch_is_cancelled_at_the_deadline(
             await asyncio.sleep(3600)
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(_HangingPlatform()))
-    _use_settings(monkeypatch, _required(deadline_s=0.05))
+    server.settings.set(_required(deadline_s=0.05))
 
     with pytest.raises(RuntimeError, match="TimeoutError"):
         async with asyncio.timeout(5), server._lifespan(mcp):
@@ -810,7 +802,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 ) -> None:
     platform = _PlatformDownAtBoot(failures=1, release={**RELEASE, "schema_version": 99})
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, _required())
+    server.settings.set(_required())
 
     with pytest.raises(RuntimeError, match="exceeds"):
         async with server._lifespan(mcp):
@@ -821,8 +813,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 
 async def test_the_retry_backoff_doubles_up_to_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = _PlatformDownAtBoot(failures=5)
-    _use_settings(
-        monkeypatch,
+    server.settings.set(
         _required(base_s=1.0, max_s=4.0, deadline_s=60),
     )
     delays: list[float] = []
@@ -851,7 +842,7 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
     that stays tool-less."""
     platform = _PlatformDownAtBoot(failures=1)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    _use_settings(monkeypatch, Settings(presentation_release_required=False))
+    server.settings.set(Settings(presentation_release_required=False))
 
     async with Client(mcp) as client:
         assert await client.list_tools() == []
@@ -870,13 +861,13 @@ async def test_startup_without_the_public_url_fails_naming_it(
     """Importing the server reads no settings, so the lifespan is where a deployment
     missing `PRESENTATION_PUBLIC_URL` fails to start."""
     monkeypatch.delenv("PRESENTATION_PUBLIC_URL")
-    server.settings.cache_clear()
+    server.settings.set(None)
     try:
         with pytest.raises(RuntimeError, match="PRESENTATION_PUBLIC_URL"):
             async with Client(mcp):
                 pass
     finally:
-        server.settings.cache_clear()
+        server.settings.set(None)
 
 
 # --- tool behaviour once mounted ----------------------------------------------

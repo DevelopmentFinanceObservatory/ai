@@ -143,7 +143,7 @@ def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport
         return client
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
-    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
 
 
 class _Deadline(Middleware):

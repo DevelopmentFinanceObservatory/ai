@@ -230,7 +230,7 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
         return client
 
     monkeypatch.setattr(jev_, "_shared_client", shared)
-    monkeypatch.setattr(jev_, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
+    jev_.jev_settings.set(JevSettings(dfo_jev_api_key="test-key"))
     plain = await _get_data(manifest)
     asked = await _get_data(manifest, goal=goal)
 
@@ -826,6 +826,6 @@ async def test_a_recorded_call_naming_an_unknown_argument_fails_its_tool_schema(
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
     monkeypatch.chdir(tmp_path)
-    jev_settings.cache_clear()
+    jev_settings.set(None)
 
     assert jev_settings().dfo_jev_api_key is None

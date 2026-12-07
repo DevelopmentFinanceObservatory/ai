@@ -125,9 +125,9 @@ def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     origin the test runs under. A test that needs a platform patches
     `presentation_mcp.assembler.client.PlatformAssembler` or sets the origin itself."""
     monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
-    presentation_settings.cache_clear()
+    presentation_settings.set(None)
     yield
-    presentation_settings.cache_clear()
+    presentation_settings.set(None)
 
 
 @pytest.fixture(autouse=True)
