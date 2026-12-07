@@ -288,10 +288,14 @@ FULL_HISTORIES_SLOT: Final[
         spec_id: None if history is None else FullHistory(history["first_year"], history["rows"])
         for spec_id, history in (raw or {}).items()
     },
-    dump=lambda held: {
-        spec_id: None if history is None else history._asdict() for spec_id, history in held.items()
-    },
+    dump=lambda held: {spec_id: _stored_history(history) for spec_id, history in held.items()},
 )
+
+
+def _stored_history(history: FullHistory | None) -> dict[str, Any] | None:
+    """`history` as `FULL_HISTORIES_STATE_KEY` stores it."""
+    return None if history is None else history._asdict()
+
 
 # The session-state slot holding the outputs the user asked for, as a JSON
 # list of strings numbered by position, at most `MAX_PLAN_ASKS` of at most
@@ -474,8 +478,11 @@ class WindowedPin(StrictModel):
 
 
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
-    """Record `history` as what a read of the dataset `spec_id` over no window stated."""
-    FULL_HISTORIES_SLOT.write(state, {**FULL_HISTORIES_SLOT.read(state), spec_id: history})
+    """Record `history` as what a read of the dataset `spec_id` over no window
+    stated. Every other entry is kept as stored."""
+    stored = dict(state.get(FULL_HISTORIES_STATE_KEY) or {})
+    stored[spec_id] = _stored_history(history)
+    state[FULL_HISTORIES_STATE_KEY] = stored
 
 
 def block_identity(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -988,7 +995,11 @@ def record_spec_searched(state: SessionState, spec_id: str, at: datetime | None)
     held = SPEC_SEARCHED_SLOT.read(state)
     if spec_id in held and held[spec_id] >= at:
         return
-    SPEC_SEARCHED_SLOT.write(state, {**held, spec_id: at})
+    # Every other entry is kept as stored.
+    state[SPEC_SEARCHED_STATE_KEY] = {
+        **(state.get(SPEC_SEARCHED_STATE_KEY) or {}),
+        spec_id: at.isoformat(),
+    }
 
 
 def clear_unsupported(state: SessionState) -> None:
