@@ -132,7 +132,7 @@ def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
 
 def _executor_codes() -> set[str]:
     """Every code `ChildExecutor` refuses a call with itself: the second argument of
-    each `_refused_child` call in `ops.py`."""
+    each `_refused_child` call in `ops/executor.py`."""
     tree = ast.parse((Path(public_mcp.__file__).parent / "ops" / "executor.py").read_text())
     return {
         node.args[1].value

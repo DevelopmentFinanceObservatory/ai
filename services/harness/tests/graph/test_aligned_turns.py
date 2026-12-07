@@ -423,7 +423,7 @@ async def test_a_turn_two_restatement_of_the_comparison_moves_the_total_again(
         translate=build_translate(surface=cast(ToolSurface, surface)),
     )
     # The Studio runs each segment with the conversation's record of identities
-    # (`harness.studio.routes.router`), which holds turn 1's compile.
+    # (`harness.studio.routes.segment.set_turn_context`), which holds turn 1's compile.
     token = current_recorded_identity.set(conversation.recorded_identity)
     caplog.clear()
     try:
