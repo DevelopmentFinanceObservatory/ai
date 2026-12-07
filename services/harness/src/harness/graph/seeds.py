@@ -1,7 +1,7 @@
 """Seed intake for a seeded turn: reading, checking and describing what Studio hands over.
 
 A seed is a Search result the user carries into a turn. This module reads each
-one as a `harness.wire.Seed` (`seeds_slot`, `take_seeds`), checks Search's
+one as a `harness.wire.seed.Seed` (`seeds_slot`, `take_seeds`), checks Search's
 current answer for its identity (`resolve_seed`, `answered_block`), and
 words the seeds a turn keeps and drops for the orchestrator's agent
 (`seeds_hand_back`). Nothing here touches the turn's context or routing.
@@ -37,8 +37,9 @@ from harness.wire.seed import Seed, SpecBlock
 
 # The tool name `seed`'s steps carry on the Activity feed. `seed` resolves
 # each seed's identity again through data-mcp's `resolve_definition`
-# (`harness.pipeline.translation.discovery.discover_source.resolve_definition`), a call the feed does not show,
-# and records its own steps through the executor's `record_step`.
+# (`harness.pipeline.translation.discovery.resolution.resolve_definition`), a
+# call the feed does not show, and records its own steps through the
+# executor's `record_step`.
 SEED_STEP_TOOL = "receive_seeds"
 
 
@@ -53,8 +54,8 @@ SEED_STEP_PREFIX = "seed"
 
 
 # The code a seed's own step fails with when Search's answer for its identity
-# is not the dataset the user handed over: Search refuses the identity, no
-# longer resolves it to a definite part, or resolves it to another spec_id.
+# is not the dataset the user handed over: Search refuses the identity,
+# does not resolve it to a definite part, or resolves it to another spec_id.
 SEED_DROPPED = "seed_dropped"
 
 
@@ -161,7 +162,7 @@ class TakenSeed:
 
     `index` is the seed's position in the seeds slot, which names its own
     step. `seed` holds what the turn keeps of it: the spec_id, the identity,
-    which hashes to the spec_id, and the operations (`harness.wire.SeedSpec`).
+    which hashes to the spec_id, and the operations (`harness.wire.seed.SeedSpec`).
     """
 
     index: int
@@ -195,8 +196,8 @@ def answered_block(taken: TakenSeed, part: Mapping[str, Any]) -> SpecBlock:
 
     Raises:
         StaleSeedError: If the part is not the dataset the seed names
-            (`translator.discovery.resolved_spec`).
-        ValidationError: If the spec does not parse as a `harness.wire.SpecBlock`.
+            (`harness.pipeline.translation.discovery.pins.resolved_spec`).
+        ValidationError: If the spec does not parse as a `harness.wire.seed.SpecBlock`.
     """
     try:
         spec = resolved_spec(part, spec_id=taken.seed.spec.spec_id)
@@ -219,7 +220,7 @@ _SEED_REFUSED = "refused"
 
 
 def _read_seed(index: int, item: object) -> Seed | _SeedRefusal:
-    """Seed `index` read as a `harness.wire.Seed`, or why it cannot be.
+    """Seed `index` read as a `harness.wire.seed.Seed`, or why it cannot be.
 
     Its identity not hashing to its spec_id is `identity_mismatch`; anything
     else is `seed_invalid`, with the reason.
@@ -240,11 +241,11 @@ def _read_seed(index: int, item: object) -> Seed | _SeedRefusal:
 
 
 def seeds_slot(posted: Sequence[object]) -> list[dict[str, Any]]:
-    """The seeds slot (`harness.graph.state.TurnInput.seeds`) for a turn that
+    """The seeds slot (`harness.turn.slots.asks.TurnInput.seeds`) for a turn that
     posted `posted`, one entry per seed.
 
     Each seed is read as `take_seeds` reads it (`_read_seed`). One it can
-    take is kept as its `harness.wire.Seed`: the spec_id, the definition
+    take is kept as its `harness.wire.seed.Seed`: the spec_id, the definition
     and the operations, and nothing else of the Spec block. One it cannot
     take is kept as the refusal its step fails with, under `_SEED_REFUSED`.
     A seed's position is its index in the slot, so `seed` refuses each at
@@ -270,13 +271,13 @@ def _slot_seed(index: int, entry: Any) -> Seed | _SeedRefusal:
 
 
 def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[TakenSeed]:
-    """The usable seeds in the seeds slot `raw`, each read as a `harness.wire.Seed`.
+    """The usable seeds in the seeds slot `raw`, each read as a `harness.wire.seed.Seed`.
 
     A seed that cannot be read fails its own `SEED_STEP_PREFIX-<n>` step
     with its `_SeedRefusal` and is left out; the others stand. A seed naming
     the spec_id of an earlier usable one fails as `SEED_DUPLICATE`, whatever
     else it carries, so one spec_id is one seed in the search state the turn
-    stores (`harness.graph.state.store_search`).
+    stores (`harness.turn.slots.searches.store_search`).
     """
     taken: list[TakenSeed] = []
     first_at: dict[str, int] = {}
@@ -303,7 +304,10 @@ def take_seeds(raw: object, *, record_step: Callable[..., None] | None) -> list[
 
 
 async def resolve_seed(surface: ToolSurface, taken: TakenSeed) -> Mapping[str, Any]:
-    """The part Search resolves `taken`'s identity to now (`translator.discovery.resolve_definition`)."""
+    """The part Search resolves `taken`'s identity to.
+
+    Resolves through `harness.pipeline.translation.discovery.resolution.resolve_definition`.
+    """
     spec = taken.seed.spec
     # A seed is handed over by its definition alone: no search of this
     # conversation served it, so no rows name its sets.
@@ -349,7 +353,7 @@ def seeds_hand_back(
     `parts` are the seeds kept, as `search` returns its parts, each with the
     operations the user's question asked of it. `drops` are the seeds left
     out, each with why. With no seed kept, the turn goes on from the question.
-    `budgets` are the turn's tool budgets (`harness.graph.state.turn_budgets`): the
+    `budgets` are the turn's tool budgets (`harness.turn.slots.budgets.turn_budgets`): the
     hand-back names the tools the turn can still call with a seed, and how
     many datasets it can fetch when that is fewer than the seeds kept.
     """

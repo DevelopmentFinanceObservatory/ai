@@ -107,7 +107,7 @@ class ServedUnit(BaseModel):
     @property
     def row(self) -> str | None:
         """The lead part of the unit row the part sits on
-        (`submission.prices_choice.unit_slot`): `group`, when the part is
+        (`harness.pipeline.prices.unit_slot`): `group`, when the part is
         served in the unit `chosen` names. `None` for a part Search refused
         to read in that unit, which keeps a prices row of its own, and for a
         record naming no group or no chosen unit."""
@@ -147,7 +147,7 @@ def record_units_reread(state: SessionState, reads: Mapping[str, tuple[str, Unit
 
 
 def stated_unit(unit: UnitChoice) -> Unit | None:
-    """`unit` as a plan states it (`planner.plan.Unit`), `None` when no plan can
+    """`unit` as a plan states it (`harness.plan.model.requirements.Unit`), `None` when no plan can
     state it, such as a currency code that is not three capital letters."""
     try:
         return Unit.model_validate(unit.model_dump(mode="json"))
@@ -189,9 +189,9 @@ def price_decision(
 def read_price_decision(
     state: SessionState, keys: Iterable[str]
 ) -> tuple[dict[str, Any], str] | None:
-    """The decision on the prices of the part `keys` name, its key and its
-    spec_ids, and the key it is held under, read by the one read rule
-    (`harness.price_decisions.read_decision`) over this turn's decisions and
+    """The decision on the prices of the part `keys` name, and the key it is
+    held under, read by the one read rule
+    (`harness.cards.units.price_decisions.read_decision`) over this turn's decisions and
     the earlier turns' (the prior ledger's `price_decisions`), each raw
     spec_id key resolved as `resolve_part` resolves it."""
     earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
@@ -229,16 +229,16 @@ def resolve_part(
     source: SelectedSource | None = None,
 ) -> Part:
     """The part `spec_id` is read as, for its decision on prices: keyed
-    (`harness.price_decisions.part_key`) by `block` when given, else the
+    (`harness.cards.units.price_decisions.part_key`) by `block` when given, else the
     block on record for it (`pin_block`), else `source`."""
     held = block or pin_block(state, spec_id)
     return Part(part_key(spec_id, block=held, source=source), spec_id, held)
 
 
 def prices_before_decisions(state: SessionState) -> bool:
-    """Whether the conversation holds a turn recorded before turn records
-    kept `price_decisions` (the prior ledger's `PRICES_BEFORE_DECISIONS`):
-    no part of it is served in a default unit."""
+    """Whether the conversation holds a turn record with no `price_decisions`
+    (the prior ledger's `PRICES_BEFORE_DECISIONS`): no part of it is served in
+    a default unit."""
     return stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get(PRICES_BEFORE_DECISIONS) is True
 
 
@@ -271,7 +271,7 @@ def decide_price(
 def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
     """The part identities `spec_ids` stand for, each resolved as every
     reader of a decision resolves it (`resolve_part`), and the parts the
-    series among them were linked to (`harness.price_decisions.decision_keys`)."""
+    series among them were linked to (`harness.cards.units.price_decisions.decision_keys`)."""
     return decision_keys(spec_ids, lambda spec_id: pin_block(state, spec_id), unit_defaults(state))
 
 
@@ -311,7 +311,7 @@ def user_priced(
     citing it states (`plan_unit`). Where the requirements state no single
     unit, the unit the row's decision fixes stands, else the one unit the
     blocks of the pins (`block_of`) are served in
-    (`harness.unit_offer.served_unit`). A part stated in more than one unit,
+    (`harness.cards.units.offer.served_unit`). A part stated in more than one unit,
     or in none readable, is left out."""
     stated: dict[str, dict[str, Unit]] = {}
     for decision in plan.decisions:
@@ -413,7 +413,7 @@ def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
 def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     """Every spec block on record, by spec_id: this turn's searches'
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
-    (`planner.plan.held_sources`)."""
+    (`harness.plan.state.standing.held_sources`)."""
     blocks: dict[str, Mapping[str, Any]] = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
     earlier = earlier_blocks()
     for spec_id, source in held_sources(state).items():
@@ -438,7 +438,7 @@ def counted_from(state: SessionState, pin: str) -> str | None:
 
 def own_block(state: SessionState, pin: str) -> Mapping[str, Any] | None:
     """The spec block on record for the series `pin` itself
-    (`_blocks_on_record`, else an earlier turn's, `planner.plan.earlier_block`)."""
+    (`_blocks_on_record`, else an earlier turn's, `harness.plan.state.plan_slots.earlier_block`)."""
     return _blocks_on_record(state).get(pin) or earlier_block(pin)
 
 
@@ -468,9 +468,9 @@ def _block_in(on_record: Mapping[str, Mapping[str, Any]], pin: str) -> Mapping[s
 
 def unit_rows(plan: PlannerPlan) -> dict[str, list[str]]:
     """The series each unit row of `plan` covers, by the row's decision slot
-    (`submission.prices_choice.unit_slot`): the distinct pins of the dataset
+    (`harness.pipeline.prices.unit_slot`): the distinct pins of the dataset
     requirements citing it, in plan order. `plan` is read as the planner
-    states it (`submission.service.statement`)."""
+    states it (`harness.agents.planner.submit.pins.statement`)."""
     rows: dict[str, list[str]] = {}
     for decision in plan.decisions:
         if not decision.slot.startswith(UNIT_SLOT_PREFIX):
@@ -489,13 +489,13 @@ def unit_rows(plan: PlannerPlan) -> dict[str, list[str]]:
 
 def unit_row_offers(state: SessionState, plan: PlannerPlan) -> dict[str, UnitOffer]:
     """The units the plan card's row for each unit question's whole unit offers,
-    by the row's decision slot (`submission.prices_choice.unit_slot`).
+    by the row's decision slot (`harness.pipeline.prices.unit_slot`).
 
-    `plan` is read as the planner states it (`submission.service.statement`).
+    `plan` is read as the planner states it (`harness.agents.planner.submit.pins.statement`).
     A row's series are the pins of the requirements citing it (`unit_rows`),
     and its offer is what the block of each converts into (`pin_block`,
     `unit_offer`). It starts on the unit the plan holds the row to
-    (`submission.prices_choice.plan_unit`). A row with a series whose block
+    (`harness.pipeline.prices.plan_unit`). A row with a series whose block
     is not on record, whose requirements state no one unit, or whose blocks
     share no unit both bases serve or leave that unit out, offers none.
     """
@@ -548,7 +548,8 @@ def card_unit_offers(state: Mapping[str, Any], revision: object) -> dict[str, Un
 
 
 def _reading_prices(reading: SearchReading) -> dict[str, Any]:
-    """The arguments `harness.turn_records.open_prices` and `prices_form` read off `reading`."""
+    """The arguments `harness.cards.records.prices.open_prices` and `prices_form` read off
+    `reading`."""
     return {
         "window": reading.window.model_dump() if reading.window is not None else None,
         "other_prices": [offer.model_dump() for offer in reading.other_prices],
@@ -558,7 +559,7 @@ def _reading_prices(reading: SearchReading) -> dict[str, Any]:
 def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The `open_prices` entries of each reading of the turn whose prices are open,
     by its spec_id, each with its `prices`: the first the prices search read,
-    current, and each after it constant (`harness.turn_records.open_prices`).
+    current, and each after it constant (`harness.cards.records.prices.open_prices`).
 
     Read over the readings of `ORCHESTRATOR_SEARCHES_KEY` and the blocks of
     `ORCHESTRATOR_SPECS_KEY`. Only code reads `prices`: the readings the model
@@ -580,7 +581,7 @@ def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
 
 def prices_forms(state: SessionState) -> dict[str, PricesForm]:
     """How the prices question of each reading of the turn whose prices are open is
-    asked, by its spec_id (`harness.turn_records.prices_form`): "unit" or "options"."""
+    asked, by its spec_id (`harness.cards.records.prices.prices_form`): "unit" or "options"."""
     forms: dict[str, PricesForm] = {}
     settled = unit_settled(state)
     for reading, block in _turn_readings(state):

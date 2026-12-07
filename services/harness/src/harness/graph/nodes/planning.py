@@ -79,11 +79,11 @@ async def _draft(
 ) -> Next | Pause:
     """One planner entry, or its resume by the user's `answer`.
 
-    A `PlannerModel` drafts a compiled `planner.plan.Plan` from the
-    conversation's search readings and this node only validates it
+    A `PlannerModel` drafts a compiled `harness.plan.model.plan.Plan` from
+    the conversation's search readings and this node only validates it
     (`PlannerModel`'s contract): versioning, `previous_version` lineage and the
-    DRAFT/PENDING_APPROVAL transitions are enforced by `planner.plan.Plan`
-    itself, inside the planner.
+    DRAFT/PENDING_APPROVAL transitions are enforced by
+    `harness.plan.model.plan.Plan` itself, inside the planner.
 
     Four edges leave the node. `"ok"` goes to the `approve` node with a
     drafted plan. `"new_question"` ends the turn when the planner read the
@@ -97,17 +97,16 @@ async def _draft(
     (`PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap, or `QUESTION_FIXED` with
     no amendment's words to hand on) while `ctx.state["plan"]` still holds a
     plan `PENDING_APPROVAL`. The refusal arrives as
-    `{"refused": {"text": ...}}` rather than a raised `PlannerAdapterError`,
-    which would fail the turn and abandon the plan the user still needs to
-    act on. `"refused"` goes to `plan_done` for the same two refusals when
-    no such plan is on record. `ctx.state["plan"]` is never written on
-    either refusal edge, so it is unchanged either way. The edges differ in
+    `{"refused": {"text": ...}}`, not a raised `PlannerAdapterError`, which
+    would fail the turn and abandon the plan the user still needs to act on. `"refused"` goes to
+    `plan_done` for the same two refusals when no such plan is on record. `ctx.state["plan"]` is
+    never written on either refusal edge, so it is unchanged either way. The edges differ in
     whether that unchanged record is worth offering again. `"refused"`
     covers a refusal on a first draft (nothing was ever submitted this turn)
     and on a replan (the record on file is already `APPROVED`, so a fresh
     approval cannot act on it). A planner that raises fails the
     turn. A planner that answers `"asked"`, for a planner run that ended on a
-    question for the user (`planner.tools.ask_user`), pauses the
+    question for the user (`harness.agents.planner.tools.ask_user`), pauses the
     entry on that question (`planner_ask_pause`); the resume runs the planner
     again with the answer. On the `"refused"` edge `plan_done` lists the asks
     an earlier run of the plan call computed (`ORCHESTRATOR_KEPT_ASKS_KEY`).
@@ -137,7 +136,7 @@ async def _draft(
     planner decision's row so) replans with the user's pick held: the
     planner is passed it, and admission refuses a plan that does not state
     it. The run can be stopped as a switch is, so it runs under the switch
-    node's `_unless_stopped`. A stop or a refusal ends on
+    node's `unless_stopped`. A stop or a refusal ends on
     `"pending_refusal"` with the unchanged plan and the `switch_failed` the
     switch node offers (`switch_failed_offer`). It puts back the state from
     before the pick (`_pick_snapshot`), as it does when the run raises.
@@ -145,14 +144,15 @@ async def _draft(
     later entry or revision of the plan holds it. An ask keeps the replan's
     state for its resume and records the snapshot under `PICK_REPLAN_KEY`,
     which the resume restores from, and the resumed replan runs under
-    `_unless_stopped` again. The entry's `PlannerStarted` says it is a
+    `unless_stopped` again. The entry's `PlannerStarted` says it is a
     pick's.
 
     The planner runs in this node's task, so a Stop that cancels the node
     cancels the run, and the turn's budget
-    (`harness.turn_budget.current_turn_budget`) and the
-    `planner.plan.current_discovery_time_left` the run sets stay within it.
-    A pick's replan runs as a task of its own under `_unless_stopped`, which
+    (`harness.turn.budget.current_turn_budget`) and the
+    `harness.plan.state.plan_slots.current_discovery_time_left` the run sets
+    stay within it. A pick's replan runs as a task of its own under
+    `unless_stopped`, which
     copies the context it starts in.
     """
     raw = ctx.state.get("plan")
@@ -400,10 +400,10 @@ def _pick(payload: dict[str, Any]) -> DecisionPick | None:
 def planner_ask_pause(asked: Mapping[str, Any]) -> Pause:
     """The pause on the planner's accepted ask, `asked` as a `PlannerModel`
     answers it. Its payload is the call's arguments, which Studio renders the
-    question from (`harness.studio_translate._planner_question`), and the
+    question from (`harness.studio.translate.questions.planner_question`), and the
     call's id under `ASKED_CALL_ID`, by which the planner's tools read the
     user's answer to the pause as the answer to that call
-    (`planner.session.session_steps`)."""
+    (`harness.agents.planner.session.session_steps`)."""
     return Pause(
         kind=PLANNER_ASK_PAUSE,
         payload={**asked["args"], ASKED_CALL_ID: asked["call_id"]},
@@ -447,7 +447,7 @@ def _pick_refused(refused: dict[str, Any], pick: DecisionPick) -> SwitchFailedEr
     refused: it takes the refusal's code, or the adapter's `PLAN_NOT_READY` for
     one stating none, and its sentence for the user (`reason`). It is
     retryable under the codes a scope switch's revision is
-    (`harness.graph.switch._RETRYABLE_REVISION_CODES`): a later pick of the
+    (`harness.graph.nodes.switch.RETRYABLE_REVISION_CODES`): a later pick of the
     same option escapes only a refusal for time or an unreachable service."""
     code = str(refused.get("code") or StopCode.PLAN_NOT_READY)
     return SwitchFailedError(

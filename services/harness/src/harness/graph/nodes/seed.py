@@ -86,7 +86,7 @@ def _emit_written(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
     """Emit `SeedWritten` with a deep copy of each key of `ctx.state` whose
     value is not the one `before`, the state as the node started, held; none
     when the node wrote nothing. Every writer assigns a new value to a key
-    (`harness.graph.state.stored_mapping`), so identity finds each write,
+    (`harness.turn.slots.keys.stored_mapping`), so identity finds each write,
     those made through the raw state by a chip's fetch or a seed's
     `store_search` included. The copy holds the values as the node ended,
     whatever the turn writes after."""
@@ -115,23 +115,25 @@ def seed_node(
 
     async def receive_seeds(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
         """Start the one read of the turn's words
-        (`planner.stated_scope.start_stated_scope_read`), which updates the
-        conversation's licence to read partly reported and projected years,
-        and go on without waiting: the first read of the turn's licence or
-        reading awaits it, and so does a pause or the turn's end
-        (`harness.graph.workflow.turn_graph`). A read that fails is recorded
-        for the turn and licenses nothing, and one that raises is logged,
-        records nothing and licenses nothing. Then
-        carry on the runs an earlier turn left unfinished (`resume`,
-        `harness.graph.resume`), then hand the agent the datasets the user
-        brought from Search, or the data of the chip the user clicked
-        (`APPLY_CHOICE_STATE_KEY`, `harness.graph.switch.apply_stored_choice`).
-        The hand-back names the runs first, then the seeds or the chip, each
-        as its own paragraph. It answers none of the agent's calls
-        (`AgentHandBack`), so the agent reads it after the user's message
-        (`orchestrator.run.Opening.seeded`). Once the turn's cursor holds
-        it, the runs it delivers are acknowledged
-        (`harness.graph.resume.Resumed.acknowledge`, run after the commit).
+        (`harness.pipeline.stated_scope.start_stated_scope_read`), which
+        updates the conversation's licence to read partly reported and
+        projected years, and go on without waiting: the first read of the
+        turn's licence or reading awaits it, and so does a pause or the turn's
+        end (`harness.graph.workflow.turn_graph`). A read that fails is
+        recorded for the turn and licenses nothing, and one that raises is
+        logged, records nothing and licenses nothing. Then carry on the runs
+        an earlier turn left unfinished (`resume`,
+        `harness.graph.nodes.resume`), then hand the agent the datasets the
+        user brought from Search, or the data of the chip the user clicked
+        (`APPLY_CHOICE_STATE_KEY`,
+        `harness.graph.nodes.switch.apply_stored_choice`). The hand-back names
+        the runs first, then the seeds or the chip, each as its own paragraph.
+        It answers none of the agent's calls (`AgentHandBack`), so the agent
+        reads it after the user's message
+        (`harness.agents.orchestrator.run.Opening.seeded`). Once the turn's
+        cursor holds it, the runs it delivers are acknowledged
+        (`harness.graph.nodes.resume.Resumed.acknowledge`, run after the
+        commit).
 
         The node's output is that hand-back, or None when there is none of
         these. Before it ends, the node emits a copy of each state key it
@@ -185,12 +187,12 @@ def seed_node(
         them. Each seed is taken once (`take_seeds`), and each one taken is
         resolved again through Search's `dataset_resubmit` door, all at once,
         through `definition_surface` (`resolve_seed`), so every fact the turn
-        reads of it is Search's current answer, never the browser's block.
+        reads of it is Search's current answer, not the browser's block.
 
         The seeds kept are stored as `search` stores a definite part
         (`store_search`, with origin `seed`), so `fetch`, `plan` and later
-        turns' ledgers read them as they read a search. The output is the hand-back
-        `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
+        turns' ledgers read them as they read a search. The output is the
+        hand-back `orchestrate` gives the agent (`seeds_hand_back`): the kept seeds as
         `search` returns its parts, with their operations, and each seed
         left out with why.
 

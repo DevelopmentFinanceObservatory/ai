@@ -10,13 +10,12 @@ def wire_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 
-# A conversation's active stream may run on any instance; this is the
-# lease that keeps at most one running at a time. TTL 45s means a crashed
-# owner blocks the conversation for at most that long before another
-# instance can take over.
+# A conversation's active stream may run on any instance; the lease keeps at
+# most one running. A crashed owner blocks the conversation for at most the
+# TTL before another instance can take over.
 SEGMENT_TTL_S = 45
 # How often a stream's heartbeat renews the live segment's lease
-# (`harness.turn.loop.run_segment`, `harness.studio.routes.StudioRunner._heartbeat`),
+# (`harness.turn.loop.run_segment`, `harness.studio.runner.StudioRunner`),
 # well inside the TTL so a slow renewal still lands before it lapses.
 HEARTBEAT_INTERVAL_S = 5
 
@@ -35,7 +34,7 @@ class SegmentBusy(Exception):  # noqa: N818 -- named for the wire 409, not an er
 
 class SegmentLost(Exception):  # noqa: N818 -- named for the wire condition, not an error kind
     """Raised by `StudioStore`'s fenced writes (`change_canvas`) when the
-    stored live segment is no longer the one the call writes on behalf of. Another
+    stored live segment is not the one the call writes on behalf of: another
     instance took over after this one's TTL lapsed."""
 
 
@@ -43,7 +42,7 @@ class DatabaseUnavailable(Exception):  # noqa: N818 -- named for the condition t
     """Raised by `StudioStore`'s retried write
     (`change_canvas`) when the database stayed unreachable
     until the lease's deadline. The stream ends as a lost segment does,
-    leaving the turn as stored, since no close could be saved either."""
+    leaving the turn as stored."""
 
 
 @dataclass(frozen=True)
@@ -55,7 +54,7 @@ class Segment:
     `owner`. `owner` is the claiming instance's id, carried for logs only.
     `expires_at` is a wall-clock epoch second past which the claim is dead
     and takeable. The Stop requests made of the conversation live in columns
-    of their own (`harness.studio_store.StopState`)."""
+    of their own (`harness.studio.store.standing.StopState`)."""
 
     id: str
     owner: str

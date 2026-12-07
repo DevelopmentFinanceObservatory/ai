@@ -4,11 +4,12 @@ A completed run is delivered once a hand-back listing its frames is in the
 turn's cursor and every frame of it was read: described, or refused
 `do_not_retry`, which a later turn would meet again (`frame_read`). `deliver`
 decides it for every route that hands a completed run back: `plan_done` for a
-run that completes in its own turn, and `harness.graph.resume` for one carried
-on. A run with a frame refused for a retry, or not described at all, is
-recorded `executor.ledger.Undelivered` before its hand-back is written, so its
-standing says so (`RESULT_UNDELIVERED`), and the next turn carries it on and
-lists it again until the delivery bound (`executor.ledger.MAX_DELIVERY_ATTEMPTS`,
+run that completes in its own turn, and `harness.graph.nodes.resume` for one
+carried on. A run with a frame refused for a retry, or not described at all,
+is recorded `harness.pipeline.execution.ledger.Undelivered` before its
+hand-back is written, so its standing says so (`RESULT_UNDELIVERED`), and the
+next turn carries it on and lists it again until the delivery bound
+(`harness.pipeline.execution.ledger.MAX_DELIVERY_ATTEMPTS`,
 `MAX_PENDING_AGE`) ends it.
 """
 
@@ -37,8 +38,8 @@ RESULT_UNDELIVERED = "result_undelivered"
 @dataclass(frozen=True)
 class Delivery:
     """A completed run's delivery: `standing` holds the fields its standing
-    gains, and `acknowledge` records it `Delivered`, to be called once the
-    turn's cursor holds the hand-back."""
+    gains, and `acknowledge` records it `Delivered` once the turn's cursor
+    holds the hand-back."""
 
     standing: dict[str, str]
     acknowledge: Callable[[], Awaitable[None]]
@@ -58,9 +59,9 @@ async def deliver(ledger: RunLedger, run_id: str, *, read: bool) -> Delivery:
 
     A read run is recorded `Delivered` by `acknowledge`, and a run whose
     delivery cannot be recorded is listed again by the next turn. An unread run
-    is recorded `Undelivered` now and its standing carries `RESULT_UNDELIVERED`,
+    is recorded `Undelivered` and its standing carries `RESULT_UNDELIVERED`,
     with the reason no later turn lists it once the delivery bound has ended
-    its carrying on. A store fault recording that leaves the run as it stands,
+    its carrying on. A store fault while recording leaves the run as it stands,
     for the next turn to list again.
     """
     if read:

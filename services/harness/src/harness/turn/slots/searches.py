@@ -45,27 +45,27 @@ def store_search(
 
     Each part's spec blocks, its own and its candidates', go under
     `ORCHESTRATOR_SPECS_KEY`, each candidate's marked as one whose scope
-    choices Search has not stated (`planner.plan.scope_unread`), and the
-    part's warnings under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where `fetch`
-    finds them. The description of each skill the digest names goes under
-    `ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`, by skill id. The part holds each
-    of its spec_ids with its own record and warnings, and an earlier block of the spec_id, of an earlier part or
-    already stored, that says more about its scope choices keeps its scope
-    content standing (`planner.plan.with_blocks`). The parts' blocks are
-    merged first and joined to the store once, which copies it once. Each
-    part joins `ORCHESTRATOR_SEARCHES_KEY` as a `SearchReading` from `origin`.
-    `asked` holds each part's asked flow parties by position, and
-    `held_open` those it asked to hold open, and `share_sides` the sides
-    its `share_of` operations run over; each is empty when no part's are
+    choices Search has not stated (`harness.plan.state.plan_slots.scope_unread`),
+    and the part's warnings under `ORCHESTRATOR_SPEC_WARNINGS_KEY`, where
+    `fetch` finds them. The description of each skill the digest names goes
+    under `ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY`, by skill id. The part holds
+    each of its spec_ids with its own record and warnings. An earlier block
+    of the spec_id, of an earlier part or already stored, that says more about
+    its scope choices keeps its scope content standing
+    (`harness.plan.state.standing.with_blocks`). The parts' blocks are merged
+    first and joined to the store once, which copies it once. Each part joins
+    `ORCHESTRATOR_SEARCHES_KEY` as a `SearchReading` from `origin`. `asked` holds each part's asked
+    flow parties by position, and `held_open` those it asked to hold open, and `share_sides` the
+    sides its `share_of` operations run over; each is empty when no part's are
     known. A `definite` part whose prices are open over several years reads
-    with `open_prices` (`harness.turn_records.open_prices`), which tells the
+    with `open_prices` (`harness.cards.records.prices.open_prices`), which tells the
     model to ask its unit.
 
     A spec_id a part holds as its own keeps that part's block and warnings
     against a later part offering it as a candidate, since a pin of it is
-    one of the search that settled on it (`harness.planner_adapter`, which
+    one of the search that settled on it (`harness.agents.host.answers`, which
     reads both for the pin). Between blocks no search settled, or two
-    searches that each settled it, `planner.plan.with_blocks` decides.
+    searches that each settled it, `with_blocks` decides.
     """
     specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
     spec_warnings = dict(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {})
@@ -143,14 +143,15 @@ def conversation_readings(state: SessionState) -> list[dict[str, Any]]:
 
 
 # What the plan card opens with when the plan the user held was stored in a
-# shape this release does not read, and the question was planned again.
+# shape `harness.plan.model.plan.Plan` rejects, and the question was planned
+# again.
 UNREADABLE_PLAN_NOTE = (
     "The plan you were shown could not be read after an update, so this is a new plan for "
     "the same question, with any change you typed."
 )
 
 # What the card of a plan drafted again opens with when the plan the user answered
-# divided by a total an earlier release worked out (`harness.plan.model.plan.rests_on_stale_whole`).
+# divided by a total worked out before an update (`harness.plan.model.plan.rests_on_stale_whole`).
 STALE_WHOLE_NOTE = (
     "The plan you were shown divided by a total worked out before an update, so this plan "
     "asks for that total again, with any change you typed."
@@ -158,8 +159,8 @@ STALE_WHOLE_NOTE = (
 
 
 # What the closing text opens with when the plan the user held was stored in
-# a shape this release does not read, and the planner drafted no plan in its
-# place. The planner's own refusal follows it.
+# a shape `harness.plan.model.plan.Plan` rejects, and the planner drafted no
+# plan in its place. The planner's own refusal follows it.
 UNREADABLE_PLAN_UNPLANNED_NOTE = (
     "The plan you were shown could not be read after an update, and the question could not "
     "be planned again."
@@ -177,8 +178,8 @@ STALE_WHOLE_UNPLANNED_NOTE = (
 def readable_plan(ctx: NodeCtx[Any], raw: str | None) -> PlannerPlan | None:
     """The plan `raw` holds, `ctx.state["plan"]` as a node read it; `None` when it holds none.
 
-    A plan stored in a shape `planner.plan.Plan` rejects is none
-    (`planner.plan.stored_plan`), and the slot is cleared here, by the node
+    A plan stored in a shape `harness.plan.model.plan.Plan` rejects is none
+    (`harness.plan.model.plan.stored_plan`), and the slot is cleared here, by the node
     reading it, so no later node reads it again. `planner` then drafts the
     question from the start: its own entry, or `approve`'s and `execute`'s
     `{"unreadable_plan": True}` output, says so.

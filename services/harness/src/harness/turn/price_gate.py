@@ -1,14 +1,14 @@
 """The one gate every read of a part's data goes through: `serve_part`.
 
 A part's prices are decided once per conversation, by part identity
-(`harness.price_decisions.part_identity`), in the decision record
-(`harness.graph.state.ORCHESTRATOR_PRICE_DECISIONS_KEY`). `serve_part` reads
+(`harness.cards.units.price_decisions.part_identity`), in the decision record
+(`harness.turn.slots.keys.ORCHESTRATOR_PRICE_DECISIONS_KEY`). `serve_part` reads
 that decision before anything else and says how `get_data` reads the part:
 as asked, or through the series that serves it in the decided unit
-(`harness.unit_series.resolve_series`). With no decision and the prices the
+(`harness.cards.units.series.resolve_series`). With no decision and the prices the
 harness's to choose, the read decides (`default` or `default_refused`).
-`fetch` (`harness.orchestrator_tools`) and a card's change of years or places
-(`harness.studio_edit`) call it; nothing else calls `get_data` for a part.
+`fetch` (`harness.tools.fetch`) and a card's change of years or places
+(`harness.studio.edit`) call it; nothing else calls `get_data` for a part.
 """
 
 from __future__ import annotations
@@ -223,8 +223,8 @@ type Verdict = Unread | AsSearched | Open | Fixed | SourceOnly
 @dataclass(frozen=True)
 class PartUnit:
     """What the conversation reads a part in: the resolved `part` (key and
-    block, `harness.graph.state.resolve_part`), the `decision` held on it
-    and the key it is `held_under` (`harness.graph.state.
+    block, `harness.turn.slots.units.resolve_part`), the `decision` held on it
+    and the key it is `held_under` (`harness.turn.slots.units.
     read_price_decision`), and the `verdict` its first read takes when it is
     undecided (`first_read`). `wanted` is the default the read would take
     with any unit its scope names left out."""
@@ -280,7 +280,7 @@ def may_record(state: SessionState, *, decides: bool) -> bool:
 
 
 def source_served_unit(source: SelectedSource) -> UnitChoice | None:
-    """The unit `source` is served in (`submission.prices_choice.source_unit`);
+    """The unit `source` is served in (`harness.pipeline.prices.source_unit`);
     `None` when it states none the harness reads."""
     reading = source_unit(source)
     try:
@@ -293,7 +293,7 @@ def source_served_unit(source: SelectedSource) -> UnitChoice | None:
 
 def turn_time_left() -> float | None:
     """The seconds left before the request's wall-clock bound
-    (`harness.turn_budget.TurnBudget.wall_left`), `None` with no budget."""
+    (`harness.turn.budget.TurnBudget.wall_left`), `None` with no budget."""
     budget = current_turn_budget.get()
     return budget.wall_left() if budget is not None else None
 
@@ -314,7 +314,7 @@ def _names_unit(scope: Mapping[str, Any] | None) -> bool:
 
 def _scope_unit(scope: Mapping[str, Any] | None) -> UnitChoice | None:
     """The unit `scope`'s unit facet names, `None` when it names none the
-    harness reads (`harness.unit_offer.ref_unit`)."""
+    harness reads (`harness.cards.units.offer.ref_unit`)."""
     facet = ((scope or {}).get("facets") or {}).get("unit")
     return ref_unit(facet.get("ref") if isinstance(facet, Mapping) else facet)
 
@@ -327,7 +327,7 @@ def price_wanted(
 ) -> PriceDefault | NoPriceDefault | None:
     """The default a read of the part whose block is `block`, over `scope`,
     its `get_data` scope less any unit it names, would take on its own
-    (`harness.turn_records.price_default`, the window settled with the
+    (`harness.cards.records.prices.price_default`, the window settled with the
     scope's in place, `settled_window`); `None` with no `surface` to read
     Search on, or no block."""
     if surface is None or not block:
@@ -401,7 +401,7 @@ def _wanted_link(
     part: str, scope: Mapping[str, Any] | None, unit: UnitChoice, sibling: str | None
 ) -> dict[str, Any]:
     """The link of a series serving `part` in `unit`, on the `sibling`
-    route when one is named, over `scope`'s facets (`harness.unit_series.
+    route when one is named, over `scope`'s facets (`harness.cards.units.series.
     Served.link`)."""
     return {
         "part": part,
@@ -457,7 +457,7 @@ _DISCOVERED_FIELDS = (
 
 def moved_source(source: SelectedSource, series_block: Mapping[str, Any]) -> SelectedSource:
     """`source` moved to the series whose block is `series_block`: the series'
-    own source (`compiler.sources.source_from_spec_block`), with only what
+    own source (`harness.plan.search.envelope.source_from_spec_block`), with only what
     discovery added to `source` (`_DISCOVERED_FIELDS`) kept.
 
     Raises:
@@ -498,7 +498,7 @@ _RESTRICTIVE = (AsSearched, SourceOnly, Fixed, Unread, Open)
 class _KeyUnit:
     """The one unit every unstated read of a part is read in, solved for its
     key: `reads`, the plan's reads of it; `decision`, the decision held on
-    it, read once over `keys` (`harness.graph.state.read_price_decision`);
+    it, read once over `keys` (`harness.turn.slots.units.read_price_decision`);
     `verdict`, the first-read verdict over its unstated reads, the most
     restrictive (`_RESTRICTIVE`); `searched`, its searched unit (`_searched`).
     `unit` is the unit solved, `beside` the requirement it was taken from;
@@ -771,7 +771,8 @@ def _most_restrictive(verdicts: Sequence[Verdict]) -> Verdict:
 def _groups(
     translation: Translation, keyed: Mapping[str, _KeyUnit]
 ) -> list[list[tuple[str, _PlanRead]]]:
-    """The reads each operation holds to one unit (`compiler.unit_pairs.unit_groups`),
+    """The reads each operation holds to one unit
+    (`harness.pipeline.compilation.unit_pairs.unit_groups`),
     each with its key, in plan order."""
     by_requirement = {
         read.requirement.id: (key, read) for key, entry in keyed.items() for read in entry.reads
@@ -1007,7 +1008,7 @@ def _series_wanted(
     `unit` over its source's window, and the constant reading it is read
     as: the one its block offers in `unit` on the `sibling` route
     (`_sibling_for`, over the part's `decision`), else the source's identity
-    requesting `unit` (`harness.unit_series.series_identity`). In the part's
+    requesting `unit` (`harness.cards.units.series.series_identity`). In the part's
     `searched` unit it is the part itself over the read's window, and
     `by_request` takes the request whatever the part offers.
 
@@ -1051,14 +1052,14 @@ async def _series_source(
     """`read`'s source as the series serving its part in `unit`
     (`_series_wanted`): from the block on record for that series with no
     call (`own_block`), else from data-mcp's `resolve_definition`, which a
-    translation asks once a turn (`translator.discovery.resolving_once`), so
-    a later round of the planner entry reads the part it answered with no
-    second call. The source is the series' own (`moved_source`), and the
-    flag says whether it is a dataset on record. A block Search answered
+    translation asks once a turn
+    (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a later round of the
+    planner entry reads the part it answered with no second call. The source is the series' own
+    (`moved_source`), and the flag says whether it is a dataset on record. A block Search answered
     states the rows and source constraints of the search that served the
     part's block (`_PlanRead.block`) where they still name its parties
-    (`translator.discovery.resolve_definition_at`). `UnitNotServed` when none
-    serves it, naming why it is read in `unit` (`_not_served`)."""
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`). `UnitNotServed`
+    when none serves it, naming why it is read in `unit` (`_not_served`)."""
     try:
         spec_id, identity, sibling = _series_wanted(
             read, unit, decision, searched, by_request=by_request
@@ -1105,12 +1106,12 @@ async def _series_source(
 def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
     """`plan` with each dataset requirement `pins` names, by id, pinned to
     the series it maps to, as admission moves a pin to a windowed copy
-    (`submission.service._window_pins`): a decision fixing a moved
+    (`harness.agents.planner.submit.chain._window_pins`): a decision fixing a moved
     requirement's old pin moves with it when every requirement citing it
     pins that one series, and one code wrote for the pin
-    (`planner.plan.is_search_pin`, `planner.plan.is_scope_choice`) takes the
-    series' slot (`planner.plan.pin_slot_moves`), cited under it. A decision
-    whose new slot another decision holds keeps its pin and slot."""
+    (`harness.plan.model.decisions.is_search_pin`, `harness.plan.model.decisions.is_scope_choice`)
+    takes the series' slot (`harness.plan.model.decisions.pin_slot_moves`), cited under it. A
+    decision whose new slot another decision holds keeps its pin and slot."""
     datasets = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     moved_from = {r.source_spec_id for r in datasets if r.id in pins}
     targets: dict[str, set[str | None]] = {}
@@ -1162,7 +1163,7 @@ def _repinned(plan: Plan, pins: Mapping[str, str]) -> Plan:
 
 def _by_request(source: SelectedSource) -> bool:
     """Whether `source` states its unit by request, the form its frame's
-    `unit` cells take (`compiler.compile._frame_unit`), rather than by ref."""
+    `unit` cells take (`harness.pipeline.compilation.readings.frame_unit`), rather than by ref."""
     facets = (source.identity or {}).get("facets")
     unit = facets.get("unit") if isinstance(facets, Mapping) else None
     return isinstance(unit, Mapping) and unit.get("request") is not None
@@ -1437,8 +1438,8 @@ async def price_plan_reads(
     A read whose own source (`_own_unit`) is not in its unit reads the
     series serving its part in it (`_series_source`). A pinned requirement
     moves to a series it resolves through a copy whose origin is the
-    pin's (`planner.plan.WindowedPin`), so the plan as the planner states it
-    (`submission.service.statement`) still pins the dataset it chose; a
+    pin's (`harness.plan.state.plan_slots.WindowedPin`), so the plan as the planner states it
+    (`harness.agents.planner.submit.pins.statement`) still pins the dataset it chose; a
     series that is a dataset on record is pinned as itself. No unit is
     written into the plan.
 
@@ -1600,7 +1601,7 @@ def _scope_refusal(failed: _SeriesFailed) -> bool:
     the part would meet as well, rather than of the series: any refusal but
     one that resolving the series again could not mend (`RESOLVE_AGAIN`,
     after its one retry) or that names the series itself
-    (`harness.unit_series.SERIES_REFUSALS`). A resolve Search refused and a
+    (`harness.cards.units.series.SERIES_REFUSALS`). A resolve Search refused and a
     call that raised are the series'."""
     return (
         failed.refused is not None
@@ -1708,7 +1709,7 @@ async def serve_part(
       scope unit refuses `unit_not_served`; else the part is read through
       the series in that unit, or refused `unit_not_served` when none
       serves it (a resolve refused, a call that raised, a stale series
-      after its retry, or a refusal naming the series, `harness.unit_series.
+      after its retry, or a refusal naming the series, `harness.cards.units.series.
       SERIES_REFUSALS`), when no block is held to resolve one, or when the
       unit decided cannot be read. Any other refusal of the series is the
       part's own, its code, fix and mode kept. A `default` result names the

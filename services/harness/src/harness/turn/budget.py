@@ -19,11 +19,11 @@ each meters):
 clock before genai's own HTTP retries so it covers them. The budget cuts a call
 that is still streaming. A call that finds a bound spent, or that a bound cuts,
 makes no further request and ends on a `Closing`: that bound's sentence
-(`harness.sentences.STOP_SENTENCES`) as the model's final text. A caller that
+(`harness.cards.plan_card.sentence_tables.STOP_SENTENCES`) as the model's final text. A caller that
 passes chunks on as they arrive shows `Closing.shown` after the text it
 already passed on. One that holds a call's chunks until it ends answers with
 `Closing.content` in their place, as the planner's model does
-(`harness.gemini_wire`). In the planner, `harness.planner_adapter` turns that
+(`harness.agents.models.gemini_wire`). In the planner, `harness.agents.host.adapter` turns that
 answer into a question to the user when the last referral names sources to
 choose from, and otherwise the run ends on it and the entry refuses with the
 code on `TurnBudget.closed`.

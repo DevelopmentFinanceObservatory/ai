@@ -284,7 +284,7 @@ def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:
     one brief that avoids the failure. It runs for a planner refusal the
     planner did not mark final, and for a stopped run, or a planner refusal
     to replan past one, only when a new plan is its remedy
-    (`executor.outcomes.remedy`). Answers whether it gave the
+    (`harness.pipeline.execution.outcomes.remedy`). Answers whether it gave the
     call back, and the turn's second call answers no. The workflow's own replan
     cap is untouched."""
     calls = dict(ctx.state.get(ORCHESTRATOR_CALLS_KEY) or {})
@@ -318,13 +318,13 @@ def _worded_as(
 
 def _user_sentence(failed: Mapping[str, Any]) -> str:
     """The sentence the user reads for `failed`, a run's `failed_step`
-    (`harness.sentences.failure_sentence`), worded as `_worded_as` says."""
+    (`harness.cards.plan_card.sentences.failure_sentence`), worded as `_worded_as` says."""
     return failure_sentence(*_worded_as(failed))
 
 
 def _user_cause(failed: Mapping[str, Any]) -> str:
     """What happened at `failed`, a run's `failed_step`, without the
-    sentence's advice (`harness.sentences.failure_cause`)."""
+    sentence's advice (`harness.cards.plan_card.sentences.failure_cause`)."""
     code, _, fix = _worded_as(failed)
     return failure_cause(code, fix)
 
@@ -443,7 +443,7 @@ def _retry_note(plan: Plan | None, failed: Mapping[str, Any]) -> str:
 
 def _card_label_of(plan: Plan | None, step_id: object) -> str | None:
     """The label `plan`'s card shows for `step_id`, or None when it shows none
-    or the card cannot be drawn (`plan_display.card_rows`)."""
+    or the card cannot be drawn (`harness.cards.plan_card.display.card_rows`)."""
     if plan is None or plan.translation is None or plan.workflow is None:
         return None
     try:
@@ -610,9 +610,11 @@ def authored_report(report: Any, plan: Plan) -> Any:
     whole-history reads added (`Plan.rolling_copies`) and the sums
     `propose_plan` added over a whole's open side (`Plan.whole_sums`), so a
     stop names a copy's or a sum's step and requirement, which exist only in
-    the stored plan. Each is named as `planner.plan.HistorySplit.names` maps
-    it: a copy by its origin, a sum by its whole. Each string under a field in `_AUTHORED_FIELDS`, at any depth, reads through
-    `planner.plan.authored_text`; every other string is kept as it is. What
+    the stored plan. Each is named as
+    `harness.plan.model.requirements.HistorySplit.names` maps it: a copy by
+    its origin, a sum by its whole. Each string under a field in
+    `_AUTHORED_FIELDS`, at any depth, reads through
+    `harness.plan.model.text.authored_text`; every other string is kept as it is. What
     `execute` hands the planner reads through this, and the failure
     `plan_done` hands the orchestrator reads through `shown_failure`. The
     run's outcome, and the `failed_step` `execute` hands `plan_done`, keep
@@ -645,7 +647,7 @@ def _stop_causes(plan: Plan, step_id: str | None) -> dict[str, str]:
 
     The stopped steps are `step_id` and every step whose bindings trace back
     to it. The stop lands on `step_id` when the model wrote it. A copy the
-    split added is not shown (`plan_display.shown_plan`), so a stop on one
+    split added is not shown (`harness.cards.plan_card.steps.shown_plan`), so a stop on one
     lands on each shown step that reads it through copies only: one per
     rolling reader of the copy, whose results the stop withholds. The copy's
     origin ran on its own pin and is not among them. Every other stopped
@@ -687,11 +689,10 @@ def shown_failure(
     return {**authored_report(failed, plan), "step_id": landed or failed.get("step_id")}
 
 
-# Closed vocabulary for a describe_frame refusal, bucketed by retry_mode so
-# no platform string -- not `detail`, not `message`, not the refusal `code`
-# itself -- ever reaches the orchestrator through `plan_done`. Those carry
-# internal tokens (literal spec_id/content_version values, upstream refusal
-# codes).
+# Closed vocabulary for a describe_frame refusal, bucketed by retry_mode, so
+# no platform string (`detail`, `message` or the refusal `code`) reaches the
+# orchestrator through `plan_done`. Those carry internal tokens (literal
+# spec_id/content_version values, upstream refusal codes).
 _FRAME_UNAVAILABLE_REASONS: dict[str, str] = {
     "retry_after_delay": "this step's data view is temporarily unavailable",
     "do_not_retry": "this step's data view could not be prepared",
@@ -700,17 +701,17 @@ _FRAME_UNAVAILABLE_REASONS: dict[str, str] = {
 
 def frame_unavailable_reason(refusal: dict[str, Any]) -> str:
     """A safe, closed-vocabulary reason a `describe_frame` refusal produced
-    no view. Never the raw refusal text: see `_FRAME_UNAVAILABLE_REASONS`."""
+    no view, in place of the raw refusal text (`_FRAME_UNAVAILABLE_REASONS`)."""
     retry_mode = str(refusal.get("retry_mode"))
     return _FRAME_UNAVAILABLE_REASONS.get(retry_mode, _FRAME_UNAVAILABLE_REASONS["do_not_retry"])
 
 
 def _unfinished_run_lead(run: Mapping[str, Any]) -> str:
     """What the agent is told of an accepted run whose derived results are not
-    all published with their replay records (`executor.completion.run_hand_back`),
+    all published with their replay records (`harness.pipeline.execution.completion.run_hand_back`),
     whose retrieved frames `plan_done` still lists, or of a run whose progress
     could not be recorded or that could not be admitted at all
-    (`executor.completion.unrecorded_hand_back`)."""
+    (`harness.pipeline.execution.completion.unrecorded_hand_back`)."""
     if run["status"] == "not_started":
         return (
             "The approved plan's run could not be started: its record could not be saved, so "
@@ -744,7 +745,7 @@ def _unfinished_run_lead(run: Mapping[str, Any]) -> str:
 @dataclass
 class HandBack:
     """The final frames a run hands the orchestrator, as `plan_done` and
-    `harness.graph.resume` both list them.
+    `harness.graph.nodes.resume` both list them.
 
     `describe` describes one frame through `executor`. `listing` registers
     the described frames under ids the orchestrator charts by, each with the
@@ -773,7 +774,7 @@ class HandBack:
     # or one described with no step. A card drawn on it names no step.
     plan_steps: dict[str, PlanStepRef | None] = field(default_factory=dict)
     # Step id -> the frame described for it, and frame id -> the step whose
-    # change it holds (`plan_display.change_inputs`).
+    # change it holds (`harness.cards.plan_card.display.change_inputs`).
     step_frames: dict[str, str] = field(default_factory=dict)
     change_steps: dict[str, str] = field(default_factory=dict)
 
@@ -805,12 +806,12 @@ class HandBack:
         the frame is described and drawn by, and `store_ref` the pair the
         materialisation store holds it under, or None when the step states no
         store pair. `whole` is what the frame's shares divide by
-        (`plan_display.share_wholes`), None for a frame of anything else.
+        (`harness.cards.plan_card.populations`), None for a frame of anything else.
         `plan_step` is the plan step whose result the frame is, None for a
         frame of no plan step or one whose plan's revision is not known.
         `step_id` is the id of the step the frame was described for, and
         `change_of` the id of the step whose change the frame's values are
-        (`plan_display.change_inputs`), None for a frame of anything else."""
+        (`harness.cards.plan_card.display.change_inputs`), None for a frame of anything else."""
         view = await self.executor(tool="describe_frame", args={"frame_ref": ref})
         self.reads.append(frame_read(view))
         if view.get("outcome") == "ok":
@@ -875,7 +876,7 @@ def record_plan(
 ) -> PlanRecord:
     """Record `plan` as run this turn, and return its record.
 
-    The record (`harness.turn_records.PlanRecord`) joins
+    The record (`harness.cards.records.plan.PlanRecord`) joins
     `ORCHESTRATOR_PLAN_RECORDS_KEY`, which `harness.studio` keeps with the
     turn, so the next turn can recall it and keep the spec blocks of the
     sources it used. Each step's StatVar reading joins
@@ -892,7 +893,7 @@ def record_plan(
     a later turn reads the record's status from. The parts and series the
     plan holds to the prices the user chose, a prices row's pick or a
     planner prices answer, are decided `user` in the unit the plan holds
-    them to (`harness.graph.state.record_user_priced`).
+    them to (`harness.turn.slots.units.record_user_priced`).
     """
     readings = dict(stored_mapping(state, ORCHESTRATOR_READINGS_KEY))
     unavailable = dict(state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {})
@@ -936,7 +937,7 @@ def record_plan(
 
 def _aligned_bases(state: SessionState) -> dict[str, AlignedBasis]:
     """How each compile `state` holds counts the inputs alignment moved onto
-    it, by the compile's spec_id (`harness.turn_records.aligned_basis`): read
+    it, by the compile's spec_id (`harness.cards.records.text.aligned_basis`): read
     off the compile's block (`AlignedPin.block`) under the words of the
     newest reading of the pin it was compiled from, with how the plan's
     retrieval of it was served (`ORCHESTRATOR_ALIGNED_SERVED_KEY`). A declared

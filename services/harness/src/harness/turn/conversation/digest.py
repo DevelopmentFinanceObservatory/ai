@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 TITLE_BYTE_CAP = 200
 FACT_SUMMARY_BYTE_CAP = 4_096
-# The wire forwards a unit object whole, so a large one is replaced by
-# `_CUT_MARKER` before any series is cut.
+# The wire forwards a unit object whole, so a unit over this cap is replaced
+# by `_CUT_MARKER` before any series is cut.
 _UNIT_OBJECT_BYTE_CAP = 512
 _CUT_MARKER = "[cut]"
 # Around its title and fact summary a block carries the keys, a type name of up
@@ -48,9 +48,9 @@ _CUT_MARKER = "[cut]"
 # holds for any input except a revision of more than ten digits.
 BLOCK_ID_BYTES = 64
 BLOCK_TYPE_BYTES = 32
-# What a block shows (`_digest_shows`): up to `DIGEST_SHOW_CAP` entity names,
-# the widest select a component admits (`line_chart`'s 8 values), each cut to
-# `DIGEST_NAME_BYTE_CAP`, and a time span cut to `DIGEST_TIME_BYTE_CAP`.
+# What a block shows (`_digest_shows`): up to `DIGEST_SHOW_CAP` entity names
+# (`line_chart`, the widest select a component admits, takes 8 values), each cut
+# to `DIGEST_NAME_BYTE_CAP`, and a time span cut to `DIGEST_TIME_BYTE_CAP`.
 # `_BLOCK_SHOWS_BYTES` covers the list with its key, brackets and separators,
 # and the time span with its key.
 # A list cut to its cap carries an `entities_truncated` label of up to
@@ -71,11 +71,6 @@ CONVERSATION_DIGEST_MAX_BYTES = 5_000
 HISTORY_NEWEST_TEXT_CAP = CONVERSATION_DIGEST_MAX_BYTES // 2
 # Where a sentence ends: its closing mark, when whitespace follows.
 _SENTENCE_END = re.compile(r"[.!?](?=\s)")
-
-
-# ---------------------------------------------------------------------------
-# Executor recording -- the progress channel
-# ---------------------------------------------------------------------------
 
 
 def cut_text(text: str, cap: int) -> str:
@@ -398,20 +393,20 @@ def _leading_sentences(text: str, cap: int) -> str:
 # draws. No digest, listing or recall states it, and `canvas_series_ids` reads it.
 SERIES_IDS = "series_ids"
 # The key of a stored entry holding, for a card `make_charts` drew, the intent
-# it was written from and the revision it was drawn as, so a later turn's
-# `make_charts` of the same intent reads the card's figures rather than
-# drawing it again while the canvas holds that revision (`canvas_cards`). No
-# digest, listing or recall states it either.
+# it was written from and the revision it was drawn as. A later `make_charts`
+# of the same intent reads the card's figures instead of drawing it again
+# while the canvas holds that revision (`canvas_cards`). No digest, listing or
+# recall states it.
 DRAWN_CARD = "drawn_card"
 # The key of a stored entry holding the id of the card whose canvas slot this
 # card took (`ComponentCreated.replaces`), set by the swap that landed it
-# (`harness.studio.edit.change._swapped`). The state read gives it on the card's
+# (`harness.studio.edit.reads.swapped`). The state read gives it on the card's
 # `StoredCard`. No digest, listing or recall states it.
 REPLACED_CARD_KEY = "replaces"
 # The key of a stored entry holding the plan and plan step whose frame the
 # card draws (`harness.wire.frames.PlanLink`), which its `component.created` names
-# in `created_from`, kept so a card that takes its slot names them too
-# (`harness.studio.edit.change._swapped`). No digest, listing or recall states it.
+# in `created_from`, so a card that takes its slot names them too
+# (`harness.studio.edit.reads.swapped`). No digest, listing or recall states it.
 PLAN_LINK_KEY = "plan_link"
 
 
@@ -434,9 +429,9 @@ def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
 
 
 def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
-    """The `_SERIES_IDS` member of a stored entry: the id of every series
+    """The `SERIES_IDS` member of a stored entry: the id of every series
     the resolved revision in `component`'s `payload` draws
-    (`harness.reply_figures.drawn_series`). Empty for a component that
+    (`harness.cards.frames.reply_figures.drawn_series`). Empty for a component that
     carries no resolved revision, so its entry states no ids."""
     drawn = (component.get("payload") or {}).get("component")
     if not isinstance(drawn, dict):
@@ -446,8 +441,8 @@ def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def model_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """A stored entry as a model may read it, without its `_SERIES_IDS`,
-    `_DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
+    """A stored entry as a model may read it, without its `SERIES_IDS`,
+    `DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
     return {
         key: value
         for key, value in entry.items()
@@ -465,9 +460,9 @@ def turn_component_entry(
     runs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One `conversation.turn_components` entry, `window` included only when
-    the digest entry resolved one (`_digest_shows`' `time`), and the card's
-    partial and projected runs (`runs`, `card_runs`) where it states any.
-    See `land_component`'s docstring for what reads it back."""
+    the digest entry resolved one (the `time` of `_digest_shows`), and the
+    card's partial and projected runs (`runs`, `card_runs`) where it states any.
+    `land_component`'s docstring says what reads it back."""
     entry: dict[str, Any] = {
         "component_id": component_id,
         "type": type,
@@ -489,11 +484,11 @@ def card_runs(component: Mapping[str, Any], lineage: CardLineage | None) -> dict
     `drawn_window`). A run keeps its first year, which names the latest
     reported year before it. A drawn (`served`) run ends at the card's drawn
     end where that falls inside it (`_drawn_end`), as the card's label does
-    (`harness.mcp_client._held_periods`), and a run left out keeps its whole
+    (`harness.studio.clients.summaries._held_periods`), and a run left out keeps its whole
     span. The keys also record whether a manifest states a projected run at
     all (`TURN_CARD_PROJECTED`, `common.reading.held_note.holds_projections`) and the
     spec_ids the card reads (`TURN_CARD_SPECS`). The reply's closing line and
-    projection chip read them (`harness.turn_records.held_back_line`,
+    projection chip read them (`harness.cards.records.text.held_back_line`,
     `projection_chip`).
 
     A card with no lineage, or a lineage holding no manifest, records no
@@ -557,7 +552,7 @@ def _digest_shows(component: dict[str, Any]) -> dict[str, Any]:
     wire fact summary: each series carries the entity's label and `window`
     the resolved span. The summary is decoded for its names only, and a key
     the summary cannot answer is left out. The list is capped at
-    `_DIGEST_SHOW_CAP`, keeping the entry's size bounded however many series
+    `DIGEST_SHOW_CAP`, keeping the entry's size bounded however many series
     the underlying frame holds.
     """
     summary = component.get("fact_summary") or {}
@@ -588,9 +583,9 @@ def _entity_names(summary: Any) -> list[str]:
 
 def _bounded_names(names: list[str]) -> list[str]:
     """Names in first-seen order, deduplicated and capped at
-    `_DIGEST_SHOW_CAP`, so a stored entry's size does not follow the frame's
+    `DIGEST_SHOW_CAP`, so a stored entry's size does not follow the frame's
     series count. Deduplication runs on the full name, so two distinct labels
-    that share a long prefix both survive; `_digest_block` cuts each name to
+    that share a long prefix both survive; `digest_block` cuts each name to
     its byte cap."""
     unique = list(dict.fromkeys(names))
     return unique[:DIGEST_SHOW_CAP]

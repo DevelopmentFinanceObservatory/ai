@@ -1,7 +1,7 @@
 """The `orchestrate` and `ask` nodes: the agent's runs of the turn, and its
 question to the user.
 
-`orchestrate` runs the agent (`orchestrator.run.run_orchestrator`) from the
+`orchestrate` runs the agent (`harness.agents.orchestrator.run.run_orchestrator`) from the
 turn's opening, or from the `AgentHandBack` that answers the `plan` or
 `ask_user` call its last run handed off on, and streams the run's events.
 The action the hand-off recorded is the node's edge: `plan` or `ask`, with
@@ -94,7 +94,7 @@ class AgentHandBack(BaseModel):
     is text alone. `status` is the line Studio shows while the agent reads
     it, and `failure` the refusal a plan failed with, when one did.
     `written` names the turn state keys the node wrote in reading the
-    answer, which reach Studio with the answer (`orchestrator.run.HandBack`);
+    answer, which reach Studio with the answer (`harness.agents.orchestrator.run.HandBack`);
     the agent reads none of it.
     """
 
@@ -120,7 +120,7 @@ class AgentHandBack(BaseModel):
 
 def turn_id(key: TurnKey) -> str:
     """The id the orchestrator's tools know the turn by
-    (`orchestrator.call.OrchestratorCall.turn_id`), the same on every run of
+    (`harness.tools.call.OrchestratorCall.turn_id`), the same on every run of
     the turn."""
     return f"{key.conversation_id}/{key.turn_index}"
 
@@ -132,11 +132,11 @@ HAND_OFF_EDGES = {"plan": "plan", "ask_user": "ask"}
 class CarriedSource(Protocol):
     """Where the `orchestrate` node of a `full` turn reads the conversation
     it extends, and records that it opened from the whole digest instead
-    (`harness.studio_state.make_carried_history`)."""
+    (`harness.turn.conversation.state.make_carried_history`)."""
 
     def history(self, key: TurnKey) -> Mapping[str, Any] | None:
         """The conversation's stored carried conversation
-        (`harness.studio_state.ConversationState.carried_history`), for the
+        (`harness.turn.conversation.state.ConversationState.carried_history`), for the
         turn `key` names: an empty mapping when it holds none, and None when
         the instance holds no state for the conversation."""
         ...
@@ -293,11 +293,11 @@ def _carried_opening(
 
 def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]:
     """`history`, written by `model_name`, as the conversation keeps it for
-    the next turn (`harness.studio_state.ConversationState.turn_carried`):
+    the next turn (`harness.turn.conversation.state.ConversationState.turn_carried`):
     the `StoredHistory` JSON text, so a JSONB column cannot reorder its keys,
     the model's name, and as `tokens` the largest input plus output tokens any
     of its responses reported, which the next turn holds to
-    `harness.studio_state.CARRIED_HISTORY_TOKEN_CAP`. A request holds every
+    `harness.turn.conversation.state.CARRIED_HISTORY_TOKEN_CAP`. A request holds every
     message before it, so the largest call is the size of the conversation as
     last sent. A final response the harness wrote, such as a bound's closing
     sentence, reports none, so it does not count. `tokens`
@@ -474,7 +474,7 @@ async def _unit_reply(
     unit when they left it to the agent, then a sentence for each part it
     covers (`_part_in_unit`). The unit each part is served in decides the
     prices of the part, the count picked beside it and the series read for
-    it (`harness.graph.state.user_prices`): the user's when they picked a
+    it (`harness.turn.slots.units.user_prices`): the user's when they picked a
     unit, the harness's (`default`, unless a decision is held) when they
     left it to the agent. A part Search refused in the unit, or whose served
     unit is not recorded, decides nothing."""
@@ -596,7 +596,7 @@ async def reread_in_unit(
     label: str,
 ) -> UnitResubmitted | UnitRefused:
     """Search's read, in `unit`, of the series `block` and `reading` stand
-    for (`harness.unit_switch.resubmit_unit`), named `label`. A series Search
+    for (`harness.cards.units.switch.resubmit_unit`), named `label`. A series Search
     reads is settled in the unit (`settle_unit`) and stored as the turn's
     newest reading of it, under `label`, with `reading`'s roles and planner
     axes (`store_search`). A refusal stores nothing."""
@@ -737,7 +737,7 @@ def _prices_picked(
     """For each prices option the user picked (`priced_options`), in
     question order: the part it prices then the reading picked, when that
     is another (`AskOption.spec_id`), and the unit the option names
-    (`harness.unit_offer.priced_unit`). A pick whose unit cannot be read is
+    (`harness.cards.units.offer.priced_unit`). A pick whose unit cannot be read is
     left out, so it decides nothing."""
     specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
     picked: list[tuple[list[str], UnitChoice]] = []
@@ -766,7 +766,7 @@ def _prices_left(
     """For each prices question (`priced_options`) that `answers` skips, in
     question order: the part it prices, with the reading its first option
     names when that is another, and the unit that option offers
-    (`harness.unit_offer.priced_unit`), the one the agent goes on with
+    (`harness.cards.units.offer.priced_unit`), the one the agent goes on with
     (`answer_replies`). A question answered in words decides nothing, since
     the agent acts on the user's words; nor does one whose first option is
     not a prices option or whose unit cannot be read."""

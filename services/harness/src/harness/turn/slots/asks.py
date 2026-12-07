@@ -20,9 +20,9 @@ from harness.wire.units import UnitOffer
 
 class CarriedRef(BaseModel):
     """The previous turn's conversation a `full` turn opens on, as the
-    conversation stores it (`harness.studio_state.ConversationState.
-    carried_history`): the number of turns recorded when it was stored, and
-    the sha256 of its `StoredHistory` JSON text, in hex."""
+    conversation stores it (`ConversationState.carried_history` in
+    `harness.turn.conversation.state`): the number of turns recorded when it
+    was stored, and the sha256 of its `StoredHistory` JSON text, in hex."""
 
     turn: int
     sha256: str
@@ -46,19 +46,21 @@ class TurnInput(BaseModel):
     """What a turn opens with, fixed for the turn: the user's `message`, the
     canvas and conversation digests, as the JSON text the conversation wrote
     and the agent reads, and the seeds slot, the Search results a "... in
-    Studio" action handed over (each seed as `harness.seeds.seeds_slot`
-    keeps it, or the one reference `harness.wire.TurnRequest.seed_spec` also
-    takes). The rest of what a turn opens with, which the orchestrator's
+    Studio" action handed over (each seed as `harness.graph.seeds.seeds_slot`
+    keeps it, or the one reference `harness.wire.requests.TurnRequest.seed_spec`
+    also takes). The rest of what a turn opens with, which the orchestrator's
     tools also read, is opening state (`turn_budgets`).
 
-    `history` is the turn's history arm (`harness.studio_state.TurnUsage.history`),
-    fixed as the turn began, so a turn resumed on another process, or after
-    `STUDIO_HISTORY` changed, keeps it. A `full` turn's orchestrator hands on
+    `history` is the turn's history arm
+    (`harness.turn.conversation.usage.TurnUsage.history`), fixed as the turn
+    began, so a turn resumed on another process, or after `STUDIO_HISTORY`
+    changed, keeps it. A `full` turn's orchestrator hands on
     its conversation once its run closes on the reply
-    (`harness.graph.orchestrate.carried_record`). A `full` turn that extends
-    the previous turn's conversation names it as `carried_from`, the
-    conversation's one stored copy (`harness.studio_state.ConversationState.
-    carried_history`) by reference, and holds the conversation digest's tail
+    (`harness.graph.nodes.orchestrate.carried_record`). A `full` turn that
+    extends the previous turn's conversation names it as `carried_from`, the
+    conversation's one stored copy
+    (`harness.turn.conversation.state.ConversationState.carried_history`) by
+    reference, and holds the conversation digest's tail
     without its `turns` as `conversation_tail`, which the orchestrator reads
     in place of `conversation_digest`; the planner reads the digest.
     `history` is absent from the dumped inputs when `digest`, and the other
@@ -182,10 +184,10 @@ def unit_asks(questions: Sequence[AskQuestion], state: SessionState) -> list[Uni
 
     A unit question is one whose `unit_of` part is asked in the "unit" form
     (`prices_forms`). It covers that part and every other part asked in that
-    form measuring the same thing (equal `submission.prices_choice.measure_key`),
-    and offers what all of them
-    convert into (`harness.unit_offer.unit_offer`), starting on the prices
-    the question prefers (`AskQuestion.prices`).
+    form measuring the same thing (equal `harness.pipeline.prices.measure_key`),
+    and offers what all of them convert into
+    (`harness.cards.units.offer.unit_offer`), starting on the prices the
+    question prefers (`AskQuestion.prices`).
     """
     forms = prices_forms(state)
     specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
@@ -260,7 +262,7 @@ def ask_candidates(
     under its own spec_id, so a pick returns it, and any other answer under
     `o{n}`, its place in the question's list. An option of `priced`, by
     place, carries its `part` and `prices`, which the planner reads off the
-    answered interrupt (`planner.call.prices_chosen`)."""
+    answered interrupt (`harness.agents.planner.call.prices_chosen`)."""
     priced = priced or {}
     return [
         {
@@ -282,7 +284,7 @@ def ask_questions(
     each question's priced options read from `priced` by place, and
     `multi_select` when the user may tick several. A unit
     question of `units`, by place, carries `unit`: the spec_ids it covers
-    (`parts`) and its `offer` as `harness.wire.UnitOffer` JSON."""
+    (`parts`) and its `offer` as `harness.wire.units.UnitOffer` JSON."""
     entries = []
     for index, question in enumerate(questions):
         entry: dict[str, Any] = {
@@ -307,8 +309,8 @@ def resume_answers(result: Any) -> dict[str, dict[str, Any]] | None:
     """The clarify interrupt's resume value as one answer per question id, or
     None when the user dismissed the whole pause (`{"skip": True}`).
 
-    The value `harness.studio`'s `/interrupt` route resumes a clarify with
-    is `{"answers": {question id: answer}}`, each answer
+    The value the `/interrupt` route of `harness.studio.routes` resumes a
+    clarify with is `{"answers": {question id: answer}}`, each answer
     `{"kind": "option", "spec_id"}`, `{"kind": "options", "spec_ids"}`,
     `{"kind": "unit", "currency", "prices", "base_year"?}`,
     `{"kind": "text", "text"}` or `{"kind": "skipped"}`. Any other value,
