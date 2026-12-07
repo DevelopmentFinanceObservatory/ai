@@ -1,11 +1,11 @@
 """What one Studio turn planned and what its searches read, as records and text.
 
-`PlanRecord` is a compiled `planner.plan.Plan` reduced to what a model needs
+`PlanRecord` is a compiled `harness.plan.model.plan.Plan` reduced to what a model needs
 to answer for the plan afterwards: the question, the period and whether the
 planner assumed it, each source by name and spec_id with its coverage and
 where it came from, each decision with who settled it and why, the
 revision, the outputs, and one line per step. `SearchReading` is one part of
-a `search` result as `harness.tool_contracts._part_summary` builds it, plus
+a `search` result as `harness.pipeline.contracts._part_summary` builds it, plus
 the facts a later `fetch` of its spec_id adds.
 
 A family of StatVars appears as a count, and no rendering of either record
@@ -18,7 +18,7 @@ character budget. Over budget they shed detail in the fixed order each
 docstring states (shortening text, folding steps, sources or readings into
 a count) and say what they folded, so a shed field leaves a trace. A text
 still over budget after the last level is cut with
-`planner.plan.CUT_MARKER`.
+`harness.plan.model.text.CUT_MARKER`.
 """
 
 from __future__ import annotations
@@ -74,33 +74,33 @@ class PlanSource(StrictModel):
     """One source the compiled plan retrieves.
 
     `name` is the provenance label. `members` counts the StatVars a family
-    reads (`compiler.sources.stat_var_count`). `None` for a source that binds
+    reads (`harness.plan.search.families.stat_var_count`). `None` for a source that binds
     one StatVar.
 
     `coverage_source` says what bounds `coverage`: `requested` when the
-    identity's own range (`harness.tool_contracts.requested_range`) holds
+    identity's own range (`harness.pipeline.contracts.requested_range`) holds
     it, since a spec minted for a range reports coverage only within the
     years asked; `coverage` when it is the span the source holds data
     across. `None` when no coverage is stated.
 
     `identity` is the identity document `spec_id` hashes from
-    (`planner.workflow.SelectedSource.identity`), `None` when the source
-    carried none. It is kept so a later turn's pin of a source only the
+    (`harness.plan.terms.workflow.SelectedSource.identity`), `None` when the source
+    carried none. It lets a later turn's pin of a source only the
     translator found has its definition on record
-    (`harness.studio_state.ConversationState.recorded_identity`). No
+    (`harness.turn.conversation.state.ConversationState.recorded_identity`). No
     rendering of the record reads it. `groups` are the sets its places were
     asked for as, kept beside it for the same pin, and left out when none.
     `elected_measure` is the source's `SelectedSource.elected_measure`, so a
     later turn's reading of the source states how it is counted
     (`source_readings`); left out when the source carried none.
     `windowed_from` is the spec_id a windowed copy was copied from
-    (`planner.plan.WindowedPin.windowed_from`), the one the turn's search
+    (`harness.plan.state.plan_slots.WindowedPin.windowed_from`), the one the turn's search
     read, so the basis line finds that reading; left out for a source
     retrieved as it was found. `aligned_from` are the pins the inputs
-    alignment moved onto this source state (`planner.plan.AlignedInput.stated_pin`),
-    so a later turn holds the block of each one the user's search read
-    (`harness.studio_state.ConversationState.close_turn`) and the answer's
-    loose-match notes name a loose stated series (`loose_match_notes`); left
+    alignment moved onto this source state
+    (`harness.plan.model.requirements.AlignedInput.stated_pin`), so a later turn holds the block of
+    each one the user's search read (`harness.turn.conversation.state.ConversationState.close_turn`)
+    and the answer's loose-match notes name a loose stated series (`loose_match_notes`); left
     out when alignment moved none onto it. `aligned_basis` is how the source
     counts those inputs, which `basis_line` states, since the turn holds no
     reading of a compile; left out when alignment moved none onto it or its
@@ -110,10 +110,8 @@ class PlanSource(StrictModel):
     read through the filter (`basis_line`); left out when no filter keeps a
     level on a role.
 
-    A record ignores keys it does not declare, since the conversation ledger
-    holds records written before a field was removed: `stat_vars`, the
-    StatVars Search listed, which records stored before Search stopped
-    listing members still carry.
+    A record ignores keys it does not declare, so ledger records that carry a
+    `stat_vars` list still load.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -148,9 +146,7 @@ class RecordedIdentity(StrictModel):
     `identity` is the identity document its spec_id hashes from. Search
     derives the population from it. `groups` are the sets its places were
     asked for as, which a resubmit posts beside it; left out of the record
-    when there are none. Like `PlanSource`, it ignores the
-    `stat_vars` that ledger records stored before Search stopped listing
-    members carry.
+    when there are none. Like `PlanSource`, it ignores a stored `stat_vars` list.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -208,10 +204,10 @@ class PlanRecord(StrictModel):
     The `Plan` itself stays in session state as the execution authority;
     this record is a projection of it. `revision` is `plan_revision(plan)`
     and `approved_revision` the revision the user approved, `None` before
-    approval. `decisions` are those `plan_display.shown_decisions` lists.
+    approval. `decisions` are those `harness.cards.plan_card.display.shown_decisions` lists.
     Periods, sources, warnings and steps name the requirements the model
     wrote, with the copies the split added folded into them
-    (`plan_display.shown_plan`).
+    (`harness.cards.plan_card.steps.shown_plan`).
     `outputs` are the workflow's terminal step ids. `asks` are the outputs
     the user asked for, in the brief's order, each with the steps that
     answer it, its decline, or both. `declined` are the other parts of the
@@ -260,7 +256,7 @@ class PlanRecord(StrictModel):
             failed_steps: The ids of the steps the run's stop landed on, if any.
             run_id: The run the plan executed as, if the ledger admitted one.
             windowed_from: The spec_id each windowed copy the plan pins was
-                copied from, by the copy's spec_id (`planner.plan.windowed_pins`).
+                copied from, by the copy's spec_id (`harness.plan.state.plan_slots.windowed_pins`).
             aligned_from: The pins the inputs alignment moved onto each compile
                 state, by the compile's spec_id (`aligned_from`).
             aligned_bases: How each of those compiles counts the inputs moved
@@ -366,7 +362,7 @@ class PlanRecord(StrictModel):
 
         A source the translator discovered is otherwise in no ledger, so a
         later turn's planner would never be shown it
-        (`harness.studio_state.ConversationState.prior_ledger_state`). The
+        (`harness.turn.conversation.state.ConversationState.prior_ledger_state`). The
         reading carries no spec block, so a later pin of it is confirmed by
         a fresh search. The reading states the source's measure, spec_id,
         coverage kind, origin, how it is counted, the other counts it
@@ -609,7 +605,8 @@ def _source_text(source: PlanSource, *, measure: bool) -> str:
 
 
 def _asks(plan: Plan) -> tuple[PlanAsk, ...]:
-    """Each ask `plan` carries, with the steps answering it or its decline (`plan_display.ask_rows`)."""
+    """Each ask `plan` carries, with the steps answering it or its decline
+    (`harness.cards.plan_card.steps`)."""
     return tuple(
         PlanAsk(
             ask=str(row["ask"]),

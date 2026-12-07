@@ -1,23 +1,23 @@
 """The sentence a user reads for every reason a plan is not made, declined or cut short.
 
 One table per vocabulary, each total over its enum, so a new code without a
-sentence fails `tests/test_sentences.py`:
+sentence fails `tests/cards/plan_card/test_sentences.py`:
 
-- `REFERRAL_REASONS`, per `translator.referral.ReferralKind`;
-- `COMPILE_REASONS`, per `compiler.compile.CompileIssueCode`, which a
+- `REFERRAL_REASONS`, per `harness.pipeline.translation.referral.ReferralKind`;
+- `COMPILE_REASONS`, per `harness.pipeline.compilation.issues.CompileIssueCode`, which a
   `requirement_needs_repair` referral names as its `constraint`;
-- `DECLINE_REASONS`, per `planner.plan.UnsupportedOperation`, the reason the
-  plan card and `harness.graph.plan_done` give for an ask the plan declines,
+- `DECLINE_REASONS`, per `harness.plan.model.requirements.UnsupportedOperation`, the reason the
+  plan card and `harness.graph.nodes.plan_done` give for an ask the plan declines,
   and `DROPPED_REASON`, the card's for an ask the user's amendment removed;
-- `STOP_REASONS`, per `StopCode` and `planner.tool_results.ProblemCode`: why
+- `STOP_REASONS`, per `StopCode` and `harness.pipeline.results.ProblemCode`: why
   a revision in code was refused and nothing more, which
-  `harness.graph.switch` shows under the choice a switch did not apply to;
-- `STOP_SENTENCES`, per `StopCode` and `planner.tool_results.ProblemCode`:
-  the whole sentence `harness.planner_adapter` answers when an entry into the
+  `harness.graph.nodes.switch` shows under the choice a switch did not apply to;
+- `STOP_SENTENCES`, per `StopCode` and `harness.pipeline.results.ProblemCode`:
+  the whole sentence `harness.agents.host.adapter` answers when an entry into the
   planner, or a revision in code (`PlannerAdapter.revise`), ends without a
-  plan, which `harness.graph.planning` hands the orchestrator to quote and
-  `harness.graph.switch` shows on a switch that did not apply, and the
-  final message `harness.turn_budget` writes when a request spends a bound;
+  plan, which `harness.graph.nodes.planning` hands the orchestrator to quote and
+  `harness.graph.nodes.switch` shows on a switch that did not apply, and the
+  final message `harness.turn.budget` writes when a request spends a bound;
 - `FAILURE_CLASS`, per code a service, the executor, a direct calculation, the
   harness or a refused plan can fail a step with, naming one of the classes
   `FAILURE_SENTENCES` words. `CODE_SENTENCES` words a code the user can act

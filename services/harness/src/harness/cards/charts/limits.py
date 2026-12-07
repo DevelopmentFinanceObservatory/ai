@@ -4,17 +4,17 @@ the series a line chart draws, the series one component draws, the rows a
 table draws, and the periods one series draws.
 
 `limits()` is the table Studio's `make_charts`, `/mcp`'s `chart`, a card's
-drawn roles (`harness.card_unit`) and the plan digest's kept-rows check
-(`harness.graph.plan_done`) read at call time. It is fixed for the life of the
+drawn roles (`harness.cards.units`) and the plan digest's kept-rows check
+(`harness.graph.nodes.plan_done`) read at call time. It is fixed for the life of the
 process, like the tool schemas mounted with it.
 
 A Studio tool text states a limit as one of the tokens below. Studio's agent
 declares each tool with the tokens in place
-(`orchestrator.declarations.unstated_declaration`), and its prepare hook
-(`orchestrator.agent._stated_definition`) writes the admitted values into each
-model request with `stated`. `orchestrator.declarations.tool_declaration` is
-the eager form, ending with `state`, for a caller that holds an admitted
-release.
+(`harness.agents.orchestrator.declarations.unstated_declaration`), and its
+prepare hook (`harness.agents.orchestrator.agent._stated_definition`) writes the
+admitted values into each model request with `stated`.
+`harness.agents.orchestrator.declarations.tool_declaration` is the eager form,
+ending with `state`, for a caller that holds an admitted release.
 """
 
 from __future__ import annotations

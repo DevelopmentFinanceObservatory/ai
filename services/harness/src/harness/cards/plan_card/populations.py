@@ -174,7 +174,7 @@ class _Population(typing.NamedTuple):
     `identity` is the named set's graph ref (its published total's, or its
     label for a set the graph holds no node for); an open axis's column,
     the source's count of its members and the source's dataset over any
-    window (`planner.plan.dataset_of`), since the source records no members
+    window (`harness.plan.state.plan_slots.dataset_of`), since the source records no members
     and two sources holding as many are known to hold the same ones only
     when they are one dataset; or the sorted refs of the named entities a
     column holds (`named`). `None` for an axis the source did not count or a

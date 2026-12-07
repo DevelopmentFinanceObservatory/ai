@@ -51,9 +51,9 @@ class Edit:
     `select` raises `ValueError` in `revised_request`. In place, a `compare` with no
     `show` leaves that dimension unbound, so `decide` cuts it or lists every member
     afresh, and a `show` lists members of the `compare`, else of the stored compare
-    (`stored_compare`), beside every other key of the stored select (`shown_select`). On a create,
-    `compare` is the dimension the surface bound as the series, the stored one
-    unless the caller named another. `show` may be a ranked frame (a mapping) a
+    (`stored_compare`), beside every other key of the stored select
+    (`shown_select`). On a create, `compare` is the dimension the surface bound as the series, the
+    stored one unless the caller named another. `show` may be a ranked frame (a mapping) a
     surface resolves to its members before `revised_request`, which raises
     `ValueError` on one still unresolved."""
 
@@ -187,7 +187,7 @@ def frame_moves_periods(
     window, so it stands only where that window stands. A request naming no window
     moves a basis of fixed periods too, since the new frame draws its own latest
     period; a basis counted from the latest stays. Otherwise a period moves when
-    it lies outside the view's coverage (`harness.chart_binding.period_inside`): a
+    it lies outside the view's coverage (`harness.cards.charts.binding.period_inside`): a
     period its change's basis compares, an end of its window, or the period its order
     ranks at. An end counted from the latest moves with the frame and is held. A view
     that states no coverage holds none of them, so a chart stating any is moved and
@@ -235,8 +235,8 @@ def revised_change(
     the chart is drawn on a frame whose coverage may not hold the periods it states
     (`frame_moves_periods`): then the basis drops whatever the window. None for no
     change, since a revise adds no change the request did not ask for. Studio's Edit
-    Card and card changes and `/mcp`'s `chart` all ask it (`harness.studio_edit`,
-    `harness.public_mcp.chart`).
+    Card and card changes and `/mcp`'s `chart` all ask it (`harness.studio.edit`,
+    `harness.public_mcp.tools.chart`).
 
     A change kept over rows that were not read, as a headline moved to another member
     with its window kept, is not checked against the new member (`revise_patch` keeps
@@ -260,7 +260,7 @@ def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order
     named). One that ranks at a period ranked the old members there, and none stored
     is none chosen; either takes the order a create of the members takes: largest
     first on a bar chart, none on any other. Studio's Edit Card and `/mcp`'s `chart`
-    both name it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    both name it (`harness.studio.edit`, `harness.public_mcp.tools.chart`)."""
     order = stored.get("order")
     if isinstance(order, Mapping) and order.get("period") is None:
         return None
@@ -295,9 +295,10 @@ def revise_patch(
     members it draws: an edit of the members does not touch the change, the platform
     checked that change when it was written, and a read that failed for now must not
     delete it. It keeps the derivation `asked_change` states, which on a series in a
-    ratio unit is a `difference` (`ChartIntent.asked_change`, `stated_change`). A revise on a frame whose coverage may not hold the periods the stored
-    chart states (`periods_moved`, `frame_moves_periods`) keeps no such change, since
-    the change it would keep compares periods the frame may lack, and keeps an order
+    ratio unit is a `difference` (`ChartIntent.asked_change`, `stated_change`). A
+    revise on a frame whose coverage may not hold the periods the stored chart
+    states (`periods_moved`, `frame_moves_periods`) keeps no such change, since the
+    change it would keep compares periods the frame may lack, and keeps an order
     `Order` cannot state without the period it ranks at.
 
     On a frame of the one `span` (`frame_span`), a stored window holding the whole span

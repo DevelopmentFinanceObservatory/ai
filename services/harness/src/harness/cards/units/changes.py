@@ -195,7 +195,7 @@ def window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
 
 def drawn_window(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any] | None:
     """The `get_data` window `card` reads over its block, with the `include`
-    of the window it reads (`_window_include`). A card showing one value per
+    of the window it reads (`window_include`). A card showing one value per
     series reads the one year it draws (`drawn_year`), whatever its data
     holds and its scope or block requests, so the picker lists the places
     with a value that year and a change of its places fetches it, which its
@@ -347,7 +347,7 @@ def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, An
 
 def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The identity whose years Search states for the places `card`'s scope
-    names (`harness.unit_switch.scope_years`): `effective_identity`, over the
+    names (`harness.cards.units.switch.scope_years`): `effective_identity`, over the
     years its block requests with the `include` the card reads, since the
     card offers every year its spec holds over those places, and not only
     the ones it draws."""

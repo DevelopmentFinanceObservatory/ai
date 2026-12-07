@@ -4,7 +4,7 @@ A decision (`decided`) is `{"unit", "route", "sibling", "source", "reason"}`
 by part key (`part_key`), so a re-search of the part under another
 window or spec_id finds it. Its `source` says who decided: `default`, the
 part's first read served it through a series in constant prices, `unit` (on
-the `route` `harness.turn_records.PriceDefault` names, `sibling` the constant
+the `route` `harness.cards.records.prices.PriceDefault` names, `sibling` the constant
 reading on the `sibling` route), or the user left a unit question to the
 harness and the part goes on in its start unit; `default_refused`, that read
 served it in `unit`, the unit it is searched in or its scope named (`None`
@@ -12,8 +12,8 @@ when the harness reads none), for `reason`, a sentence; or `user`, the user
 picked `unit`. A `default` or `user` decision always names its unit, so a
 writer that reads none writes no decision. A `default` lasts the
 conversation and is written once; a `default_refused` lasts the turn; a
-`user` decision replaces any other. These helpers sit apart from
-`harness.graph.state` so `harness.studio_state` can read them.
+`user` decision replaces any other. These helpers import no graph state, so the conversation state
+(`harness.turn.conversation.state`) can read them.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ from harness.wire.units import UnitChoice
 
 type PriceSource = Literal["default", "default_refused", "user"]
 
-# The prior ledger's mark of a conversation holding a turn recorded before
-# turn records kept `price_decisions`: no part of it is served in a default
+# The prior ledger's mark of a conversation holding a turn whose record has
+# no `price_decisions`: no part of it is served in a default
 # unit (`harness.turn.conversation.state.ConversationState.prices_before_decisions`).
 PRICES_BEFORE_DECISIONS = "prices_before_decisions"
 
@@ -59,7 +59,7 @@ def part_key(
 ) -> str:
     """The identity a decision on the part `spec_id` is keyed by: what it
     measures, its window and price basis left out, with the currency it is
-    served in (`submission.prices_choice.measure_key`), as `part_<32 hex>`,
+    served in (`harness.pipeline.prices.measure_key`), as `part_<32 hex>`,
     read from `block` when held, else from `source`, the source a search or a
     resolve stated for it. Two reads of one dataset over other windows, or in
     another price basis, share it; datasets, measure-changing facets and
@@ -245,7 +245,7 @@ def lasting(decisions: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, A
 def user_priced_parts(slots: Iterable[str]) -> list[str]:
     """The part each of `slots`, a plan's decision slots, holds to the prices
     or the whole unit the user chose: the part a prices row names, the lead
-    part a unit row names (`submission.prices_choice.USER_PRICES_SLOT_PREFIXES`)."""
+    part a unit row names (`harness.pipeline.prices.USER_PRICES_SLOT_PREFIXES`)."""
     return [
         slot.removeprefix(prefix)
         for slot in slots
@@ -257,8 +257,8 @@ def user_priced_parts(slots: Iterable[str]) -> list[str]:
 def merged_links(*held: Mapping[str, Iterable[Any]]) -> dict[str, list[dict[str, Any]]]:
     """The links of each series a `fetch` or a card change served a part
     through by default, over each of `held` in order (series -> links, as
-    `harness.graph.state.ORCHESTRATOR_UNIT_DEFAULTS_KEY` holds them), each
-    `{"part", "unit", "sibling", "facets"}` (`harness.unit_series.Served.link`)
+    `harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY` holds them), each
+    `{"part", "unit", "sibling", "facets"}` (`harness.cards.units.series.Served.link`)
     once: two parts one identity apart in facets the scope replaces can share
     a series. An entry that is no mapping naming a part is dropped."""
     merged: dict[str, dict[str, dict[str, Any]]] = {}

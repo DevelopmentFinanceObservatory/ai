@@ -1,57 +1,43 @@
 """Turn a `Plan` into the words the plan card renders.
 
 `step_rows`, `requirement_rows`, `operation_rows` and `ask_rows` are pure
-functions from `planner.plan.Plan` to plain dicts, `shown_decisions` the
-decisions the card and the plan record list, `decision_steps` the card
-steps each of them applies to, `card_steps` the card step each workflow
-step runs for, `with_source_names` a
-decision's text with each spec_id in it named in words, `shown_plan` the plan
-as the model wrote it with the compiled parts folded to match, and
-`answer_scopes` how many figures each answering requirement's result gives,
-read off its shape. A step whose result answers ends its description with
-that count. This module
-reads `planner.plan`, `planner.operations`, `planner.records`,
-`planner.shapes`, `planner.workflow` and `harness.sentences` only, so it can
-be written and tested before `harness.wire` carries the fields these rows
-fill, and it stays usable from `harness.wire` and `harness.studio_translate`
-alike without either importing the other through here.
+functions from `harness.plan.model.plan.Plan` to plain dicts. `shown_decisions`
+lists the decisions the card and the plan record show, `shown_plan` gives the
+plan as the model wrote it with the compiled parts folded to match, and
+`answer_scopes` counts the figures each answering requirement's result gives,
+read off its shape. A step whose result answers ends its description with that
+count. The module imports only the plan model, terms and shapes packages and the
+sentence tables, so `harness.wire` and `harness.studio.translate` can both use
+it without importing each other.
 
-The plan card reads its own shorter text: `card_rows` gives each step a
-short label naming its work and the steps it reads, keeps the detail in its
-description, and marks the one step whose result answers (`answer_step`);
-`card_title` titles the card by that step's ask; `card_summary` says in one
-sentence what the answer counts, for whom, when and from which source;
-`card_choice_text`, `card_decision_text` and `CHOICE_NAMES` give a
-decision's words, and `FIXED_VALUE_WORDS` the words for an option the
-planner wrote as a value a decision fixes, and `place_level_words` the same
-words for the level of place a filter keeps on a role; `choice_id` gives a scope
-choice's row the id every switch keeps; `count_choice_id` gives the row of
-how pinned sources' flows are counted its id, `count_options` the counts
-it offers, and `chosen_count_decision` finds that row again; and
-`switchable_decision`, `decision_choice_id` and `decision_option_id` give a
-planner decision the card offers to switch its row's id and its options'
-ids, the last a count row's options' ids too.
+The plan card reads shorter text: `card_rows` gives each step a short label
+naming its work and the steps it reads, keeps the detail in its description, and
+marks the one step whose result answers (`answer_step`). `card_title` titles the
+card by that step's ask and `card_summary` says in one sentence what the answer
+counts, for whom, when and from which source. `card_choice_text`,
+`card_decision_text`, `CHOICE_NAMES`, `FIXED_VALUE_WORDS` and
+`place_level_words` give a decision's words. `choice_id`, `count_choice_id`,
+`decision_choice_id` and `decision_option_id` give the row and option ids every
+switch keeps.
 
 In `step_rows`, which the plan record and the planner read, a step's `label`
-names the work a workflow step does and the entity it does
-it to, e.g. "Fetch external debt service paid for Kenya" or "Rank debtors by
-external debt service paid", never a bare tool name. `requirement_rows`
-and `operation_rows` each carry a longer `sentence`, read off the same
-requirement a step's label is read off; a rank or a keyed share_of sentence
-states `among`, `axis`, `per_period`, `limit` and `denominator_scope` in
-words, using `planner.phrasing` for the words themselves, so the card states
-those claims the way the rest of the package does. A keyed quotient_of
-sentence states `axis` and whether each entity divides by its own
-counterpart (`denominator_axis`) or by the denominator's one total.
+names the work a workflow step does and the entity it does it to, e.g. "Fetch
+external debt service paid for Kenya" or "Rank debtors by external debt service
+paid", not a bare tool name. `requirement_rows` and `operation_rows` each carry a
+longer `sentence`, read off the same requirement a step's label is read off; a
+rank or a keyed share_of sentence states `among`, `axis`, `per_period`, `limit`
+and `denominator_scope` in words, using `harness.plan.model.phrasing` for the
+words themselves. A keyed quotient_of sentence states `axis` and whether each
+entity divides by its own counterpart (`denominator_axis`) or by the
+denominator's one total.
 
-`_builder_label` and `_sentence` each dispatch through a `dict` keyed by the
+`_builder_label` and `steps.sentence` each dispatch through a `dict` keyed by the
 exact requirement class, one builder function per `EvidenceRequirement` union
-member; `_measure_of` walks the same members by `isinstance`, as does
-`planner.phrasing.datasets_of`. Every one of the three ends in an
-`AssertionError` rather than a silent default: a kind none of them names
-fails loudly here rather than rendering a blank sentence on the wire. `_ranked_value`
-passes every kind it does not transform to `_measure_of`, so it fails the
-same way.
+member; `steps.measure_of` walks the same members by `isinstance`, as does
+`harness.plan.model.phrasing.datasets_of`. Each of the three ends in an
+`AssertionError` for a kind none of them names, so an unnamed kind fails loudly
+instead of rendering a blank sentence on the wire. `_ranked_value` passes every
+kind it does not transform to `steps.measure_of`, so it fails the same way.
 """
 
 from __future__ import annotations
@@ -133,7 +119,7 @@ def card_rows(plan: Plan) -> list[dict[str, object]]:
 
     A retrieval's description is Search's account of its source
     (`SelectedSource.sentence`), else the requirement in words; any other
-    step's is its `_sentence`. A step whose result answers ends its
+    step's is its `steps.sentence`. A step whose result answers ends its
     description with how many figures the result gives (`answer_scopes`).
 
     Requires a compiled plan, as `step_rows` does.
@@ -177,7 +163,8 @@ def plan_words(
     pinned: Mapping[str, SelectedSource] | None = None,
 ) -> PlanWords:
     """How a sentence about `plan` names its requirements
-    (`harness.sentences.refusal_sentence`), and the ids each reads (`inputs_of`).
+    (`harness.cards.plan_card.sentence_tables.refusal_sentence`), and the ids each reads
+    (`inputs_of`).
 
     A retrieval reads by the name the card gives it (`_concepts`), read off
     the source it was compiled from. A plan not compiled, such as a revision
@@ -217,7 +204,7 @@ def answer_step(plan: Plan) -> str | None:
     the last the workflow runs, since a later answering step builds on what
     an earlier one gives (a change over the years it totals, a share of
     the totals it divides). A plan answering no ask by name takes the last
-    step whose result answers it (`planner.plan.answering_results`).
+    step whose result answers it (`harness.plan.model.plan.answering_results`).
     """
     return _answer_step(plan, shown_plan(plan))
 
@@ -251,15 +238,15 @@ def _concepts(
     """What each retrieval of `plan` is named by in the card's labels, by requirement id,
     and the axes whose option each name states.
 
-    Its `_concept`. Retrievals named alike add the parties they read, by the
-    side of the flow each is on (`_who`): "health from United States to
+    Its `titles.concept`. Retrievals named alike add the parties they read, by the
+    side of the flow each is on (`titles.who`): "health from United States to
     Kenya". Any still alike whose periods differ add their period, "health to
     Kenya in 2023". Any still alike that hold different options on the
     provider axis, then on the measure-basis axis (`_NAMING_AXES`), add the
     option each holds, as the source labels it: "health to Kenya, bilateral
     flows only". Any still alike add a number no other name holds, "(1)",
     "(2)", each set of namesakes in the order the plan states them
-    (`_card_order`). A retrieval in `carried` keeps the name, and the axes it
+    (`steps.card_order`). A retrieval in `carried` keeps the name, and the axes it
     states, given there. Namesakes are found by these facets, carried or not,
     each retrieval's name built from them before any number (`unnumbered`),
     so the others are told apart from a carried one as from each other,
@@ -268,7 +255,7 @@ def _concepts(
     with its namesakes too, so it never takes that name. The names are read
     off each retrieval's naming facets, `namings` where given, else read by
     `_namings`, a plan not compiled reading its sources off `sources`
-    (`_source`).
+    (`steps.source`).
     """
     carried = carried or _CardNames({}, {})
     namings = namings if namings is not None else _namings(plan, sources=sources)
@@ -346,8 +333,8 @@ def _namings(
     plan: Plan, *, sources: Mapping[str, SelectedSource] | None = None
 ) -> dict[str, _Naming]:
     """The naming facets of each retrieval of `plan`, by requirement id, each
-    read once (`_concept`, `_who`, `_held_options`). A plan not compiled reads
-    its sources off `sources` (`_source`)."""
+    read once (`titles.concept`, `titles.who`, `_held_options`). A plan not compiled reads
+    its sources off `sources` (`steps.source`)."""
     return {
         dataset.id: _Naming(
             concept(dataset, plan, sources=sources),
@@ -475,7 +462,7 @@ def _concept_of(requirement: EvidenceRequirement, plan: Plan, concepts: Mapping[
     """The concept a step's value is a reading of, walking a total, a change,
     a rank or a filter back to the retrieval it reads (`_concepts`); a step
     reading two names both, each side with the entity it narrows to
-    (`_side_named`)."""
+    (`steps.side_named`)."""
     if isinstance(requirement, DatasetRequirement):
         return concepts[requirement.id]
     if isinstance(requirement, JoinRequirement):
@@ -504,7 +491,7 @@ def _card_label(
 ) -> str:
     """`requirement`'s short card label (`card_rows`). `concepts` names each
     retrieval (`_concepts`) and `kept` is what its result keeps one figure
-    per (`_kept_words`)."""
+    per (`steps.kept_words`)."""
 
     def of(requirement_id: str) -> str:
         return _concept_of(plan.requirement(requirement_id), plan, concepts)
@@ -550,7 +537,7 @@ def _card_label(
 def _fetched(requirement: DatasetRequirement, plan: Plan, concepts: Mapping[str, str]) -> str:
     """What a retrieval fetches and for whom: its name in `concepts`
     (`_concepts`), which already names its parties when another retrieval
-    shares its concept, else that name with its parties (`_parties`)."""
+    shares its concept, else that name with its parties (`steps.parties`)."""
     name = concepts[requirement.id]
     if name != concept(requirement, plan):
         return name
@@ -582,12 +569,12 @@ def shown_decisions(plan: Plan) -> tuple[Decision, ...]:
     """The decisions of `plan` the card and the plan record list.
 
     Leaves out the decision `propose_plan` writes for a pin of a source a
-    search settled on (`planner.plan.is_search_pin`) when its choice names
+    search settled on (`harness.plan.model.decisions.is_search_pin`) when its choice names
     the source's spec_id, since the plan names that source in words where
     it lists its sources. One that chooses how the flow is counted, by the
     measures' labels, is listed; pins making the same choice share one
-    listed decision (`_listed_slots`). Every scope decision
-    (`planner.plan.is_scope_choice`) is listed, and sources whose choices
+    listed decision (`steps.listed_slots`). Every scope decision
+    (`harness.plan.model.decisions.is_scope_choice`) is listed, and sources whose choices
     are the same share one.
     """
     listed = listed_slots(plan)
@@ -607,7 +594,7 @@ def card_questions(plan: Plan) -> dict[str, str]:
     the card's labels name them (`_concepts` of `shown_plan`, so a rolling
     copy never numbers its origin): "Basis: health". Where the plan
     holds the user's prices for several parts (`DecisionFixes.prices`,
-    `submission.prices_choice`), each such row names the inputs citing it
+    `harness.pipeline.prices`), each such row names the inputs citing it
     the same way: "Prices: health". Any other row asks the planner's
     question (`card_decision_text`).
     """
@@ -660,7 +647,7 @@ def _governed_concepts(plan: Plan, decision: Decision, concepts: Mapping[str, st
 
 def listed_together(plan: Plan, slot: str) -> tuple[Decision, ...]:
     """The decisions of `plan` the card's row for `slot` stands for: the
-    decision under `slot` and every one listed with it (`_listed_slots`);
+    decision under `slot` and every one listed with it (`steps.listed_slots`);
     empty when no decision of `plan` holds `slot`."""
     listed = listed_slots(plan)
     row = listed.get(slot)
@@ -674,7 +661,7 @@ def choice_id(plan: Plan, decision: Decision) -> str:
 
     The requirement is the first of `plan` citing a decision the row stands
     for (`_row_slots`). Admission derives each requirement's scope decisions
-    on the pin the planner states for it (`submission.service.statement`):
+    on the pin the planner states for it (`harness.agents.planner.submit.pins.statement`):
     its pin's own rows, and for an input alignment moved onto another
     pin's compile a row of its own on each axis moved
     (`scope_<axis>_of_<requirement id>`). So the id reads the plan as the
@@ -719,18 +706,18 @@ def switchable_decision(decision: Decision, *, offered: Collection[str] | None =
     is switchable. A switch of it replans with the user's pick held. So is
     the prices the user chose for a part (`DecisionFixes.prices`): a switch
     of it is a new answer to the part's prices question
-    (`planner.call.prices_chosen`). The other decisions `propose_plan`
-    writes (`planner.plan.is_code_written`) are not: a search pin's measure
+    (`harness.agents.planner.call.prices_chosen`). The other decisions `propose_plan`
+    writes (`harness.plan.model.decisions.is_code_written`) are not: a search pin's measure
     and a scope choice switch through Search (`choice_id`), and one
     qualifying the answer (`Decision.caveat`) reaches the card only as a
     caveat. Nor is the prices of a whole unit a unit answer chose
     (`_states_whole_unit`): the row of a unit question's whole unit
-    (`submission.prices_choice.unit_slot`) offers the units its parts convert
-    into (`harness.studio_translate`), and a row a part's whole unit states
+    (`harness.pipeline.prices.unit_slot`) offers the units its parts convert
+    into, and a row a part's whole unit states
     under its own prices slot offers no other option.
 
     Given `offered`, the slots whose every switch the server applies or hands to a
-    redraft (`harness.switch_outcome.offered_slots`), a decision of a kind the card
+    redraft (`harness.agents.host.switch_outcome.offered_slots`), a decision of a kind the card
     switches (`offerable_kind`) is switchable where its slot is offered, one fixing
     nothing included, as a sum's choice of adding its two series is.
     """
@@ -752,8 +739,8 @@ def offerable_kind(decision: Decision) -> bool:
 def _states_whole_unit(decision: Decision) -> bool:
     """Whether `decision` is the prices a unit answer chose for a part as a
     whole unit: it fixes the part's prices, as only that decision does
-    (`planner.plan.is_code_written`), and its `chosen`
-    (`submission.prices_choice.PricesChoice.words`) names the unit's
+    (`harness.plan.model.decisions.is_code_written`), and its `chosen`
+    (`harness.pipeline.prices.PricesChoice.words`) names the unit's
     currency, which the bare prices labels of a choice with no unit never do."""
     return (
         decision.fixes is not None
@@ -774,7 +761,7 @@ def decision_option_id(label: str) -> str:
 
     The label is the identity the planner gives an option, so the same label
     keeps its id across revisions however a replan orders the options. A
-    decision's options are distinct (`planner.plan.Decision`), so their ids
+    decision's options are distinct (`harness.plan.model.decisions.Decision`), so their ids
     are distinct within it."""
     return f"option_{hashlib.sha256(label.encode()).hexdigest()[:12]}"
 
@@ -784,7 +771,7 @@ def pinned_choice_id(plan: Plan, pinned: Collection[str], axis: str) -> str | No
     of `pinned`, the id `choice_id` gives a row standing for those sources;
     `None` when no requirement pins any.
 
-    `plan` is the plan as the planner states it (`submission.service.statement`),
+    `plan` is the plan as the planner states it (`harness.agents.planner.submit.pins.statement`),
     where each requirement pins the source its scope decisions are derived on,
     so an input alignment moved onto a compile reads as the pin it states."""
     first = next(
@@ -805,7 +792,7 @@ COUNT_AXIS = "count"
 
 def count_choice_id(plan: Plan, decision: Decision) -> str | None:
     """The id the plan card gives the row of `decision` when it states how a
-    pinned source's flow is counted (`planner.plan.is_search_pin`) among at
+    pinned source's flow is counted (`harness.plan.model.decisions.is_search_pin`) among at
     least two counts every source of the row offers (`count_options`):
     `"<requirement id>:count"`, the requirement the first of `plan` citing a
     decision the row stands for (`_row_slots`). `None` for any other
@@ -814,7 +801,7 @@ def count_choice_id(plan: Plan, decision: Decision) -> str | None:
     The row stands for every pin counted the same way (`listed_together`),
     so each of its decisions has the row's id, and a switch of the row
     re-pins them all. Admission writes the decision on the pin each
-    requirement states (`submission.service._measure_decisions`) and a
+    requirement states (`harness.agents.planner.submit.chain._measure_decisions`) and a
     switch re-pins those requirements and keeps their ids, so the row keeps
     its id through every switch of its count. Its options take
     `decision_option_id`.
@@ -861,10 +848,9 @@ def chosen_count_decision(plan: Plan, choice: str) -> Decision | None:
 def chosen_scope_decision(plan: Plan, choice: str) -> Decision | None:
     """The listed scope decision of `plan` whose row has id `choice` (`choice_id`), if any.
 
-    A card sent before rows took `"<requirement id>:<axis>"` ids names a row
-    by Search's own id for the choice (`ScopeDecision.choice_id`), so a
-    switch from a plan paused then finds its row by that id when no row has
-    `choice` as its own.
+    A card that names a row by Search's own id for the choice
+    (`ScopeDecision.choice_id`) finds it by that id when no row has `choice`
+    as its own.
     """
     scoped = [decision for decision in shown_decisions(plan) if decision.scope is not None]
     return next(

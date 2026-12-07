@@ -1,4 +1,4 @@
-"""The select checks `make_charts` (`harness.orchestrator_tools`) runs before
+"""The select checks `make_charts` (`harness.tools.charts`) runs before
 a write: the binding shapes the platform certainly refuses, and the ranking
 of one dimension's members that cuts a select over the series cap.
 """
@@ -108,10 +108,10 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     platform refuses an unbound facet only when it splits a series, and a
     plural `unit` such as `{USDollar, null}` often names one series with a
     unit on some rows. A dimension entry that is not a `{name, plural,
-    values}` mapping (older scripted fixtures list bare dimension names)
+    values}` mapping (scripted fixtures list bare dimension names)
     carries no plurality signal, so it is skipped rather than guessed at. An
     enrichment column (`_party_class`, `_type` and the like) describes a member
-    and splits no series, so it is exempt too, as `frame_rows.drawn_period`
+    and splits no series, so it is exempt too, as `harness.cards.frames.rows.drawn_period`
     reads without it."""
     return {
         str(dim["name"])
@@ -540,9 +540,8 @@ def select_binding_ok(
     view: dict[str, Any],
 ) -> dict[str, Any] | None:
     """The binding shapes the platform certainly refuses for their shape
-    (measured live against a 7-series frame, and against the catalogue
-    grammar): a select binding a dimension the view does not declare; a
-    `stat_card` select that leaves a non-facet plural dimension unpinned; and
+    (the catalogue grammar and the platform's own checks): a select binding a dimension the view
+    does not declare; a `stat_card` select that leaves a non-facet plural dimension unpinned; and
     for `line_chart` and `bar_chart`, a select that arrays more than one
     dimension. `table` may array more than one dimension; the catalogue
     grammar restricts the single-array-dimension rule to `line_chart` and
@@ -591,8 +590,8 @@ def series_bound(*, select: dict[str, Any], view: Mapping[str, Any]) -> int:
     series then share it, a null included, and for any other
     dimension `select` leaves unbound its `total_count` plus one, since
     `total_count` leaves out the null a row can hold there, unless the view
-    states it holds none (`holds_null: false`). A bare dimension name (older
-    scripted fixtures) states no count and counts 1. A select listing more
+    states it holds none (`holds_null: false`). A bare dimension name (scripted
+    fixtures) states no count and counts 1. A select listing more
     than one measurement method is bounded by the product alone
     (`_lists_methods`)."""
     product = 1
@@ -741,7 +740,7 @@ def pick_is_unfollowed(*, rolling: bool) -> bool:
     """Whether a list of the largest members of a dimension, picked from today's data,
     would not follow a card on a `rolling` frame, whose period moves with the data. Such
     a chart is not cut to a pick, and an over-cap one is refused instead, as is a chart
-    whose window counts from the latest (`harness.chart_intent._moves`)."""
+    whose window counts from the latest (`harness.cards.charts.intent._moves`)."""
     return rolling
 
 
@@ -1401,7 +1400,7 @@ def _stat_card_binding_reason(
 
 def _declared_dimensions(view: dict[str, Any]) -> dict[str, int]:
     """Each dimension the view lists, with how many members it counts
-    (`dimension_count`). A bare dimension name (older scripted fixtures)
+    (`dimension_count`). A bare dimension name (scripted fixtures)
     counts as 1, so a view missing the figure never refuses."""
     declared: dict[str, int] = {}
     for dim in view.get("dimensions") or []:

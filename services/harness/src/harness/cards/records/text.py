@@ -98,7 +98,7 @@ class AlignedBasis(StrictModel):
 
 class RoleNarrowing(StrictModel):
     """The level of place a filter keeps on one `role` of a source's rows,
-    in a decision option's words (`plan_display.place_level_words`)."""
+    in a decision option's words (`harness.cards.plan_card.titles.place_level_words`)."""
 
     role: str
     words: str
@@ -120,7 +120,7 @@ class WindowReading(StrictModel):
     `source` is `requested` when the window echoes the question's own range,
     `coverage` when it is the span the resolved items hold data across, and
     `elected` when it is the one year Search chose for a question naming no
-    period (`harness.tool_contracts.settled_window`).
+    period (`harness.pipeline.contracts.settled_window`).
     """
 
     start: int
@@ -189,7 +189,7 @@ class FetchReading(StrictModel):
     reading that returned data, oldest first, the arguments that shaped its
     frame (`scope`, `stat_vars`, `breakdown`), as JSON, so a chip fetches the
     switched reading, or the other count it moves to, each of those ways
-    (`harness.graph.switch.apply_stored_choice`)."""
+    (`harness.graph.nodes.switch.apply_stored_choice`)."""
 
     summary: str | None = None
     refusal_code: str | None = None
@@ -211,11 +211,11 @@ class SearchReading(StrictModel):
     is read from a stored conversation only: no reading gains it and it is
     not rendered. `roles` and `open_axes` are the series' own;
     `asked_roles` are the flow parties the search part asked for, each a
-    `planner.parties.PARTY_ROLES` word, empty when it named none, and
+    `harness.plan.terms.parties.PARTY_ROLES` word, empty when it named none, and
     `open_roles` those of them it asked to hold open, every member listed,
     rather than name: each a `PARTY_ROLES` word, or the role column
     (`origin`, `destination`) for a word that names a side of the flow
-    alone (`planner.parties.open_party`). `share_over` is the role column
+    alone (`harness.plan.terms.parties.open_party`). `share_over` is the role column
     of each side a `share_of` operation of the part runs over, whose whole
     spans every member of it. `refusal_code` is the reason code a `no_data`
     part gave, and `category` its category: `unresolved` when search
@@ -226,22 +226,22 @@ class SearchReading(StrictModel):
     `counted_as` is the measure the part's block names, `alternatives`
     each other way of counting the flow it offers and `other_prices` the
     same count in each other prices it offers, each with its spec_id
-    (`harness.tool_contracts.measure_choice`); all empty when it offers
+    (`harness.pipeline.contracts.measure_choice`); all empty when it offers
     none. `sibling_of` names the reading that offered this one's spec_id
     among its `alternatives` or `other_prices`, set on the reading a `fetch`
-    of such a spec_id gains (`harness.orchestrator_tools`), whose
+    of such a spec_id gains (`harness.tools.fetch`), whose
     `counted_as` is then the count it reads: the offered count, or the
     offering reading's own in other prices. `scope` is how search counted
-    the part (`harness.scope_choices.PartScope`), its scope choices with
+    the part (`harness.plan.search.scope_choices.PartScope`), its scope choices with
     their options and the entries that settled them; `None` when the part's
     block carries none. `planner_axes` are the scope axes the planner's own
-    words settled on the part (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`,
+    words settled on the part (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`,
     copied from its block): their entries are the planner's.
     `entity_groups` are the named sets the part's places were asked for as
     (`resolved.entity_groups`), each holding what a resubmit of the reading posts
-    again (`harness.graph.switch`); stored and not rendered.
+    again (`harness.graph.nodes.switch`); stored and not rendered.
     `entity_groups_unreadable` is true when the part's block named sets whose
-    posted identity this release could not read (`compiler.sources.block_wire_groups`), so
+    posted identity this release could not read (`harness.plan.search.groups.block_wire_groups`), so
     `entity_groups` is empty without the part having none, and that resubmit
     refuses. It is stored and not rendered, as is `observed_at`. `held_back`
     is each run of partial or projected years the part's read reached
@@ -335,13 +335,13 @@ class SearchReading(StrictModel):
         """Read one `_part_summary` entry.
 
         Besides the keys `_part_summary` writes, reads the keys
-        `harness.tool_contracts.reading_facts` writes and `asked_roles` and
-        `open_roles` (`harness.orchestrator_tools`) when present, `scope`
+        `harness.pipeline.contracts.reading_facts` writes and `asked_roles` and
+        `open_roles` (`harness.tools.search`) when present, `scope`
         among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
         reading's `refusal_code` and its `category` the reading's own, and
         `counted_as`, `alternatives` and
-        `other_prices` are `harness.tool_contracts.measure_choice`'s.
+        `other_prices` are `harness.pipeline.contracts.measure_choice`'s.
         """
         window = part.get("window")
         return cls(
@@ -422,7 +422,7 @@ class SearchReading(StrictModel):
         args: Mapping[str, Any] | None = None,
     ) -> SearchReading:
         """This reading with the outcome of a `fetch` result for its spec_id,
-        and `served`, the retrieval's `harness.scope_choices.served_facts`,
+        and `served`, the retrieval's `harness.plan.search.scope_choices.served_facts`,
         when the reading has scope choices. A fetch that returned data adds
         `args`, the arguments that shaped it, to those of the reading's earlier
         fetches (`FetchReading.args`) unless they hold the same; a refused one
@@ -447,7 +447,7 @@ class SearchReading(StrictModel):
 
     def with_served(self, served: Mapping[str, Any]) -> SearchReading:
         """This reading with `served`, a retrieval's
-        `harness.scope_choices.served_facts`, kept on its fetch. A reading
+        `harness.plan.search.scope_choices.served_facts`, kept on its fetch. A reading
         no `fetch` reached gains a `plan_step` one. A reading with no scope
         choices is returned as it is, since nothing reads the record without
         them."""
@@ -522,12 +522,12 @@ def loose_match_notes(
 
     A reading is a loose match when it carries a `closest_match` departure,
     or `retrieval_score_weak` and is no `definite` reading. The turn used it
-    as `_used_readings` reads it, a stated pin alignment moved onto a compile
+    as `used_readings` reads it, a stated pin alignment moved onto a compile
     (`PlanSource.aligned_from`) included: the looseness is the Search's that
     answered the user's words with that pin, and the compile moved only the
     input's basis or provider. The sentence
     names what was asked and the series' heading and byline
-    (`harness.tool_contracts.series_description` of its block in `specs`,
+    (`harness.pipeline.contracts.series_description` of its block in `specs`,
     the reading's resolved sentence when the block is missing), then what
     the series lacks, read from its block:
 
@@ -539,9 +539,9 @@ def loose_match_notes(
       names the two parties of each kind of flow asked about, so a creditor
       asked gives "no creditor or debtor detail". A block
       measures money when its unit (`resolved.facets.unit`) names a
-      currency (`compiler.evidence.read_unit_currency`) or its provenance
+      currency (`harness.pipeline.evidence.units.read_unit_currency`) or its provenance
       (`resolved.facets.provenance`) states account `provider`
-      (`compiler.sources.PROVIDER_ACCOUNT`).
+      (`harness.plan.search.envelope.PROVIDER_ACCOUNT`).
 
     A reading with no block gets neither clause.
 
@@ -669,7 +669,7 @@ def aligned_basis(
     """How the compile `block` counts the inputs alignment moved onto it, as
     a reading of it under `words`, the stated input's, would read: its scope
     and its name (`part_name`), with `served`, the plan's retrieval of it as
-    `harness.scope_choices.served_facts` reads it, when one was recorded.
+    `harness.plan.search.scope_choices.served_facts` reads it, when one was recorded.
     `None` when the block carries no scope choices."""
     reading = SearchReading.from_part(
         {"variable": words, "status": "definite", **reading_facts(block)}
@@ -706,11 +706,11 @@ CLAUSE_JOIN = " · "
 
 
 # The keys of a `turn_components` entry stating the card's partial and
-# projected runs (`harness.turn.conversation.state.card_runs`): every run its manifests
+# projected runs (`harness.turn.conversation.digest.card_runs`): every run its manifests
 # state, from its own first year, as `HeldPeriod` JSON with `source` and
 # `reached`. Also whether any manifest states a projected run (`None` for a
 # card read from no manifest, whose runs are unknown) and the spec_ids its
-# data reads (`harness.wire.frames.Provenance.inputs`).
+# data reads (`harness.wire.base.Provenance.inputs`).
 TURN_CARD_RUNS = "runs"
 TURN_CARD_PROJECTED = "projected"
 TURN_CARD_SPECS = "specs"
@@ -731,7 +731,7 @@ def held_back_line(cards: Sequence[Mapping[str, Any]], *, projection_asked: bool
 
     Args:
         cards: The cards the turn drew that the user still sees
-            (`harness.studio_state.ConversationState.turn_cards_shown`).
+            (`harness.turn.conversation.state.ConversationState.turn_cards_shown`).
         projection_asked: Whether the turn's own words asked about
             projections.
     """
@@ -797,7 +797,7 @@ def _said_runs(
     cards: Sequence[Mapping[str, Any]], *, projection_asked: bool
 ) -> list[Mapping[str, Any]]:
     """The runs of `cards` the reply speaks of, a served run ending where its
-    card's drawn years end (`studio_state.card_runs`): each run a card's
+    card's drawn years end (`harness.turn.conversation.digest.card_runs`): each run a card's
     window reaches (`reached`), and, on a turn whose own words asked about
     projections, each projected run a card left out wherever its window
     ends."""
@@ -830,12 +830,12 @@ def _block_name(block: Mapping[str, Any] | None) -> str | None:
 
 def part_name(reading: SearchReading, block: Mapping[str, Any] | None) -> str:
     """The part's name, for a basis line naming several parts and for a
-    sentence naming a requirement that pins it (`harness.planner_adapter`).
+    sentence naming a requirement that pins it (`harness.agents.host.adapter`).
 
     The part's own words, quoted, while they describe the pin it was served
     from. They do not once the pin was compiled again from one of its scope
-    choices, by a switch on the plan card (`harness.graph.switch`) or onto
-    its calculation's basis (`planner.source_reads.compile_on_basis`), each an
+    choices, by a switch on the plan card (`harness.graph.nodes.switch`) or onto
+    its calculation's basis (`harness.agents.planner.reads.source_reads.compile_on_basis`), each an
     explicit entry from a choice (`ChoiceOrigin`): the reading keeps the
     words written for the pin it replaced. Nor do they when an option they
     stated is not the one the part's choice on that axis holds. Then the
@@ -912,7 +912,7 @@ class RenderedReadings(NamedTuple):
     text names them. `other_counts` are the spec_ids of the other ways of
     counting a reading's flow the text names (`measure_choice_text`). A pin
     of one is honoured through the measure choice of the reading that
-    offered it (`submission.service.measure_choices`), so it needs no pin source
+    offered it (`harness.agents.planner.submit.chain.measure_choices`), so it needs no pin source
     of its own.
     """
 

@@ -8,17 +8,17 @@ card reads the spec Search answered (its Search block's) with that scope
 (`UnitCard.scope`), read back from the served definition (`unit_card`).
 
 The unit can change when Search converts the spec (`resolved.unit_conversion`,
-read by `harness.unit_offer.unit_offer`). The years can change when the card
+read by `harness.cards.units.offer.unit_offer`). The years can change when the card
 draws more than one and the spec holds data over more than one
 (`card_changes`). The places of a role can change when the role binds places;
 the places it can change to are read from Search only when asked
-(`harness.place_options`).
+(`harness.cards.units.place_options`).
 
 A unit change resubmits the spec in the new unit
-(`harness.unit_switch.resubmit_unit`). A change of years or places names the
+(`harness.cards.units.switch.resubmit_unit`). A change of years or places names the
 new `scope`. Either fetches the spec with the arguments that shaped the card's
 frame and its scope, and redraws the card on the new frame in its slot
-(`harness.studio_edit.change_events`).
+(`harness.studio.edit.change.change_events`).
 Those arguments are read off the retrieval's manifest, whose data artifact
 names the rendering apis minted (`frame_arguments`). A rendering this module
 cannot map back to `get_data`'s arguments leaves the card without a change.
@@ -32,7 +32,7 @@ verb takes (`summed_frame`, read when the card is drawn by
 `read_summed_frame`). Recognition reads only that lineage and recipe. A change
 fetches the retrieval over the new scope, calls `aggregate` again with the
 parameters the recipe recorded and the new frame, and redraws the card on the
-sum (`harness.studio_edit.change_events`). Its unit cannot change. A role whose
+sum (`harness.studio.edit.change.change_events`). Its unit cannot change. A role whose
 frame column the sum keeps (`group_by`) changes as a plain card's does. A
 role whose column the sum adds up changes only while the card shows one place
 for it, one place at a time, so the sum still runs over that one place; with
@@ -76,7 +76,7 @@ from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import CardLineage, ProvenanceInput, data_artifact
 
 # The key of a stored component entry holding its `UnitCard` as JSON. No
-# digest, listing or recall states it (`harness.turn.conversation.state._model_entry`).
+# digest, listing or recall states it.
 CARD_UNIT_KEY = "unit_card"
 
 logger = logging.getLogger(__name__)
@@ -155,7 +155,7 @@ def summed_frame(  # noqa: PLR0911 -- one `None` per way a recipe is not one sum
     recipe: Mapping[str, Any], frame: tuple[str, str]
 ) -> SummedFrame | None:
     """The sum `recipe`, the recipe dfo-apis' analysis runner stored for the
-    derived frame `frame` (`harness.derived_frames.derived_recipe`), records:
+    derived frame `frame` (`harness.cards.frames.derived.derived_recipe`), records:
     `None` unless its tree is one `aggregate` node with `aggregation` `sum`
     whose one input is the root node of its one root (`{"frame", "root"}` in
     `common.apis.recipe`), its `group_by` keeps the period, it names no parameter
@@ -250,13 +250,13 @@ class UnitCard:
     one year such a card draws, as the platform's drawn payload states it;
     the roles whose places it can change, each with whether it takes
     several, and the most places each can draw (`most`, the chart's own
-    limit, `harness.chart_binding.chart_draws`); the places each role
+    limit, `harness.cards.charts.binding.chart_draws`); the places each role
     draws, by ref, which can be fewer than its frame holds (`drawn_places`); the facet each of `FACET_AXES` the drawn
     series share, by axis, which a change of years or places binds so the
     data API elects none again (`drawn_facets`); and whether its members are
     the largest ones `make_charts` ranked at one period, so neither its years
     nor its places can change, since another year or place has other largest
-    members. A card stored before they were kept has `roles`, `shown` and
+    members. A card whose record lacks them has `roles`, `shown` and
     `facets` `None` and `cut` false, and offers no years or places
     (`card_changes`), since whether it was cut cannot be read.
 
@@ -280,7 +280,7 @@ class UnitCard:
     (`drawn_facets`). A card on the retrieval's own frame then offers no
     change of years or places, since nothing would keep a change on those
     facets. A card on a sum reads them from its retrieval's frame when it
-    changes (`harness.studio_edit`).
+    changes (`harness.studio.edit.change`).
 
     `continued` marks a card whose retrieval the data API continued with its
     source's estimates (`continues_estimates`). Such a series is counted
@@ -417,7 +417,7 @@ class UnitCard:
 @dataclass(frozen=True)
 class ScopeYears:
     """The years a spec holds over the places a card's scope names, as Search
-    stated them (`harness.unit_switch.scope_years`): the first and last year
+    stated them (`harness.cards.units.switch.scope_years`): the first and last year
     with data, the years between with none, and the spec and places they
     describe (`entities`, by role, refs without the `dcid:` mark)."""
 
@@ -592,7 +592,7 @@ def strayed_facets(card: UnitCard, fact_summary: Mapping[str, Any] | None) -> li
 def one_value(intent: Mapping[str, Any] | None) -> bool:
     """Whether a card drawn from `intent` shows one value per series: a stat
     card, or a bar chart whose select lists one of its dimensions, which
-    `make_charts` draws at one period (`harness.chart_intent.decide`)."""
+    `make_charts` draws at one period (`harness.cards.charts.intent.decide`)."""
     if not isinstance(intent, Mapping):
         return False
     select = intent.get("select")
@@ -673,7 +673,7 @@ def takes_several(
     # (`harness.cards.charts.binding.select_binding_ok`), which refuses a second
     # list beside a role's own entry, written as a list once it names several
     # places. A role the select leaves unbound is written no entry
-    # (`harness.studio.edit.change._redrawn_intent`), so beside it a list of one
+    # (`harness.studio.edit.gate.redrawn_intent`), so beside it a list of one
     # value draws one series per place.
     listed = {
         name
@@ -890,7 +890,7 @@ def frame_arguments(rendering: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def _breakdown(groupby: Any) -> dict[str, Any] | None:
     """The `breakdown` argument whose `options.groupby` is `groupby`
-    (`data_mcp.get_data.tool.Breakdown.groupby`), or `None`."""
+    (`data_mcp.get_data.models.Breakdown`), or `None`."""
     if not isinstance(groupby, Mapping) or set(groupby) != {"by", "op", "levels"}:
         return None
     levels = groupby["levels"]
@@ -926,7 +926,7 @@ def unit_card(
     (`get_data`'s `entity_labels`). The served identity is the one source,
     since the model's `get_data` arguments name places as spoken, under its
     own role names, and may name facets the scope cannot carry. A retrieval
-    recorded before the requested spec was kept reads the one block that
+    recorded without the requested spec reads the one block that
     matches so; with several, or none, it reads its own spec and offers no
     change. A served identity that differs in anything else offers no
     change, facets other than refs among them."""

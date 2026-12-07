@@ -5,7 +5,7 @@ each currency with the years it serves in current and in constant prices,
 the base-year range of its constant prices, the base year an unnamed one
 completes to (`default_base_year`) and the national currency of each role's
 one place (`role_currencies`). `unit_offer` turns one or more blocks into a
-`harness.wire.UnitOffer`, keeping only what every block serves, so a unit the
+`harness.wire.units.UnitOffer`, keeping only what every block serves, so a unit the
 user picks is one Search serves for each part the offer covers.
 """
 

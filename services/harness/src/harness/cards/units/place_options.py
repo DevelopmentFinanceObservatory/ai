@@ -1,7 +1,7 @@
 """The places of the same kind a card's role can change to, read from Search.
 
 A card offers a change of places for each role it binds
-(`harness.card_unit.card_changes`), and the places a role can change to are
+(`harness.cards.units.changes.card_changes`), and the places a role can change to are
 read only when asked: by `GET /api/studio/places`, when the page opens a
 role's picker, and once more when a change of places is applied, to check
 every place it names is listed and to take their labels. Nothing is read
@@ -30,7 +30,7 @@ answer.
 
 Places are offered only where dfo-apis serves the door, learnt when it is
 read, as the stated-scope reader learns its own door
-(`planner.stated_scope.ApisStatedScopeReader`): a 404 or an answer outside
+(`harness.pipeline.stated_scope.ApisStatedScopeReader`): a 404 or an answer outside
 the contract makes `ApisPlaceOptions` read Search's capabilities document,
 and a document listing no live `options` door stops the offers for
 `PLACE_OPTIONS_TTL_S` (`ApisPlaceOptions.offering`), after which the next

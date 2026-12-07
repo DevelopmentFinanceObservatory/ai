@@ -48,14 +48,14 @@ class ChartRequest:
     is written as stated; a chart of the latest N periods names
     `latest_window(N)`. `order` ranks the members by value, in its direction and at its
     period when it names one (`_card_order`); None draws them unranked unless a cut
-    ranks them. `change` is the change a headline states beside its value; one with no `basis` compares
-    the window's ends, on a frame that rolls the period before the latest and
-    the latest, or else the period the card draws and the one before it
-    (`_basis_of`).
+    ranks them. `change` is the change a headline states beside its value; one
+    with no `basis` compares the window's ends, on a frame that rolls the period before the latest
+    and the latest, or else the period the card draws and the one before it
+    (`basis_of`).
 
     A value `show` or a `select` list repeats is held once, at its first place: the
     platform stores a select's lists without repeats and resolves a repeated value to
-    one series (`harness.chart_binding.distinct_count`), so the count the caps judge and
+    one series (`harness.cards.charts.binding.distinct_count`), so the count the caps judge and
     the items the platform's schema bounds are the same.
     """
 
@@ -102,7 +102,7 @@ class ChartRequest:
 
 def _once(values: list[Any]) -> list[Any]:
     """`values` with each repeat dropped, in the order each first appears; two values
-    are the same when their JSON is (`harness.chart_binding.distinct_count`)."""
+    are the same when their JSON is (`harness.cards.charts.binding.distinct_count`)."""
     seen: dict[str, Any] = {}
     for value in values:
         seen.setdefault(json.dumps(value, sort_keys=True), value)
@@ -114,7 +114,7 @@ class ChartFacts:
     """What is known of a chart's frame without its rows: whether its periods
     move with the data (`rolls`), None when that is known only from a read
     `decide` asks for (`ReadsRolls`), and whether a cut of a typed role whose rows
-    carry no kinds can read them (`reads_kinds`, `harness.frame_rows.reads_kinds`):
+    carry no kinds can read them (`reads_kinds`, `harness.cards.frames.rows.reads_kinds`):
     not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
     own retrieval cannot be minted again. None when that is known only from a read
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
@@ -182,7 +182,7 @@ class ChartIntent:
     (`stated_change`), kept when the change is dropped, so a revise that keeps a
     stored change over unread rows keeps it in that derivation (`revise_patch`).
     `unchanged_window` is the window of the same card with no change: a change of
-    the period drawn widens `window` to its basis (`_headline_change`), and the card
+    the period drawn widens `window` to its basis (`headline_change`), and the card
     written without that change is drawn over this window."""
 
     select: dict[str, Any]
@@ -336,7 +336,7 @@ def _covered_range(view: Mapping[str, Any], *, rolls: bool) -> tuple[str, bool] 
     """The periods a frame's coverage names, as a title states them, and
     whether they are several: its one period, or its first and last. None for
     a frame that `rolls`, whose years were worked out from the latest data and move
-    on (`harness.rolling_cards`), and for a view that states no coverage."""
+    on (`harness.cards.rolling.cards`), and for a view that states no coverage."""
     coverage = [str(label) for label in view.get("coverage") or []]
     if rolls or len(coverage) != 2:
         return None
@@ -378,7 +378,7 @@ def stated_period(
     states that period (`drawn`, the latest every series holds inside the
     window), whatever span the window names, so its title and its value agree;
     a cut one is pinned at the cut's period, which its suffix states, as
-    `_card_period` pins it, so its bars are drawn at the period they were
+    `card_period` pins it, so its bars are drawn at the period they were
     ranked at. Any other card states the window's periods (`_stated_text`),
     and is written with the window as stated."""
     assert request.window is not None
@@ -402,11 +402,10 @@ def card_period(
 
     A card drawing every period its frame covers states them (`_covered_range`):
     a line chart, a table, and a bar chart whose select lists no dimension,
-    which apis draws as one bar a period. A bar chart
-    whose select lists one is drawn at one period, the latest every selected
-    series holds inside its window, and a stat card states the period of its
-    value; on a frame of several periods both are read from the frame's rows
-    (`drawn`, `harness.frame_rows.PlacementFacts.period_at`, None when they
+    which apis draws as one bar a period. A bar chart whose select lists one is drawn at one period,
+    the latest every selected series holds inside its window, and a stat card states the period of
+    its value; on a frame of several periods both are read from the frame's rows
+    (`drawn`, `harness.cards.frames.rows.PlacementFacts.period_at`, None when they
     were not read) and the bar chart is pinned there, since without a window
     it moves when the frame gains a newer period. A cut bar chart is pinned at
     the cut's period, which its suffix states, and a cut line chart or table
@@ -431,8 +430,8 @@ def reads_period(
     request: ChartRequest, select: Mapping[str, Any], view: Mapping[str, Any], *, facts: Known
 ) -> bool:
     """Whether an uncut card drawing `select` states the period read from its
-    frame's rows (`_card_period`), or a headline's change is checked against
-    them (`_headline_change`)."""
+    frame's rows (`card_period`), or a headline's change is checked against
+    them (`headline_change`)."""
     return drawn_at_one(request.type, select) and reads_periods(request, view, facts=facts)
 
 
@@ -569,8 +568,8 @@ def headline_change(
     read: PlacementFacts | None,
     window: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, ChangeDropped | None]:
-    """The change a card `asked` for (`_asked_change`) states over its `basis`
-    (`_basis_of`), the window it is written with, and why the change is dropped
+    """The change a card `asked` for (`asked_change`) states over its `basis`
+    (`basis_of`), the window it is written with, and why the change is dropped
     (`ChangeDropped`), None when it is not. A basis of period labels, or of the
     period drawn, is checked against the rows before the write (`_basis_dropped`); a
     basis that fails is dropped and the card states its value alone. A card drawn
@@ -668,7 +667,7 @@ def stated_change(change: Mapping[str, Any] | None, unit: str | None) -> dict[st
     difference. None for no change. `decide` states every change it writes so, from the
     unit of the rows it read or the view's (`series_unit`); a write that bypasses
     `decide` states its change so from the frame it writes (`stored_stated_change`,
-    `harness.studio_edit`)."""
+    `harness.studio.edit`)."""
     if change is None:
         return None
     if ratio_unit(unit) and change.get("derivation") == "percent_change":

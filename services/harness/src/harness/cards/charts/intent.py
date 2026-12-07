@@ -2,18 +2,18 @@
 
 `decide` takes what a caller asks (`ChartRequest`), the frame's view, what is
 known of the frame (`ChartFacts`) and what its rows gave (`Placement`, the
-`harness.frame_rows.PlacementFacts` of each read), and gives the card to write
+`harness.cards.frames.rows.PlacementFacts` of each read), and gives the card to write
 (`ChartIntent`), the refusal of the request (`ChartRefusal`), or the read it
 needs first (`Reads`). It decides the select, the cut to the largest members,
 the window and the period the title states, the order and the change, and
 refuses with one code per rule before any write. Studio's `make_charts` and
-`/mcp`'s `chart` (`harness.public_mcp.chart`) both place their cards through
+`/mcp`'s `chart` (`harness.public_mcp.tools.chart`) both place their cards through
 it. It reads no rows itself: the caller runs each `Reads`
-(`harness.frame_rows.placement_facts`, and the members' kinds where a cut
+(`harness.cards.frames.rows.placement_facts`, and the members' kinds where a cut
 needs them) and asks again with what it gave.
 
 Every card whose rows it counted is held within the chart limits it is given
-(`harness.chart_binding.ChartLimits`): a chart over them is cut to its largest
+(`presentation_mcp.assembler.contract.ChartLimits`): a chart over them is cut to its largest
 members, or refused before the write. The caller words the result: titles,
 notes and which card on the canvas already draws it stay with it.
 """
@@ -206,7 +206,7 @@ def _cuts_without_list(
 
 def _typed(view: Mapping[str, Any], role: str) -> bool:
     """Whether `view` lists the kind or type column of `role`, whose cells a cut of
-    that role ranks by without a kinds read (`harness.chart_binding.member_cells`)."""
+    that role ranks by without a kinds read (`harness.cards.charts.binding.member_cells`)."""
     names = {kind_column(role), type_column(role)}
     return any(
         isinstance(dim, dict) and dim.get("name") in names for dim in view.get("dimensions") or []
@@ -555,7 +555,7 @@ def _cut_of(placed: Placement, facts: Known, query: PlacementQuery) -> Narrowed 
 
 def _over_limits(type_: str, count: SeriesCount | None, limits: ChartLimits) -> Over | None:
     """The chart limit a `type_` chart whose rows gave `count` passes
-    (`harness.chart_binding.over_limits`), the one test of a chart's series
+    (`harness.cards.charts.binding.over_limits`), the one test of a chart's series
     and rows against its limits: the read-skip bound before a read, the exact
     count after it. None within them, or with no count."""
     return over_limits(type_, count, limits)
@@ -629,8 +629,8 @@ def decide(
     rule reads it so: a line chart, and a bar chart listing no dimension that draws
     one series, are refused (`one_span`), the latter from its rows' count unless the
     view's bound settles it; a window holding the whole span is written as none and
-    marked dropped (`_held_window`), and one holding only part of it, or none, is refused; a
-    headline's change is dropped (`one_period`); and an order states no period.
+    marked dropped (`_held_window`), and one holding only part of it, or none, is
+    refused; a headline's change is dropped (`one_period`); and an order states no period.
 
     Whether the frame rolls is read only when a rule needs it: `ChartFacts.rolls`,
     else `placement.rolls`, which a `ReadsRolls` read answers. Whether its members'
@@ -886,11 +886,11 @@ def _over_limit_refusal(
 ) -> ChartRefusal:
     """The refusal of a chart counted `over` a limit that no cut narrows, before
     the write. Every cap it states is sized over the periods `count` read
-    from the frame's rows, so a chart rewritten to the cap passes. Its one multiplying dimension, as its rows count them: listed by
-    the caller, `listed_over_cap`; left unbound on a period that moves with the
-    data, `moving_over_cap`; left unbound otherwise, `uncut_over_cap`, each
-    `show_over_cap`. Several multiplying dimensions, or a facet, `over_limit`,
-    `chart_over_limit`, with each multiplying dimension's count and the one
+    from the frame's rows, so a chart rewritten to the cap passes. Its one
+    multiplying dimension, as its rows count them: listed by the caller, `listed_over_cap`; left
+    unbound on a period that moves with the data, `moving_over_cap`; left unbound otherwise,
+    `uncut_over_cap`, each `show_over_cap`. Several multiplying dimensions, or a facet,
+    `over_limit`, `chart_over_limit`, with each multiplying dimension's count and the one
     kept as the series (`kept`): the caller's compare when it multiplies, else
     the one dimension it lists, worded as dfo-apis words its advice. A
     table's rows are told the series or the periods that fit, as dfo-apis'
@@ -1081,9 +1081,9 @@ def _held_window(
     refuses any other. A window every end of which reaches the span is written as
     none, so the card draws the span, states it in its title and, on a frame that
     rolls, moves with it; it is dropped as `one_span` unless its ends name the span
-    or its latest period alone. Any other window is refused (`_span_window_refusal`), and a line chart, with
-    no run of periods to draw, is refused before its window is read
-    (`_span_type_refusal`)."""
+    or its latest period alone. Any other window is refused
+    (`_span_window_refusal`), and a line chart, with no run of periods to draw, is
+    refused before its window is read (`_span_type_refusal`)."""
     span = frame_span(view)
     if span is None:
         return request, None
