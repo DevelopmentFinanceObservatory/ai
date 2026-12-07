@@ -59,6 +59,7 @@ from typing import TYPE_CHECKING, Any, override
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn import transcript as entries
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.node import Next, Node, NodeCtx, Pause, StopScope, TurnKey
 from harness.turn.segment import HEARTBEAT_INTERVAL_S, SegmentLost, wire_id
@@ -79,8 +80,6 @@ from harness.turn.transcript import Transcript
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection
-
-    from harness.turn.conversation.store.store import StudioStore
 
 logger = logging.getLogger(__name__)
 

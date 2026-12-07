@@ -33,11 +33,8 @@ from harness.graph.nodes.orchestrate import _carried_opening, carried_record
 from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
 from harness.studio.edit.generative import GeminiEdit
-from harness.turn.conversation.state import (
-    CARRIED_HISTORY_TOKEN_CAP,
-    ConversationState,
-    make_carried_history,
-)
+from harness.turn.conversation.state import CARRIED_HISTORY_TOKEN_CAP, ConversationState
+from harness.turn.conversation.store.live import make_carried_history
 from harness.turn.conversation.store.standing import Renewal, SegmentClose
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.store.writes import record_closed_turn

@@ -45,7 +45,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import JsonValue, ValidationError
 from sqlalchemy import text
@@ -68,6 +68,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key
 from harness.turn.conversation.state import renew_lease_now
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.run_tables import (
     _put_record,
     _status_of,
@@ -76,9 +77,6 @@ from harness.turn.run_tables import (
     store_plan_on,
 )
 from harness.turn.segment import SegmentLost
-
-if TYPE_CHECKING:
-    from harness.turn.conversation.store.store import StudioStore
 
 logger = logging.getLogger(__name__)
 
