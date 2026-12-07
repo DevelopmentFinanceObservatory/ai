@@ -399,10 +399,10 @@ def _record_tool_result(
 
 
 # How a tool call that produced no result ended (`record_tool_failure`).
-type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
+type CallFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
 
 
-def failure_outcome(exc: BaseException) -> ToolFailure:
+def failure_outcome(exc: BaseException) -> CallFailure:
     """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout,
     a cancel by the step's expired budget (`step_budget`), or a listing read to
     route the call that ran past `list_timeout_s` (`ListingTimeoutError`);
@@ -426,7 +426,7 @@ def record_call_failure(tool: str, exc: BaseException) -> None:
 def record_tool_failure(
     tool: str,
     *,
-    outcome: ToolFailure,
+    outcome: CallFailure,
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced
