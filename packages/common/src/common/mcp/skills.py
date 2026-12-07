@@ -1,11 +1,7 @@
-"""The order a search envelope's skills are presented in.
-
-apis' resolve envelope carries front matter once, on its `skills` map
-keyed by id, and each spec's `resolved.skills` lists the ids that apply to it,
-most specific first. data-mcp's search digest and the harness planner's brief
-both list those skills, and both read the order from `ordered_skill_ids` so the
-two surfaces name the same skills first.
-"""
+"""The order a search envelope's skills are presented in. apis' resolve envelope
+carries skills once, in a map keyed by id, and each spec's `resolved.skills` lists the
+ids that apply, most specific first. data-mcp's search digest and the harness
+planner's brief both read the order from `ordered_skill_ids`."""
 
 from __future__ import annotations
 

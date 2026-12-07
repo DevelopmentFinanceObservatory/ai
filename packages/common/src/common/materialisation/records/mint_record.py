@@ -40,7 +40,7 @@ A record holds:
   replaces a whole member of the identity, so sending the same scope with
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
-  the frame (`data_mcp.frames.register.observed_shape`). `None` on a record
+  the frame (`data_mcp.frames.parse.observed_shape`). `None` on a record
   written before the count was kept, on one a `get_data` mint wrote that read no
   frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
   (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
@@ -84,7 +84,7 @@ request reached the store first. Once a second StatVar contributes the two diffe
 and a later mint of such a root cannot tell which one its frame was. A recipe root
 copied from such a record carries `rendering_shared` true, which dfo-apis' recipe
 migration (`normalise-recipes`) writes from the recorded dataset version and the
-pair. A recipe holding such a root never replays: `harness.recipe_replay` refuses it
+pair. A recipe holding such a root never replays: `harness.cards.rolling.recipe_replay` refuses it
 `root_rendering_ambiguous` before any mint, and its card keeps its last frame. A
 replay could only send the recorded options, which do not say which rendering the
 frame was, and the runner would store its roots without the mark. A root dfo-apis'

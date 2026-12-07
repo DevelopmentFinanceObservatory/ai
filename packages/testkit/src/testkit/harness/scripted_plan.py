@@ -1,19 +1,19 @@
 """The canned plan `ScriptedPlannerModel` drafts, and the schemas it is compiled against.
 
-`scripted_plan` builds a real `planner.plan.Plan`: one `Decision`, the
+`scripted_plan` builds a real `harness.plan.model.plan.Plan`: one `Decision`, the
 `DatasetRequirement` and `AggregateRequirement` behind it, a `Translation`,
-and the `Workflow` `compiler.compile.compile_plan` builds from it against
+and the `Workflow` `harness.pipeline.compilation.compile.compile_plan` builds from it against
 `SCRIPTED_TOOL_SCHEMAS`. Compiling is what pins the workflow's
 `input_schema_hash`, `output_schema_hash` and `implementation_version`: they
 come out of the same `ToolSchema` objects `testkit.harness.scripted.ScriptedSurface`
-declares through `list_tools()`, so `executor.run._Run._surface_as_compiled`
+declares through `list_tools()`, so `Run._surface_as_compiled` (`harness.pipeline.execution.run`)
 reads the plan's pins against the surface's own schemas and finds them
 already equal, by construction rather than by a hash copied in by hand.
 
 Retrieval and the one analysis step it feeds mirror `ScriptedExecutor`'s own
 two-tool vocabulary: `get_data`, then `aggregate`. `_SCRIPTED_CAPABILITIES`
 re-pins the production capability table's `get_data`/`aggregate` rows to
-`SCRIPTED_TOOL_SCHEMAS`, the same technique `tests/compiler/conftest.py` uses
+`SCRIPTED_TOOL_SCHEMAS`, the same technique `services/harness/tests/pipeline/conftest.py` uses
 to compile against a fixture surface without tripping the drift gate the
 table exists to hold against the real servers.
 """
@@ -150,7 +150,7 @@ def scripted_manifest(spec_id: str) -> dict[str, Any]:
 
     Sixty-four annual observations, 1960 to 2023, matching `_scripted_source`
     identically (same spec_id, same identity, same resolved entity), so
-    `executor.run._Run._check_evidence` finds no drift between what was
+    `Run._check_evidence` (`harness.pipeline.execution.run`) finds no drift between what was
     approved and what came back. Carries no statistics artifact of its own
     -- `series_count` states there is one series, and `scripted_fetch_series_stats`
     (this module's own `FetchSeriesStats`, wired in wherever a scripted
@@ -176,7 +176,8 @@ def scripted_manifest(spec_id: str) -> dict[str, Any]:
 
 
 async def scripted_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
-    """`executor.run.FetchSeriesStats` for a scripted run: `_SCRIPTED_SERIES`, always,
+    """`harness.pipeline.execution.records.FetchSeriesStats` for a scripted run:
+    `_SCRIPTED_SERIES`, always,
     never a real fetch. `scripted_manifest` is the only manifest a scripted run mints, so
     there is nothing to key this on; a caller passing this in for any other manifest shape
     is a wiring bug, not a case this function needs to detect.

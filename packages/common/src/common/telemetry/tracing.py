@@ -28,7 +28,7 @@ Recognised env vars:
 
 When a backend comes up, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`
 is set to `SPAN_ONLY` unless the environment already sets it.
-`harness.planner_adapter.content_on_spans` reads it, and the planner and
+`harness.agents.host.answers.content_on_spans` reads it, and the planner and
 orchestrator agents then put each model call's prompt and response and each
 tool's arguments and result on their spans.
 
@@ -228,7 +228,7 @@ def _capture_message_content() -> None:
 
     The agents put message content on their spans only when
     `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is `SPAN_ONLY` or
-    `SPAN_AND_EVENT` (`harness.planner_adapter.content_on_spans`). Unset, the
+    `SPAN_AND_EVENT` (`harness.agents.host.answers.content_on_spans`). Unset, the
     spans carry none. A value already set, even an empty one, is left as it is.
     """
     os.environ.setdefault(_CAPTURE_MESSAGE_CONTENT_VAR, "SPAN_ONLY")
@@ -658,7 +658,7 @@ def root_if_span_ended(name: str) -> Generator[bool]:
     yield `False`.
 
     A task started inside a `turn_segment` keeps the segment's context after
-    the segment's request ended, as an early mint does (`harness.early_mint`),
+    the segment's request ended, as an early mint does (`harness.pipeline.early_mint`),
     and the root gives what it records a live parent that a flush exports.
     The test reads the segment span the context holds, and a segment the
     sampler dropped counts as live, so a turn it does not export gets no root

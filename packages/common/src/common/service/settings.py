@@ -9,11 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def blank_is_unset(value: object) -> object:
-    """`None` for a blank or whitespace-only string, else `value` unchanged.
-
-    Used as a `mode="before"` field validator, so a present but empty variable in an
-    env file reads as unset.
-    """
+    """`None` for a blank or whitespace-only string, else `value`. A `mode="before"`
+    field validator, so a present but empty variable reads as unset."""
     if isinstance(value, str) and not value.strip():
         return None
     return value
@@ -22,38 +19,25 @@ def blank_is_unset(value: object) -> object:
 class BaseServiceSettings(BaseSettings):
     """Env-driven config shared by every dfo-ai service.
 
-    Subclass per service and add service-specific fields, e.g. `DFO_APIS_URL`
-    on data-mcp, or `DATABASE_URL` on harness. Reads
-    from process env vars first, then an optional `.env` file; unknown env
-    vars are ignored so services can share one `.env` in local dev.
+    Subclass per service. Reads process env vars first, then an optional `.env`;
+    unknown variables are ignored so services can share one `.env` locally.
 
     `mcp_api_token` and `mcp_auth_disabled` gate every service's MCP endpoint
-    (`common.service.auth`). Every one of the four services reads the same env vars,
-    since the harness runs the other three in process and the token has
-    to agree with whatever `common.service.auth.apply_gate` resolves first. A blank
-    `MCP_API_TOKEN=` in an env file leaves the setting unset, matching
-    `harness.settings.Settings.studio_api_token`'s own precedent.
+    (`common.service.auth`). All four services read the same variables because the
+    harness runs the other three in process and the token must agree with whatever
+    `apply_gate` resolves first. A blank `MCP_API_TOKEN=` reads as unset.
 
-    `frame_rows_in_flight_max` bounds the frame rows this process's tool calls hold in
-    memory at once (`common.service.row_budget`). It lives here so that data-mcp
-    and the harness, in one harness process, read one value from one
-    env var, `FRAME_ROWS_IN_FLIGHT_MAX`. `scripts/bench_frames.py --rows 250000
-    --memory-mib <MiB>` prints the implied value:
-
-        (instance memory - idle - headroom) / worst bytes a row
-
-    Worst bytes a row is `get_data`'s `delta_mb` / claimed rows, the one whole call the
-    script runs, at 250,000 rows over frames that carry each flow party's kind, as
-    `get_data(without_party_totals=True)` serves every flow retrieval. On a macOS run,
-    `get_data` added 206.2 MiB over 250,000 rows, 865 bytes a row. Idle is assumed to be
-    400 MiB for the harness and three servers; the deployed figure is unmeasured.
-    Headroom is 300 MiB, which absorbs the freed Arrow pages a long-lived allocator
-    keeps. At 2 GiB the implied value is 1,348 MiB / 865 B = 1,634,335 rows.
-
-    The default, 1,100,000 rows, sits below that implied value and admits four
-    250,000-row calls at once. Recompute the implied value whenever `max_frame_rows`, the instance's
-    memory, the measured idle or the columns a frame carries change; the script exits 1
-    when this setting exceeds it. `FrameServiceSettings` refuses a value
+    `frame_rows_in_flight_max` (`FRAME_ROWS_IN_FLIGHT_MAX`) bounds the frame rows this
+    process's tool calls hold at once (`common.service.row_budget`); it lives here so
+    data-mcp and the harness read one value. `bench_frames.py --rows 250000 --memory-mib <MiB>`
+    (`packages/common/benchmarks`) prints the implied value,
+    `(instance memory - idle - headroom) / worst bytes a row`, and exits 1 when this
+    setting exceeds it. Measured: `get_data` added 206.2 MiB over 250,000 rows, 865
+    bytes a row. Idle is assumed 400 MiB (the deployed figure is unmeasured) and
+    headroom 300 MiB, for the freed Arrow pages an allocator keeps. At 2 GiB that
+    gives 1,348 MiB / 865 B = 1,634,335 rows. The default, 1,100,000, sits below it and
+    admits four 250,000-row calls at once. Recompute when `max_frame_rows`, instance
+    memory, idle or the frame's columns change. `FrameServiceSettings` refuses a value
     below `max_frame_rows`.
     """
 
@@ -73,20 +57,16 @@ class BaseServiceSettings(BaseSettings):
 
 class FrameServiceSettings(BaseServiceSettings):
     """The settings data-mcp and analysis-mcp share as the services that read frames.
-    presentation-mcp reads no frame and subclasses `BaseServiceSettings`.
 
-    `max_frame_rows` is the row ceiling data-mcp enforces on a fetched artifact, from
-    its Parquet footer before any row is parsed, and on a frame read back from the
-    store, whose rows it claims at this ceiling when the store recorded no count.
-    analysis-mcp inherits the field and reads it nowhere, since dfo-apis' analysis
-    runner computes its verbs. It matches the durable store's own ceiling
+    `max_frame_rows` is the row ceiling data-mcp enforces on a fetched artifact (from
+    its Parquet footer, before any row is parsed) and on a frame read back from the
+    store, whose rows it claims at this ceiling when the store recorded no count. It
+    matches the durable store's own ceiling
     (`common.materialisation.stores.gcs.GcsMaterialisationStore`).
 
-    `frame_rows_in_flight_max` must be at least `max_frame_rows`. Every claim on the
-    frame row budget (`common.service.row_budget`) is one frame of up to `max_frame_rows`
-    rows: data-mcp's artifact or cache-hit read, and a read of a stored frame by the
-    harness. A budget smaller than that refuses such a
-    call on every attempt. Settings that break the rule fail at startup.
+    `frame_rows_in_flight_max` must be at least `max_frame_rows`, since every claim on
+    the row budget is one frame of up to that many rows; a smaller budget refuses such
+    a call every time. Settings that break the rule fail at startup.
     """
 
     max_frame_rows: int = 250_000

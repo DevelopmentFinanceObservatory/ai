@@ -21,7 +21,7 @@ with no stamp is identified by its pair alone. `execution_identities` holds ever
 distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. A live refresh
 computes the key before it replays: the hash from the stored recipe, the roots'
 current identities, and the identity of the runner's engine
-(`harness.live_refresh`). apis computes the same key for the replays its runner
+(`harness.studio.refresh`). apis computes the same key for the replays its runner
 stores (`dfo_analysis_engine.recipe.replay_key` and `root_identity`).
 """
 

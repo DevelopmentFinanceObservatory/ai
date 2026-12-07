@@ -8,7 +8,7 @@ publisher). Every frame is the one Kenyan life-expectancy series.
 
 A real planner runs on a scripted model through `scripted_client`, a
 google-genai client whose streamed calls answer from a script, which
-`harness.planner_adapter.PlannerAdapter` takes as its `client`.
+`harness.agents.host.adapter.PlannerAdapter` takes as its `client`.
 """
 
 from __future__ import annotations
@@ -260,8 +260,8 @@ class ModelRequest:
 
 def instruction_text(instruction: object) -> str:
     """The text of a request's system instruction. Every model call goes through
-    `harness.gemini_wire.GeminiStream`, which sends the instruction as one string
-    (`harness.gemini_wire.in_canonical_form`); a request with none reads as no text.
+    `harness.agents.models.gemini_wire.GeminiStream`, which sends the instruction as one string
+    (`harness.agents.models.gemini_wire.in_canonical_form`); a request with none reads as no text.
 
     Raises:
         TypeError: If the instruction is in another shape.
@@ -283,7 +283,7 @@ def scripted_client(answer: ScriptedAnswer) -> Client:
     The answer streams as one chunk, a model turn of that one part finished with
     `STOP` and the usage of `SCRIPTED_USAGE`, as every real Gemini call reports
     one (a `full`-arm chain whose calls report none resets). Everything else a model class reads off a client is a
-    real `Client`'s, so the planner takes it as `harness.planner_adapter.PlannerAdapter`'s
+    real `Client`'s, so the planner takes it as `harness.agents.host.adapter.PlannerAdapter`'s
     `client`, and the orchestrator's model as its genai client
     (`harness.agents.models.gemini_model.gemini_model`), each driven by one script over
     the requests it puts on the wire.
@@ -400,7 +400,7 @@ class ScriptedSurface:
     caller's `on_progress`, in order, before it answers, standing in for
     data-mcp's reports while it waits on a background operation. It is
     empty unless a caller scripts it. A raising callback fails nothing
-    (`compiler.surface.deliver_progress`).
+    (`harness.pipeline.surface.tool_surface.deliver_progress`).
     """
 
     def __init__(self, *, get_data_progress: Sequence[ProgressReport] = ()) -> None:

@@ -1,30 +1,25 @@
 """The refusal text an MCP tool result carries in `content`.
 
-data-mcp, analysis-mcp, presentation-mcp and the harness's combined server
-each return refusals whose `content` ends in the refusal envelope as one
-line of compact JSON, so a client that shows its model only `content` still
-sees the code, the retry mode and the fix. `refusal_text` renders that text
-for all four. `refusal_code` reads the code from a refusal's
-`structuredContent`. `detail_sentence` turns an upstream service's `detail`
-fragment into a sentence of a refusal's message. `REPOST_RECOVERS_CODES` are the
-refusal codes the same request sent once more can get past.
+data-mcp, analysis-mcp, presentation-mcp and the harness's combined server return
+refusals whose `content` ends in the refusal envelope as one line of compact JSON, so a
+client that shows its model only `content` still sees the code, retry mode and fix.
+`refusal_text` renders it, `refusal_code` reads a code from `structuredContent`,
+`detail_sentence` turns an upstream `detail` fragment into a sentence, and
+`REPOST_RECOVERS_CODES` are the codes the same request sent once more can get past.
 
-Every refusal from those four also carries its code in `_meta` under
-`REFUSAL_META_KEY` (`refusal_meta`), where the combined server reads it.
-`structuredContent` cannot serve: presentation-mcp answers an MCP Apps host
-with a view there. MCP hosts keep `_meta` out of the model's context.
+Every refusal also carries its code in `_meta` under `REFUSAL_META_KEY`
+(`refusal_meta`), where the combined server reads it; `structuredContent` cannot
+serve, since presentation-mcp answers an MCP Apps host with a view there, and hosts keep
+`_meta` out of the model's context.
 
-`RetryMode` is the closed set of ways a caller reacts to a refusal. This module
-imports no MCP library, so `harness.wire` and `harness.tool_contracts` stay leaves;
-`common.mcp.refusal_result.refusal_result` builds the tool result of a refusal for the
-three servers and the combined server.
-`render_validation_errors_without_input` renders a pydantic `ValidationError` for a
-refusal's detail.
+`RetryMode` is the closed set of ways a caller reacts. This module imports no MCP
+library, so `harness.wire` and `harness.pipeline.contracts` stay leaves;
+`common.mcp.refusal_result.refusal_result` builds the tool result.
 
-An exception no typed handling anticipated answers `internal_error`. Its
-text can hold a bucket path, a URL or a service account, so the reply
-carries none of it: `log_unexpected_error` logs the exception under the trace
-id, and `internal_error_message` is the fixed text that answers.
+An exception no typed handling anticipated answers `internal_error`. Its text can hold
+a bucket path, a URL or a service account, so the reply carries none of it:
+`log_unexpected_error` logs the exception under the trace id and
+`internal_error_message` is the fixed text that answers.
 """
 
 from __future__ import annotations
@@ -54,32 +49,27 @@ class RetryMode(StrEnum):
     DO_NOT_RETRY = "do_not_retry"
 
 
-# The tool result `_meta` key under which a refusal carries its code.
 REFUSAL_META_KEY = "org.one.dfo/refusal"
 
-# The `fix.kind` of a refusal whose code alone does not say whose failure it
-# is. Every server that answers the code sets it, from this one place.
-#
-# On `upstream_error`, the upstream service failed of itself (a 5xx, an answer
-# with no problem document, a call that got no answer, or a response the server
-# could not use). An `upstream_error` without it is a refusal of the request
-# under a code the server does not map.
+# The `fix.kind` of a refusal whose code alone does not say whose failure it is; every
+# server sets it from here. On `upstream_error` it says the upstream service failed of
+# itself (a 5xx, an answer with no problem document, no answer, or an unusable
+# response); without it the server refused the request under a code it does not map.
 SERVICE_FAILURE = "service_failure"
-# On `upstream_error`, data-mcp refused a definition dfo-apis would not
-# register, and another definition gets past it.
+# On `upstream_error`: data-mcp refused a definition dfo-apis would not register, and
+# another definition gets past it.
 SPEC_NOT_REGISTERED = "spec_not_registered"
-# On `frame_integrity_failed`, the frame data-mcp minted under one content
-# version reads back wrong, and a narrower scope mints another. Any other
-# stored frame that fails its check is the store's fault.
+# On `frame_integrity_failed`: the frame data-mcp minted under one content version reads
+# back wrong, and a narrower scope mints another. Any other stored frame that fails its
+# check is the store's fault.
 MINTED_FRAME = "minted_frame"
 
 # The codes a request sent once more, unchanged, can get past.
-# `upstream_version_changed` comes from a read of a source's newest version (the
-# analysis runner's Spec and `latest` roots and recipe replays, data-mcp's mint) whose
-# upstream refreshed twice while it loaded. dfo-apis caches rate tables by refresh
-# date, so the next request loads the refreshed table and reads the new version. A
-# ref pinned to a version that is gone refuses with another code. Each caller sends
-# the request once more, at once, and answers a second refusal as it stands.
+# `upstream_version_changed` comes from a read of a source's newest version whose upstream
+# refreshed twice while it loaded; dfo-apis caches rate tables by refresh date, so the
+# next request reads the new version. A ref pinned to a gone version refuses with another
+# code. Each caller sends the request once more at once and answers a second refusal as it
+# stands.
 REPOST_RECOVERS_CODES = frozenset({"upstream_version_changed"})
 
 
@@ -109,8 +99,8 @@ _MAX_RENDERED_VALIDATION_ERRORS = 5
 
 
 def _flat(annotation: Any) -> list[Any]:
-    """The union members `annotation` stands for, each as annotated: an alias and a
-    union flattened, an `Annotated` kept."""
+    """The union members `annotation` stands for: an alias and a union flattened, an
+    `Annotated` kept."""
     if hasattr(annotation, "__value__"):
         return _flat(annotation.__value__)
     if get_origin(annotation) in (Union, UnionType):
@@ -119,9 +109,8 @@ def _flat(annotation: Any) -> list[Any]:
 
 
 def _members(annotation: Any, seen: frozenset[type] = frozenset()) -> list[Any]:
-    """The types `annotation` stands for: `_flat`, with `Annotated` removed and a
-    `RootModel` replaced by its root. A `RootModel` already in `seen`, one that
-    contains itself, adds no members."""
+    """The types `annotation` stands for: `_flat` with `Annotated` removed and a
+    `RootModel` replaced by its root. A `RootModel` already in `seen` adds no members."""
     members: list[Any] = []
     for member in _flat(annotation):
         if get_origin(member) is Annotated:
@@ -149,8 +138,7 @@ def _models(candidates: list[Any]) -> list[type[BaseModel]]:
 
 
 def _tags(model: type[BaseModel]) -> set[str]:
-    """The values of `model`'s `Literal` fields, which a discriminated union
-    names a member by."""
+    """The values of `model`'s `Literal` fields, which name a discriminated union member."""
     return {
         str(value)
         for field in model.model_fields.values()
@@ -161,8 +149,7 @@ def _tags(model: type[BaseModel]) -> set[str]:
 
 
 def _alias_paths(field: FieldInfo, name: str) -> list[tuple[str | int, ...]]:
-    """The paths a payload can give `field` under: its name, alias and validation
-    alias, each as the steps it takes into the payload."""
+    """The paths a payload can give `field` under: its name, alias and validation alias."""
     paths: list[tuple[str | int, ...]] = [(name,)]
     if field.alias:
         paths.append((field.alias,))
@@ -180,15 +167,11 @@ class _Sentinel(BaseModel):
 
 
 def _union_tags(members: list[Any]) -> tuple[str, ...]:
-    """The tag pydantic puts in a location for each of `members`, in order.
-
-    Pydantic names a union member by its validator (`int`, `list[int]`,
-    `literal['x','y']`, `enum[Color]`, `constrained-str`, `dict[str,any]`, a model's
-    class name), and the names are not derivable from the annotation alone. They
-    are read by validating an object no member accepts against the union and taking
-    the first location part of each error. Empty when the errors do not pair with
-    the members one to one, so no part matches a tag.
-    """
+    """The tag pydantic puts in a location for each of `members`, in order. Tags
+    (`int`, `list[int]`, `literal['x','y']`, a model's class name) are not derivable from
+    the annotation, so they are read by validating an object no member accepts and taking
+    the first location part of each error. Empty when the errors do not pair with the
+    members one to one."""
     probed = tuple(members)
     if len(probed) < 2:
         return ()

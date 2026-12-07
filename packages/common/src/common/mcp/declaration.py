@@ -1,27 +1,23 @@
 """The input schema a tool declares, cut to what a model reads.
 
-Pydantic derives a tool's schema from its signature with developer-facing
-parts a client pays for on every turn: definitions stated under `$defs` and
-referred to by `$ref`, an `anyOf: [X, {"type": "null"}]` on every argument
-defaulting to null, and sentences the tool description already says.
-`declared_schema` returns the schema with:
+Pydantic derives a tool's schema with parts a client pays for every turn: `$defs` and
+`$ref`, an `anyOf: [X, {"type": "null"}]` on every argument defaulting to null, and
+sentences the tool description already says. `declared_schema` returns the schema with:
 
 1. every `$comment` removed;
 2. every empty `required: []` removed;
-3. each optional property that states `default: null` written as its own
-   type, since that default says an absent property already means null. Every
-   other nullable property keeps its null branch, as in a presentation patch,
-   whose fields state no default because omitting one keeps the stored value
-   and null clears it;
-4. each sentence of seven words or more kept once across the description and
-   the schema, the first occurrence staying, in the description when it is
-   there. Sentences compare with whitespace collapsed, since a description
-   taken from a docstring keeps its line wraps;
-5. every definition inlined, with no `$defs` or `$ref`, since Gemini and Codex
-   drop a description that sits beside a `$ref`.
+3. each optional property that states `default: null` written as its own type, since
+   that default says an absent property means null. Other nullable properties keep
+   their null branch, as in a presentation patch, where omitting a field keeps the
+   stored value and null clears it;
+4. each sentence of seven words or more kept once across the description and the
+   schema, first occurrence winning, in the description when it is there (sentences
+   compare with whitespace collapsed);
+5. every definition inlined, since Gemini and Codex drop a description that sits
+   beside a `$ref`.
 
-FastMCP parses a call's arguments against the function signature, so a call
-the declared schema no longer shows, such as an explicit null, still parses.
+FastMCP parses a call against the function signature, so a call the declared schema
+no longer shows, such as an explicit null, still parses.
 """
 
 from __future__ import annotations
@@ -38,8 +34,6 @@ type Schema = dict[str, Any]
 
 _NULL: Schema = {"type": "null"}
 
-# A sentence ends at `.`, `!` or `?` before whitespace, except the stop that closes
-# "e.g." or "i.e.".
 _SENTENCE_BREAK = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+")
 _MIN_WORDS = 7
 

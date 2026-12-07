@@ -99,7 +99,7 @@ class InMemoryMaterialisationStore:
     async def put(
         self, ref: FrameRef, *, frame: Frame, trace: StoredFrameTrace, writer: str
     ) -> None:
-        del writer  # kept on the signature for a later entitlement check; unread here
+        del writer  # the in-memory store records no writer
         key = (ref.spec_id, ref.content_version)
         existing = self._entries.get(key)
         if existing is not None:

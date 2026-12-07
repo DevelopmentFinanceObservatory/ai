@@ -123,7 +123,7 @@ def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     `DFO_APIS_URL`; presentation-mcp caches its own (`presentation_mcp.settings.settings`),
     so the cache is cleared before the test and after it, and the next read sees the
     origin the test runs under. A test that needs a platform patches
-    `presentation_mcp.server.PlatformAssembler` or sets the origin itself."""
+    `presentation_mcp.assembler.client.PlatformAssembler` or sets the origin itself."""
     monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
     presentation_settings.cache_clear()
     yield
@@ -133,7 +133,7 @@ def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _admitted_release(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hold `chart_limits.RELEASE` as the release presentation-mcp admitted, so
-    `harness.model_facing_limits.limits()` reads its table in a test that runs
+    `harness.cards.charts.limits.limits()` reads its table in a test that runs
     no presentation-mcp lifespan. A lifespan a test runs replaces it while it
     runs; the hold is undone after every test."""
     admit(monkeypatch, LIMITS)
@@ -158,7 +158,8 @@ def _no_graph_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     """Resolve no entity name through the graph unless a test says how.
 
     The translator resolves names that match no label in process
-    (`translator.discovery.resolve_entity_refs`), which would otherwise reach
+    (`harness.pipeline.translation.discovery.definitions.resolve_entity_refs`), which would
+    otherwise reach
     whatever upstream the process holds. A test that wants outcomes patches
     `data_mcp.upstream.resolution.resolve_entities` itself.
     """
@@ -179,9 +180,10 @@ def _no_graph_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """Name no entity through the graph unless a test says how.
 
     A run asks the graph for the names of the entities of its short series
-    that the approved source labels none for (`executor.run.default_label_refs`),
+    that the approved source labels none for
+    (`harness.pipeline.execution.statistics.default_label_refs`),
     which would otherwise reach whatever upstream the process holds. A test
-    that wants names patches `executor.run.describe_nodes` itself.
+    that wants names patches `describe_nodes` in `harness.pipeline.execution.statistics` itself.
     """
 
     async def describe_nothing(dcids: Sequence[str]) -> dict[str, Any]:
@@ -196,7 +198,8 @@ def _no_graph_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Read no node through the graph unless a test says how.
 
     The translator climbs a breakdown's named codes up their hierarchy through
-    the node door in process (`translator.discovery.fetch_code_paths`), which
+    the node door in process
+    (`harness.pipeline.translation.discovery.definitions.fetch_code_paths`), which
     would otherwise reach whatever upstream the process holds. Every dcid reads
     as not held; a test that wants nodes passes `describe_nodes` or patches
     `data_mcp.upstream.nodes.describe_nodes` itself.
@@ -280,7 +283,7 @@ def _no_owed_work_left() -> Iterator[None]:
     """Leave no owed work of a cut segment held after a test
     (`harness.turn.loop.pending_owed_work`). Each test runs on a loop of its
     own, so a task one test left behind could never finish under the next,
-    and the shutdown wait (`harness.studio_stream.LiveOwners.wait`) would
+    and the shutdown wait (`harness.studio.stream.stream.LiveOwners.wait`) would
     see it. A test run that never imported the loop has none."""
     yield
     turn_loop = sys.modules.get("harness.turn.loop")

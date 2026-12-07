@@ -1,10 +1,8 @@
-"""The process-wide materialisation store shared by every analysis-mcp and
-data-mcp tool. Built on `common.service.holder.Holder`, giving every consumer the
-same `get_store`/`set_store`/`aclose_store` module-function surface.
-`frame_mint_record` reads a frame's mint record from that store, or from dfo-apis when the
-store holds none (`record_lookup.named_record`). Closing the store (`aclose_store`) clears the
-holder, so the next `get_store()` builds an empty in-memory store holding no frame and no
-mint record; the close is logged at INFO."""
+"""The process-wide materialisation store shared by every analysis-mcp and data-mcp
+tool, built on `common.service.holder.Holder`. `frame_mint_record` reads a frame's mint
+record from it, or from dfo-apis when the store holds none. Closing the store
+(`aclose_store`, logged at INFO) clears the holder, so the next `get_store()` builds an
+empty in-memory store."""
 
 from __future__ import annotations
 
@@ -29,26 +27,24 @@ _holder: Holder[MaterialisationStore] = Holder(default_factory=InMemoryMateriali
 
 
 def get_store() -> MaterialisationStore:
-    """Return the process-wide materialisation store, building an unseeded default lazily."""
+    """The process-wide store, built lazily as an unseeded default."""
     return _holder.get()
 
 
 def set_store(store: MaterialisationStore | None) -> None:
-    """Set (or clear) the materialisation store every caller resolves through."""
+    """Set or clear the store every caller resolves through."""
     _holder.set(store)
 
 
 def store_is_set() -> bool:
-    """Whether a store is already installed, without lazily building the default one
-    `get_store()` would. `factory.install_store_if_unset` is the only caller: it needs
-    to tell "nothing installed yet" apart from "the lazy default already exists" before
-    deciding whether to install its own."""
+    """Whether a store is installed, without building the default `get_store()` would;
+    `factory.install_store_if_unset` needs to tell nothing-installed from a lazy default."""
     return _holder.is_set()
 
 
 async def aclose_store() -> None:
-    """Close the materialisation store, if one was ever set or lazily built, and log the
-    close at INFO with the store's type. The next `get_store()` builds an empty one."""
+    """Close the store if one was set or built, logging its type at INFO. The next
+    `get_store()` builds an empty one."""
     if not _holder.is_set():
         return
     logger.info(
@@ -74,25 +70,21 @@ class RecordUndecodable:
 async def frame_mint_record(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
-    """The mint record the process's store keeps for the frame `{spec_id, content_version}`,
-    or, when it keeps none, what dfo-apis names for it (`record_lookup.named_record`).
-
-    It returns one of:
+    """The mint record the process's store keeps for the frame `{spec_id,
+    content_version}`, or what dfo-apis names for it (`record_lookup.named_record`):
 
     - the `MintRecord` the store keeps, or the one dfo-apis names;
-    - `FrameNotNamed` for an `ops_` pair, a value that is not a pair the store could
-      hold, and a pair neither names;
-    - `NameOutsideContract` for a dfo-apis answer outside the route's contract, or a
-      fault in the lookup's own code;
+    - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair
+      neither names;
+    - `NameOutsideContract` for a dfo-apis answer outside the route's contract or a
+      fault in the lookup's code;
     - `FrameGone` and `FrameRevoked` for a file or dataset version dfo-apis no longer
-      serves, and `NameUnread` for a dfo-apis read that may pass on a retry;
-    - `StoreUnread` for a store read that fails, logged on `logger`, the caller's own;
-    - `RecordUndecodable` for a stored record that does not decode, which the store's
-      own record holds, so dfo-apis is not asked.
+      serves, `NameUnread` for a read a retry may mend;
+    - `StoreUnread` for a failed store read, logged on the caller's `logger`;
+    - `RecordUndecodable` for a stored record that does not decode (dfo-apis is not asked).
 
-    `record_verdict.verdict_of` says what each reader does with each outcome. The store
-    is read only for a `spec_` pair, so a call with any other pair builds no default
-    store.
+    `record_verdict.verdict_of` says what each reader does with each outcome. Only a
+    `spec_` pair reads the store, so any other pair builds no default store.
     """
     if not spec_id.startswith("spec_"):
         return FrameNotNamed()
@@ -106,8 +98,7 @@ async def frame_mint_record(
         logger.warning("mint record of %s/%s undecodable: %s", spec_id, content_version, exc.reason)
         return RecordUndecodable(reason=exc.reason)
     except Exception:
-        # Broad on purpose: the store's failure modes belong to its backend (the
-        # storage client, its auth and its transport).
+        # Broad on purpose: the store's failures belong to its backend.
         logger.warning("mint record of %s/%s unreadable", spec_id, content_version, exc_info=True)
         return StoreUnread()
     if record is not None:
