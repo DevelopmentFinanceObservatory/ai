@@ -170,7 +170,7 @@ async def fetch_definitions(
     this way, the `describe` round trip below runs with the lock released.
 
     Only a source whose identity pins one StatVar
-    (`compiler.sources.pinned_stat_var`) is described: a family's definition
+    (`harness.plan.search.families.pinned_stat_var`) is described: a family's definition
     would be one member's and a model would read it as the family's, and a
     described identity names no dcid to describe. Every
     source still needing a fetch is batched into as few `describe` calls as
@@ -437,9 +437,9 @@ async def fetch_code_paths(
     """Read the hierarchy above the codes each breakdown's source names, one pair per source.
 
     A requirement stating a breakdown reads the level its source's named
-    codes set (`compiler.shapes.breakdown_level`), which needs each named
+    codes set (`harness.pipeline.compilation.shapes.breakdown_level`), which needs each named
     code's path to its root. The codes are those the source's identity
-    binds on the breakdown's code system (`compiler.sources.bound_codes`);
+    binds on the breakdown's code system (`harness.plan.search.families.bound_codes`);
     every source's codes are read together, through the graph's node door
     (`describe_nodes`, `graph_describe` when served), and the paths, with
     the codes found to have no children, are recorded on the source
@@ -448,7 +448,7 @@ async def fetch_code_paths(
     search recorded again is read again.
 
     Inside a planner entry the whole climb may take
-    `planner.plan.discovery_time_left` seconds, as every discovery read may:
+    `harness.plan.state.plan_slots.discovery_time_left` seconds, as every discovery read may:
     with no time left no node is asked for, and a climb that time cuts short
     is a failed read. A read that fails is logged, records the attempt as
     `transport_failed` with the error as its `detail`, and adds no path; `propose_operations`

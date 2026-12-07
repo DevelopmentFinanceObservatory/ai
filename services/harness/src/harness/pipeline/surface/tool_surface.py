@@ -1,7 +1,7 @@
 """The MCP tool surface, as the compiler reads it.
 
 `ToolSurface` is the interface the compiler depends on.
-`compiler.parent_surface.ParentSurface` serves it over the child servers in
+`harness.pipeline.surface.parent.ParentSurface` serves it over the child servers in
 process, and `FixtureSurface` serves a surface a test pins itself. Each server is
 named by its own name, the `ToolSchema.server` its tools are listed under, and a
 call reaches the server that lists its op.
@@ -89,15 +89,15 @@ def structural_schema(schema: Mapping[str, object]) -> dict[str, object]:
     other keyword, which are copied whole: a property named `description`,
     or an `enum` member carrying one, is structure.
 
-    These are the readers the rule serves. `compiler.arguments` validates
+    These are the readers the rule serves. `harness.pipeline.surface.arguments` validates
     literal arguments against the input schema with jsonschema at compile
     time and again before each call (`literal_argument_errors`), which reads
     every validation keyword and no annotation, and checks that each bound
     argument is a declared property (`undeclared_parameters`). The executor
     reads only whether a step pins an output schema, as the promise of a row
     count. The planner reads no served schema: its declarations are its own
-    (`planner.minimal.declaration`). `default` stays because a compiled call that omits
-    an argument runs on it.
+    (`harness.agents.planner.prompt.declaration`). `default` stays because a compiled call that
+    omits an argument runs on it.
     """
     return {
         keyword: _structural(keyword, value)
@@ -178,7 +178,7 @@ def schema_hash_error(schema: Mapping[str, object] | None) -> str | None:
     """Return why `schema` cannot be hashed, or `None` when it can (and for `None`).
 
     The total predicate `schema_hash` itself is not: mirrors
-    `compiler.arguments.unusable_schema_reason`'s shape so the compiler reads
+    `harness.pipeline.surface.arguments.unusable_schema_reason`'s shape so the compiler reads
     both checks the same way.
     """
     if schema is None:
@@ -294,7 +294,7 @@ current_spec_uses: ContextVar[Callable[[SpecUse, str], None] | None] = ContextVa
     "current_spec_uses", default=None
 )
 
-# The running step's budget (`harness.pipeline.execution.run._Run._run_step`), which `_Run._call`
+# The running step's budget (`harness.pipeline.execution.run.Run._run_step`), which `_Run._call`
 # stops while it records an attempt, so the budget covers the step's tool calls
 # and the waits between them and a slow ledger write is never read as a call
 # that ran past its time. `failure_outcome` reads it to tell a call the budget
@@ -338,11 +338,11 @@ def record_tool_result(
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a finished tool call to the
-    current trace. A `background` call (an early mint, `harness.early_mint`)
+    current trace. A `background` call (an early mint, `harness.pipeline.early_mint`)
     only warms a frame, so its observation carries `mint: background`. The
     turn hears a fetched spec from whoever accepts the result
-    (`note_spec_use`): `executor.run` once a plan step's evidence check
-    passes, `harness.mcp_client.McpExecutor._get_data` once it has built its
+    (`note_spec_use`): `harness.pipeline.execution.run` once a plan step's evidence check
+    passes, `harness.studio.clients.executor.McpExecutor._get_data` once it has built its
     outcome.
 
     The observation's metadata names the call and what it produced, read off
@@ -522,7 +522,7 @@ class ListingTimeoutError(ToolSurfaceUnavailableError):
 class TransientFaultError(Exception):
     """A fault its raise site knows a later attempt may not meet, though it is no
     transport error, such as a model response that held nothing to go on with
-    (`harness.gemini_agent.EmptyResponseError`). `transient` reads it as transient."""
+    (`harness.agents.models.gemini_agent.EmptyResponseError`). `transient` reads it as transient."""
 
 
 def _rebuild[E: BaseException](cls: type[E], *args: object) -> E:
@@ -614,7 +614,7 @@ def retryable_failure(exc: BaseException) -> bool:
 def transient(exc: BaseException) -> bool:
     """Whether `exc`, or an exception it was raised from (`__cause__`), is a
     fault a later attempt may not meet. A wrapper such as
-    `executor.run.RunAbandonedError`, or fastmcp's `RuntimeError('Client
+    `harness.pipeline.execution.entry.RunAbandonedError`, or fastmcp's `RuntimeError('Client
     failed to connect: ...')` over an httpx2 `ConnectError`, keeps the class
     of the transport error under it. An exception merely raised while another
     was handled is its own fault, such as a bug in an `except` block. An

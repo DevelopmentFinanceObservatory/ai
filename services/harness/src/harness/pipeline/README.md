@@ -57,7 +57,7 @@ the planner already re-asks the user with the question in hand.
 Every referral carries an `outcome` from the planner's own `Outcome`
 vocabulary (`harness.pipeline.translation.referral.OUTCOME_OF`): `choice_required`,
 `invalid_input` for input the planner can repair, `unsupported`, `transient`
-and `internal`. `harness.agents.planner.translate.tool.issue_resolution` maps every
+and `internal`. `harness.agents.planner.translate.repairs.issue_resolution` maps every
 `CompileIssueCode` to one resolution: discover the source again, refer the
 requirement for repair (naming the `constraint` and the permitted `repair`),
 refer it as unmeetable or unsupported, or close as an `internal_failure`,
@@ -70,7 +70,7 @@ same issues it failed with before in the session is referred again marked
 (`harness.pipeline.translation.discovery.definitions.fetch_definitions`), immediately before compiling, to
 fetch a genuinely `definite` source's own definition and carry it into the
 approval readback (`harness.plan.terms.workflow.SelectedSource.definition`, rendered by
-`harness.cards.plan_card.display._sentence_dataset`). Memoized per
+`harness.cards.plan_card.steps._sentence_dataset`). Memoized per
 requirement, keyed the way `selectable` itself is scoped
 (`requirement_revision`), so a `COMPILE_FAILED` retry within one plan
 revision reads what an earlier call already fetched rather than
@@ -180,7 +180,7 @@ names is not kept. A total pinned to a group the numerator
 is one member of keeps its scope, as G7 does in "Germany's share of G7 ODA".
 A total pinned to the numerator's own group is not renamed to that group
 either, so "G7's share of ODA to Kenya" keeps the whole
-(`harness.pipeline.translation.discovery.log._divides_its_member_by_itself`). The pin's source is read for
+(`harness.pipeline.translation.discovery.log.divides_its_member_by_itself`). The pin's source is read for
 this check from the discovery log too, when a search the translator ran found
 it. A pin `propose_plan` moved to a copy over the requirement's period, or a
 pin whose identity a search in the conversation recorded over that period,
@@ -243,7 +243,7 @@ rolling years, in the plan and in the translation, moved to the newest year
 (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`), and the moved plan
 is compiled again. The `ok` answer then lists each requirement moved under
 `restated`, with the newest year and its years before and after
-(`harness.plan.model.plan.Restatement`), and the approval card reads the moved plan. A plan
+(`harness.plan.model.text.Restatement`), and the approval card reads the moved plan. A plan
 rule or a compile that refuses the moved plan comes back as a
 `rolling_anchor_behind` issue on the requirement refused, naming the year and
 quoting the refusal, a repair for the planner. A read the run would stop on
@@ -363,9 +363,8 @@ A stated role is checked by side of the flow. `creditor` and `debtor`,
 `donor` and `recipient`, `lender` and `borrower` name a party whichever way
 the money moves, so a requirement asking for one and a source resolving the
 other is an error. A phrase the lexicon cannot place, and a role column it
-cannot place, are warnings rather than silence -- the exact check needs
-`search` to say which requested entity each resolved entity answers, which is
-filed as issue #196.
+cannot place, are warnings rather than silence. The exact check needs
+`search` to say which requested entity each resolved entity answers.
 
 A requirement that states `across` covers every member of each party it names,
 one word per party, such as every donor of aid to Kenya (`['donor']`) or every

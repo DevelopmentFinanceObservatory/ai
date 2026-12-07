@@ -1,7 +1,7 @@
 """The planner's skill tool, `get_skill`, over no agent framework.
 
 It is data-mcp's `get_skill`, called through the harness's
-`compiler.surface.ToolSurface` (`read_skill_page`) in the shape the public MCP
+`harness.pipeline.surface.tool_surface.ToolSurface` (`read_skill_page`) in the shape the public MCP
 surface offers. A call reads the skill's first page, or one file of it when
 `path` is given, with `offset` and `digest` to read on.
 A call answers with data-mcp's text as it came back, a refusal's included. An

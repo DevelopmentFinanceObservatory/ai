@@ -69,7 +69,7 @@ def _words(text: str) -> list[str]:
     letters into one token, exactly the collision folding a Latin accent is
     supposed to cause and folding anything else is not. A mark can only
     extend a run already open; one with no preceding word character in this
-    text is orphaned, and dropped, as it always was.
+    text is orphaned and dropped.
     """
     words: list[str] = []
     current: list[str] = []

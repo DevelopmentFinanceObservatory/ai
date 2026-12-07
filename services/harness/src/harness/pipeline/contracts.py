@@ -313,7 +313,7 @@ def settled_window(spec: dict[str, Any]) -> dict[str, int | str] | None:
     which side settled it.
 
     `spec.definition.identity.requested_window` (the same field
-    `compiler.evidence._scope_window_issues` reads) states a complete
+    `harness.pipeline.evidence.period_scope._scope_window_issues` reads) states a complete
     range only under its `range` kind, at `start_year`/`end_year`; that
     pair (`requested_range`) wins when both parse, `source: "requested"`.
     A `range` naming only one end ("since 1990"), or an `all` kind with no
@@ -359,7 +359,7 @@ def _wide_facts(spec: dict[str, Any]) -> dict[str, Any]:
     whether the identity mints as one series (`graph_envelope`'s docstring
     has the full predicate). Also
     `open_entity_axes`, each entity axis `search` left open with how many members
-    it holds, read by `compiler.sources.open_entity_axes_of` as a selected source
+    it holds, read by `harness.plan.search.families.open_entity_axes_of` as a selected source
     reads them, so a planner can state the party a rank covers. Used
     for the `definite` branch's chosen spec and for each offered spec in a
     `candidates` branch."""
@@ -598,9 +598,9 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     (`range`, `all`, `latest`); `entity_roles` and `open_entity_axes` as
     `_wide_facts` reads them; `scope` is `resolved.scope_choices` as
     `_scope` reads it, and `planner_axes` the axes the planner's own words
-    settled (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`). `entity_groups`
+    settled (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`). `entity_groups`
     are the named sets the part's places were asked for as, each holding only
-    what a resubmit posts of it (`compiler.sources.readable_wire_groups`), which a
+    what a resubmit posts of it (`harness.plan.search.groups.readable_wire_groups`), which a
     later resubmit of the reading, such as a chip's, posts again. Where what one
     posts is not readable they are none, with a warning logged, and
     `entity_groups_unreadable` is true, and that resubmit refuses. `held_back`
@@ -608,7 +608,7 @@ def reading_facts(spec: Mapping[str, Any]) -> dict[str, Any]:
     served or left out, a served run ending where the window does
     (`resolved.coverage.held_back`, `common.reading.held_note.reached_runs`), as JSON,
     and is left out when there are none. These are keys
-    `harness.turn_records.SearchReading.from_part` reads, and the
+    `harness.cards.records.text.SearchReading.from_part` reads, and the
     orchestrator's search result shows the model none of them. The block's
     per-year counts (`resolved.headline.recent_years`) are left out, since a
     frame's own manifest states what its year holds
@@ -766,7 +766,8 @@ def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _total_readings(spec: Mapping[str, Any]) -> list[str]:
-    """A sentence per named set `spec` binds as its published total (`compiler.sources.total_reading`).
+    """A sentence per named set `spec` binds as its published total
+    (`harness.plan.search.groups.total_reading`).
 
     Search states no departure for a set read whole, so this is where the
     reading is said. A set read as its members has search's own

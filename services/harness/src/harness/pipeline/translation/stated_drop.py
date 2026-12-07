@@ -2,14 +2,15 @@
 puts to the user.
 
 Search answers a search in the planner's words with a part whose scope choices it
-records (`harness.scope_choices.PartScope`). An entry those words state that Search
+records (`harness.plan.search.scope_choices.PartScope`). An entry those words state that Search
 did not apply, where the part counts another option on that axis, changes what the
-part counts (`harness.scope_choices.measure_changing_drops`). Discovery
-(`translator.discovery`) and admission (`submission.service._aligned_bases`, over a
-search `planner.source_reads.pin_by_search` held) refuse such an answer as
-`stated_choice_not_applied`, naming every drop, and each writes its refusal to one
-state slot (`note_stated_drop`). The minimal planner reads that slot and puts the
-question to the user in code (`planner.minimal.agent`), offering only the readings
+part counts (`harness.plan.search.scope_choices.measure_changing_drops`). Discovery
+(`harness.pipeline.translation.discovery`) and admission
+(`harness.agents.planner.submit.alignment.derivations.aligned_bases`, over a search
+`harness.agents.planner.reads.source_reads.pin_by_search` held) refuse such an answer as
+`stated_choice_not_applied`, naming every drop, and each writes its refusal to one state slot
+(`note_stated_drop`). The minimal planner reads that slot and puts the question to the user in code
+(`harness.agents.planner.run`), offering only the readings
 a code path reaches:
 
 - the served reading, the answered part as Search counted it. A pick of it accepts
@@ -55,11 +56,12 @@ from harness.plan.state.plan_slots import SessionState
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left
-# out a choice the searched words state (`harness.agents.planner.submit.chain.SearchedPin`).
+# out a choice the searched words state
+# (`harness.agents.planner.submit.alignment.pins.SearchedPin`).
 STATED_DROP_STATUS = "stated_choice_not_applied"
 
 # The ids of the options the question offers. Code writes each label, so a pick of
-# one is no words of the user's (`harness.studio.routes._answer_turn_lines`).
+# one is no words of the user's (`harness.studio.answers.answer_turn_lines`).
 STATED_DROP_OPTION_PREFIX = "stated_drop:"
 SERVED_READING = f"{STATED_DROP_OPTION_PREFIX}served"
 CURRENT_PRICES_READING = f"{STATED_DROP_OPTION_PREFIX}current_prices"

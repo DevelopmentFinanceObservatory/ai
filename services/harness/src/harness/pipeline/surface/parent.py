@@ -1,13 +1,13 @@
 """The tool surface Studio reaches the child servers on, in process.
 
-`ParentSurface` serves `compiler.surface.ToolSurface` over data-mcp and
+`ParentSurface` serves `harness.pipeline.surface.tool_surface.ToolSurface` over data-mcp and
 analysis-mcp, the child servers the public parent mounts, with no MCP transport
 between: `list_tools` reads each child's tools as the child lists them, and
 `call_tool` runs one on the child whose listing serves its op, through the
 `ChildCaller` `harness.agents` passes in, a
-vouched `harness.public_mcp.ops.ChildExecutor` (`vouched_executor`), which sends
+vouched `harness.public_mcp.ops.ops.ChildExecutor` (`vouched_executor`), which sends
 Studio's arguments as the child takes them and answers with the child's whole
-result. The schemas it lists are the ones `compiler.capabilities` pins, since
+result. The schemas it lists are the ones `harness.pipeline.surface.capabilities` pins, since
 they are the child's own, unchanged.
 
 A call carries four things in its context and arguments that an MCP request
@@ -31,11 +31,11 @@ carries in its headers and body:
 
 `call_child` runs one such call, and is the one place the caller, `_meta`,
 progress, deadline and cancel are applied: `ParentSurface.call_tool` calls it, and
-so do `harness.mcp_client`'s `McpResolver` and `McpExecutor`. A call that ends
+so do `harness.studio.clients`'s `McpResolver` and `McpExecutor`. A call that ends
 with no result raises what an MCP client raises for the same end
 (`ChildCallError.client_error`), so the readers of a failure
-(`compiler.surface.retryable_failure`, `compiler.surface.failure_outcome`) read
-one exception shape.
+(`harness.pipeline.surface.tool_surface.retryable_failure`,
+`harness.pipeline.surface.tool_surface.failure_outcome`) read one exception shape.
 """
 
 from __future__ import annotations
@@ -93,17 +93,17 @@ class CallerTurn(NamedTuple):
 
 class CallDeadlines:
     """The deadlines of the harness's child calls: each tool's row in
-    `compiler.capabilities.call_timeouts()`, else `default_call_timeout_s`, and
+    `harness.pipeline.surface.capabilities.call_timeouts()`, else `default_call_timeout_s`, and
     `list_timeout_s` for reading a server's tools.
 
-    `compiler.capabilities.call_timeouts()` pins `data-mcp.search`,
+    `harness.pipeline.surface.capabilities.call_timeouts()` pins `data-mcp.search`,
     `data-mcp.describe` and `data-mcp.get_data` (180 s, against its mint's own
     125 s budget). Every analysis-mcp verb and the three presentation-mcp tools
     (`describe_frame`, `write_component`, `describe_component`) take the
     default: none declares a budget of its own, and presentation-mcp's calls are
     synchronous CRUD against the ONE platform, the same shape as an analysis
-    verb. `harness.agents.studio_deadlines` builds the harness's from its
-    settings, for `ParentSurface` and `harness.mcp_client` alike.
+    verb. `harness.agents.host.surface.studio_deadlines` builds the harness's from its
+    settings, for `ParentSurface` and `harness.studio.clients` alike.
     """
 
     def __init__(
@@ -127,7 +127,7 @@ class CallDeadlines:
 
 class ChildCaller(Protocol):
     """Runs one child server's tools as the harness's own calls, answering as the
-    child's mount answers an MCP client: `harness.public_mcp.ops.ChildExecutor`
+    child's mount answers an MCP client: `harness.public_mcp.ops.ops.ChildExecutor`
     under `Profile.VOUCHED`, which `harness.agents` passes in, since `harness`
     imports `compiler` and not the reverse."""
 
@@ -290,7 +290,7 @@ class ParentSurface:
 
     async def aclose(self) -> None:
         """Release nothing: a call holds no connection past its own end. Kept so a
-        holder of a `ToolSurface` can close it (`harness.live_refresh.LiveRefresh`)."""
+        holder of a `ToolSurface` can close it (`harness.studio.refresh.LiveRefresh`)."""
 
     async def _read(self) -> Listing:
         """Read the covered servers' listing and route later calls by it.
@@ -420,8 +420,8 @@ class ChildCallError(Exception):
 
     `client_error` is what an MCP client raises for the same end of a call to the
     child over HTTP, which each surface wraps and records
-    (`compiler.surface.failure_outcome`). `reached_child` is `False` for a caller
-    that could not be named, before the child was called, and `client_error` is
+    (`harness.pipeline.surface.tool_surface.failure_outcome`). `reached_child` is `False` for a
+    caller that could not be named, before the child was called, and `client_error` is
     then what naming the caller raised."""
 
     def __init__(self, client_error: BaseException, *, reached_child: bool = True) -> None:
@@ -452,7 +452,7 @@ async def call_child(
     `caller()` (`_call_context`), its `_meta` `meta`, its progress to
     `on_progress`, and bounded by `timeout_s`.
 
-    `ParentSurface.call_tool` and `harness.mcp_client`'s calls both run through
+    `ParentSurface.call_tool` and `harness.studio.clients`'s calls both run through
     here. A refusal is an answer: the child's whole result, with `is_error` set.
 
     Raises:

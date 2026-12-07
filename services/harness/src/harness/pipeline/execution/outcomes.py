@@ -2,7 +2,7 @@
 
 Every outcome carries the plan revision it ran, so a reader can tie it to
 exactly what was approved, and the id of the run the ledger recorded it under
-(`executor.ledger`), `None` only for a refusal made before admission. Every
+(`harness.pipeline.execution.ledger`), `None` only for a refusal made before admission. Every
 refusal says which step or requirement it is about and what the tool or the
 check said.
 """
@@ -77,7 +77,7 @@ class LeftOutSeries(StrictModel):
 
 class AnchorResult(StrictModel):
     """The newest period one group of a run's rolling steps stands on, as
-    `resolve_anchor` answered it (`compiler.rolling.anchor_groups`).
+    `resolve_anchor` answered it (`harness.pipeline.compilation.rolling.anchor_groups`).
 
     `anchor_key` names the stored resolution every rolling call of the group
     was sent, `period` is the newest period held by at least half of the
@@ -86,7 +86,7 @@ class AnchorResult(StrictModel):
     (`AnchorGroup.steps`), `roots` the retrieval steps of those groups
     (`AnchorGroup.roots`), and `populations` the populations the period was
     taken over, spelled the way the retrieved frames spell their columns
-    (`compiler.frame_columns.bound_populations`). The run writes all three;
+    (`harness.pipeline.surface.frame_columns.bound_populations`). The run writes all three;
     `resolve_anchor` does not send them.
     """
 
@@ -142,7 +142,7 @@ class StepRecord(StrictModel):
     `rows`, and declares `role_keys` and `stat_var_count` whenever it read
     the frame. `dropped_key_count` and `right_dropped_key_count` are how many
     keys of its first and second input the call declared it left out of its
-    result (`executor.artifacts.declared_dropped_key_counts`): the numerator
+    result (`harness.pipeline.execution.artifacts.declared_dropped_key_counts`): the numerator
     keys a keyed `quotient_of` or `share_of` found nothing to divide by,
     each side's entities a `join` matched in no period, and each side's
     members a `compare` or `sum_of` with `on` found no partner or shared
@@ -150,23 +150,23 @@ class StepRecord(StrictModel):
     `right_dropped_key_count` for every call but a `join` or a paired
     `compare` or `sum_of`.
     `ranked_before_limit` is how many entries a `rank` call ranked before its
-    `limit` cut them (`executor.artifacts.declared_ranked_before_limit`),
+    `limit` cut them (`harness.pipeline.execution.artifacts.declared_ranked_before_limit`),
     `None` when the call set no limit.
     `stat_vars_summed` is each root the call read summed over several StatVars
-    (`executor.artifacts.declared_stat_vars_summed`), which the frame's own
+    (`harness.pipeline.execution.artifacts.declared_stat_vars_summed`), which the frame's own
     `stat_var_count` of one does not show. A stored outcome leaves it out,
     since a harness that predates it validates the outcome with
     `extra="forbid"`, and the ledger keeps it beside the outcome
-    (`summed_reads`, `executor.ledger.RunRecord.stat_vars_summed`).
+    (`summed_reads`, `harness.pipeline.execution.ledger.RunRecord.stat_vars_summed`).
     `warnings` are the warnings the call's answer raised
-    (`executor.artifacts.declared_warnings`), each code once, which a stored
+    (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
     outcome leaves out for the same reason and the ledger keeps beside it
-    (`step_warnings`, `executor.ledger.RunRecord.warnings`).
+    (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
     the manifest's own pair for a `get_data` step whose `frame_ref` differs
     from it (a frame minted with extra columns,
-    `executor.artifacts.manifest_frame_ref`), and `None` otherwise.
+    `harness.pipeline.execution.artifacts.manifest_frame_ref`), and `None` otherwise.
     """
 
     step_id: Identifier
@@ -348,7 +348,7 @@ _OUTCOME_ADAPTER: TypeAdapter[Any] = TypeAdapter(RunOutcome)
 def outcome_from_json(
     raw: JsonValue,
 ) -> Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded:
-    """The outcome a run record holds (`executor.ledger.RunRecord.outcome`)."""
+    """The outcome a run record holds (`harness.pipeline.execution.ledger.RunRecord.outcome`)."""
     return _OUTCOME_ADAPTER.validate_python(raw)
 
 
@@ -358,7 +358,7 @@ def summed_reads(
     """The roots each finished step of `outcome`'s run read summed
     (`StepRecord.stat_vars_summed`), by step id, for every step that read one.
     A stored outcome leaves them out, so the ledger keeps them beside it
-    (`executor.ledger.RunRecord.stat_vars_summed`)."""
+    (`harness.pipeline.execution.ledger.RunRecord.stat_vars_summed`)."""
     steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
     return {step.step_id: step.stat_vars_summed for step in steps if step.stat_vars_summed}
 
@@ -388,7 +388,7 @@ def step_warnings(
     """The warnings each finished step of `outcome`'s run raised
     (`StepRecord.warnings`), by step id, for every step that raised one. A
     stored outcome leaves them out, so the ledger keeps them beside it
-    (`executor.ledger.RunRecord.warnings`)."""
+    (`harness.pipeline.execution.ledger.RunRecord.warnings`)."""
     steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
     return {step.step_id: step.warnings for step in steps if step.warnings}
 
@@ -519,7 +519,7 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
 # run's `entity_missing` names a party the approved source does not resolve
 # on a side it binds, so the name is the user's to correct. A name on a side
 # it leaves open is refused before approval
-# (`harness.pipeline.evidence.check.named_on_open_axes`), so asking without the names would
+# (`harness.pipeline.evidence.entities.named_on_open_axes`), so asking without the names would
 # answer another question. `entity_no_series` has no remedy, since the
 # source resolves the name and the retrieval holds no series for it.
 ISSUE_REMEDIES: dict[EvidenceIssueCode, str] = {
@@ -536,7 +536,7 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     says what the user can do: a tool's own (`_refused_step`), or the one
     `ISSUE_REMEDIES` gives the evidence check's first error. A stop on a
     tool's refusal also carries that refusal's `retry_mode` and `fix`, which
-    word the user's sentence for it (`harness.sentences.failure_sentence`),
+    word the user's sentence for it (`harness.cards.plan_card.sentences.failure_sentence`),
     and the `disposition` `classify_refusal` gave it. Every stop carries its
     `cause` (`stop_cause`).
 
@@ -556,7 +556,7 @@ def failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
 
 def stop_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
     """The step `outcome` itself stopped at, without its wave's siblings or remedy.
-    It is the record each stopped step keeps (`harness.graph.execute`)."""
+    It is the record each stopped step keeps (`harness.graph.nodes.execute`)."""
     return {**_stopped_at(outcome), "cause": stop_cause(outcome).value}
 
 
@@ -583,10 +583,10 @@ def _stopped_at(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> di
     # `code` and `message` from its `ToolFailure`. `outcome.detail` wraps the
     # tool's text ("'aggregate' refused: ...") only when the call left one,
     # since `_refused` falls back to `failure.code` with no `result.text`
-    # (`harness.pipeline.execution.run._Run._stopped_by_refusal`). A `Refused` raised for any
+    # (`harness.pipeline.execution.run.Run._stopped_by_refusal`). A `Refused` raised for any
     # other reason (`EMPTY_ANSWER`, `SHAPE_MISMATCH`, ...) has no tool call
     # to report and is told by its kind (`STOP_MESSAGES`), unless it carries
-    # `issues` (the `REQUIREMENT_UNMET` stops of `harness.pipeline.execution.run._Run`'s
+    # `issues` (the `REQUIREMENT_UNMET` stops of `harness.pipeline.execution.run.Run`'s
     # `_check_evidence` and `_check_left_out_narrowings` are their only
     # source). `outcome.detail` there is generic, naming no sub-check of
     # `check_evidence` and no expected or actual value, so the specific
@@ -652,7 +652,7 @@ def _refused_step(*, step_id: str | None, failure: ToolFailure) -> dict[str, Any
 
 
 class StepEnding(NamedTuple):
-    """How one step of a run ended, as `executor.run._Run` saw it end, or as
+    """How one step of a run ended, as `harness.pipeline.execution.run.Run` saw it end, or as
     its outcome states it (`step_endings`).
 
     `status` is `finished` for a step whose call answered and whose result
@@ -665,7 +665,7 @@ class StepEnding(NamedTuple):
 
     A finished step carries its last call's answer as `result`, the answer of
     the tool `called`. A step that did not finish carries the terms its
-    user's sentence reads (`harness.sentences.failure_sentence`): its own
+    user's sentence reads (`harness.cards.plan_card.sentences.failure_sentence`): its own
     last call's refusal as `result`, when that refusal is what stopped it,
     else `terms`, the `code`, `retry_mode` and `fix` of its stop
     (`stop_terms`) or of a call the transport failed.
@@ -715,7 +715,7 @@ def answer_refusal(record: StepRecord, check: AnswerCheck) -> RefusalKind | None
     row count where its tool's output schema promises one, `EMPTY_ANSWER`
     when it declared zero rows from a tool whose empty result is not an
     answer. `None` when the frame stands. The run refuses by it as each
-    terminal step finishes (`executor.run._Run._answer_refusal`), and
+    terminal step finishes (`harness.pipeline.execution.run.Run._answer_refusal`), and
     `step_endings` reads it back from the outcome, so both end the step
     alike."""
     if check.output_schema_declared and record.row_count is None:

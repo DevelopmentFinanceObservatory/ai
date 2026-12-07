@@ -360,10 +360,10 @@ def named_by_column(
 ) -> dict[str, frozenset[str]]:
     """The refs `requirement`'s entities name on each role column of `source` (`named_members`).
 
-    `compiler.shapes` marks a column binding a party outside them `surplus`
+    `harness.pipeline.compilation.shapes` marks a column binding a party outside them `surplus`
     (`binds_unnamed`), and a column absent here, where the requirement names
     nobody, is one no filter keeping named parties could narrow
-    (`compiler.compile._Build._names_a_party_on`).
+    (`harness.pipeline.compilation.checks.width.WidthChecks._names_a_party_on`).
     """
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
@@ -444,7 +444,7 @@ def open_axes_for(
     """The open entity axis each `across` word covers, in `across` order, or why no such set exists.
 
     The one place a plan's party words ("donor", "country") are matched to a
-    source's open columns. `planner.parties.across_party` reads each word: a
+    source's open columns. `harness.plan.terms.parties.across_party` reads each word: a
     side of a flow, or the place. A word it cannot read describes a narrower
     population than a party ("African country", "bilateral donor", "donor
     countries"), which an open axis does not hold: the axis ranks every
@@ -783,7 +783,7 @@ def opens_place_axis(open_entity_axes: Sequence[OpenEntityAxis] | None) -> bool:
 
     Such a retrieval holds every place with data at every level, the world,
     regions, countries and their subdivisions, so a rank, a total or a share
-    over it keeps one level first (`planner.shapes`). The place axis is the
+    over it keeps one level first (`harness.plan.shapes.rules`). The place axis is the
     one `observationAbout` holds, the column `open_axes_for` reads as the
     place party. One member is a single place, such as Earth for a worldwide
     total, and an uncounted axis may hold every place.
@@ -893,7 +893,7 @@ def _retrieved_column(column: str, evidence: RetrievalEvidence) -> str | None:
     `observationAbout` does. A flow axis (`origin`) binds to the one column
     the manifest's coverage dimensions place on it (`financingProvider`), by
     the rule the executor binds a step's columns with
-    (`compiler.frame_columns.columns_on_axes`).
+    (`harness.pipeline.surface.frame_columns.columns_on_axes`).
     """
     if any(entity.role == column for entity in evidence.entities):
         return column
@@ -1125,9 +1125,8 @@ def _role_issues(
     Compares sides of the flow, not words: `debtor` against a `recipient`
     column is the same party and stays silent, `creditor` against `debtor`
     is an error. A phrase or a column the lexicon cannot place is unverified
-    rather than fine -- silence was the bug this check exists to close. The exact check
-    needs `search` to echo which requested entity each resolved entity
-    answers, which is filed as issue #196.
+    rather than fine. The exact check needs `search` to echo which requested
+    entity each resolved entity answers.
     """
     if entity.role is None or entity.role.casefold() == resolved.role.casefold():
         return []

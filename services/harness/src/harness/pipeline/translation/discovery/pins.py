@@ -25,8 +25,8 @@ BLOCKING_WARNING_CODES = frozenset({"role_text_not_recognised", "time_text_not_p
 
 # Of `BLOCKING_WARNING_CODES`, the ones under which Search dropped only the
 # question's years. A pin is honoured only over the requirement's own period,
-# through a copy over it (`harness.plan.model.plan.windowed_pins`) or an identity already
-# over it (`harness.plan.model.plan.retrieves_period`), so the dropped years never reach
+# through a copy over it (`harness.plan.state.plan_slots.windowed_pins`) or an identity already
+# over it (`harness.plan.state.plan_slots.retrieves_period`), so the dropped years never reach
 # a retrieval and these block no pin (`answers_narrower`).
 WINDOW_ONLY_WARNING_CODES = frozenset({"time_text_not_parsed"})
 
@@ -95,10 +95,10 @@ def resolved_spec(part: Mapping[str, Any], *, spec_id: str) -> Mapping[str, Any]
 def definition_on_record(
     spec_id: str, *, held: Mapping[str, PinSource], log: DiscoveryLog
 ) -> RecordedDefinition | None:
-    """The definition on record for `spec_id` (`planner.plan.identity_on_record`),
+    """The definition on record for `spec_id` (`harness.plan.state.plan_slots.identity_on_record`),
     hashing to it: one a search in the conversation recorded, else one this
     session's discovery `log` holds (`DiscoveryLog.recorded_definition`), else
-    the one its block on record in `held` (`planner.plan.held_sources`)
+    the one its block on record in `held` (`harness.plan.state.standing.held_sources`)
     carries; `None` when none is."""
     return identity_on_record(spec_id, shown=held, definition_lookup=log.recorded_definition)
 
@@ -123,10 +123,10 @@ def pin_warnings(
     """The codes in `BLOCKING_WARNING_CODES` on the record of `pin`, made when the pin was.
 
     A requirement admission pinned to a compile (`entry`,
-    `planner.plan.aligned_entry`) reads that compile's codes (`recorded`,
-    `planner.plan.compile_warnings`). Any other pin reads the search part it
+    `harness.plan.model.requirements.aligned_entry`) reads that compile's codes (`recorded`,
+    `harness.plan.state.standing.compile_warnings`). Any other pin reads the search part it
     was shown from (`PinSource.warnings` in `shown`, the
-    `planner.plan.pin_sources`), else those of every compile of `compiled`
+    `harness.plan.state.plan_slots.pin_sources`), else those of every compile of `compiled`
     Search answered as `pin`. A dataset shown from a search of its own is
     judged by that search, whatever compile shares its spec_id. A compile
     `recorded` holds no codes for was held before they were recorded, and is
@@ -161,7 +161,7 @@ def narrowed_pin(
     """Whether `pin` answers a narrower question than its requirement asks (`answers_narrower` of `pin_warnings`).
 
     Admission moves no such pin to a copy over the requirement's period
-    (`submission.service._window_pins`), and the translator honours none
+    (`harness.agents.planner.submit.chain._window_pins`), and the translator honours none
     (`_pin_source`), so the two read one rule over the same record.
     """
     return answers_narrower(

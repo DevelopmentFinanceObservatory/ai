@@ -5,16 +5,16 @@ through a `ResultPublisher`, each derived (`ops_`) terminal frame still
 awaiting publication with its replay recipe. A root (`spec_`) frame needs
 none. Each frame gets `PUBLISH_ATTEMPTS` tries, each retry after a jittered
 wait no shorter than the one the fault named
-(`executor.classify.jittered_retry_delay`). A fault the publisher calls final
+(`harness.pipeline.execution.classify.jittered_retry_delay`). A fault the publisher calls final
 fails the run under its code; one still retryable after the last try holds it
 `pending` under its code, keeping its results so a carry-on resumes
-publication (`executor.ledger.Resume` returns it to `publishing`). The fault's
+publication (`harness.pipeline.execution.ledger.Resume` returns it to `publishing`). The fault's
 reason is logged and kept in the ledger. An exception the publisher raises is
 a fault too: a transport error (`OSError`) is retryable, any other is final
 (`publication_error`). Once nothing awaits publication the run is
 `completed`. A fault of the ledger's own store raises
-`executor.ledger.LedgerUnavailableError` (`executor.ledger.record_change`),
-leaving the run as last recorded.
+`harness.pipeline.execution.ledger.LedgerUnavailableError`
+(`harness.pipeline.execution.ledger.record_change`), leaving the run as last recorded.
 
 `run_hand_back` states a run's standing in the shape the orchestrator reads,
 codes and numbers alone, and `unrecorded_hand_back` the standing of a run
@@ -76,7 +76,7 @@ class PublishFault:
 
 class ResultPublisher(Protocol):
     """Publishes one derived frame with the replay recipe built from the store.
-    `harness.mcp_client.McpExecutor.publish_result` is one."""
+    `harness.studio.clients.executor.McpExecutor.publish_result` is one."""
 
     def __call__(self, frame: FrameRef) -> Awaitable[FramePublished | PublishFault]: ...
 
@@ -182,7 +182,7 @@ def run_hand_back(run: RunRecord) -> dict[str, Any]:
 
 def unrecorded_hand_back(run_id: str | None) -> dict[str, Any]:
     """Run `run_id`'s standing, in `run_hand_back`'s shape, when the ledger's
-    store could not record its progress (`executor.ledger.
+    store could not record its progress (`harness.pipeline.execution.ledger.
     LedgerUnavailableError`): `unfinished`, for the conversation's next turn
     to carry on. With no `run_id` the store could not admit the run, so
     nothing was run and nothing carries on: `not_started`."""

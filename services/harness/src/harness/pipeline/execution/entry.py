@@ -106,7 +106,7 @@ async def execute_authorised(
 
     The run is admitted before anything is dispatched, under `idempotency_key`
     and the digest of `submission` and the approval's source policy
-    (`executor.ledger`). A key that already names a run of the same submission
+    (`harness.pipeline.execution.ledger`). A key that already names a run of the same submission
     carries that run on: one whose computation finished returns the outcome it
     recorded and only resumes publication, and one that was still computing
     runs its workflow again, the tools answering what the store already
@@ -117,7 +117,7 @@ async def execute_authorised(
     sealed, and checked against the authorisation's sources, before the first
     derived step. An accepted run then publishes each derived terminal frame
     with its replay recipe through `publisher`
-    (`executor.completion.publish_results`); a stopped one is recorded failed.
+    (`harness.pipeline.execution.completion.publish_results`); a stopped one is recorded failed.
 
     `sleep`, `jitter`, `max_concurrent_steps`, `fetch_series_stats`,
     `label_refs`, `on_progress`, `on_step_ended` and `cancel_ends_run` are
@@ -125,7 +125,7 @@ async def execute_authorised(
     result stays `publishing`.
 
     `authorisation` must approve the work `submission` is: its approved
-    revision is `submission.revision`. One that names other work admits no run.
+    revision is the `revision` of `submission`. One that names other work admits no run.
 
     Returns:
         The run's outcome, carrying its `run_id`, or a `Refused` with none:
@@ -139,7 +139,7 @@ async def execute_authorised(
         LedgerUnavailableError: the ledger's store could not admit the run, and
             nothing was run (`run_id` `None`), or could not record its progress,
             and the run is left unfinished for a later turn to carry on
-            (`harness.graph.resume`).
+            (`harness.graph.nodes.resume`).
         RunAbandonedError: a defect stopped the run's computation; the run is
             recorded failed.
     """
@@ -349,7 +349,7 @@ async def _drive(
     any point from the ledger read to the record of its outcome, records the
     run failed (`cancelled`) when `runtime.cancel_ends_run` says it ends the
     run, and otherwise leaves it unfinished for a later turn to carry on
-    (`harness.graph.resume`).
+    (`harness.graph.nodes.resume`).
     """
     try:
         to_publish, outcome = await _compute(
@@ -689,9 +689,9 @@ async def execute_approved_plan(
     or pending), and `FAILED` when the run stopped or failed.
 
     `sleep` waits between retries and `jitter` draws each wait
-    (`executor.classify.jittered_retry_delay`); both injectable so tests
+    (`harness.pipeline.execution.classify.jittered_retry_delay`); both injectable so tests
     neither wait nor draw at random. `max_concurrent_steps` bounds how many
-    of a wave's steps may have their tool call in flight at once (`_Run`'s
+    of a wave's steps may have their tool call in flight at once (`Run`'s
     semaphore). `fetch_series_stats`
     resolves a dataset step's manifest into the rows `evidence_from_manifest`
     checks coverage against; the real fetch by default, injectable for a
@@ -798,7 +798,7 @@ async def read_anchors(
 ) -> tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded:
     """Resolve the newest period of each group of `workflow`'s rolling steps, as its run would.
 
-    Takes a run's own path (`_Run.read_anchors`): the surface check, the
+    Takes a run's own path (`Run.read_anchors`): the surface check, the
     retrievals the groups rest on, checked against `requirements` as
     evidence, and `resolve_anchor` for each group, over the same
     populations and frames. Nothing is admitted to a ledger and nothing is

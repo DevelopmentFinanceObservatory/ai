@@ -12,7 +12,7 @@ otherwise.
 The mode decides the transient and refresh cases; the code decides the rest,
 except for `OPERATOR_GATED_CODES`, which stop whatever mode they carry.
 Every code either server can answer with sits in exactly one of the five sets
-below, and `tests/executor/test_classify.py` reads both servers' enums, and
+below, and `tests/pipeline/execution/test_classify.py` reads both servers' enums, and
 every code the code registry (`dfo_spec_kit.registry`) maps to dfo-apis'
 analysis route, which analysis-mcp passes through as the runner wrote it
 (`analysis_mcp.runner.client.RUNNER_CODES`), and fails when one is missing
@@ -56,11 +56,11 @@ stop bucket by omission:
   belongs here too: the compiler writes `denominator_by` either empty
   (pooled) or total over `numerator_by` (per-axis), so a partial mapping
   reaching the tool means the compiler failed to keep that invariant. So
-  does `place_levels_mixed`: `planner.shapes.rejects` refuses a rank, a
+  does `place_levels_mixed`: `harness.plan.shapes.rules.rejects` refuses a rank, a
   total or a share over a requirement that names no place until a
   place-level filter keeps one level, and only that filter's retrieval asks
   `get_data` for place types. And `composed_unit_sum_unsupported`:
-  `planner.shapes` refuses a sum over a quotient (`_rejects_summed_rate`,
+  `harness.plan.shapes.rules` refuses a sum over a quotient (`_rejects_summed_rate`,
   `_rejects_sum_of`, `_rejects_pooled_rate`), and the compiler refuses a
   `share_of` side holding several named entities un-keyed
   (`entity_required`, `share_axis_required`), so a summing `aggregate`,
@@ -88,7 +88,7 @@ dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
 Retry-After, and only its `normalise-recipes` run settles the recipe, so no
 wait the executor may make gets past it. `classify_refusal` stops one before
 reading its mode. The same plan runs once the step is taken, so
-`executor.outcomes.stop_cause` calls the stop transient.
+`harness.pipeline.execution.outcomes.stop_cause` calls the stop transient.
 
 `over_ceiling`'s own disposition depends on `fix.ceiling_kind`, which
 `classify_refusal` reads directly rather than through the code-only tables
@@ -379,18 +379,18 @@ class ExecutorCode(StrEnum):
     # mode the broken payload named.
     MALFORMED_REFUSAL = "malformed_refusal"
     # A retrieval asked to sum its family of StatVars returned them unsummed
-    # (`harness.pipeline.execution.run._Run._check_summed_retrieval`). It travels with
+    # (`harness.pipeline.execution.run.Run._check_summed_retrieval`). It travels with
     # `do_not_retry`, which `classify_refusal` reads as `Disposition.STOP`,
     # because the same plan draws the same unsummed frame from the same
     # deployment.
     FAMILY_NOT_SUMMED = "family_not_summed"
     # A rolling step's resolved start falls before the first year its dataset
-    # holds (`harness.pipeline.execution.run._Run._check_rolled_start`). It travels with
+    # holds (`harness.pipeline.execution.run.Run._check_rolled_start`). It travels with
     # `do_not_retry`, since the same plan resolves the same start over the
     # same data.
     ROLLING_WINDOW_OUTSIDE_DATASET = "rolling_window_outside_dataset"
     # The newest period a group of rolling steps resolves is before the one
-    # the plan's rolling years state (`harness.pipeline.execution.run._Run._check_anchor_held`).
+    # the plan's rolling years state (`harness.pipeline.execution.run.Run._check_anchor_held`).
     # It travels with `do_not_retry`, since the same plan resolves the same
     # period over the same data, and the user asks again to plan from it.
     ROLLING_ANCHOR_BEHIND_PLAN = "rolling_anchor_behind_plan"
@@ -415,7 +415,7 @@ class ExecutorCode(StrEnum):
 # The codes that say the harness wrote a call wrong or a server failed of
 # itself, so nothing the user asked for is wrong. They are a compiler-provable
 # code, a payload that did not parse, and an internal error, the run's own
-# (`harness.pipeline.execution.run._Run._anchor_fault`) or a server's.
+# (`harness.pipeline.execution.run.Run._anchor_fault`) or a server's.
 HARNESS_FAULT_CODES = COMPILER_PROVABLE_CODES | {
     ExecutorCode.MALFORMED_REFUSAL,
     ExecutorCode.INTERNAL_ERROR,
@@ -535,7 +535,7 @@ def is_upstream_fault(failure: ToolFailure) -> bool:
     does not map carry no such mark, and another spec or request may avoid
     them. A marked refusal whose code or retry mode names a recovery keeps it:
     one that names a wait is transient before it is anyone's fault
-    (`executor.outcomes.stop_cause`), and `upstream_version_changed` is
+    (`harness.pipeline.execution.outcomes.stop_cause`), and `upstream_version_changed` is
     discovered again.
     """
     return (
@@ -596,7 +596,7 @@ def delay_before_retry(
     A refusal is retried only when `classify_refusal` reads it as
     `RETRY_LATER` (its mode is `retry_after_delay`) and `attempt` was not the
     last of `MAX_ATTEMPTS_PER_STEP`. The executor's step loop and
-    `harness.mcp_client.McpExecutor` both ask here, so the plan path and the
+    `harness.studio.clients.executor.McpExecutor` both ask here, so the plan path and the
     Studio graph's direct calls retry on one policy.
     """
     if attempt + 1 >= MAX_ATTEMPTS_PER_STEP:

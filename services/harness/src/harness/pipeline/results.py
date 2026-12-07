@@ -33,7 +33,7 @@ class Outcome(StrEnum):
     `UNSUPPORTED` means the call asked for something the system cannot do:
     no change to the input makes it work, so the caller records a decline.
 
-    A translator referral's own `outcome` (`translator.referral.OUTCOME_OF`)
+    A translator referral's own `outcome` (`harness.pipeline.translation.referral.OUTCOME_OF`)
     reads from this vocabulary too, with three members only a translation
     lands on: `CHOICE_REQUIRED`, a choice between sources the planner or
     the user settles; `TRANSIENT`, a service that did not answer just now,
@@ -91,7 +91,7 @@ class ProblemCode(StrEnum):
     # Search answered a search in the planner's words with a part that left out a scope
     # choice those words state, so the answer counts another option than they ask for
     # (`harness.plan.search.scope_choices.measure_changing_drops`; `harness.pipeline.translation.discovery.discover_source`,
-    # `harness.agents.planner.submit.chain._aligned_bases`).
+    # `harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     STATED_CHOICE_NOT_APPLIED = "stated_choice_not_applied"
     SOURCE_NOT_OFFERED = "source_not_offered"
     COMBINATION_UNASKED = "combination_unasked"
@@ -107,7 +107,7 @@ class ProblemCode(StrEnum):
     # A plan reading a year a source holds back that the user's words do not
     # license: a partly reported one they did not name, or a projected one
     # when they neither named it nor asked about the future
-    # (`harness.agents.planner.submit.chain._held_back_years_read`).
+    # (`harness.agents.planner.submit.pins._held_back_years_read`).
     PERIOD_PARTIAL_UNNAMED = "period_partial_unnamed"
     PERIOD_PROJECTED_UNASKED = "period_projected_unasked"
     USER_DECISION_CONTRADICTED = "user_decision_contradicted"
@@ -123,29 +123,29 @@ class ProblemCode(StrEnum):
     USER_PICK_NOT_HELD = "user_pick_not_held"
     # A calculation's inputs are counted on different measure bases or
     # provider scopes, and an input still needs compiling on the options they
-    # share (`harness.agents.planner.submit.chain._aligned_bases`).
+    # share (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     BASES_UNALIGNED = "bases_unaligned"
     # An input of a calculation pins no dataset while another input carries
     # a basis choice, so the input is searched for before the plan records
-    # (`harness.agents.planner.submit.chain._aligned_bases`).
+    # (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     BASIS_UNKNOWN = "basis_unknown"
     # An input of an aligning calculation pins a candidate Search offered with
     # no scope choices, so its scope is read before the plan records
-    # (`harness.agents.planner.submit.chain._aligned_bases`).
+    # (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
     SCOPE_UNREAD = "scope_unread"
-    # A whole the planner declared (`harness.plan.model.plan.DatasetRequirement.whole_of`)
+    # A whole the planner declared (`harness.plan.model.requirements.DatasetRequirement.whole_of`)
     # cannot be compiled from its part's own dataset with the axis left open
-    # (`harness.agents.planner.submit.chain.share_whole_underivable`).
+    # (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`).
     SHARE_WHOLE_UNDERIVABLE = "share_whole_underivable"
     # A comparison, share, quotient or sum reads an input its dataset does not serve on the
     # provider scope of its other inputs, which the planner repairs
-    # (`harness.agents.planner.submit.chain._providers_unaligned`).
+    # (`harness.agents.planner.submit.alignment.derivations._providers_unaligned`).
     PROVIDERS_UNALIGNED = "providers_unaligned"
     # A dataset requirement declares a provider option its pin cannot count
-    # (`harness.agents.planner.submit.chain._declared_claims`).
+    # (`harness.agents.planner.submit.alignment.bases.declared_claims`).
     STATED_PROVIDER_DROPPED = "stated_provider_dropped"
     # Some dataset inputs of a share, quotient or comparison declare a provider option
-    # and some do not (`harness.agents.planner.submit.chain._half_declared`).
+    # and some do not (`harness.agents.planner.submit.alignment.bases.half_declared`).
     STATED_SCOPE_UNATTRIBUTED = "stated_scope_unattributed"
     # Search's reader of the provider scope the user's words state refused the read for a
     # reason no retry changes, so no plan can be admitted on a reading
@@ -161,7 +161,7 @@ class ProblemCode(StrEnum):
     STATED_COMPILE_UNREACHABLE = "stated_compile_unreachable"
     # A share or quotient whose two sides read one series over the same years and
     # entities, which divides a figure by itself
-    # (`harness.agents.planner.submit.chain._share_of_itself`).
+    # (`harness.agents.planner.submit.alignment.derivations._share_of_itself`).
     SHARE_OF_ITSELF = "share_of_itself"
     MEASURE_FIXED_BY_PIN = "measure_fixed_by_pin"
 

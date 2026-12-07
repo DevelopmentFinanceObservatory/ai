@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 
 class SeriesEvidence(StrictModel):
-    """One series of a retrieved frame whose coverage `_series_issues` reports on."""
+    """One series of a retrieved frame whose coverage `series_issues` reports on."""
 
     stat_var: str
     entities: tuple[SeriesEntity, ...]
@@ -109,7 +109,7 @@ def evidence_from_manifest(
     """The evidence a `get_data` manifest gives about what was retrieved.
 
     `series_stats` is the manifest's own statistics artifact, already fetched
-    by the caller (`executor.run`, through `data_mcp.frames.series_statistics
+    by the caller (`harness.pipeline.execution.run`, through `data_mcp.frames.series_statistics
     .fetch_series_statistics_table`) -- per-series figures live in a Parquet
     artifact rather than on the manifest, so this function does no I/O of
     its own and reads whatever the caller resolved. Entities and the unit come
@@ -118,7 +118,7 @@ def evidence_from_manifest(
     than series by series; `None` (the manifest carries no statistics artifact
     and names no series count, an old record) or a table with no rows
     (`series_count == 0`) leaves those unknown, and the checks that read `series` treat both the same as
-    unavailable, per `_series_issues`. Provenance comes from
+    unavailable, per `series_issues`. Provenance comes from
     `citation.sources`: one source's `ref`/`label`, several joined with
     `"; "`. `axis_by_column` comes from `coverage.dimensions`, each label with
     its flow axis. An empty identity is recorded as none held, so it compares as an
@@ -257,7 +257,7 @@ def series_issues(
     are mandatory metadata the manifest failed to carry, and a grain that is
     not annual is never what was asked for, so both are errors whatever it
     says. A period with an open end runs on to the newest year the retrieval
-    holds (`_held_period`), and a series covering the period as stated but
+    holds (`held_period`), and a series covering the period as stated but
     stopping before that year is a `WARNING` whatever `coverage` says, since
     it meets the requirement.
 
@@ -534,7 +534,7 @@ def _series_off_period(
     series: pa.Table, period: Period, *, labels: Mapping[str, str]
 ) -> Iterator[SeriesEvidence]:
     """The series whose reach misses `period` or whose count differs from its
-    span, in the order of their head rows: the only ones `_series_issues`
+    span, in the order of their head rows: the only ones `series_issues`
     reports on.
 
     A series' rows (`RetrievalEvidence.series`) are read together: it reaches

@@ -48,7 +48,7 @@ run is carried on no more.
 
 `RunLedger` is the storage interface. `InMemoryRunLedger` serves tests and the
 standalone harness, keeping each conversation's runs apart by the scope its
-caller names; `harness.run_ledger.StudioRunLedger` keeps runs in the
+caller names; `harness.turn.ledger.StudioRunLedger` keeps runs in the
 conversation's `runs` table.
 """
 
@@ -137,7 +137,7 @@ class ParameterOrigin(StrEnum):
 class RequestAuthorisation(StrictModel):
     """The harness's authorisation of a request to run one reviewed recipe
     without a plan. Stored runs carry it, so `RunRecord` reads it and a run
-    admitted under it is carried on like any other (`executor.run.resume_run`);
+    admitted under it is carried on like any other (`harness.pipeline.execution.entry.resume_run`);
     `new_run` takes a `PlanApproval`, so no new run is admitted under it.
     `parameter_origins` names where each recipe parameter came from."""
 
@@ -224,16 +224,16 @@ class RunRecord(StrictModel):
     executes. `outcome` is what its computation came to, as the executor
     states it, recorded once with `Publishing` or `Fail`. `resumes` counts
     the times a started run was carried on (`Resume`): by a later turn
-    (`executor.run.resume_run`, which counts an `admitted` run as started),
+    (`harness.pipeline.execution.entry.resume_run`, which counts an `admitted` run as started),
     or by a caller taking over a `running` run. `delivered` says
     no later turn carries a completed run on: the conversation recorded the
     hand-back of its result, or `undelivered` reached the delivery bound
     (`Undelivered`). `undelivered` counts the turns that carried a completed
     run on without delivering its result. `stat_vars_summed` holds, by step
     id, the roots each step of `outcome` read summed, which a stored outcome
-    leaves out (`executor.outcomes.summed_reads`), recorded with it, and
+    leaves out (`harness.pipeline.execution.outcomes.summed_reads`), recorded with it, and
     `warnings`, by step id, the warnings each analysis step's answer raised
-    (`executor.outcomes.step_warnings`), which it leaves out too."""
+    (`harness.pipeline.execution.outcomes.step_warnings`), which it leaves out too."""
 
     run_id: str
     idempotency_key: str

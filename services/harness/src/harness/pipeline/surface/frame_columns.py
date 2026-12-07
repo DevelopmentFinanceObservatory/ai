@@ -23,8 +23,8 @@ Only a column's spelling changes. The roles a step reads, groups and keys by
 are the ones the plan was approved with, and a role the frame carries no
 column for raises `UnboundColumnError` before the call.
 
-`_COLUMN_SITES` lists every argument `compiler.compile` writes a role column
-into, per tool. `tests/executor/test_wide_frame.py` compiles and runs every
+`_COLUMN_SITES` lists every argument `harness.pipeline.compilation.program.arguments` writes a role
+column into, per tool. `tests/pipeline/execution/test_wide_frame.py` compiles and runs every
 verb over a flow frame and fails if a flow-axis name reaches a call, so a
 column-naming argument missing from the table shows there. The same table
 says which arguments narrow a frame to named entities (`entity_narrowings`),
@@ -251,7 +251,7 @@ def bound_arguments(
             pass unchanged. A frame parameter the step leaves out reads
             `FRAME_PARAMETER`'s frame.
         roots: The columns of each retrieved frame the step's newest period is
-            taken over (`compiler.rolling.AnchorGroup.roots`), by the
+            taken over (`harness.pipeline.compilation.rolling.AnchorGroup.roots`), by the
             `spec_id` its retrieval was approved for. A rolling step's
             population is spelled against these (`bound_populations`).
 
@@ -528,7 +528,7 @@ def _one_unless_grouped(arguments: Mapping[str, JsonValue], input_count: int | N
 # - `growth` and `rank` read one StatVar and stamp it on every row. Over a
 #   retrieval holding several, dfo-apis' analysis runner sums the family into
 #   one first, or refuses `stat_var_unresolved` naming the fix
-#   (`harness.plan.shapes.roles.FrameShape.summed_on_read`).
+#   (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
 # - `share_of` reads one per side the same way and writes every row under its
 #   own StatVar.
 # - `aggregate` does the same unless `group_by` names `stat_var`, which keeps

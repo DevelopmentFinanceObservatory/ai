@@ -13,7 +13,7 @@ functions directly, in that order, spending no model turn on any of it.
 `retrieve` naming each dataset requirement's discovered spec_id, and for
 each derived requirement the operation of the same kind, naming that
 requirement in `requirement_id` and repeating its calculation fields
-exactly" -- and is not: `planner.proof.mismatches` already proves an
+exactly" -- and is not: `harness.plan.model.proof.mismatches` already proves an
 operation and its requirement agree field for field, so building the
 operation *from* the requirement is the inverse of that same
 correspondence, not a fresh choice. Setting each operation's own `id` to
@@ -31,9 +31,9 @@ the user, and `discover_source`'s own answer forbids this loop from picking
 one.
 
 Every stop is a typed referral, whose `outcome` is one of the closed
-set `translator.referral.OUTCOME_OF` names: a requirement of a kind no
+set `harness.pipeline.translation.referral.OUTCOME_OF` names: a requirement of a kind no
 operation builder covers is unsupported, every compile issue resolves
-through `translator.tool.issue_resolution`, a service that did not answer
+through `harness.agents.planner.translate.repairs.issue_resolution`, a service that did not answer
 is transient, and a shape this loop was not taught is an internal failure.
 A translation that fails with the same issues it failed with before in the
 session (`_failure_fingerprint`) is referred again marked `repeated`, so the
@@ -110,8 +110,8 @@ ListTools = Callable[[], Awaitable[list[ToolSchema]]]
 class TranslatorCore:
     """The translator's core functions, and the listing of the surface they call.
 
-    Built once by `translator.tool` and closed over by the translation
-    `propose_plan` runs (`translator.tool.build_translate`).
+    Built once by `harness.agents.planner.translate.tool` and closed over by the translation
+    `propose_plan` runs (`harness.agents.planner.translate.tool.build_translate`).
     """
 
     discover_source: DiscoverSource
@@ -563,7 +563,7 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
     Each issue counts whole, its `reason` included, so a failure that moved
     within one code (no entity named "G7", then none named "United States")
     is a new failure, not a repeat. A refusal raised before the compile
-    (`detail.refusal`, `translator.tool._unit_not_served`) counts whole too.
+    (`detail.refusal`, `harness.agents.planner.translate.repairs.unit_not_served`) counts whole too.
     """
     detail = result.get("detail")
     issues = detail.get("issues") if isinstance(detail, dict) else None
@@ -604,7 +604,7 @@ def _uncompiled(
 
     A tool surface that could not be listed is transient; one a call could
     not reach closes on the referral its `action` names when it names one
-    (`translator.tool._unit_not_served`). A read of the newest year that
+    (`harness.agents.planner.translate.repairs.unit_not_served`). A read of the newest year that
     stopped where the run would closes on the referral its `action` names.
     Anything else -- a translation `build_translation` built in a shape
     `propose_operations` refuses, or a plan that stopped being a translatable
@@ -693,7 +693,7 @@ async def run_translate(state: SessionState, *, core: TranslatorCore) -> dict[st
         `{"outcome": "ok", ...}` once `propose_operations` succeeds;
         `{"outcome": "referred", "referral": {...}}` the moment any step
         stops short of compiling, the referral's own `outcome` one of
-        `translator.referral.OUTCOME_OF`'s; or the typed problem that stops
+        `harness.pipeline.translation.referral.OUTCOME_OF`'s; or the typed problem that stops
         a call on a plan that is not a translatable draft.
     """
     plan = current_draft(state)

@@ -105,7 +105,7 @@ def described_sources(sources: Sequence[SelectedSource]) -> list[dict[str, objec
     requirements retrieve, under one spec_id or under a copy of it over each
     requirement's own period, appears once per requirement there. Here two
     sources are one dataset when their identities are equal apart from the
-    years (`planner.plan.dataset_of`), whatever sentence and coverage Search
+    years (`harness.plan.state.plan_slots.dataset_of`), whatever sentence and coverage Search
     states for each period. Two sources that carry no identity are one
     dataset when `compact_source` describes them alike apart from
     `_RETRIEVAL_KEYS` and `definition`, and bind the same `shape_member_digest`

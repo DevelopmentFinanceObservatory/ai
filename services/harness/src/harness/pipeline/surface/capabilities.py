@@ -7,10 +7,10 @@ written against. The MCP server stays the source of truth for the full
 schema; this table says how the compiler uses it.
 
 The pinned hash is a gate. It covers the schema's structure, as
-`compiler.surface.structural_schema` keeps it, so a wording change to a
+`harness.pipeline.surface.tool_surface.structural_schema` keeps it, so a wording change to a
 description moves no pin. When a server changes a tool's arguments, the live
 hash no longer matches, the compiler refuses to compile against that tool,
-and `tests/compiler/test_capabilities.py` fails until someone re-reads the
+and `tests/pipeline/surface/test_capabilities.py` fails until someone re-reads the
 schema and re-pins the row. That is the intended cost of a change to a tool
 the compiler builds calls for. `output_schema_hash` and
 `implementation_version` are the same gate for a tool's output schema and its
@@ -88,10 +88,10 @@ class ToolCapability(StrictModel):
     mint is not safely retryable and sets this `False`; every other tool's
     calculation is idempotent under a retry (the frame store is keyed by
     content, `common.materialisation`), so the default holds. `call_timeout_s`
-    is the per-call deadline `compiler.parent_surface.CallDeadlines` reads
+    is the per-call deadline `harness.pipeline.surface.parent.CallDeadlines` reads
     through `call_timeouts()`, for Studio's surface,
-    `compiler.parent_surface.ParentSurface` (wired in by
-    `harness.agents.build_studio_surface`), and `harness.mcp_client`'s
+    `harness.pipeline.surface.parent.ParentSurface` (wired in by
+    `harness.agents.host.surface.build_studio_surface`), and `harness.studio.clients`'s
     `McpResolver` / `McpExecutor`; `None` leaves the tool at the general
     default (`Settings.mcp_call_timeout_s`). Must be a finite number greater
     than zero when set -- see `_finite_positive_when_set` below.
@@ -363,7 +363,7 @@ def call_timeouts(capabilities: Sequence[ToolCapability] = CAPABILITIES) -> dict
     """The per-tool call deadline each row states, for a surface to be built with.
 
     Only rows that pin `call_timeout_s` appear; a tool absent from the
-    mapping gets the surface's own default (`compiler.parent_surface.CallDeadlines`
+    mapping gets the surface's own default (`harness.pipeline.surface.parent.CallDeadlines`
     reads it for the harness's surface and child calls).
     """
     return {

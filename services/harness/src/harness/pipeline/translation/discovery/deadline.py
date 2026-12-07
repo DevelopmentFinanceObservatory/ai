@@ -69,7 +69,7 @@ class CutCalls:
     has one. A call is kept from the moment it is issued until it finishes,
     so a caller cancelled mid-await leaves it here too. `close` cancels
     whatever is still kept, so no call outlives the entry.
-    `harness.planner_adapter.PlannerAdapter.__call__` opens one per entry through
+    `harness.agents.host.adapter.PlannerAdapter.__call__` opens one per entry through
     `current_cut_calls`.
     """
 
@@ -114,7 +114,7 @@ async def call_within_entry(
 ) -> ToolCallResult:
     """Call `op` on `surface`, cut off when the planner entry it serves needs the time.
 
-    Inside a planner entry the call may take `planner.plan.discovery_time_left`
+    Inside a planner entry the call may take `harness.plan.state.plan_slots.discovery_time_left`
     seconds, and the surface's own timeout, the capability row's
     `call_timeout_s`, caps it as everywhere else. With no time left the call is
     not issued. Outside an entry it takes the row's timeout alone.
@@ -192,7 +192,7 @@ def _cut_off(op: str, time_left: float) -> ToolSurfaceUnavailableError:
 # (the first message, each plan card switch, the approval) is served what an
 # earlier one was answered, on any instance, and the next turn starts empty.
 # A part is written once, when it is resolved. A switch that fails or is
-# stopped keeps them: `harness.graph.nodes.switch._restore` puts back the drafting
+# stopped keeps them: `harness.agents.host.switch_outcome.restore` puts back the drafting
 # state without them, so the parts Search answered meanwhile stay.
 RESOLVED_STATE_PREFIX = "translator:resolved:"
 # Where the time the call answering a part under `RESOLVED_STATE_PREFIX` was
