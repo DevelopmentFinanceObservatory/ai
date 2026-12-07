@@ -37,7 +37,7 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PENDING_KEY,
+    ORCHESTRATOR_PENDING_SLOT,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
@@ -388,7 +388,7 @@ def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, 
             f"This turn is already waiting on {pending.kind}; one hand-off per turn. "
             "End your turn now.",
         )
-    call.state[ORCHESTRATOR_PENDING_KEY] = action.model_dump(mode="json")
+    ORCHESTRATOR_PENDING_SLOT.write(call.state, action.model_dump(mode="json"))
     return {
         "status": "Recorded. End your turn now; the result replaces this record.",
         HANDED_OFF: action.kind,

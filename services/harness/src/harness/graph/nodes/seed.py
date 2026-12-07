@@ -40,7 +40,7 @@ from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.asks import TurnInput
 from harness.turn.slots.budgets import turn_budgets
-from harness.turn.slots.keys import APPLY_CHOICE_STATE_KEY
+from harness.turn.slots.keys import APPLY_CHOICE_SLOT
 from harness.turn.slots.searches import store_search
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def _emit_written(ctx: NodeCtx[GraphEvent], before: Mapping[str, Any]) -> None:
     """Emit `SeedWritten` with a deep copy of each key of `ctx.state` whose
     value is not the one `before`, the state as the node started, held; none
     when the node wrote nothing. Every writer assigns a new value to a key
-    (`harness.turn.slots.keys.stored_mapping`), so identity finds each write,
+    (`harness.plan.state.slot.view_of`), so identity finds each write,
     those made through the raw state by a chip's fetch or a seed's
     `store_search` included. The copy holds the values as the node ended,
     whatever the turn writes after."""
@@ -152,7 +152,7 @@ def seed_node(
         raw = TurnInput.model_validate(ctx.inputs).seeds
         resumed = await resume(ctx) if resume is not None else None
         seeded = await take(ctx, [] if raw is None else raw)
-        pick = ctx.state.get(APPLY_CHOICE_STATE_KEY)
+        pick = APPLY_CHOICE_SLOT.read(ctx.state)
         if seeded is None and pick is not None:
             if fetch is None:
                 raise RuntimeError("the seed node applies a chip only with a fetch tool")

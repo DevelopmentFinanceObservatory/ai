@@ -182,7 +182,7 @@ from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.slots.asks import AskQuestion
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 logger = logging.getLogger(__name__)
 
@@ -469,7 +469,7 @@ def _referenced_spec_ids(
         | {origins[spec_id] for spec_id in stated if spec_id in origins}
         | offered
         | set(picked_candidates(state))
-        | set(_SPEC_ID.findall(str(state.get(ORCHESTRATOR_BRIEF_KEY) or "")))
+        | set(_SPEC_ID.findall(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or "")))
     )
 
 

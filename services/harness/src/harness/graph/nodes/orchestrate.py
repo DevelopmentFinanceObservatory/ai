@@ -59,10 +59,11 @@ from harness.turn.slots.asks import (
 )
 from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_CARRIES_KEY,
-    ORCHESTRATOR_CHAIN_RESET_KEY,
-    ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
+    ORCHESTRATOR_CARRIES_SLOT,
+    ORCHESTRATOR_CHAIN_RESET_SLOT,
+    ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
     ORCHESTRATOR_HISTORY_KEY,
+    ORCHESTRATOR_HISTORY_SLOT,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
@@ -241,7 +242,7 @@ def orchestrate_node(
                 return _handed_off(ctx, event)
             if isinstance(event, Answered):
                 if event.history is not None and inputs.history == "full":
-                    ctx.state[ORCHESTRATOR_CARRIES_KEY] = True
+                    ORCHESTRATOR_CARRIES_SLOT.write(ctx.state, True)
                     return Next(
                         "answered",
                         carried_record(event.history, model_name=run_model.model_name),
@@ -285,7 +286,7 @@ def _carried_opening(
         reason,
     )
     carried.reset(ctx.key, reason)
-    ctx.state[ORCHESTRATOR_CHAIN_RESET_KEY] = reason
+    ORCHESTRATOR_CHAIN_RESET_SLOT.write(ctx.state, reason)
     return None
 
 
@@ -321,7 +322,7 @@ def _handed_off(ctx: NodeCtx[GraphEvent], handed: HandedOff) -> Next:
     ctx.state.pop(ORCHESTRATOR_PENDING_KEY, None)
     if pending is None or pending.kind != HAND_OFF_EDGES.get(handed.tool):
         raise RuntimeError(f"the {handed.tool} call handed off with no action of its own recorded")
-    ctx.state[ORCHESTRATOR_HISTORY_KEY] = handed.history.model_dump(mode="json")
+    ORCHESTRATOR_HISTORY_SLOT.write(ctx.state, handed.history.model_dump(mode="json"))
     return Next(pending.kind, pending.model_dump(mode="json"))
 
 
@@ -421,7 +422,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             closing = _SETTLED
             # The user answered, and may ask for other outputs than a plan call
             # given back was held to.
-            state[ORCHESTRATOR_GIVEN_BACK_ASKS_KEY] = None
+            ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(state, None)
         if len(questions) == 1:
             lines = [f"You asked the user: {questions[0].question}", *filter(None, replies)]
         else:

@@ -26,9 +26,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_HISTORY_KEY,
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.store import TurnStatus
 from pydantic_ai.exceptions import UnexpectedModelBehavior
@@ -274,7 +274,7 @@ def test_a_stored_read_refuses_a_write_into_it() -> None:
     state: dict[str, Any] = {ORCHESTRATOR_SPECS_KEY: {}, ORCHESTRATOR_SEARCHES_KEY: []}
 
     with pytest.raises(TypeError):
-        stored_mapping(state, ORCHESTRATOR_SPECS_KEY)["spec_a"] = {}  # ty: ignore[invalid-assignment]
+        ORCHESTRATOR_SPECS_SLOT.read(state)["spec_a"] = {}  # ty: ignore[invalid-assignment]
     with pytest.raises(AttributeError):
-        stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY).append({})  # ty: ignore[missing-attribute]
+        ORCHESTRATOR_SEARCHES_SLOT.read(state).append({})  # ty: ignore[missing-attribute]
     assert state == {ORCHESTRATOR_SPECS_KEY: {}, ORCHESTRATOR_SEARCHES_KEY: []}

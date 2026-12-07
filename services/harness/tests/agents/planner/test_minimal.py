@@ -84,9 +84,9 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from pydantic import ValidationError
 
@@ -403,11 +403,11 @@ async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored(
     admitted = await validate.accepted_run(base, recordings.load_recording(base.id), payload)
     now = Readings.from_state(admitted.state)
     assert any(reading.parties for reading in now.readings.values())
-    blocks = dict(stored_mapping(admitted.state, ORCHESTRATOR_SPECS_KEY))
+    blocks = dict(ORCHESTRATOR_SPECS_SLOT.read(admitted.state))
     earlier = {
         **admitted.state,
         ORCHESTRATOR_PRIOR_LEDGER_KEY: {
-            "readings": list(stored_sequence(admitted.state, ORCHESTRATOR_SEARCHES_KEY))
+            "readings": list(ORCHESTRATOR_SEARCHES_SLOT.read(admitted.state))
         },
         ORCHESTRATOR_SEARCHES_KEY: [],
         ORCHESTRATOR_SPECS_KEY: {},
@@ -455,7 +455,7 @@ async def test_a_candidate_the_user_picked_is_a_reading_on_resume() -> None:
         **admitted.state,
         ORCHESTRATOR_SEARCHES_KEY: [
             {**reading, "status": "candidates", "spec_id": None, "candidates": offered}
-            for reading in stored_sequence(admitted.state, ORCHESTRATOR_SEARCHES_KEY)
+            for reading in ORCHESTRATOR_SEARCHES_SLOT.read(admitted.state)
         ],
     }
     assert spec_id in Readings.from_state(state).candidates

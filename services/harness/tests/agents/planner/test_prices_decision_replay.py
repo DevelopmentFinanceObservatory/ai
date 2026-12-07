@@ -51,8 +51,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.standing import held_sources, save_found_sources
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import store_search
 
@@ -700,7 +699,7 @@ def _shown_as_candidate(ctx: _FakeToolContext) -> None:
     when its search answers it as a candidate (`store_search`)."""
     store = _FakeToolContext().state
     store_search(store, resolver_digest(as_candidates()))
-    block = stored_mapping(store, ORCHESTRATOR_SPECS_KEY)[FOUND]
+    block = ORCHESTRATOR_SPECS_SLOT.read(store)[FOUND]
     save_pin_sources(ctx.state, {**pin_sources(ctx.state), FOUND: PinSource(block=dict(block))})
 
 
@@ -804,7 +803,7 @@ def test_a_plan_sentence_reads_the_block_admission_reads() -> None:
     admission reads, stating `FOUND`'s scope choices."""
     ctx = _FakeToolContext()
     store_search(ctx.state, resolver_digest(as_candidates()))
-    block = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)[FOUND]
+    block = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)[FOUND]
     save_pin_sources(ctx.state, {FOUND: PinSource(block=dict(block))})
     save_found_sources(ctx.state, {FOUND: _definite_found()})
 
@@ -821,7 +820,7 @@ def test_a_plan_sentence_reads_this_turns_definite_block_over_a_found_unread_one
     `FOUND`'s pin from is the definite one: `standing_block` ranks the two."""
     ctx = _FakeToolContext()
     store_search(ctx.state, resolver_digest(RECORDED["translator"]))
-    definite = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)[FOUND]
+    definite = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)[FOUND]
     save_found_sources(ctx.state, {FOUND: {**definite, SCOPE_UNREAD_BLOCK_KEY: True}})
 
     blocks = answers._spec_blocks(ctx.state)
@@ -837,13 +836,13 @@ def test_a_later_search_offering_a_settled_series_as_a_candidate_leaves_it_as_se
     search's block and warnings together."""
     state = _FakeToolContext().state
     store_search(state, resolver_digest(RECORDED["translator"]))
-    settled = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY)[FOUND])
+    settled = dict(ORCHESTRATOR_SPECS_SLOT.read(state)[FOUND])
     candidates = as_candidates()
     warning = {"code": "default_not_declared", "message": "fell back to a default"}
     candidates["parts"][0]["warnings"] = [warning]
     store_search(state, resolver_digest(candidates))
 
-    assert stored_mapping(state, ORCHESTRATOR_SPECS_KEY)[FOUND] == settled
+    assert ORCHESTRATOR_SPECS_SLOT.read(state)[FOUND] == settled
     assert settled["_bound_refs"] == _definite_found()["_bound_refs"]
     assert state[ORCHESTRATOR_SPEC_WARNINGS_KEY][FOUND] == []
 
