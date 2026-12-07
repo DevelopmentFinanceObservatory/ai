@@ -8,9 +8,13 @@ server for Application Default Credentials.
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import logging
+import threading
+from typing import Any, cast
 
 import pytest
+from data_mcp.definitions import gcs
 from data_mcp.definitions.gcs import GCSDefinitionStore
 from data_mcp.definitions.identity import IdentityMismatch, spec_id_for
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable, StoredDefinition
@@ -275,3 +279,66 @@ async def test_aclose_closes_the_injected_client() -> None:
     await store.aclose()
 
     assert client.closed is True
+
+
+class _BlockedReadClient(_FakeStorageClient):
+    """A client whose downloads block on `release` once `entered` is set, and whose
+    `close` records whether a download is still blocked, then sets `release`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.downloading = 0
+        self.blocked_at_close: list[bool] = []
+
+    def bucket(self, name: str) -> Any:
+        return self
+
+    def blob(self, name: str) -> Any:
+        return self
+
+    def download_as_bytes(self) -> bytes:
+        self.downloading += 1
+        self.entered.set()
+        self.release.wait()
+        self.downloading -= 1
+        raise NotFound("no such object")
+
+    def exists(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        self.blocked_at_close.append(self.downloading > 0)
+        self.release.set()
+        super().close()
+
+
+async def test_aclose_closes_the_client_only_once_a_read_on_a_worker_thread_ends(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A read whose caller was cancelled runs on in its worker thread. `aclose` waits for
+    it before it closes the client, and a read after the close refuses."""
+    client = _BlockedReadClient()
+    store = GCSDefinitionStore(bucket_name=_BUCKET, client=cast("Any", client))
+    reading = asyncio.create_task(store.get("spec_a", schema_version=1))
+    await asyncio.to_thread(client.entered.wait)
+    reading.cancel()
+    await asyncio.gather(reading, return_exceptions=True)
+
+    class _Releasing(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if "worker threads" in record.getMessage():
+                client.release.set()
+
+    caplog.set_level(logging.INFO, logger=gcs.logger.name)
+    handler = _Releasing()
+    gcs.logger.addHandler(handler)
+    try:
+        await store.aclose()
+    finally:
+        gcs.logger.removeHandler(handler)
+
+    assert (client.blocked_at_close, client.closed) == ([False], True)
+    with pytest.raises(DefinitionStoreUnavailable):
+        await store.get("spec_a", schema_version=1)
