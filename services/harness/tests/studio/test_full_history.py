@@ -4,7 +4,7 @@ conversation the arm a hash of its id assigns and stores.
 
 Turn N's first request must extend turn N-1's last request byte for byte, the
 only shape Gemini's implicit cache serves, so each test compares the
-`contents` the model client was sent (`harness.gemini_wire` passes them on) as
+`contents` the model client was sent (`harness.agents.models.gemini_wire` passes them on) as
 google-genai JSON. The reload tests send a later turn through a second app on
 the same database, so the carried conversation and the stored arm pass
 through the conversation store first.

@@ -1,11 +1,15 @@
 """The program the minimal planner stores beside each plan it compiles.
 
-A compiled plan keeps the draft it was lowered from (`planner.draft.store_program`),
-and every later entry on that plan reads the draft back (`planner.draft.load_program`)
-in place of rebuilding it from the plan (`planner.draft.project`): a card switch edits
-the stored draft and lowers it again (`harness.switch_outcome.switch_outcome`), and a redraft carries
+A compiled plan keeps the draft it was lowered from
+(`harness.agents.planner.draft.program.store_program`),
+and every later entry on that plan reads the draft back
+(`harness.agents.planner.draft.program.load_program`)
+in place of rebuilding it from the plan (`harness.agents.planner.draft.project.project`): a card
+switch edits
+the stored draft and lowers it again (`harness.agents.host.switch_outcome.switch_outcome`), and a
+redraft carries
 the user's picks from it. Each test runs Studio's planner node on a recorded task of
-the planner-entry eval, as `tests/test_minimal_planner.py` does. No network.
+the planner-entry eval, as `tests/agents/host/test_minimal_planner.py` does. No network.
 """
 
 from __future__ import annotations
@@ -163,7 +167,7 @@ async def test_the_stored_program_lowers_to_what_admission_was_sent(
     monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
     """The stored draft is the one lowering took, after the server carried the user's
-    picks onto it (`planner.minimal.agent.carried_picks`): it lowers to the proposal
+    picks onto it (`harness.agents.planner.carried.carried_picks`): it lowers to the proposal
     arguments admission was sent."""
     turn = await _Turn.open(MALAWI)
     # The redraft leaves out the count the user picked, which the server puts back.
@@ -270,7 +274,7 @@ async def test_a_card_switch_edits_the_stored_program_and_lowers_it(
 
 async def test_showing_a_sum_apart_takes_the_sum_out_of_the_stored_program() -> None:
     """ "Show them separately" on a sum is an edit of the stored program
-    (`harness.switch_outcome.switch_outcome`): the sum leaves the program, its two reads
+    (`harness.agents.host.switch_outcome.switch_outcome`): the sum leaves the program, its two reads
     answer its ask, and the server's revision of that patch, holding no pick since the
     picked slot leaves the plan, records a plan with no sum that the edited program
     lowers to. Adding them, the option the sum holds, is refused."""
@@ -309,8 +313,8 @@ async def test_showing_a_sum_apart_from_the_card_is_applied_by_the_server(
     monkeypatch: pytest.MonkeyPatch, across_years: bool
 ) -> None:
     """The card offers "show them separately" on a sum the stored program holds a site
-    for (`harness.switch_outcome.offered_slots`), though its decision fixes nothing; the
-    approval node sends the switch as a pick (`harness.decision_pick.decision_pick`),
+    for (`harness.agents.host.switch_outcome.offered_slots`), though its decision fixes nothing; the
+    approval node sends the switch as a pick (`harness.agents.host.decision_pick.decision_pick`),
     and the planner node applies it as the sum-removal edit, admitted with no model
     call and no rebuild. A plan with no stored program offers no such switch.
 
@@ -517,8 +521,8 @@ def test_a_users_pick_not_held_is_final() -> None:
 
 async def test_a_unit_row_the_plan_holds_is_the_unit_lowering_writes() -> None:
     """A unit row the plan states holds its reads to the row's unit with no answer
-    in the session (`submission.prices_choice.plan_held_choices`): lowering writes the
-    unit admission holds (`submission.service.held_units`), so a redraft of a read
+    in the session (`harness.pipeline.prices.plan_held_choices`): lowering writes the
+    unit admission holds (`harness.agents.planner.submit.held.held_units`), so a redraft of a read
     the row cites states it."""
     turn, drafted = await _drafted_malawi()
     slot = unit_slot(MALAWI_SPEC)
@@ -1023,7 +1027,7 @@ async def test_a_redraft_dividing_a_picked_share_by_one_total(
 ) -> None:
     """A redraft of a plan whose share the user picked per member divides the share
     by one total, which holds no share denominator
-    (`planner.draft.shares_of_one_total`).
+    (`harness.agents.planner.draft.lower.shares_of_one_total`).
 
     On a repair the server keeps the user's pick, so the entry ends on that draft
     refused as final (`ProblemCode.USER_PICK_NOT_HELD`), the sentence the user reads
@@ -1148,7 +1152,7 @@ async def test_a_one_total_warning_is_said_again_after_a_resume() -> None:
 
 def test_every_revision_key_a_switch_sets_is_an_argument_of_revise() -> None:
     """Each key a server-applied switch may put in its revision
-    (`harness.switch_outcome.Revision`, which `proposal_patch` builds) is a keyword
+    (`harness.agents.host.switch_outcome.Revision`, which `proposal_patch` builds) is a keyword
     argument of `PlannerAdapter.revise`, which `PlannerAdapter._picked` spreads
     the revision into."""
     keys = switch_outcome.Revision.__required_keys__ | switch_outcome.Revision.__optional_keys__
@@ -1344,7 +1348,8 @@ def test_a_legacy_row_the_server_cannot_state_is_hidden() -> None:
 
 async def test_a_switch_touching_a_requirement_the_card_keeps_is_refused() -> None:
     """Admission holds a revision to the card outside the picked row
-    (`submission.service._outside_pick`); the dry run refuses a patch that changes a
+    (`harness.agents.planner.submit.chain._outside_pick`); the dry run refuses a patch that changes
+    a
     requirement the card keeps, as admission would."""
     turn, plan = await _drafted_malawi()
     context = switch_context(turn.state, plan)
@@ -1365,7 +1370,8 @@ async def test_a_switch_touching_a_requirement_the_card_keeps_is_refused() -> No
 @pytest.mark.parametrize("order", ["amendment", "approval-then-repair", "prices-redraft"])
 async def test_a_unit_switch_holds_its_unit_through_each_later_entry(order: str) -> None:
     """A unit row's switch that kept its pin leaves the read in the switched unit
-    (`planner.draft.user_units`), with the earlier unit answer still in the session:
+    (`harness.agents.planner.draft.model.user_units`), with the earlier unit answer still in the
+    session:
     through a later amendment, through an approval and a repair of two drafts, and
     through a redraft of another part's prices."""
     turn, drafted = await _drafted_malawi()

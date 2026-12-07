@@ -201,7 +201,7 @@ def data_server(search_calls: list[dict[str, Any]]) -> FastMCP:
     @server.tool(name="get_data")
     async def get_data(spec_id: str, scope: dict[str, Any] | None = None) -> str:
         """Retrieve observations. Only a rolling workflow's newest-year read reaches this
-        (`executor.run.read_anchors`), and no plan of this suite rolls."""
+        (`harness.pipeline.execution.entry.read_anchors`), and no plan of this suite rolls."""
         return "observations"
 
     return server
@@ -248,7 +248,7 @@ def draft(
 
 @dataclass
 class FakeCall:
-    """A minimal `planner.call.PlannerCall`: the translator reads only `state`."""
+    """A minimal `harness.agents.planner.call.PlannerCall`: the translator reads only `state`."""
 
     state: dict[str, str]
     call_id: str | None = None

@@ -1,4 +1,4 @@
-"""`run_steps` on `/mcp` (`harness.public_mcp.steps`): whole-plan validation,
+"""`run_steps` on `/mcp` (`harness.public_mcp.tools.steps`): whole-plan validation,
 dependency-ordered execution under the call's deadline, admission, and the answer's
 shape."""
 
@@ -847,7 +847,7 @@ _RETURN = ["a", "c"]
 
 def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
     """`step`'s `StepResult` for `outcome`: a finished chart holds a component, any other
-    finished step a frame, and a refusal the code `<step>_refused`."""
+    finished step a frame, and a refusal the code `<step>harness.studio.edit.reads.refused`."""
     state, mode, delay = outcome
     if state == "ok":
         handle = (

@@ -1315,7 +1315,7 @@ def test_select_binding_ok_rejects_a_non_mapping_select() -> None:
 
 
 async def test_plan_amendment_lineage_is_real(pg_engine: AsyncEngine) -> None:
-    """The plan carried through amend cycles is a valid `planner.plan.Plan`."""
+    """The plan carried through amend cycles is a valid `harness.plan.model.plan.Plan`."""
     runner, _ = plan_runner(pg_engine, ScriptedPlannerModel())
     await start_graph(runner)
     events = await resume(runner, APPROVE_PAUSE, approve_answer(99))
@@ -1335,8 +1335,8 @@ async def test_the_planner_node_validates_the_planners_plan_and_writes_it_to_sta
     pg_engine: AsyncEngine,
     real_schemas: list[ToolSchema],
 ) -> None:
-    """The planner returns `{"plan": <planner.plan.Plan JSON>, "summary": ...}`;
-    the node validates it as a `planner.plan.Plan`, and emits `summary` and
+    """The planner returns `{"plan": <harness.plan.model.plan.Plan JSON>, "summary": ...}`;
+    the node validates it as a `harness.plan.model.plan.Plan`, and emits `summary` and
     `revision` beside it -- both the record and the wire keys, not one
     constructed from parts the way the frozen adapter's protocol was.
     """
@@ -1487,7 +1487,7 @@ async def test_a_planner_ask_resumed_over_an_unreadable_plan_drafts_from_the_sta
 
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
     """The pick of a planner decision the card offers to switch
-    (`plan_display.switchable_decision`): `_planner_plan`'s window, fixing the
+    (`harness.cards.plan_card.display.switchable_decision`): `_planner_plan`'s window, fixing the
     period, switched to its other option on `plan`."""
     return DecisionPick.on_card(authored(plan), slot="window", chosen="2018-2024")
 
@@ -1725,7 +1725,7 @@ async def test_a_refused_amendment_still_offers_the_pending_version_for_approval
     real_schemas: list[ToolSchema],
 ) -> None:
     """A `PlannerModel` can refuse to draft at all
-    (`harness.planner_adapter.PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap,
+    (`harness.agents.host.adapter.PlannerAdapter`'s own `MAX_PLAN_ROUNDS` cap,
     surfaced as `{"refused": {"text": ...}}` rather than a raised
     `PlannerAdapterError`). The planner node never writes `ctx.state["plan"]`
     on that path, so the plan the user already had -- still
@@ -2186,7 +2186,7 @@ async def test_a_stop_classified_refusal_closes_the_turn_without_spending_a_repl
 ) -> None:
     """An `over_ceiling` refusal naming no `ceiling_kind` at all -- an older
     upstream, or a raw payload assembled by hand -- is one
-    `executor.classify.classify_refusal` cannot place as narrowing with scope
+    `harness.pipeline.execution.classify.classify_refusal` cannot place as narrowing with scope
     or as naming a different spec, so it stays a `STOP`: `execute` closes the
     turn on this first refusal instead of spending the turn's one replan on a
     guess. Unlike `test_a_method_choice_refusal_
@@ -3221,7 +3221,7 @@ def test_a_stop_no_tool_refused_reaches_the_orchestrator_by_its_kind_alone(
 def test_a_quotients_replan_refusal_names_its_step_by_op_alone() -> None:
     """The replan payload is stored as the turn cursor's `node_input`, which another
     release can resume and show its planner whole, so it holds no verb, even for a
-    `share_of` dividing its sides. `planner_adapter._share_units_refused` reads the
+    `share_of` dividing its sides. `harness.agents.host.answers._share_units_refused` reads the
     verb off the plan on record."""
     quotient = MethodChoiceNeeded(
         revision="rev1",
@@ -3258,7 +3258,7 @@ def test_a_quotients_replan_refusal_names_its_step_by_op_alone() -> None:
 def test_replan_refusal_names_every_sibling_a_wave_surfaced() -> None:
     """`also_stopped` carries the rest of a wave's stops in the primary's own
     per-kind shape, empty when the wave surfaced only the one outcome
-    (`executor.run._Run.execute`'s siblings, folded into the outcome
+    (`harness.pipeline.execution.run.Run.execute`'s siblings, folded into the outcome
     `_run_workflow` returns)."""
     sibling = RediscoveryNeeded(
         revision="rev1",

@@ -4,7 +4,7 @@
 the small answer in `structuredContent`, and the upstream envelope in
 `_meta`. `search_result_parts` builds the last two from an envelope, as
 keyword arguments for `fastmcp.tools.ToolResult` and
-`compiler.surface.ToolCallResult` alike.
+`harness.pipeline.surface.tool_surface.ToolCallResult` alike.
 """
 
 from __future__ import annotations

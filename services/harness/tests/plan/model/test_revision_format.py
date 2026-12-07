@@ -15,7 +15,7 @@ holding one ask it answers (`asked`), as the code at fed6c635 serialised it
 before a plan gained the parties its asks break down by. Each plan's source is converted to the `SelectedSource` that
 keeps no member list (`stat_vars` and `stat_var_truncated` dropped, the one
 StatVar it bound stated as `served_count`), with the revisions recomputed.
-`fixtures/revision_base_fields.json` lists every field of every model a plan
+`fixtures/plan/revision_base_fields.json` lists every field of every model a plan
 holds at that commit, less the two dropped, the base revision format. A field
 outside that list carries `dfo_analysis_engine.hashed_fields.HASHED_WHEN_SET`, which keeps it
 out of the hash while it holds its default.
@@ -315,7 +315,7 @@ def test_every_hashed_field_is_in_the_base_format_or_declared_hashed_when_set() 
 
     A field added to a model here carries `HASHED_WHEN_SET` in its
     annotation. A model that is new as a whole lists its fields in
-    `fixtures/revision_base_fields.json`, since no saved plan holds one.
+    `fixtures/plan/revision_base_fields.json`, since no saved plan holds one.
     """
     models = _hashed_models()
     undeclared = {

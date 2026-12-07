@@ -1,4 +1,4 @@
-"""Tests for `executor.outcomes`: the run record's outcome and its stop causes."""
+"""Tests for `harness.pipeline.execution.outcomes`: the run record's outcome and its stop causes."""
 
 from __future__ import annotations
 

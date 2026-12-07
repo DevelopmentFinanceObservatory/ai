@@ -3,7 +3,7 @@
 The guard reads the harness's `src`, the repo's `evals` and the scripted
 harness doubles in `testkit.harness`. Two other call
 shapes share the method name and are told apart by their arguments: the
-analysis `CallTool` (`harness.recipe_replay`), which passes `name=`, and an
+analysis `CallTool` (`harness.cards.rolling.recipe_replay`), which passes `name=`, and an
 MCP client or FastMCP server, which takes the tool name positionally. Each is
 allowed only in the files listed for it.
 """
@@ -58,7 +58,7 @@ _MAY_NAME_TOOL_ID = frozenset(
 
 
 def _no_tool_id() -> Iterator[Path]:
-    """Every file under `src/harness`, `evals/planner_entry`, `evals/studio` and
+    """Every file under `src/harness`, `evals/src/evals/planner_entry`, `evals/src/evals/studio` and
     `testkit.harness` outside `_MAY_NAME_TOOL_ID`."""
     for path in sorted((_SRC / "harness").rglob("*.py")):
         if path.relative_to(_SRC).as_posix() not in _MAY_NAME_TOOL_ID:

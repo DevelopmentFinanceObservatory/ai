@@ -1,4 +1,4 @@
-"""`orchestrator.run.run_orchestrator` on the streaming orchestrator model.
+"""`harness.agents.orchestrator.run.run_orchestrator` on the streaming orchestrator model.
 
 The model streams through a scripted google-genai client. A stream that
 stalls is a call the turn budget cuts.

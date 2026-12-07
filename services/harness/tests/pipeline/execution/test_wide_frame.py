@@ -316,7 +316,7 @@ def retrieved(
     The frame is a family frame of one StatVar for each of `providers`, by
     default the donors `source` names, unless `frame` gives another.
     `role_keys` and `stat_var_count` are read off the frame the way `get_data`
-    reads them (`data_mcp.frames.register.observed_shape`), and
+    reads them (`data_mcp.frames.parse.observed_shape`), and
     `dimensions` are what apis reports. `role_keys` overrides the
     reported keys. `frame_read=False` leaves both out, as `get_data` does
     when it could not read the frame. `statistics` replaces the per-series
@@ -425,9 +425,9 @@ def _scripted_result(*role_keys: str, stat_var_count: int = 1) -> dict[str, Any]
 def plan_for(decision: Callable[..., Decision], real_schemas: list[ToolSchema]) -> PlanFactory:
     """Return a factory compiling and approving a plan over CRS family sources.
 
-    With `anchors_read`, the newest years `executor.run.read_anchors` read over
+    With `anchors_read`, the newest years `harness.pipeline.execution.entry.read_anchors` read over
     the compiled workflow, the plan and translation are restated from them as
-    translation restates them (`translator.tool.restated_to_the_data`) and
+    translation restates them (`harness.agents.planner.translate.repairs.restated_to_the_data`) and
     compiled again before approval.
     """
 

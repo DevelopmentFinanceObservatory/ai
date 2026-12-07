@@ -1,7 +1,7 @@
-"""Studio's tool surface, `compiler.parent_surface.ParentSurface`, on the child
+"""Studio's tool surface, `harness.pipeline.surface.parent.ParentSurface`, on the child
 servers in process.
 
-`harness.agents.build_studio_surface` builds it over data-mcp and analysis-mcp. One
+`harness.agents.host.surface.build_studio_surface` builds it over data-mcp and analysis-mcp. One
 scripted turn's calls run on it against the composed app's real child servers and
 the fixture frames, and the rest of the tests drive one probe child each: a call's
 deadline, its faults, its cancel, the caller and turn it names, and its span.
@@ -401,7 +401,7 @@ async def test_a_call_names_its_caller_turn_and_shared_surface(
 ) -> None:
     """The child sees the call's caller, turn and shared surface: shared work, which
     names no caller, serves its surface, and a surface beside a caller counts for
-    nothing (`compiler.parent_surface._call_context`)."""
+    nothing (`harness.pipeline.surface.parent._call_context`)."""
     analysis = FastMCP(name="analysis-mcp")
 
     @analysis.tool(name="aggregate")

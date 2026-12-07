@@ -181,7 +181,7 @@ def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, An
     """The planner node's input for a switch of `slot`'s row on `plan`'s card to `chosen`,
     the pick read off the plan as the planner states it, each windowed copy and
     aligned pin of the turn's state taken back to its origin, as the approval node
-    reads it (`harness.graph.approve`)."""
+    reads it (`harness.graph.nodes.approve`)."""
     switch = {"choice_id": f"decision/{slot}", "option_id": decision_option_id(chosen)}
     pick = decision_pick(
         plan,
@@ -200,7 +200,7 @@ def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, An
 
 def _priced(plan: Plan, basis: str = "current") -> Plan:
     """`plan` with the user's prices for the Malawi part, current unless `basis` says
-    otherwise, as admission writes a pick of prices (`submission.prices_choice`)."""
+    otherwise, as admission writes a pick of prices (`harness.pipeline.prices`)."""
     slot = f"user_prices_{MALAWI_SPEC}"
     prices = Decision(
         slot=slot,

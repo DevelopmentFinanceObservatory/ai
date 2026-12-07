@@ -1,4 +1,5 @@
-"""Tests for `harness.unit_offer`: the units a unit question offers, read off Search's blocks."""
+"""Tests for `harness.cards.units.offer`: the units a unit question offers, read off Search's
+blocks."""
 
 from __future__ import annotations
 

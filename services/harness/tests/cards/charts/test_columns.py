@@ -1,5 +1,5 @@
 """The passes `make_charts` runs over a stored frame read it column by column
-(`harness.chart_binding.FrameColumns`). Each must decide as its row form
+(`harness.cards.charts.binding.FrameColumns`). Each must decide as its row form
 (`row_binding`) decides: the covering select, the kinds read, the drawn
 period, the cut and the coordinates, over seeded frames holding every cell
 form a stored frame holds, and over the recorded bar chart of 24 donors.

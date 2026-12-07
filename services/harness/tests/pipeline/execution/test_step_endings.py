@@ -1,10 +1,11 @@
 """Each kind of stop a plan step can meet, run for real and shown on its Activity line.
 
-Every row runs an approved plan through `executor.run.execute_approved_plan`
-against a scripted surface behind `harness.studio_translate._RecordingSurface`,
+Every row runs an approved plan through `harness.pipeline.execution.entry.execute_approved_plan`
+against a scripted surface behind `harness.studio.translate.recording.RecordingSurface`,
 as the `execute` node does, keeps the endings the run records
-(`on_step_ended`), and has a `_Translator` close the stopped step's line from
-them (`executor.outcomes.step_endings`, `harness.graph.answer.settled_steps`).
+(`on_step_ended`), and has a `harness.studio.translate.translator.Translator` close the stopped
+step's line from
+them (`harness.pipeline.execution.outcomes.step_endings`, `harness.graph.answer.settled_steps`).
 The line states the sentence the step's own stop calls for.
 """
 

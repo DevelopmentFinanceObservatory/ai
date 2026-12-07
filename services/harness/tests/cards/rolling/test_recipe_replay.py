@@ -1,4 +1,4 @@
-"""`harness.recipe_replay`: a stored recipe computed again on newer data.
+"""`harness.cards.rolling.recipe_replay`: a stored recipe computed again on newer data.
 
 The verbs are analysis-mcp's registered tools (`analysis_mcp.runner.verbs`), computing on
 dfo-apis' analysis runner replayed from its recorded answers (`conftest.runner`),

@@ -69,7 +69,7 @@ async def test_the_served_translation_resolves_through_the_graph_and_reads_the_n
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The planner's translation takes the real resolve door and newest-year read, the
-    two `evals/planner_entry` replaces through `build_translate`'s keywords."""
+    two `evals/src/evals/planner_entry` replaces through `build_translate`'s keywords."""
     built: dict[str, Any] = {}
     real_core = core.build_translator_core
 

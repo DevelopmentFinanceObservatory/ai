@@ -6,7 +6,7 @@ on the turn graph `tests.support.studio.studio_routes.orchestrator_app` wires as
 `harness.server` does. The agent's model answers from a script, and search,
 the executor, the planner and the plan's tool surface are scripted (no
 model, no MCP server). Every frame read off the wire is also validated
-against `harness.wire.STUDIO_FRAME_ADAPTER`, so a test that passes here has
+against `harness.wire.frames.STUDIO_FRAME_ADAPTER`, so a test that passes here has
 also proven its stream contract-valid.
 
 The scenarios pin the protocol claims `docs/studio-contract-v1.md` makes:
@@ -480,7 +480,7 @@ async def test_a_turn_past_its_call_cap_ends_on_the_cap_sentence_with_no_further
     None
 ):
     """The route makes the request's budget current, and a model call past
-    its cap answers the cap's sentence (`harness.turn_budget.bounded_by`)
+    its cap answers the cap's sentence (`harness.turn.budget.bounded_by`)
     without asking the model: the sentence is the turn's final message."""
     app = build_app(
         fetch_call(SPEC_A),
@@ -612,7 +612,7 @@ async def test_a_planner_run_shows_working_on_a_plan_and_not_the_planners_late_r
     """A plan call opens "Working on a plan" as the draft starts and
     completes it before the plan card. The planner's `on_progress` reports,
     relayed only once the draft is done, never reach the wire (see
-    `harness.studio_translate`'s module docstring)."""
+    `harness.studio.translate.translator`'s module docstring)."""
 
     class ProgressPlanner(ScriptedPlanner):
         async def __call__(self, *, on_progress: Any = None, **kwargs: Any) -> dict[str, Any]:
@@ -755,8 +755,8 @@ async def test_a_cancelled_turn_keeps_its_recorded_steps_out_of_the_next_turn(
 
 async def test_a_malformed_drafted_plan_ends_the_turn_as_an_error_not_a_silent_success() -> None:
     """A draft the planner could not itself validate must not reach the approve
-    gate or the executor. `harness.graph.planning`'s `planner` node validates the planner's
-    record as a `planner.plan.Plan` before writing it to state, outside
+    gate or the executor. `harness.graph.nodes.planning`'s `planner` node validates the planner's
+    record as a `harness.plan.model.plan.Plan` before writing it to state, outside
     `handing_back_planner_failures`, which hands back only a planner's own
     `PlannerAdapterError`."""
 
@@ -1913,7 +1913,7 @@ async def test_a_segment_s_span_names_how_its_stream_ended(
     gone: bool,
 ) -> None:
     """The row's stream sends `wire` as its last ending frame. Its segment's
-    span ends once with the status and level `harness.studio_stream.ending`
+    span ends once with the status and level `harness.studio.stream.stream.ending`
     gives that row, with `dfo.saved` saying whether the closing write
     committed and `dfo.client_gone` whether the client had left."""
     ended = _recording_span_ends(monkeypatch)
@@ -2751,13 +2751,13 @@ async def test_a_turn_closed_without_a_stream_of_its_own_ends_its_spans_as_the_t
 
 
 class ScriptedPlanner:
-    """A `PlannerModel`, standing in for `harness.planner_adapter`.
+    """A `PlannerModel`, standing in for `harness.agents.host.adapter`.
 
-    Builds a real, translated `planner.plan.Plan` directly rather than
+    Builds a real, translated `harness.plan.model.plan.Plan` directly rather than
     running the planner agent and its translator (covered model-free in
-    `test_planner_adapter.py`). It proves the wire from a `planner.plan.Plan`-
+    `test_planner_adapter.py`). It proves the wire from a `harness.plan.model.plan.Plan`-
     shaped payload to the plan card: any `PlannerModel`, including the real
-    `harness.planner_adapter.PlannerAdapter`, returns that same shape, so a
+    `harness.agents.host.adapter.PlannerAdapter`, returns that same shape, so a
     planner that settles a decision with the user reaches the plan card as
     written here.
     """
@@ -2858,8 +2858,9 @@ async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
     real_schemas: list[ToolSchema],
 ) -> None:
     """`plan.proposed`'s steps, decisions, requirements and operations are
-    composed by `harness.plan_display` from the planner's real `planner.plan.Plan`,
-    not the scripted record's bare tool names. Approving still ends the turn
+    composed by `harness.cards.plan_card.display` from the planner's real
+    `harness.plan.model.plan.Plan`, not the scripted record's bare tool names. Approving still ends
+    the turn
     cleanly by the revision key, and runs the workflow's steps through
     `execute_approved_plan` against a real `ToolSurface`: every step produces
     an `activity.step` frame with a real `duration_ms`, not merely a subset
@@ -3142,7 +3143,7 @@ async def test_reject_ends_the_turn_without_computing() -> None:
 
 class _UnrelatedPlansPlanner:
     """A `PlannerModel` that ignores `prior_plan`: every call starts a fresh
-    `planner.plan.Plan` at version 1, for a different measure each time --
+    `harness.plan.model.plan.Plan` at version 1, for a different measure each time --
     standing in for a planner that reads an amendment as a new question rather
     than a revision. Two calls in one conversation then both draft a
     version-1 plan with nothing else in common, the exact shape that makes
@@ -3948,7 +3949,8 @@ _LATER_PAUSE_FLAGS: dict[str, dict[str, Any]] = {
     "restarted": {"restarted": True, "refusal_note": "The plan was drafted again.", "version": 1},
     "new_plan": {"new_plan": True},
 }
-# The frames a pause is sent as (`_Translator._interrupt_frames`).
+# The frames a pause is sent as
+# (`harness.studio.translate.translator.Translator._interrupt_frames`).
 _PAUSE_EVENTS = frozenset(
     {"message.delta", "message.complete", "plan.versioned", "plan.proposed", "elicitation.request"}
 )
@@ -5692,11 +5694,13 @@ async def test_an_unknown_conversation_is_a_404_on_composition() -> None:
 
 
 def _timeout_error(tool: str, arguments: dict[str, Any] | None = None) -> MCPError:
-    """What `mcp_client._raise_call_tool_error` raises when a per-tool deadline elapses:
-    the same `MCPError` the transport raises, tagged with which tool hit it
-    and a key of the call itself (tool + its own arguments) -- the same
-    shape `mcp_client._McpTimeoutError`/`_canonical_arguments` build, so
-    these tests exercise `_stream_fatal`'s real repeat logic."""
+    """What `harness.studio.clients.resolver._raise_call_tool_error` raises when a
+    per-tool deadline elapses: the same `MCPError` the transport raises, tagged
+    with which tool hit it and a key of the call itself (tool + its own
+    arguments) -- the same shape
+    `harness.studio.clients.resolver._McpTimeoutError`/`_canonical_arguments`
+    build, so these tests exercise `harness.studio.translate.fatal.stream_fatal`'s real repeat
+    logic."""
     error = MCPError(code=REQUEST_TIMEOUT, message=f"{tool} timed out")
     error.timeout_tool = tool  # type: ignore[attr-defined]
     canonical = json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
@@ -5750,10 +5754,10 @@ def test_a_timeout_is_advised_the_wait_unless_the_same_call_timed_out_before(
 
 
 def test_a_surface_changed_refusal_reaches_the_wire_as_do_not_retry() -> None:
-    """`executor.outcomes.RefusalKind.SURFACE_CHANGED` -- a plan step whose
+    """`harness.pipeline.execution.outcomes.RefusalKind.SURFACE_CHANGED` -- a plan step whose
     tool has changed since the plan was compiled -- has no member of its own
-    in `harness.wire.ErrorCode`. `_stream_fatal` must not fall back to
-    `transient_unavailable`/`retry_after_delay` for it: retrying a stale
+    in `harness.wire.base.ErrorCode`. `harness.studio.translate.fatal.stream_fatal`
+    must not fall back to `transient_unavailable`/`retry_after_delay` for it: retrying a stale
     compiled plan can never clear the mismatch, so the wire frame has to
     carry `capability_unavailable`/`do_not_retry` and no `retry_after_seconds`,
     honouring the refusal's own declared `retry_mode` instead of discarding
@@ -6716,7 +6720,7 @@ async def test_component_ref_edit_refusal_is_an_honest_message() -> None:
 
 def _unreadable_refusal() -> dict[str, Any]:
     """What the executor answers a write whose stored card the harness cannot
-    read (`harness.mcp_client._withheld_card`)."""
+    read (`harness.studio.clients.summaries.withheld_card`)."""
     return {
         "outcome": "refusal",
         "refusal": harness_refusal(
@@ -7464,8 +7468,8 @@ _CAP_8 = {"dimension": "d", "cap": 8}
         ("line_chart", "show_over_cap", "compare_unbindable", _CAP_8, {"8"}),
         ("line_chart", "chart_over_limit", "over_limit", _SERIES, {"40", "12"}),
         ("table", "chart_over_limit", "over_limit", _ROWS, {"900", "500"}),
-        # The count can be a lower bound (`chart_intent._points_refusal`), so it is not
-        # stated.
+        # The count can be a lower bound (`harness.cards.charts.intent._points_refusal`),
+        # so it is not stated.
         ("line_chart", "chart_over_limit", "points_over_limit", _POINTS, {"60"}),
         ("line_chart", "select_invalid", "matches_no_row", {"dimensions": ["d"]}, set()),
         ("line_chart", "select_invalid", "select_shape", {"dimensions": ["d"]}, set()),
@@ -7744,7 +7748,8 @@ async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change
 
 
 def _client_failed_to_connect() -> RuntimeError:
-    """fastmcp's error for a connection refused under it (`compiler.surface.transient`)."""
+    """fastmcp's error for a connection refused under it
+    (`harness.pipeline.surface.tool_surface.transient`)."""
     error = RuntimeError("Client failed to connect: connection refused")
     error.__cause__ = httpx2.ConnectError("connection refused")
     return error
@@ -7883,7 +7888,7 @@ async def test_a_title_edit_of_a_share_headline_states_its_change_as_mcp_does(
     """A new title draws nothing and reads no rows, so it states the stored change by
     the unit the stored select names, else by the one series the card's fact summary
     lists, as `/mcp`'s title revise does
-    (`harness.chart_intent.stored_stated_change`): a difference on a share, written
+    (`harness.cards.charts.facts.stored_stated_change`): a difference on a share, written
     with the title. Any other change is left as stored and the title written alone."""
     stored = {**STORED_INTENT, "select": {**STORED_INTENT["select"], **select}, "change": change}
 
@@ -8755,7 +8760,7 @@ async def test_a_card_rebuilt_as_a_stat_card_as_drafted_states_the_change_a_crea
 
 def _digest(request: Any, label: str) -> dict[str, Any] | None:
     """The digest the agent's `request` carries under `label`, the heading
-    `orchestrator.agent` prepends it with, or `None` when it carries none."""
+    `harness.agents.orchestrator.run` prepends it with, or `None` when it carries none."""
     opening = f"{label}: "
     for line in agent_read(request).split("\n"):
         if line.startswith(opening):
@@ -9533,7 +9538,7 @@ def test_a_switch_hands_the_approve_node_its_row_option_and_unit(
 class _AskingPickPlanner(ScriptedPlannerModel):
     """`ScriptedPlannerModel` whose plan states the user's current prices for its
     part, a row the card offers to switch on a stored plan with no program
-    (`harness.switch_outcome`), and whose replan for a pick asks the user a
+    (`harness.agents.host.switch_outcome`), and whose replan for a pick asks the user a
     question and then drafts until it is cancelled."""
 
     def __init__(self) -> None:
@@ -12631,9 +12636,9 @@ async def _reset() -> None:
 async def test_first_write_ok_then_cancellation_before_drain_leaves_the_canvas_unchanged() -> None:
     """A cancel that lands while a chart call's second write hangs kills the
     turn before the call returns. No event follows, so
-    `harness.studio_translate`'s `_component_frames` does not run for either
+    `harness.studio.translate.translator`'s `_component_frames` does not run for either
     write, and neither the first write's already-returned component nor the
-    second lands. `harness.studio.StudioRunner._frames`'s `finally` drops
+    second lands. `harness.studio.runner._close_work` drops
     both undrained records with the turn. The canvas is exactly what the
     first turn left it, with no card landed partway through the second."""
     store = StudioStore(
@@ -12747,7 +12752,8 @@ async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_anothe
     """A pauses on the plan. B, a separate `StudioRunner` and `StudioStore`
     that never built this plan, answers `/interrupt` and completes the
     turn, restoring the plan's step labels into its own `_RecordingSurface`
-    from the ledger's `_PendingInterrupt.step_labels` before resuming. A
+    from the ledger's `harness.turn.conversation.pending.PendingInterrupt.step_labels` before
+    resuming. A
     stale approve on B first gets back the card A sent, read from the
     ledger. A second `/turn` on B then continues the same conversation: the turn
     index advances past what A claimed, and the digest carries A's turn."""
@@ -13796,7 +13802,7 @@ async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_ea
 def _malformed_seed(
     *, identity: Mapping[str, Any] | None = None, spec_id: str | None = None
 ) -> dict[str, Any]:
-    """A seed that parses as `harness.wire.Seed`, whose `identity` (by default
+    """A seed that parses as `harness.wire.seed.Seed`, whose `identity` (by default
     `_SEED_IDENTITY` for another reading) holds a member of a type the seed's
     readers cannot take. Its identity hashes to its spec_id unless `spec_id`
     is given."""
@@ -14807,7 +14813,7 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
     """An `/interrupt` whose claim save raises, its request cancelled once
     the write committed or the save failing before it. A claim that
     committed is released as one: its lease is dropped and its zero-length
-    segment span ends `cancelled` (`harness.studio._release_claim`), a
+    segment span ends `cancelled` (`harness.studio.routes._release_claim`), a
     cancellation and no failure, so a retry of the same answer resumes at
     once instead of meeting the lease until its TTL lapses. One that did not
     commit ends its working copy's span `failed` and leaves the stored lease

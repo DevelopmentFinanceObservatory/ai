@@ -1,4 +1,4 @@
-"""Write replies for tests, as `harness.mcp_client.McpExecutor` assembles the
+"""Write replies for tests, as `harness.studio.clients.executor.McpExecutor` assembles the
 component of a `write_component` outcome: the resolved revision as `payload`
 and the wire fact summary mapped from the platform's.
 

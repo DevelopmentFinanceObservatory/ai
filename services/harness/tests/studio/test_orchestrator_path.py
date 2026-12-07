@@ -892,7 +892,7 @@ _UNREADABLE_PLAN = json.dumps(_PLANS_WITH_MEMBER_LISTS["aggregate"]["plan"])
 
 
 def _plan_warnings(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]:
-    """The arguments of each warning `planner.plan` logged."""
+    """The arguments of each warning `harness.plan.model.plan` logged."""
     return [
         cast("tuple[object, ...]", record.args)
         for record in caplog.records
@@ -1156,7 +1156,7 @@ async def test_a_second_plan_call_runs_a_planner_that_never_sees_the_first_hand_
 
 
 def _rows_led_by_a_wide_step(step_rows: Any) -> Any:
-    """`plan_display.step_rows` with a first row whose arguments run past
+    """`harness.cards.plan_card.steps.step_rows` with a first row whose arguments run past
     4,000 characters, and a reading on every retrieval after it."""
 
     def rows(plan: Plan) -> list[dict[str, object]]:

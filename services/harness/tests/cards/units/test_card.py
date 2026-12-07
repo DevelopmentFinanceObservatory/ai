@@ -1,4 +1,5 @@
-"""Tests for `harness.card_unit`: which cards can change unit, and how their frame and title move."""
+"""Tests for `harness.cards.units.card`: which cards can change unit, and how their frame and title
+move."""
 
 from __future__ import annotations
 
@@ -1437,7 +1438,8 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     recorded the retrieval it summed under a frame pair of its own, which
     differs from the lineage's frame key and from the store's, and all three
     name the pair the data API serves. The card is read as the plan path reads it
-    (`read_summed_frame`, then `_Translator._changeable_card`) and offers
+    (`read_summed_frame`, then `harness.studio.translate.translator.Translator._changeable_card`)
+    and offers
     its years and its one recipient."""
     recorded = _PLAN_SUM_CARD
     manifest = recorded["derived_manifest"]

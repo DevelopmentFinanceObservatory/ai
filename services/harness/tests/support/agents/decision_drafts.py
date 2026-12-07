@@ -3,7 +3,7 @@
 The fixtures build canonical `Decision`s, whose `fixes` carries values.
 `propose_plan` takes a `DecisionDraft`, whose `fixes` names fields, and reads
 each value back off the requirements citing it
-(`planner.plan.settle_decisions`). `source_spec_id` is code's to write, so a
+(`harness.plan.model.decisions.settle_decisions`). `source_spec_id` is code's to write, so a
 draft never names it.
 """
 

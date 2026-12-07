@@ -1,9 +1,9 @@
-"""The minimal planner's requests on the wire, pinned (`harness.planner_adapter`).
+"""The minimal planner's requests on the wire, pinned (`harness.agents.host.adapter`).
 
 Each scenario runs a Studio planner entry over a recorded planner-entry task with the
 model scripted, and keeps every request the planner's client was sent, after
-`harness.gemini_wire.GeminiStream` put it in its one form: the model, the contents
-and the config. `fixtures/minimal_planner_wire.json` holds each scenario's requests;
+`harness.agents.models.gemini_wire.GeminiStream` put it in its one form: the model, the contents
+and the config. `fixtures/agents/minimal_planner_wire.json` holds each scenario's requests;
 a run that sends other bytes fails, and `MINIMAL_WIRE_RECORD=1` writes the file from
 the run instead. A call of a tool the planner does not declare is answered with an
 `unknown_tool` problem (`undeclared-tool`).

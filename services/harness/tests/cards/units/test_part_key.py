@@ -1,6 +1,6 @@
 """One part, one key: every reading of a part is decided under the same key.
 
-`harness.price_decisions.part_key` keys a decision on prices by what a part
+`harness.cards.units.price_decisions.part_key` keys a decision on prices by what a part
 measures. Over every spec block the recorded fixtures hold, the block, the
 source read from it, a copy of it over other years, the series requesting it
 in constant prices of its own currency, and each reading Search offers of it

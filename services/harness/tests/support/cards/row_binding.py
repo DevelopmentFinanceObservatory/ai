@@ -1,9 +1,9 @@
 """The passes `make_charts` runs over a stored frame, computed over the
 frame's rows as mappings. Each row goes through `Frame.rows`, then each check
 runs row by row, with series keyed by sorted `(column, coordinate_text)` pairs
-and the ranking by `harness.chart_binding.top_members`. They take the same
-arguments as the columnar passes of `harness.frame_rows`, which reads the
-frame, and of `harness.orchestrator_tools`, so a test holds the columnar
+and the ranking by `harness.cards.charts.binding.top_members`. They take the same
+arguments as the columnar passes of `harness.cards.frames.rows`, which reads the
+frame, and of `harness.tools.charts`, so a test holds the columnar
 passes to them."""
 
 from __future__ import annotations

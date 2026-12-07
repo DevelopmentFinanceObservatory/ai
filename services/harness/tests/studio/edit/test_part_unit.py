@@ -1,8 +1,8 @@
 """One answer for a part's unit, read by fetches and card changes alike.
 
-`harness.price_gate.part_unit` resolves a part once, reads its decision by
-the one read rule (`harness.price_decisions.read_decision`), and judges its
-first read once (`harness.price_gate.first_read`). A fetch (`serve_part`)
+`harness.turn.price_gate.part_unit` resolves a part once, reads its decision by
+the one read rule (`harness.cards.units.price_decisions.read_decision`), and judges its
+first read once (`harness.turn.price_gate.first_read`). A fetch (`serve_part`)
 and a card change (`studio_edit`) read the part through it, so the block a
 part is keyed by is the block it is read by, a decision written under a
 spec_id is read by every reader, and a fetch that loses the write to
@@ -48,7 +48,7 @@ _KEY = part_identity(_US_TOTAL, _US_TOTAL_ID)
 
 def _shown_us_total() -> dict[str, Any]:
     """A session whose planner was shown US total ODA: its block is on
-    record (`planner.plan.pin_sources`), and no search of this turn holds it."""
+    record (`harness.plan.state.plan_slots.pin_sources`), and no search of this turn holds it."""
     state: dict[str, Any] = {"surface": "studio"}
     save_pin_sources(state, {_US_TOTAL_ID: PinSource(block=dict(_US_TOTAL), settled=True)})
     return state

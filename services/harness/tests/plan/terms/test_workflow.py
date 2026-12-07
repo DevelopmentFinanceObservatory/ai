@@ -1,4 +1,4 @@
-"""Tests for `planner.workflow`: the record of exactly what runs."""
+"""Tests for `harness.plan.terms.workflow`: the record of exactly what runs."""
 
 from __future__ import annotations
 

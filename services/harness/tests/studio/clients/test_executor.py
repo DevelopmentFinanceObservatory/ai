@@ -1,5 +1,5 @@
-"""Tests for `harness.mcp_client.McpResolver` and `McpExecutor`, which call
-data-mcp and presentation-mcp in process (`compiler.parent_surface.call_child`).
+"""Tests for `harness.studio.clients.resolver.McpResolver` and `McpExecutor`, which call
+data-mcp and presentation-mcp in process (`harness.pipeline.surface.parent.call_child`).
 
 Most tests answer each child call from a stand-in client
 (`tests.support.studio.stand_in_child`), so one script drives the executor's real call path: the
@@ -3112,7 +3112,7 @@ async def test_a_call_runs_under_its_tools_own_deadline(
     deadline_s: float,
 ) -> None:
     """Each call is bounded by its tool's pinned deadline, else the configured
-    default (`harness.agents.studio_deadlines`)."""
+    default (`harness.agents.host.surface.studio_deadlines`)."""
     deadlines: list[float] = []
     real_call_child = resolver_.call_child
 
@@ -3140,7 +3140,7 @@ async def test_a_call_past_its_deadline_raises_the_timeout_and_cancels_the_child
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The deadline ends the call with an `_McpTimeoutError` naming the tool and
-    the call, which `harness.studio_translate` reads, and the child's tool is
+    the call, which `harness.studio.translate.fatal` reads, and the child's tool is
     cancelled."""
     ended: list[str] = []
     presentation = FastMCP(name="presentation-mcp")

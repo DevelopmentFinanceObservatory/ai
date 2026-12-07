@@ -21,7 +21,7 @@ _MIGRATION = "0003_turns.sql"
 _BEFORE_0003 = ("0001_conversations.sql", "0002_adk_ledger_imports.sql")
 
 # ADK's v1 `sessions` as google-adk 2.13 creates it on PostgreSQL
-# (`google/adk/sessions/schemas/v1.py`, StorageSession).
+# (its `StorageSession`).
 _ADK_SESSIONS = (
     "CREATE TABLE sessions (app_name varchar(128) NOT NULL, user_id varchar(128) NOT NULL, "
     "id varchar(128) NOT NULL, state jsonb NOT NULL, create_time timestamp NOT NULL, "

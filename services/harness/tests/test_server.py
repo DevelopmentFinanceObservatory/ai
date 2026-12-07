@@ -60,7 +60,7 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
 ) -> None:
     """A Studio stream's owner still making its closing write at shutdown
     finishes before `_lifespan` closes the database it writes to
-    (`harness.studio_stream.LiveOwners`). The early mints are cancelled
+    (`harness.studio.stream.stream.LiveOwners`). The early mints are cancelled
     first, which ends an owner's wait for its stream's mints, so the wait
     for the owners is spent on closing writes."""
     app = create_app(settings=Settings(database_url=pg_database_url))
@@ -208,7 +208,8 @@ def test_the_execute_node_runs_against_the_recorded_surface(
     pg_database_url: str,
 ) -> None:
     """The `execute` node must run the approved plan against the RECORDED
-    surface (`_RecordingSurface`, wrapping `StudioRunner.surface_recorder`),
+    surface (`harness.studio.translate.recording.RecordingSurface`, wrapping
+    `StudioRunner.surface_recorder`),
     not the bare `ToolSurface` `build_studio_surface` returns -- otherwise
     every plan step's `activity.step` frame goes missing on the served path
     and only compose's presentation calls show up. A test that only checked

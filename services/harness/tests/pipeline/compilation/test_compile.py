@@ -1,10 +1,11 @@
-"""Tests for `compiler.compile`: from a translation to the workflow that runs it.
+"""Tests for `harness.pipeline.compilation.compile`: from a translation to the workflow that
+runs it.
 
 `compile_plan` is pure, so every case states a plan, a translation, a surface
 and the sources discovery recorded, and reads the result back. No model, no
 server.
 
-A plan's own requirements have to satisfy `planner.plan`'s own rules (every
+A plan's own requirements have to satisfy `harness.plan.model.plan`'s own rules (every
 dataset requirement read under `answer_mode="computed"`, every decision cited)
 independently of whatever translation is compiled against them --
 `compile_plan` never attaches a
@@ -13,7 +14,7 @@ translation to a `Plan`'s own `translation`/`workflow` fields, so
 operation is meant to satisfy one of the plan's own requirements exactly
 (the happy paths, and most single-issue negative cases), the requirement
 mirrors the operation's calculation fields field for field, so
-`planner.proof.mismatches` reports nothing and the test's own issue is the
+`harness.plan.model.proof.mismatches` reports nothing and the test's own issue is the
 only one. Where a requirement's own validators forbid mirroring a
 deliberately degenerate operation (comparing a side with itself), the
 assertion checks the issue is present among others rather than that it is
@@ -3163,7 +3164,7 @@ def test_comparing_requirements_whose_periods_share_no_year_is_reported(
         minuend=RequirementSide(input_id="old_gdp"),
         subtrahend=RequirementSide(input_id="annual_debt_service"),
     )
-    # The plan refuses sides that share no year (`harness.plan.shapes.roles.rejects`), so
+    # The plan refuses sides that share no year (`harness.plan.shapes.rules.rejects`), so
     # the disjoint period is set unchecked, as on a plan the compiler is handed.
     overlapping = old.model_copy(update={"period": Period(start=1990, end=2015)})
     plan = _draft([decision()], [requirement(), overlapping, comparison]).model_copy(
@@ -5022,7 +5023,7 @@ def test_every_issue_is_reported_in_one_pass(
 def _frame_role_columns(role_keys: Sequence[str]) -> tuple[str, ...]:
     """The role columns `Frame.build(role_keys=role_keys, rows=())` would carry, in its own order.
 
-    The same technique `data_mcp.frames.register.observed_shape` uses on a
+    The same technique `data_mcp.frames.parse.observed_shape` uses on a
     real frame, over an empty one built for its columns alone. `expected_role_keys`
     is checked against it, as a hand-written literal could drift from
     `grammar.normalize_role_keys`' own rules.
@@ -5449,7 +5450,7 @@ def _ids_debt_total(
 ) -> CompileResult:
     """A total over every IDS debtor, `across=('country',)`, with or without a level filter.
 
-    `windowed` retrieves the copy `submission.service._window_pins` pins in
+    `windowed` retrieves the copy `harness.agents.planner.submit.chain._window_pins` pins in
     place of a search over 2024 alone: its identity over the requirement's
     own years.
     """
@@ -5594,7 +5595,7 @@ _DONOR_FAMILY_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance"
 def _donor_family_stating_no_summable(role_open_block: dict[str, Any]) -> SelectedSource:
     """The recorded education-aid block as an apis service that predates `Slot.summable` serves it.
 
-    Every slot loses its `summable`, which `compiler.sources` reads as false,
+    Every slot loses its `summable`, which `harness.plan.search.envelope` reads as false,
     so no axis the family varies along may be summed. Nothing else changes.
     """
     block = copy.deepcopy(role_open_block)
@@ -6165,7 +6166,7 @@ def test_a_whole_binding_its_parts_set_as_its_total_keeps_the_unusable_route(
 
     def flows(spec_id: str, recipient: ResolvedEntity) -> SelectedSource:
         # Both bind the G7's total on the donor side, so the whole keeps its part's
-        # G7, asked member by member (`harness.plan.model.plan.whole_on_source`).
+        # G7, asked member by member (`harness.plan.model.requirements.whole_on_source`).
         return source(
             spec_id=spec_id,
             sentence="official development assistance",
@@ -9235,7 +9236,7 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     # Kenya's debt service as a share of its GDP is in per cent, and so is
     # its change in percentage points. It compares with a published series in
     # per cent as it stands. Plan validation refuses it as a share_of side
-    # (`harness.plan.shapes.roles.rejects`). Against
+    # (`harness.plan.shapes.rules.rejects`). Against
     # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
     # `quotient_of` takes no ratio, so no operation computes the pair; the
     # issue names the side a source in per cent would clear. A relative
@@ -10505,7 +10506,7 @@ def test_a_whole_whose_source_states_no_open_axes_is_refused_either_way(
 ) -> None:
     """G7 aid to Kenya over its whole over every recipient, the whole's source
     recorded without its open entity axes: it says neither that it leaves the
-    recipients open nor that it binds them (`compiler.sources.open_side_column`), so
+    recipients open nor that it binds them (`harness.plan.search.groups.open_side_column`), so
     the plan's sum is refused, and so is its absence."""
     aid = requirement(
         id="aid",

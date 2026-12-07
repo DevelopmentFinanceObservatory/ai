@@ -1,4 +1,4 @@
-"""The model Studio's agents run on (`harness.surface`).
+"""The model Studio's agents run on (`harness.agents.models.surface`).
 
 The startup refusal of any other model, the minimal tool descriptions, the
 parameter texts written for `gemini-4-hydrogen`, and the surface fingerprint on

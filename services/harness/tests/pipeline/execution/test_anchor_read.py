@@ -1,10 +1,10 @@
 """Tests for the newest years a translation reads before approval, and the run that follows it.
 
-`translator.tool`'s `propose_operations` reads each group's newest year as the
-run will (`executor.run.read_anchors`), over a surface scripted like the
+`harness.agents.planner.translate.tool`'s `propose_operations` reads each group's newest year as the
+run will (`harness.pipeline.execution.entry.read_anchors`), over a surface scripted like the
 executor suite's, and restates a plan whose rolling years count from a later
 year than the data now holds. The run of the approved plan then resolves the
-same year, which `executor.run._Run._check_anchor_held` lets through.
+same year, which `harness.pipeline.execution.run.Run._check_anchor_held` lets through.
 """
 
 from __future__ import annotations
@@ -463,7 +463,7 @@ async def test_a_rolling_step_reading_a_left_out_entity_alone_stops_the_translat
 ) -> None:
     """The retrieval holds Kenya's series alone, so Ghana is left out, and the
     rolling filter keeping Ghana's newest year stops the read as the run stops
-    (`executor.run._Run._check_left_out_narrowings`), before `resolve_anchor`."""
+    (`harness.pipeline.execution.run.Run._check_left_out_narrowings`), before `resolve_anchor`."""
     dataset = requirement(
         entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
         period_end_open=True,
@@ -624,7 +624,8 @@ async def test_a_statistics_check_that_stops_at_translation_goes_back_by_whose_s
     """A statistics artifact that cannot be fetched now is a later try's to get past, and
     one the run cannot trust is the harness's; only statistics that hold no series for
     Kenya are the data's, for the user to decide. The failures are injected at the download helper, so
-    `executor.run.default_fetch_series_stats` reads them as production does."""
+    `harness.pipeline.execution.statistics.default_fetch_series_stats` reads them as production
+    does."""
     if fetch is not None:
         monkeypatch.setattr(
             "harness.pipeline.execution.statistics.fetch_series_statistics_table", fetch
@@ -712,8 +713,9 @@ async def test_the_planner_entry_evals_stand_in_read_records_the_plan_as_written
     source: Callable[..., SelectedSource],
     real_schemas: list[ToolSchema],
 ) -> None:
-    """`evals/planner_entry` replays a translation with `entry.no_anchor_read` as its
-    newest-year read, called as `propose_operations` calls the served one."""
+    """`evals/src/evals/planner_entry/entry.py` replays a translation with
+    `entry.no_anchor_read` as its newest-year read, called as `propose_operations` calls the
+    served one."""
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(schemas=real_schemas, responses={})
     core = build_translator_core(surface=surface, anchor_read=no_anchor_read)

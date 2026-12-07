@@ -1,4 +1,4 @@
-"""The replay of recorded minimal-planner drafts (`evals/planner_entry/replay_drafts.py`).
+"""The replay of recorded minimal-planner drafts (`evals/src/evals/planner_entry/replay_drafts.py`).
 
 Each record replays through the eval's `minimal` entry with a scripted model, every
 tool call and stated-scope read served from the record (`replay_drafts.ReplayedTools`).
@@ -127,7 +127,7 @@ async def test_a_recorded_draft_lowers_to_a_plan_admission_admits(recorded: dict
 
 
 async def test_a_replayed_change_removing_an_ask_goes_as_a_patch_of_the_prior_plan() -> None:
-    """As the minimal planner sends it (`planner.minimal.agent.on_record`)."""
+    """As the minimal planner sends it (`harness.agents.planner.run.on_record`)."""
     entry.quiet_logs()
     task_id = "amend-plan-comparison-uganda-health-education-aid"
     program = await base_program(task_id)

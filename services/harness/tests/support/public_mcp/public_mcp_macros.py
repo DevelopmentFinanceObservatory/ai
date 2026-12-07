@@ -146,7 +146,7 @@ def _reads_true(value: object) -> bool:
 
 def oracle_runs(payload: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """The calls the raw facts `payload` state and that run, each as its verb and every
-    argument but the frame, read with no code of `harness.public_mcp.stated`.
+    argument but the frame, read with no code of `harness.public_mcp.ops.stated`.
 
     Facts the engine checked (`checked` absent or reading true) of version 2 state each `calls`
     entry of verb `rank` or `growth` whose `code` is null, a rank's `rank_by` naming its

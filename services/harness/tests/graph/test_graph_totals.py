@@ -1853,7 +1853,7 @@ def test_a_card_over_a_sum_counts_the_distinct_stat_vars_under_both_sides(
 
 # The version dfo-apis renders for an implied sum of the left retrieval's StatVars, which
 # an analysis answer's `stat_vars_summed` names in place of the version the call read
-# (dfo-apis `scripts/local-stack/smoke.py` `check_summed`).
+# (dfo-apis' local-stack smoke script, `check_summed`).
 _LEFT_SUMMED = SummedRead(spec_id="spec_" + "a" * 32, content_version="cv_" + "5" * 32, count=2)
 # A rolling call's anchor root of the left retrieval's dataset, read under another selection.
 _ANCHOR_SUMMED = _LEFT_SUMMED.model_copy(update={"content_version": "cv_" + "6" * 32, "count": 12})

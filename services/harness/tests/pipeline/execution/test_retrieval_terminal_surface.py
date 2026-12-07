@@ -3,7 +3,7 @@
 A question that asks to see a series for named entities is answered by the
 retrieved frame, so the plan states one dataset requirement and the
 mechanical translation names the retrieval as its terminal. The retrieval's
-frame is therefore the key `harness.studio_translate._RecordingSurface`
+frame is therefore the key `harness.studio.translate.recording.RecordingSurface`
 wrote its manifest under, and `harness.graph.answer.link_evidence_to_terminal_frames`
 links that frame to itself. `_upstream_retrievals` returns a retrieval
 step as its own source. The card built from the run's own terminal frame

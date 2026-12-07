@@ -1,4 +1,4 @@
-"""Tests for `harness.turn_records`: plan records and search readings, and their text.
+"""Tests for `harness.cards.records`: plan records and search readings, and their text.
 
 The fixture holds two compiled plans from recorded Studio sessions (their
 `stat_var_member_count` as recorded, converted to the plan model that keeps

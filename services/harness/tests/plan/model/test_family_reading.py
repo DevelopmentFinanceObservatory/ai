@@ -4,7 +4,7 @@ The plan has no source yet, so a requirement reading its family separately
 carries an uncounted number of measures. A source binding one StatVar gives it
 one, so no single-measure verb over it is refused when the plan is built; the
 compiler counts the measures once the source is known and refuses a family of
-several there (`tests/compiler/test_family_reading.py`).
+several there (`tests/pipeline/compilation/test_family_reading.py`).
 
 A requirement stating a `breakdown` sums the family within each code of one
 classification, so it carries one measure and one more role, the

@@ -2,11 +2,11 @@
 
 "The top ten recipients of IDA's disbursements in 2022" retrieves IDA as the
 donor beside every recipient. Each recipient holds one row in 2022, so the
-rank needs no reduction. `planner.plan._rank_reduction_reason` admits the
+rank needs no reduction. `harness.plan.model.requirements._rank_reduction_reason` admits the
 rank where every role but its axis names one entity (`RoleDimension.single`),
 and `propose_plan` reads the pinned source to check that the name binds one
 party alone and that no other axis is open
-(`submission.service._rank_roles_expand`). The blocks are the ones Search
+(`harness.agents.planner.submit.pins._rank_roles_expand`). The blocks are the ones Search
 returned for the planner entry eval's tasks.
 """
 

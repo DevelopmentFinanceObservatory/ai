@@ -1,4 +1,4 @@
-"""Tests for `executor.classify`: what a refusal calls for."""
+"""Tests for `harness.pipeline.execution.classify`: what a refusal calls for."""
 
 from __future__ import annotations
 

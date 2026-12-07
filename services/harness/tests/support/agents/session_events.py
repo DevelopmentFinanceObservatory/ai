@@ -1,4 +1,5 @@
-"""Transcript records, as the planner's tools read them (`planner.session.SessionCall`).
+"""Transcript records, as the planner's tools read them
+(`harness.agents.planner.session.SessionCall`).
 
 The planner's own records hold a model response's function calls
 (`model_response`) or the answers of its calls (`tool_answers`), as the
@@ -40,7 +41,7 @@ def tool_answers(*answers: tuple[str, str, Mapping[str, Any]]) -> AgentRecord:
 
 def response_event(name: str, response: dict[str, Any]) -> AgentRecord:
     """The record of tool `name`'s answer `response`, the shape
-    `planner.call.answered_since_referral` reads: a `propose_plan` answer
+    `harness.agents.planner.call.answered_since_referral` reads: a `propose_plan` answer
     whose `translation` carries a referral, or any other tool's."""
     return tool_answers((f"{name}-1", name, response))
 

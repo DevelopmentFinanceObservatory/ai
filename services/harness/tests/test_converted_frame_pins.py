@@ -5,7 +5,7 @@ apis writes a `get_data` Parquet artifact's `unit` column as text
 (`materialise.formats._cell_text` in apis): a unit ref as its own text, a
 converted unit as the JCS text of its `{currency, prices, base_year,
 deflation_basis}` object, the basis present exactly when prices are constant.
-`data_mcp.frames.register.frame_from_parquet_bytes` decodes each cell
+`data_mcp.frames.parse.frame_from_parquet_bytes` decodes each cell
 into the frame's own unit, so a converted-unit pin on `rank`, `aggregate` or
 `share_of` compares with the cell by currency, prices, base year and deflation
 basis. The verbs

@@ -1,4 +1,4 @@
-"""Tests for `harness.provenance.ProvenanceStore`: the per-conversation
+"""Tests for `harness.cards.frames.provenance.ProvenanceStore`: the per-conversation
 lineage cache and its two bounds -- an LRU cap on frames within one
 conversation, and an LRU cap on the number of conversation buckets held at
 once. The second is the one that matters for real use: the studio CLI mints

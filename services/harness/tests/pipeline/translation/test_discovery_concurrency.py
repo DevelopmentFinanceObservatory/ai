@@ -454,7 +454,7 @@ class _State:
     """A minimal `SessionState`: a plain `dict` fails `ty`'s structural check here.
 
     `dict.__setitem__`'s `key` and `value` are positional-only, and
-    `SessionState.__setitem__` (`planner/plan.py`) does not mark its own
+    `SessionState.__setitem__` (`harness.plan.state.plan_slots`) does not mark its own
     parameters positional-only, so a `dict` does not structurally satisfy the
     protocol under `ty` even though it works at runtime. This wrapper matches
     the protocol's own signature instead. `data`, when given, seeds it --

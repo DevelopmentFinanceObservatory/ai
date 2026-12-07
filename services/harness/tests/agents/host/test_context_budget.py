@@ -1,10 +1,10 @@
 """Ceilings on what the served planner is handed, and their baseline.
 
-The served planner (`planner.minimal.agent.run_minimal_planner`, entered through
-`harness.planner_adapter.PlannerAdapter`) sends every request the same prefix, its
-system instruction (`planner.minimal.instruction.INSTRUCTION`) and its three tool
-declarations (`planner.minimal.declaration.declarations`), and `contents` that open
-on the brief (`planner.minimal.brief.render_brief`) and grow by the run's calls and
+The served planner (`harness.agents.planner.run.run_minimal_planner`, entered through
+`harness.agents.host.adapter.PlannerAdapter`) sends every request the same prefix, its
+system instruction (`harness.agents.planner.prompt.instruction.INSTRUCTION`) and its three tool
+declarations (`harness.agents.planner.prompt.declaration.declarations`), and `contents` that open
+on the brief (`harness.agents.planner.prompt.brief.render_brief`) and grow by the run's calls and
 their answers. This file runs that planner on a `ScriptedGenai` client, measures each
 request it sent with `context_probe.compose`, and holds the parts to ceilings:
 
@@ -28,7 +28,7 @@ that cannot go non-zero would pass whatever the code did.
 
 Character counts, for the reasons `context_probe`'s docstring gives, except the
 prefix: its bound is in o200k tokens, the count the planner-entry eval reports
-(`evals/planner_entry/minimal_entry.prefix_tokens`). A failure message names `just
+(`evals.planner_entry.minimal_entry.prefix_tokens`). A failure message names `just
 context-baseline` because a deliberate change means re-measuring as well as raising a
 number. The diff of `context_baseline.json` is the review artifact, and it shows which
 bucket moved and by how much.
@@ -51,7 +51,7 @@ The realistic scenario's state carries the question, asks and search readings a
 deployed planner call recorded (`_RECORDED_BRIEF_PATH`). The planner loads a skill
 with `get_skill`, answered with one full page, then sends a program `plan` answers
 with a problem, then answers in text twice: the first is answered with
-`planner.minimal.agent.NO_CALL_NUDGE`, the second ends the run refused. The largest
+`harness.agents.planner.run.NO_CALL_NUDGE`, the second ends the run refused. The largest
 request on record is that last generation, which carries the brief, the skill page,
 the program, its problems and the nudge. The `ANSWERED` scenario is the run that
 resumes on the user's answer to the planner's ask, whose brief carries the question
@@ -706,7 +706,7 @@ def test_every_ceiling_fails_when_its_segment_grows() -> None:
 # The brief carries three texts the user wrote or the orchestrator wrote for them: the
 # question (`ORCHESTRATOR_BRIEF_KEY`, the orchestrator's `plan` brief, which no schema
 # caps), the change typed on a plan card and a typed answer to the planner's ask (each
-# up to `harness.wire.frames.MAX_INTERRUPT_TEXT_CHARS` on the wire, and carried whole once
+# up to `harness.wire.requests.MAX_INTERRUPT_TEXT_CHARS` on the wire, and carried whole once
 # stored). `render_brief` cuts each at `MAX_QUESTION_CHARS`, so the brief they render
 # is bounded by that cap whatever arrives.
 

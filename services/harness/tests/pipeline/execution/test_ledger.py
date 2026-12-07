@@ -2,7 +2,7 @@
 the status machine, the sealed manifest's check against the authorisation, and
 the completion gate (a run completes only once each derived result is
 published). Run against `InMemoryRunLedger`; the studio-backed ledger shares
-`admit_against` and `advance` and is covered in `tests/test_run_ledger.py`.
+`admit_against` and `advance` and is covered in `tests/turn/test_ledger.py`.
 """
 
 from __future__ import annotations

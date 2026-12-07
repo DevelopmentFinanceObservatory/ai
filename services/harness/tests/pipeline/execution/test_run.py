@@ -1,4 +1,4 @@
-"""Tests for `executor.run`: the step loop, retries, checks and transitions.
+"""Tests for `harness.pipeline.execution.run`: the step loop, retries, checks and transitions.
 
 Every case runs an approved retrieve-then-aggregate plan against a scripted
 surface carrying the real servers' schemas, so the executor's own surface

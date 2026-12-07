@@ -1,4 +1,5 @@
-"""Tests for `translator.referral`: a referral names what it is about, and is saved."""
+"""Tests for `harness.pipeline.translation.referral`: a referral names what it is about, and is
+saved."""
 
 from __future__ import annotations
 

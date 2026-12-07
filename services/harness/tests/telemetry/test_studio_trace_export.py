@@ -912,7 +912,7 @@ async def test_a_streams_last_flush_already_holds_its_segment(
     quiescence: Quiescence, monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
 ) -> None:
     """The segment span ends in the segment's owner
-    (`harness.studio_stream.own_segment`), before the stream's final
+    (`harness.studio.stream.stream.own_segment`), before the stream's final
     `flush_telemetry`, so that flush exports it with its children. Left
     for a later flush, a throttled instance would hold it and orphan every
     span under it."""

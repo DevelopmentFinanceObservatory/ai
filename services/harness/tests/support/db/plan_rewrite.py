@@ -127,7 +127,7 @@ def run_of(plan: Plan, approved: Plan, *, ledger_id: str, request: bool) -> tupl
     """The run of `approved` and its submission, and the revision its plan is
     stored under. `request` admits it as the removed direct-recipe route did:
     its submission's revision and authorisation's `graph_digest` are its
-    workflow's digest (`submission.direct.graph_digest`), its plan is stored
+    workflow's digest (`harness.db.legacy_request_runs.legacy_graph_digest`), its plan is stored
     under that digest, and its key names the recipe and the submission digest."""
     work = approved_work(approved, approver=PRINCIPAL, conversation_id=ledger_id)
     assert isinstance(work, ApprovedWork)

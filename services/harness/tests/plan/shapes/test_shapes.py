@@ -1,4 +1,4 @@
-"""Tests for `planner.shapes`: the frame-shape algebra's transforms and `rejects` rules."""
+"""Tests for `harness.plan.shapes`: the frame-shape algebra's transforms and `rejects` rules."""
 
 from __future__ import annotations
 

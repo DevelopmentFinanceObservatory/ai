@@ -1,12 +1,12 @@
-"""`harness.chart_intent.decide` on Studio's side, over the frames the parity test
+"""`harness.cards.charts.intent.decide` on Studio's side, over the frames the parity test
 charts (`test_chart_intent_parity`), one test for each rule the two surfaces are to
 share (`chart_parity`'s divergences): an unbound select over the cap is cut, a
 listed select over the cap is refused, an unbound select over the cap on a period
 that moves is refused before the write, and a headline states no change.
 Each test pins the card Studio decides, so a change to one of these rules changes
-its test here. A revise is decided by `harness.studio_edit`.
+its test here. A revise is decided by `harness.studio.edit.decide`.
 
-The frames' rows are read as Studio reads them (`orchestrator_tools._decided`, which
+The frames' rows are read as Studio reads them (`harness.tools.charts._decided`, which
 runs each read `decide` asks for), with dfo-apis' replies replayed."""
 
 from __future__ import annotations
@@ -2347,7 +2347,7 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
 
 def _stored_of(type_: str, decided: ChartIntent) -> dict[str, Any]:
     """The intent the platform stores for the card `decided`, each member it leaves
-    out absent, as `harness.public_mcp.chart._intent_of` writes it."""
+    out absent, as `harness.public_mcp.tools.chart.revise.intent_of` writes it."""
     stored: dict[str, Any] = {"type": type_, "select": decided.select}
     for key in ("window", "order", "change"):
         if (value := getattr(decided, key)) is not None:

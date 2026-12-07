@@ -1,4 +1,5 @@
-"""`_Translator` over the turn's events, in the order an agent's run emits them."""
+"""`harness.studio.translate.translator.Translator` over the turn's events, in the order an agent's
+run emits them."""
 
 from __future__ import annotations
 
@@ -1634,7 +1635,7 @@ async def test_a_failed_chart_lines_reason_survives_titles_too_long_for_the_acti
 
 def _cut_chart(title: str, *, drawn: int, holding: int, other_kinds: int, unvalued: int) -> dict:
     """The `make_charts` entry of a card cut to its `drawn` largest members,
-    with what it holds as `harness.reply_figures.card_holds` states it."""
+    with what it holds as `harness.cards.frames.reply_figures.card_holds` states it."""
     cut = TopMembers(
         members=[f"m{n}" for n in range(drawn)],
         period="2024",
@@ -1793,7 +1794,7 @@ async def test_a_plan_steps_line_states_the_period_note_and_the_rows_its_result_
 
 async def test_a_reply_stating_the_facts_of_its_steps_is_grounded_by_their_frames():
     """The Studio eval grounds a reply's numbers in the stream alone
-    (`evals/studio/checks.py`'s `check_grounding`). The period note's year and
+    (`evals/src/evals/studio/checks.py`'s `check_grounding`). The period note's year and
     count, a cut card's counts and a ranking's row count are grounded by the
     step frames that state them, and by nothing else in the turn."""
     manifest = copy.deepcopy(_YEAR_COUNTS_MANIFEST)

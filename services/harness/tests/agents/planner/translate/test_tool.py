@@ -1,16 +1,17 @@
-"""Tests for `translator.tool`: proposing, referring, and the translation `propose_plan` runs.
+"""Tests for `harness.agents.planner.translate.tool`: proposing, referring, and the translation
+`propose_plan` runs.
 
 `propose_operations` and `return_to_planner` are exercised directly, through
-`translator.tool.build_translator_core`, against a fake tool context: they
+`harness.agents.planner.translate.core.build_translator_core`, against a fake tool context: they
 are not model-facing tools in their own right, but the same functions
-translation (`translator.mechanical.run_translate`) drives, and this is what
+translation (`harness.pipeline.translation.mechanical.run_translate`) drives, and this is what
 belongs to this package -- the logic each one runs, independent of who
 calls it. Translation's own loop has its own suite,
-`tests/translator/test_mechanical.py`; the compiler's own checks have
+`tests/pipeline/translation/test_mechanical.py`; the compiler's own checks have
 theirs.
 
 Every assertion reads `result["outcome"]`, `result["code"]` or
-`result["action"]` -- the typed shape `planner.tool_results` defines -- never
+`result["action"]` -- the typed shape `harness.pipeline.results` defines -- never
 a message substring, since the message is prose for a model to read, not a
 contract a test pins.
 
@@ -1855,7 +1856,8 @@ async def test_translate_names_a_set_on_a_pin_admission_compiled_from_a_searched
     """ "The DAC countries that gave the most humanitarian aid in 2023", counted on net
     flows. Search bound "DAC countries" to its published total and its members, and
     labels the set "OECD Development Assistance Committee". Admission compiles the pin
-    on net flows (`planner.source_reads.compile_on_basis`), which Search answers for
+    on net flows (`harness.agents.planner.reads.source_reads.compile_on_basis`), which Search
+    answers for
     the identity with no words. The compiled block keeps the rows the origin's search
     bound, so the requirement naming "DAC countries" names the set, and a stated source
     the origin's search confirmed stays confirmed: the pin is honoured with no second

@@ -1,4 +1,4 @@
-"""The `Next:` line on `/mcp` (`harness.public_mcp.next_projection`): moves offered as
+"""The `Next:` line on `/mcp` (`harness.public_mcp.server.next_line`): moves offered as
 `run_steps` operations, complete calls as ready steps, one line per returned frame, and
 the plan's `goal`."""
 

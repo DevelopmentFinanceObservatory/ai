@@ -1,14 +1,14 @@
-"""Runs `harness.planner_adapter.PlannerAdapter` as the `planner` node hosts it, for tests.
+"""Runs `harness.agents.host.adapter.PlannerAdapter` as the `planner` node hosts it, for tests.
 
 `PlannerHarness` stands for one turn: its state, its transcript and the pause
 the planner's ask leaves open. Each `run` is one segment of the turn's
 `planner` node, in memory: it opens on the user's message (a new turn message
 unless the run answers a pause), calls the adapter on a `NodeCtx` over the
 turn's state and transcript, pauses on an ask as the node does
-(`harness.graph.planning.planner_ask_pause`), and then keeps the state as the
+(`harness.graph.nodes.planning.planner_ask_pause`), and then keeps the state as the
 turn loop stores it, through JSON, and the transcript records the run
 appended. The planner's tools read those records as they would in a turn
-(`planner.session.SessionCall`).
+(`harness.agents.planner.session.SessionCall`).
 
 `node_ctx` and `in_node` give a test that calls the adapter directly the
 context a node runs on.
@@ -138,7 +138,8 @@ class PlannerHarness:
         passes it to the adapter alone, as a resume whose pause a test does
         not stage. Without it, the turn's transcript gains the user's
         `message` (`PROBE` when None), which the run's question is. With
-        `stoppable` the adapter runs under the switch's `_unless_stopped`, as
+        `stoppable` the adapter runs under the switch's
+        `harness.graph.nodes.switch.unless_stopped`, as
         the node runs a pick's replan.
         """
         records = Transcript(self._records)
@@ -229,7 +230,8 @@ def served_planner(
 
 
 def plan_call(program: Mapping[str, Any], *, id: str | None = None) -> types.Part:
-    """The minimal planner's `plan` call drafting `program`, a `planner.draft.Draft`
+    """The minimal planner's `plan` call drafting `program`, a
+    `harness.agents.planner.draft.model.Draft`
     as the model writes it."""
     return call_part(PLAN_NAME, dict(program), id=id)
 
@@ -237,7 +239,7 @@ def plan_call(program: Mapping[str, Any], *, id: str | None = None) -> types.Par
 def ask_call(question: str, *, options: Sequence[str] = (), id: str | None = None) -> types.Part:
     """The minimal planner's `ask_user` call putting `question` to the user, offering
     `options` by their labels: the labels of the fixed options a refusal carries, the
-    only ones `planner.tools.ask_refusal` accepts."""
+    only ones `harness.agents.planner.tools.ask_refusal` accepts."""
     asked = {"question": question, "options": [{"label": label} for label in options]}
     return call_part(ASK_USER_NAME, {"questions": [asked]}, id=id)
 

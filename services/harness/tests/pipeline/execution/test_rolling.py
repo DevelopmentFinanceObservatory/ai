@@ -1,4 +1,5 @@
-"""Tests for rolling periods in `executor.run`: ordering, the one resolution, and its refusals.
+"""Tests for rolling periods in `harness.pipeline.execution.run`: ordering, the one resolution, and
+its refusals.
 
 Every case runs an approved plan holding a rolling growth and a rolling filter
 over one retrieval against a scripted surface carrying the real servers'

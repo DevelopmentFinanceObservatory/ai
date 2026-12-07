@@ -1,7 +1,7 @@
-"""Tests for `harness.plan_display`: turning a `Plan` into wire-ready rows.
+"""Tests for `harness.cards.plan_card.display`: turning a `Plan` into wire-ready rows.
 
-Builds plans directly from `planner.plan`/`planner.operations`/`planner.workflow`
-rather than through the planner or the compiler -- this module has no
+Builds plans directly from `harness.plan.model.plan`, `harness.plan.terms.operations` and
+`harness.plan.terms.workflow` rather than through the planner or the compiler -- this module has no
 dependency on either, and neither do these tests.
 """
 
@@ -4836,7 +4836,8 @@ def test_namesakes_are_numbered_as_the_plan_states_them_before_and_after_compile
     their ids. A rolling growth reads `z_aid` from its first year, so the split runs
     a copy, `z_aid_history`, beside it, and the compiler, taking operations by
     requirement id, runs `m_aid` before `z_aid`. The sentence a proposal writes over
-    the plan as stated (`submission.service._card_names`), a revision's sentence over
+    the plan as stated (`harness.agents.planner.submit.chain._card_names`), a revision's sentence
+    over
     the plan not compiled, and the compiled card each number them as the plan states
     them."""
     retrieval = DatasetRequirement(
@@ -5107,7 +5108,7 @@ def _planner_decision(**update: Any) -> Decision:
 def _prices_decision(choice: PricesChoice, *, slot: str | None = None) -> Decision:
     """The decision `propose_plan` writes for `choice`, the prices the user
     chose for a part, under `slot`, the part's prices slot unless given, as
-    `submission.prices_choice.prices_decisions` words it."""
+    `harness.pipeline.prices.prices_decisions` words it."""
     return Decision(
         slot=slot or prices_slot(SPEC_A),
         description="Which prices the figures are in.",

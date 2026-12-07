@@ -1,4 +1,4 @@
-"""Tests for `harness.planner_adapter`, the planner entry both planners share:
+"""Tests for `harness.agents.host.adapter`, the planner entry both planners share:
 opening and ending an entry, asks, pauses and resumes, refusals and revisions.
 
 Model-free. The served planner's adapter (`tests.support.agents.planner_host.served_planner`) runs
@@ -6,7 +6,7 @@ each entry, its model calls answered by a scripted google-genai client
 (`tests.support.scripted_genai.ScriptedGenai`) in the served planner's reply shape: a `plan`
 call (`tests.support.agents.planner_host.plan_call`), an ask (`ask_call`), a skill read, or words.
 A plan that compiles comes from the recorded Malawi ranking task
-(`evals/planner_entry`), whose recording answers every tool the draft calls. What
+(`evals/src/evals/planner_entry`), whose recording answers every tool the draft calls. What
 admission and translation make of a model's draft is tested at the function
 boundary: `propose_plan` called on the state an entry opened, as the served
 planner calls it (`tests.support.agents.planner_tools`). Whether the real model plans well is the
@@ -429,7 +429,7 @@ async def _malawi_picked(*script: Step) -> tuple[_Malawi, Plan, DecisionPick]:
 
 async def test_the_adapter_returns_a_plan_a_graph_node_can_validate() -> None:
     """A compiled draft ends the run with no further model call, on a plan the
-    `planner` node validates (`harness.graph.planning`)."""
+    `planner` node validates (`harness.graph.nodes.planning`)."""
     malawi = await _malawi(reply(plan_call(MALAWI_PROGRAM)))
 
     drafted = await malawi.run()
@@ -682,7 +682,7 @@ async def test_propose_plan_holds_the_plan_to_the_asks(decision: Any, requiremen
 
 
 def _unit_refusal(code: str, *, tool: str = "compare") -> dict[str, Any]:
-    """A `MethodChoiceNeeded` replan payload (`harness.graph.execute`'s `_replan_refusal`)
+    """A `MethodChoiceNeeded` replan payload (`harness.graph.nodes.execute`'s `_replan_refusal`)
     for `tool` refusing a pair of sides on their units."""
     return {
         "kind": "method_choice_needed",
@@ -1021,7 +1021,7 @@ async def test_a_picks_replan_run_as_a_task_still_pauses_on_an_ask_and_resumes()
 
 
 def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, Any]:
-    """A `RediscoveryNeeded` replan payload, the shape `harness.graph.execute`'s
+    """A `RediscoveryNeeded` replan payload, the shape `harness.graph.nodes.execute`'s
     `_replan_refusal` builds, refusing `spec_id` for `code` with the
     `over_ceiling`/`member_cardinality` message -- the one refusal shape that
     names a `spec_id` at the top level today."""
@@ -1042,7 +1042,7 @@ def _rediscovery_refusal(spec_id: str, code: str = "over_ceiling") -> dict[str, 
 
 def test_a_wave_with_two_refused_specs_names_both() -> None:
     """`_replan_refusal`'s `also_stopped` carries a wave's other stops
-    (`executor.run._Run.execute`'s siblings); a `RediscoveryNeeded` among
+    (`harness.pipeline.execution.run.Run.execute`'s siblings); a `RediscoveryNeeded` among
     them names a second refused spec this adapter must treat the same as the
     primary's own, after it."""
     refusal = _rediscovery_refusal(SPEC)
@@ -1062,8 +1062,8 @@ _WINDOWED_ID = "spec_" + "c" * 32
 def _unmet_refusal(
     spec_id: str, code: str = "unit_unverified", *, found: str | None = None
 ) -> dict[str, Any]:
-    """A `Refused` `REQUIREMENT_UNMET` payload as `harness.graph.execute._refusal_shape` builds it,
-    its one error finding `code`, with `found` as the unit text the source states."""
+    """A `Refused` `REQUIREMENT_UNMET` payload as `harness.graph.nodes.execute._refusal_shape`
+    builds it, its one error finding `code`, with `found` as the unit text the source states."""
     return {
         "kind": "refused",
         "refusal": "requirement_unmet",
@@ -1235,7 +1235,7 @@ async def test_a_refusal_built_from_a_manifests_unit_evidence_holds_only_an_unre
     rows: int,
     held: bool,
 ) -> None:
-    """The `unit_unverified` finding `compiler.evidence` raises for a manifest, not a
+    """The `unit_unverified` finding `harness.pipeline.evidence.units` raises for a manifest, not a
     hand-built one, drives the replan. A unit that could not be read leaves `found` empty
     and holds the source. Units that read but disagree are named in `found` and hold nothing.
     A retrieval with no rows reports `rows_empty`, no unit finding, and holds nothing."""
@@ -3075,7 +3075,7 @@ async def test_a_run_whose_model_call_the_budget_closed_ends_the_entry_on_that_b
     spent: dict[str, float], code: StopCode
 ) -> None:
     """The model answers a closed call with the bound's sentence
-    (`harness.turn_budget.bounded_by`) and makes no request. With no referral to
+    (`harness.turn.budget.bounded_by`) and makes no request. With no referral to
     ask about, that ends the planner's run, and the entry refuses on the
     bound, final for the request, in place of `StopCode.PLAN_NOT_READY`."""
     budget = _request_budget()
@@ -4309,11 +4309,12 @@ async def test_a_rolling_growth_referred_for_a_sum_on_read_lands_read_summed_on_
     decision: Any, requirement: Any, decided: bool
 ) -> None:
     """A rolling growth over a flow family read separately sums it on read, which the
-    compiler refers back (`compiler.shapes._rolls_over_a_cut_sum`); `translate` stands
+    compiler refers back (`harness.pipeline.compilation.shapes._rolls_over_a_cut_sum`); `translate`
+    stands
     in for it. The planner restates the family read summed, its own decision on the
     card included, and the amended proposal is admitted and translated without the
     referral repeating. A user's pick of 'separate' cannot be restated, since a replan
-    for a pick states the picked option (`submission.service._picked_decision`)."""
+    for a pick states the picked option (`harness.agents.planner.submit.chain._picked_decision`)."""
     translated: list[Plan] = []
     referral = {
         "outcome": "invalid_input",

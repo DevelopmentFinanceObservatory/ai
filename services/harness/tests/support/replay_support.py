@@ -1,4 +1,4 @@
-"""What the `harness.recipe_replay` and `harness.live_refresh` tests share:
+"""What the `harness.cards.rolling.recipe_replay` and `harness.studio.refresh` tests share:
 the apis service's recipe read, replay lookup and versions route as a fake behind
 `httpx2.MockTransport`, its mint and snapshot of one dataset as a canned upstream,
 and frames of that dataset at two versions, each version named by the token its

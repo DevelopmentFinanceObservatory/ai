@@ -1,6 +1,8 @@
-"""`chart` and `describe` on `/mcp` (`harness.public_mcp.chart`, `harness.public_mcp.describe`).
+"""`chart` and `describe` on `/mcp` (`harness.public_mcp.tools.chart`,
+`harness.public_mcp.tools.describe`).
 
-The chart cases replay recorded dfo replies: `fixtures/public_mcp_chart_replies.json` holds
+The chart cases replay recorded dfo replies:
+`fixtures/public_mcp/public_mcp_chart_replies.json` holds
 the `describe_frame` and `write_component` replies deployed dev's analysis and
 presentation tools gave
 to charts of Ethiopia's and Kenya's ODA, keyed by tool and arguments. A call with no recording
@@ -501,12 +503,12 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
     refused: bool,
     pinned: str | None,
 ) -> None:
-    """As Studio's `latest_periods` does (`harness.chart_intent._moves`): a chart over the
+    """As Studio's `latest_periods` does (`harness.cards.charts.intent._moves`): a chart over the
     cap whose caller states a window counted from the latest data, on a frame that does not
     roll, is refused `show_over_cap` before any write, since a list of the largest values
     picked today would not follow it. Periods stated as years leave it cut, and a ranked bar with
     no window is placed at the latest period every donor it draws holds, 2022, as Studio
-    pins its cut (`harness.chart_intent.decide`)."""
+    pins its cut (`harness.cards.charts.intent.decide`)."""
     # More donors than any chart's 24 series, so dfo-apis certainly refuses them uncut.
     donors = _MEMBERS[:25]
     values = _growing(donors, _years(2019, 2022))
@@ -2016,12 +2018,12 @@ async def test_studio_and_mcp_revise_a_card_alike(
     """A card `/mcp` drew is revised by `/mcp`'s `chart` and by Studio's Edit Card, each
     naming the same members (`show` on `/mcp`; the `select` holding them in Studio, as
     its edit model drafts it, with no order) or the same window, over the frame's rows. Both decide through
-    `harness.chart_intent`, so both write the same patch: a cut line's members and
+    `harness.cards.charts.intent`, so both write the same patch: a cut line's members and
     order, a pinned bar's window kept beside a member holding no value at the pin, and
     a headline's change worked out again over its new window. A headline stored with no
     change, as Studio can store one, gains none from a revise in place on either, and
     one stored with a change of its own derivation and basis keeps them, its basis
-    worked out again over a new window (`harness.chart_intent.revised_change`)."""
+    worked out again over a new window (`harness.cards.charts.revise.revised_change`)."""
     sent = dict(sent)
     stored_change = sent.pop("stored_change", None)
     await held(DEU, values())
@@ -2207,7 +2209,7 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
     """A trend `/mcp` drew is made a headline of one of its donors, by `/mcp`'s `chart`
     with the headline recipe and by Studio's Edit Card with a stat card recreate naming
     no change. Each builds the headline new, so each states the default change over
-    the same window (`harness.chart_intent.new_headline_change`), and both write the
+    the same window (`harness.cards.charts.revise.new_headline_change`), and both write the
     same intent. A Studio recreate naming `change` null asks for the value alone, which
     `/mcp` cannot ask, and states none."""
     await held(DEU, _pinned_late())
@@ -2232,7 +2234,8 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, chan
     assert result.ok, result.text
     mcp_intent = _write_of(executor)["intent"]
 
-    # Studio's route gives a rebuild its change before deciding it (`_retyped`).
+    # Studio's route gives a rebuild its change before deciding it
+    # (`harness.studio.edit.decide.retyped`).
     recreate = decide.retyped(
         {
             "type": "stat_card",
@@ -2369,7 +2372,7 @@ async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
     with no change, revised to another window, is written with none, as Studio's Edit
     Card writes it. One stored with a change has it worked out again over the new
     window, and keeps its basis when the revise clears the window, which states no
-    new ends (`harness.chart_intent.revised_change`)."""
+    new ends (`harness.cards.charts.revise.revised_change`)."""
     await held(DEU, _pinned_late())
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
     created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
@@ -2400,7 +2403,7 @@ async def test_a_headline_revised_to_another_frame_keeps_its_change(
 ) -> None:
     """A headline revised to another frame is a new component, but a revise all the
     same: it keeps the change stored, and gains none it was stored without, as the
-    recipe's description says (`harness.chart_intent.revised_change`)."""
+    recipe's description says (`harness.cards.charts.revise.revised_change`)."""
     await held(DEU, _pinned_late())
     await held(GBR, _pinned_late())
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
@@ -3763,7 +3766,7 @@ async def test_a_relative_period_on_a_frame_fetched_to_a_stated_year_is_refused(
 
 
 def _codes_admit_can_raise() -> set[HarnessCode]:
-    """Every `HarnessCode` `harness.rolling_cards` names: each refusal it builds."""
+    """Every `HarnessCode` `harness.cards.rolling.cards` names: each refusal it builds."""
     tree = ast.parse(Path(rolling_cards.__file__).read_text())
     return {
         HarnessCode[node.attr]
@@ -5113,7 +5116,7 @@ class _Described:
 async def test_a_default_placed_compare_is_pinned_at_the_period_studio_pins_it() -> None:
     """Of 8 donors, 3 report 2023. Studio places the card at the latest period every
     selected series holds (`frame_latest_shared_period`), 2022, read from the frame's
-    rows, and `/mcp` places its ranked bar there too (`harness.chart_intent.decide`),
+    rows, and `/mcp` places its ranked bar there too (`harness.cards.charts.intent.decide`),
     where the frame's coverage ends at 2023."""
     donors = [f"country/D{i:02d}" for i in range(8)]
     rows = [
@@ -6341,7 +6344,8 @@ async def test_a_kinds_read_refused_for_now_refuses_the_chart_to_repeat(
     """A trend of twelve providers on a dataset frame whose rows carry no kinds is cut
     by kinds `get_data` reads. A read refused for now, such as one with no mint slot
     free, refuses the chart `service_unavailable`, to repeat after the child's
-    `retry_after_s` or `_READS_RETRY_S`; a read refused for good gives no kinds, so the
+    `retry_after_s` or `harness.public_mcp.tools.chart.words.READS_RETRY_S`; a read refused for
+    good gives no kinds, so the
     chart is not cut and refuses `show_over_cap`."""
     store = await _twelve_providers_held()
     executor = _KindsAnswers(

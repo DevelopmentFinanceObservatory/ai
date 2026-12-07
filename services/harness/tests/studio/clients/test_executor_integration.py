@@ -163,9 +163,10 @@ def _stub_fetch_series_statistics(
     """Stand in for `fetch_series_statistics` and `fetch_series_statistics_table`, reading `_stats_registry`
     (`_register_statistics` populates it) instead of a real signed-URL Parquet fetch. Two
     call sites reach it in this suite's real servers, called in process -- the harness's own
-    `executor.run` (the evidence check) and, since `_mint_response`'s own `series_count`
-    makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both module
-    bindings are patched, the same way `data_mcp.frames.fetch._fetch_artifact_bytes` already
+    `harness.pipeline.evidence.series` (the evidence check) and, since `_mint_response`'s own
+    `series_count` makes `get_data`'s digest fetch it too, `data_mcp.get_data.tool` -- so both
+    module
+    bindings are patched, the same way `data_mcp.frames.fetch.fetch_artifact_bytes` already
     is for the frame artifact. This suite proves the executor's evidence-check wiring across
     the real child servers, not the artifact-fetch mechanics themselves -- those are
     `test_series_statistics.py`'s.
@@ -1182,7 +1183,8 @@ def _apart_mint_response() -> dict[str, Any]:
 
 
 def _years_apart_approved_plan(decision: Callable[..., Decision], schemas: dict[str, Any]) -> Plan:
-    """The top three donors in 2019 and in 2023, as `planner.plan.FilterRequirement`'s
+    """The top three donors in 2019 and in 2023, as
+    `harness.plan.model.requirements.FilterRequirement`'s
     `predicates` describe years asked for apart. The dataset reads 2019 to 2023 and
     a `period_in` filter keeps the two years. Translated, compiled and approved."""
     source = SelectedSource(
@@ -2375,7 +2377,7 @@ async def test_a_reads_freshness_date_is_its_own_renderings_beside_a_sibling(
     pg_database_url: str,
 ) -> None:
     """The harness dates a retrieval by its manifest's data artifact
-    (`harness.provenance.data_artifact`). A plain mint's manifest lists the typed
+    (`harness.cards.frames.provenance.data_artifact`). A plain mint's manifest lists the typed
     rendering first with its own `created_at`, and get_data's manifest keeps only the
     requested one."""
     _serve_gdp_in_both_renderings(monkeypatch, _stats_registry)

@@ -1,4 +1,4 @@
-"""Tests for `harness.gemini_agent`, what a Pydantic AI agent on Gemini shares."""
+"""Tests for `harness.agents.models.gemini_agent`, what a Pydantic AI agent on Gemini shares."""
 
 from __future__ import annotations
 

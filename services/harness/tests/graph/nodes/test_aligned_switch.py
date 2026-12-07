@@ -101,7 +101,7 @@ _GRANT_EQUIVALENT = f"spec_{'9' * 32}"
 @contextmanager
 def definitions_on_record(definitions: Mapping[str, RecordedDefinition]) -> Iterator[None]:
     """Put `definitions`, by spec_id, on record inside the block
-    (`planner.plan.recorded_identity`), each looked up before what the
+    (`harness.plan.state.plan_slots.recorded_identity`), each looked up before what the
     conversation recorded, as `harness.studio` puts a Studio conversation's
     record in `current_recorded_identity`."""
     outer = current_recorded_identity.get()
@@ -187,8 +187,8 @@ class _Resubmits:
 
 
 class _RevisingPlanner:
-    """A `harness.graph.PlannerModel` whose revision runs the served planner's `revise` over
-    `surface` and records its arguments in `revisions` and the plan admission
+    """A `harness.graph.interfaces.PlannerModel` whose revision runs the served planner's `revise`
+    over `surface` and records its arguments in `revisions` and the plan admission
     recorded in `admitted`, before translation answers."""
 
     def __init__(self, surface: ToolSurface) -> None:
@@ -335,7 +335,8 @@ async def test_a_switch_of_the_aligned_row_back_to_its_own_basis_keeps_the_input
 
 @dataclass(frozen=True)
 class _Recorded:
-    """A definition a search in the conversation recorded (`planner.plan.RecordedDefinition`)."""
+    """A definition a search in the conversation recorded
+    (`harness.plan.state.plan_slots.RecordedDefinition`)."""
 
     identity: Mapping[str, Any]
     groups: tuple[ResolvedGroup, ...] = ()
@@ -563,7 +564,7 @@ async def test_a_switch_of_one_axis_a_compile_moved_leaves_the_other_the_planner
 
 
 class _AcceptingPlanner:
-    """A `harness.graph.PlannerModel` whose revision records its arguments in
+    """A `harness.graph.interfaces.PlannerModel` whose revision records its arguments in
     `revisions` and offers the plan it was given back, so the switch completes
     and stores what it switched."""
 
@@ -723,7 +724,7 @@ class _Resolves:
     `blocks`, of the dataset whose base it posts from, with each posted option active
     and explicit. Its identity is the base identity posted, its window kept, with a
     slot binding each posted option, and its spec_id is the one that identity hashes
-    to, so its block puts it on record (`planner.plan.identity_on_record`). With
+    to, so its block puts it on record (`harness.plan.state.plan_slots.identity_on_record`). With
     `searched`, its `search` answers that part."""
 
     def __init__(self, *blocks: Mapping[str, Any], searched: dict[str, Any] | None = None) -> None:
@@ -802,10 +803,11 @@ def _closed_share(kind: str) -> _ClosedShare:
     and read over 2024; alignment compiles the total gross and bilateral in one
     resubmit. `basis`: US health aid counted gross over the total in grant
     equivalents, compiled gross. `searched-total`: `basis` with the total pinned to
-    nothing, which `propose_plan` searches for (`planner.source_reads.pin_by_search`) and
+    nothing, which `propose_plan` searches for
+    (`harness.agents.planner.reads.source_reads.pin_by_search`) and
     Search answers with the total. `whole`: US health aid Search found over 2023, read
     over 2022, as a share of its whole over every donor, compiled from it
-    (`planner.source_reads.compile_whole`)."""
+    (`harness.agents.planner.reads.source_reads.compile_whole`)."""
     ctx = _FakeToolContext()
     if kind == "whole":
         part = us_2023_block("health")
@@ -932,7 +934,7 @@ async def test_an_aligned_input_keeps_the_requirements_period_when_the_search_wa
     share reads. Alignment compiles one input from the base identity Search gave,
     whose window is Search's; the compile is held in the session and in no
     search record. Every dataset the admitted plan pins is moved to a copy
-    over the share's period (`submission.service._window_pins`), and the compiled
+    over the share's period (`harness.agents.planner.submit.chain._window_pins`), and the compiled
     input's copy is the compile's identity, its bindings kept, over that period."""
     share = _closed_share(kind)
 

@@ -1,7 +1,7 @@
 """The orchestrator's `ask_user` and `get_skill` declarations, against the
 planner's.
 
-`fixtures/orchestrator_requests/shared_tool_declarations.json` pins both
+`tests/fixtures/agents/orchestrator_requests/shared_tool_declarations.json` pins both
 declarations byte for byte, as `tool_declaration` builds them, and a text
 `harness.tools.shared` states reaches the orchestrator's and the planner's
 alike.

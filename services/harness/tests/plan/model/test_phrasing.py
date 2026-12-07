@@ -1,10 +1,10 @@
-"""Tests for `planner.phrasing`: the words a plan card states a reading in.
+"""Tests for `harness.plan.model.phrasing`: the words a plan card states a reading in.
 
 `test_a_rank_and_a_keyed_share_state_their_population_claims_on_the_card`
 is the strongest test of this module's job: a plan's rank and keyed
 share_of requirements render `among`, `axis`, `per_period` and
 `denominator_scope` in words on the plan card's own sentences, through
-`harness.plan_display`, built from this module rather than from a
+`harness.cards.plan_card.display`, built from this module rather than from a
 hand-maintained copy of the same prose.
 """
 

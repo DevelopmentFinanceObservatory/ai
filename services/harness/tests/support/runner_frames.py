@@ -9,7 +9,7 @@ that held different rows under one pair would send one request for both, so
 analysis-mcp's own tests do (`runner_replay.frame_digest`).
 
 `result_table` reads a verb's result back from dfo-apis, which stored it, as
-the harness itself does (`harness.derived_frames`).
+the harness itself does (`harness.cards.frames.derived`).
 """
 
 from __future__ import annotations

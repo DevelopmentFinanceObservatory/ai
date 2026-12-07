@@ -16,7 +16,7 @@ from harness.agents.planner.submit.chain import Proposal
 
 MALAWI = "rank-top-donors-malawi"
 MALAWI_SPEC = "spec_5620a71d7e0ecac900dda6ef6fb85124"
-# The program the task's reference payload projects to (`harness.agents.planner.draft.model.project`).
+# The program the task's reference payload projects to (`harness.agents.planner.draft.project`).
 MALAWI_PROGRAM = {
     "steps": [
         {"id": "oda", "op": "read", "spec": MALAWI_SPEC, "to": "2024"},
@@ -77,7 +77,7 @@ LEGACY_PLANS = json.loads(
     ).read_text()
 )
 # Each task as the fixture's capture proposed it: a plan-change amendment as the
-# first turn its re-draft is proposed in (`entry.plan_change_task`).
+# first turn its re-draft is proposed in (`evals.planner_entry.recordings.plan_change_task`).
 _LEGACY_VIEWS = {
     task.id: task
     for task in [

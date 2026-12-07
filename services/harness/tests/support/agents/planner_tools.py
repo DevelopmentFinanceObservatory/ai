@@ -1,16 +1,16 @@
-"""Test helpers that call a planner tool's function in `planner.tools` by its name.
+"""Test helpers that call a planner tool's function in `harness.agents.planner.tools` by its name.
 
 A tool is named by a `PlannerTool`: the tool's name and what its function runs
 over, the translation, tool surface and stated-scope reader the served planner
 hands it. `planner_tools` builds one of each. A call passes the arguments as
-given, as the served planner passes its own, to `planner.tools.propose`,
+given, as the served planner passes its own, to `harness.agents.planner.tools.propose`,
 `propose_reading_sources` or `propose_and_translate` for `propose_plan` (chosen by
-what the tool runs over), `planner.tools.ask_user` for `ask_user_question`,
-and `planner.skills.read_skill_page` for `get_skill`.
+what the tool runs over), `harness.agents.planner.tools.ask_user` for `ask_user_question`,
+and `harness.pipeline.surface.skills.read_skill_page` for `get_skill`.
 
 A tool call runs on a context holding the turn's `state`, its transcript
 `records`, the served call's `function_call_id` and `run_ended`, which the tool's
-`end_run` sets (`planner.tools.EndRun`).
+`end_run` sets (`harness.agents.planner.tools.EndRun`).
 """
 
 from __future__ import annotations

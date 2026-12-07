@@ -9,7 +9,7 @@ only source of them. The served adapter
 resumes the first on the user's answer (`PlannerAdapter._run_planner`)
 and opens a change of the second's plan from the plan as written
 (`PlannerAdapter._prepare`). The searches and translation replay from the
-task's recording in the planner-entry eval (`evals/planner_entry`); the model is
+task's recording in the planner-entry eval (`evals/src/evals/planner_entry`); the model is
 scripted. No network.
 """
 
@@ -168,8 +168,8 @@ async def test_a_turn_paused_on_the_old_planners_ask_resumes_on_the_served_plann
 async def test_an_amendment_of_the_old_planners_plan_redrafts_on_the_served_planner() -> None:
     """A change typed on the card of a plan the old planner wrote, which has no program
     stored, is drafted by the served planner from the program the plan projects to
-    (`harness.switch_outcome._program`), which the brief shows as the program to change;
-    the program of the plan it lands is stored."""
+    (`harness.agents.host.switch_outcome.program_of`), which the brief shows as the program to
+    change; the program of the plan it lands is stored."""
     turn = _Stored("plan_without_program.json")
     prior = Plan.model_validate_json(turn.state["plan"])
     assert load_program(turn.state, prior) is None

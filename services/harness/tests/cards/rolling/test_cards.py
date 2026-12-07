@@ -1,4 +1,4 @@
-"""`harness.rolling_cards`: the rules every `write_component` passes, as
+"""`harness.cards.rolling.cards`: the rules every `write_component` passes, as
 `RollingCards.admit` applies them, and the test for a year in a title.
 
 The frames, recipes and anchors are those dfo-apis' analysis runner computed,
@@ -2078,7 +2078,7 @@ async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_log
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """`written` logs a title refused after its write on the logger it is given, so
-    Studio's refusals stay under `harness.mcp_client`."""
+    Studio's refusals stay under `harness.studio.clients.executor`."""
     platform = Platform()
     intent = {
         "type": "line_chart",
