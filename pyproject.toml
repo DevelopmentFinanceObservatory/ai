@@ -252,6 +252,17 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "cards interior"
+type = "layers"
+containers = ["harness.cards"]
+layers = [
+    "rolling | units",
+    "charts | records",
+    "frames | plan_card",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "plan interior"
 type = "layers"
 containers = ["harness.plan"]

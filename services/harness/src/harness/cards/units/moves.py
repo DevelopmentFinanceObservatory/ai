@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from common.reading.lists import joined
 
@@ -34,6 +34,7 @@ from harness.cards.units.place_options import (
     RolePlaces,
     read_role_places,
 )
+from harness.wire.cards import CompositionManifest
 from harness.wire.units import (
     ApplyChange,
     ApplyUnit,
@@ -44,9 +45,6 @@ from harness.wire.units import (
     UnitPrices,
     WindowChange,
 )
-
-if TYPE_CHECKING:
-    from harness.turn.conversation.state import ConversationState
 
 
 @dataclass(frozen=True)
@@ -75,47 +73,63 @@ UNIT_UNOFFERED = ("unit_not_offered", "This card's unit cannot change.")
 
 
 def _admitted(
-    conversation: ConversationState,
+    composition: CompositionManifest | None,
+    components: Mapping[str, Mapping[str, Any]],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
     component_id: str,
     spec_id: str | None,
     *,
     stale: str,
     unoffered: tuple[str, str],
 ) -> tuple[UnitCard, dict[str, Any], Mapping[str, Any], str] | tuple[str, str]:
-    """Card `component_id` of `conversation` as a unit change or a change of
-    years or places reads it: what it reads, its spec's Search block, its
+    """Card `component_id` as a unit change or a change of years or places
+    reads it, from a conversation's canvas (`composition`), its digest
+    entries (`components`) and the `turn_specs` and `turns` that keep each
+    spec's Search block: what it reads, its spec's Search block, its
     digest entry and its title; or its refusal's constraint and detail:
     `scope_choice_stale` with `UNIT_GONE_NOTE` when the card is off the
     canvas and with `stale` when it reads a spec other than `spec_id` (any,
     with `None`), and `unoffered` for a card on the canvas that can change
     nothing, because it kept nothing a change reads or no turn kept its
     spec's block."""
-    composition = conversation.composition
     blocks = composition.blocks if composition is not None else []
     on_canvas = next((b for b in blocks if b.component_id == component_id), None)
     if on_canvas is None:
         return "scope_choice_stale", UNIT_GONE_NOTE
-    entry = conversation.components.get(component_id) or {}
+    entry = components.get(component_id) or {}
     card = UnitCard.from_json(entry.get(CARD_UNIT_KEY))
     if card is None:
         return unoffered
     if spec_id is not None and card.spec_id != spec_id:
         return "scope_choice_stale", stale
-    block = stored_block(conversation.turn_specs, conversation.turns, card.spec_id)
+    block = stored_block(turn_specs, turns, card.spec_id)
     if block is None:
         return unoffered
     return card, block, entry, str(entry.get("title") or on_canvas.title or "The card")
 
 
-def unit_move(conversation: ConversationState, pick: ApplyUnit) -> UnitMove | tuple[str, str]:
-    """The change `pick` asks of `conversation`, or its refusal's constraint
+def unit_move(
+    composition: CompositionManifest | None,
+    components: Mapping[str, Mapping[str, Any]],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
+    turn_readings: list[dict[str, Any]],
+    pick: ApplyUnit,
+) -> UnitMove | tuple[str, str]:
+    """The change `pick` asks of the conversation whose canvas
+    (`composition`), digest entries (`components`), `turn_specs`, `turns` and
+    `turn_readings` these are, or its refusal's constraint
     and detail: `scope_choice_stale` when the card is off the canvas or its
     `provenance.inputs[0]` names a spec other than `pick.spec_id`;
     `unit_not_offered` for a card that offers no unit change, a unit the
     card's offer does not hold or the one it already shows. `pick.turn` plays
     no part."""
     held = _admitted(
-        conversation,
+        composition,
+        components,
+        turn_specs,
+        turns,
         pick.component_id,
         pick.spec_id,
         stale=UNIT_STALE_NOTE,
@@ -140,7 +154,7 @@ def unit_move(conversation: ConversationState, pick: ApplyUnit) -> UnitMove | tu
         unit=pick.unit,
         offer=offer,
         block=block,
-        reading=stored_reading(conversation.turn_readings, conversation.turns, card.spec_id),
+        reading=stored_reading(turn_readings, turns, card.spec_id),
     )
 
 
@@ -189,14 +203,19 @@ PLACES_UNREAD_NOTE = "The places this card can show cannot be read now."
 
 
 def changeable(
-    conversation: ConversationState,
+    composition: CompositionManifest | None,
+    components: Mapping[str, Mapping[str, Any]],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
     component_id: str,
     spec_id: str | None,
     *,
     places: bool,
     unoffered: tuple[str, str] = PLACES_UNOFFERED,
 ) -> tuple[UnitCard, dict[str, Any], CardChanges, str] | tuple[str, str]:
-    """The card `component_id` of `conversation` as a change reads it: what it
+    """The card `component_id` as a change reads it, from a conversation's
+    canvas (`composition`), digest entries (`components`), `turn_specs` and
+    `turns`: what it
     reads, its spec's Search block, its offer and its title; or its refusal's
     constraint and detail: `scope_choice_stale` when the card is off the
     canvas or reads a spec other than `spec_id` (any, with `None`), and
@@ -204,7 +223,14 @@ def changeable(
     `scope_choice_stale` too, as its contract states, and `change_move` answers
     `CHANGE_UNOFFERED`). `places` says whether Search's places door is on."""
     held = _admitted(
-        conversation, component_id, spec_id, stale=CHANGE_STALE_NOTE, unoffered=unoffered
+        composition,
+        components,
+        turn_specs,
+        turns,
+        component_id,
+        spec_id,
+        stale=CHANGE_STALE_NOTE,
+        unoffered=unoffered,
     )
     if len(held) == 2:
         return held
@@ -216,13 +242,19 @@ def changeable(
 
 
 async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot apply
-    conversation: ConversationState,
+    composition: CompositionManifest | None,
+    components: Mapping[str, Mapping[str, Any]],
+    turn_specs: Mapping[str, Any],
+    turns: list[dict[str, Any]],
+    conversation_id: str,
     pick: ApplyChange,
     *,
     reader: PlaceOptionsReader | None,
     listed: RolePlaces | None = None,
 ) -> ChangeMove | tuple[str, str]:
-    """The change `pick` asks of `conversation`, or its refusal's constraint
+    """The change `pick` asks of the conversation `conversation_id` whose
+    canvas (`composition`), digest entries (`components`), `turn_specs` and
+    `turns` these are, or its refusal's constraint
     and detail: `scope_choice_stale` as `changeable` refuses;
     `change_not_offered` for a card that offers no change, years or places
     outside the card's offer, or the ones it shows; `change_no_data` for years
@@ -233,7 +265,10 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     `place_options_unavailable` when they cannot be read, and
     `change_not_offered` when Search refuses to list them (a 400 or 422)."""
     held = changeable(
-        conversation,
+        composition,
+        components,
+        turn_specs,
+        turns,
         pick.component_id,
         pick.spec_id,
         places=reader is not None,
@@ -242,7 +277,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     if len(held) == 2:
         return held
     card, block, offer, title = held
-    window = ((conversation.components.get(pick.component_id) or {}).get("fact_summary") or {}).get(
+    window = ((components.get(pick.component_id) or {}).get("fact_summary") or {}).get(
         "window"
     ) or {}
     first, last = year(window.get("start")), year(window.get("end"))
@@ -265,7 +300,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
                 reader,
                 identity=effective_identity(card, block),
                 role=change.role,
-                conversation_id=conversation.conversation_id,
+                conversation_id=conversation_id,
                 component_id=pick.component_id,
             )
         except PlacesNotServedError:

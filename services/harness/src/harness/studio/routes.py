@@ -2974,7 +2974,16 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
         reader = _offering(studio)
         if reader is None:
             return places_not_served_response()
-        held = changeable(stored.state, component_id, None, places=True)
+        state = stored.state
+        held = changeable(
+            state.composition,
+            state.components,
+            state.turn_specs,
+            state.turns,
+            component_id,
+            None,
+            places=True,
+        )
         if len(held) == 2:
             constraint, detail = held
             return places_refusal(constraint, detail, pointer="/component_id")
