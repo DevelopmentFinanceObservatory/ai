@@ -244,13 +244,14 @@ class _VerifiedTables:
         The fetch raises `TimeoutError` once it runs past `_FLIGHT_TIMEOUT_S`,
         and is forgotten once it ends, so the next miss after a failure
         fetches again. A failure is logged as it ends, since every caller
-        may have given up on it by then.
+        may have given up on it by then. `fetch()` is called inside the flight, so a
+        flight cancelled before it ran leaves no fetch coroutine unawaited.
         """
-        return self._flights.start(
-            key,
-            lambda: asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S),
-            context=shared_work_context(surface=key.surface),
-        )
+
+        async def bounded() -> pa.Table:
+            return await asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S)
+
+        return self._flights.start(key, bounded, context=shared_work_context(surface=key.surface))
 
     def clear(self) -> None:
         """Forget every table, and cancel and forget every fetch in flight."""
