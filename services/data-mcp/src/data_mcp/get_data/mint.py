@@ -1643,7 +1643,7 @@ def _places_named(refs: Sequence[str], entity_labels: Mapping[str, str]) -> str:
 
 
 # The background mints whose POST is still open, so none is collected mid-flight
-# and `aclose_background_mints` can close them at shutdown.
+# and `aclose_mints` can close them at shutdown.
 _background_mints: set[asyncio.Task[ToolResult]] = set()
 
 
@@ -1700,10 +1700,13 @@ def _background_mint_done(
     )
 
 
-async def aclose_background_mints() -> None:
-    """Close every background mint POST still open, at shutdown. apis runs on
-    any mint it admitted."""
-    tasks = list(_background_mints)
+async def aclose_mints() -> None:
+    """Close every background mint and every mint POST still open, at shutdown,
+    before the upstream client closes. A POST a foreground call joined outlives its
+    background caller, so cancelling the callers alone leaves it running. Each closed
+    POST's waiters refuse as for any POST closed under them
+    (`_OpenPost.left_unanswered`). apis runs on any mint it admitted."""
+    tasks = [*_background_mints, *(post.task for post in _open_mint_posts.values())]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
