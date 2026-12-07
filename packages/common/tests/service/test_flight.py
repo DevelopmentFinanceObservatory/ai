@@ -163,7 +163,34 @@ async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
     release.set()
 
     assert await asyncio.gather(first, second) == [("first", "first's context")] * 2
-    assert built == ["first work", "first context"]
+    assert built == ["first context", "first work"]
+
+
+async def test_a_context_that_cannot_be_built_starts_no_work() -> None:
+    """`context()` is called before `work()`, so a context factory that raises leaves
+    no coroutine built and none unawaited, and nothing in the map."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    called: list[str] = []
+
+    async def run() -> str:
+        return "never"
+
+    def work() -> Coroutine[Any, Any, str]:
+        called.append("work")
+        return run()
+
+    def context() -> contextvars.Context:
+        raise RuntimeError("no context")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(RuntimeError, match="no context"):
+            flight.start("k", work, context=context)
+        gc.collect()
+
+    assert [str(w.message) for w in caught] == []
+    assert called == []
+    assert len(flight) == 0
 
 
 async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
