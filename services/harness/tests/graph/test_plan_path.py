@@ -6,7 +6,7 @@ rendering of a hand-back.
 The turns run the real `approve`, `execute` and `plan_done` nodes over the
 scripted planner (`tests.support.graph.plan_turns.plan_nodes`) and the orchestrator on
 its real tools over a scripted Gemini client, on Postgres
-(`tests.support.turn.turn_driver.TurnDriver`).
+(`testkit.harness.turn_driver.TurnDriver`).
 """
 
 from __future__ import annotations

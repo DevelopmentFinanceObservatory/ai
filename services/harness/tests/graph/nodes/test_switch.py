@@ -9,7 +9,7 @@ the turn.
 
 The turns run the real nodes over a scripted orchestrator, a fake planner
 and data-mcp over a Search stub (`tests.support.graph.plan_turns.plan_nodes`), on
-Postgres (`tests.support.turn.turn_driver.TurnDriver`). A turn opens with the readings
+Postgres (`testkit.harness.turn_driver.TurnDriver`). A turn opens with the readings
 and blocks an earlier search would have written (`tests.support.graph.graph_turns.given`).
 """
 

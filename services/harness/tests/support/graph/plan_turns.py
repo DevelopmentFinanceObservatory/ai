@@ -6,7 +6,7 @@
 each the real node, the planner drafting and revising with a
 `ScriptedPlannerModel` by default, and `seed` carrying runs on through the
 real run resumer. Build the graph with `tests.support.graph.graph_turns.opening_graph`
-and run it with `tests.support.turn.turn_driver.TurnDriver`.
+and run it with `testkit.harness.turn_driver.TurnDriver`.
 
 `approve_answer` is the answer approving a card, and `approve_turn` runs a
 question to its card and approves it on the same instance.

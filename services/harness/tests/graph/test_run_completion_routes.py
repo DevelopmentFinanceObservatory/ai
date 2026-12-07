@@ -53,7 +53,7 @@ from ..support.pipeline.run_completion import (
 )
 from ..support.studio.store_clock import StoreClock
 
-# The principal `tests.support.studio.studio_routes.AUTH`'s token names.
+# The principal `testkit.harness.studio_routes.AUTH`'s token names.
 PRINCIPAL = "u_" + hashlib.sha256(b"test-token").hexdigest()[:16]
 
 
