@@ -1,6 +1,6 @@
 """Run the ai commit prod serves against dev apis, and fail if any analysis call breaks.
 
-    uv run --package harness python scripts/release_pair_check.py \
+    uv run --package harness python deploy/release_pair_check.py \
         --expect-apis <apis release sha> [--ai-ref SHA]
 
 Run it before merging an apis release to main, once dev apis serves the release

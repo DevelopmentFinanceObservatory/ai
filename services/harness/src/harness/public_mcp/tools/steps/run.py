@@ -24,7 +24,7 @@ carries one names a frame `get_data` or an op already produced.
 
 Validation makes no shape decision: whether an op runs on a frame is the engine's call,
 and an op's own refusal comes back on its step's line and in the envelope. A plan with any problem
-refuses whole, `steps_invalid` (`steps_invalid`), and runs nothing.
+refuses whole, `steps_invalid`, and runs nothing.
 
 `run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
 under the call's deadline (`common.service.call_limit.current_call_deadline`), which each op
@@ -38,48 +38,45 @@ step starts after the call has ended.
 `render_plan` writes the answer: one line per step, the whole digest of each returned
 step that ran, followed by the `Next:` line of the frame it returned when the plan runs
 with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts reads
-behind them shared and bounded by `plan_reads`), and, when a step did not end `ok`, the
-envelope of the steps that did not as the last line, each with its refusal's code, retry
-mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
-A step that ran and is not returned names its warning codes on its line, with the
-caveats its digest lists or, for a chart, the caveats its card states. A plan with a
-step that did not end `ok` is an error. Each step's entry says how it ended and what
-its own refusal advises (code, retry mode, message, `fix`). The executor notes each
-write as it goes to the child (`harness.public_mcp.ops.note_write`): a create, or a
-patch of the component it names. A step whose write's outcome nobody saw, cut by the
-deadline or refused with a code other than those answered before a write is stored
-(`_PRE_WRITE_CODES`), says so: a create `may_have_written`, since a create is
-idempotent only within one presentation-mcp `create_component` call, which mints the
-`cmw_` write token dfo-apis `assembler.pipeline.write.write_component` keys its replay
-on, so its chart may already exist and sending the step again can write a second one;
-a patch `may_have_patched` its component, and sending it again is safe. `completed`
-maps each finished step to its handle: a chart's `{component_id, write_token}`, another
-step's frame, null for a step that returned neither. Each non-ok step's entry carries its
-code, retry mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it
-reads; a cut step's, to narrow its frame or send it again later. The top level is derived from `fix.resend` alone,
-the steps a retry sends again (`_resend_ids`), each one whose own entry gives the action:
-refused with a retry mode of its own that allows a retry, skipped, or cut, whose reads
-are resent too or finished with a frame. Left out, for the caller's judgement, are a
-step whose write may have landed, since a resent patch can undo a later edit and a
+behind them shared and bounded by `plan_reads`). A step that ran and is not returned
+names its warning codes on its line, with the caveats its digest lists or, for a chart,
+the caveats its card states. A plan with a step that did not end `ok` is an error whose
+envelope is the last line. Each non-ok step's entry carries its code, retry mode and
+`fix`: a refusal's; a skipped step's, to resend it with the steps it reads; a cut step's,
+to narrow its frame or send it again later. `completed` maps each finished step to its
+handle: a chart's `{component_id, write_token}`, another step's frame, null for a step
+that returned neither.
+
+The executor notes each write as it goes to the child
+(`harness.public_mcp.ops.ops.note_write`): a create, or a patch of the component it
+names. A step whose write's outcome nobody saw, cut by the deadline or refused with a
+code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so: a
+create `may_have_written`, since a create is idempotent only within one presentation-mcp
+`create_component` call, which mints the `cmw_` write token dfo-apis
+`assembler.pipeline.write.write_component` keys its replay on, so its chart may already
+exist and sending the step again can write a second one; a patch `may_have_patched` its
+component, and sending it again is safe.
+
+The envelope's top level is derived from `fix.resend` alone, the steps a retry sends
+again (`_resend_ids`): each refused step with a retry mode of its own that allows a
+retry, skipped, or cut, whose reads are resent too or finished with a frame. Left out
+are a step whose write may have landed, since a resent patch can undo a later edit and a
 resent create can write a second chart; a `do_not_retry` step; a `refresh_then_retry`
 step reading a finished step, whose frame a retry would pass unrefreshed; and the steps
-reading any of them. The retry mode is `do_not_retry` when no step is resent, the
-resent steps' when they share one, else `correct_and_retry`, with the largest
-`retry_after_s` of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the
-deadline cut a step and more than one is resent; the code and upstream code are the
-first resent refused step's, else the first refused step's, else `steps_not_run`
-(`_coded`); the message names the steps left out. An entry left out of `fix.resend` is
-`do_not_retry`, saying why: a create that may have landed may have made its chart; a
-patch that may have landed needs its component read before any further edit. A
-refused step's own diagnosis stays in its entry as `upstream` (`_held_back`). A step
-reading a chart step as a frame is refused with the plan (`validate_plan`), since a
-chart returns no frame. The digests of the returned steps that ran stay in the content.
+reading any of them. The retry mode is `do_not_retry` when no step is resent, the resent
+steps' when they share one, else `correct_and_retry`, with the largest `retry_after_s`
+of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the deadline cut a
+step and more than one is resent; the code and upstream code are the first resent
+refused step's, else the first refused step's, else `steps_not_run` (`_coded`). An entry
+left out of `fix.resend` is `do_not_retry`, saying why, and keeps the step's own
+diagnosis as `upstream` (`_held_back`). A step reading a chart step as a frame is
+refused with the plan (`validate_plan`), since a chart returns no frame.
 `_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}` for hosts
 and the eval, `expansion` naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
-`harness.public_mcp.ops.OpExecutor`, so none is charged again.
+`harness.public_mcp.ops.ops.OpExecutor`, so none is charged again.
 """
 
 from __future__ import annotations
@@ -701,8 +698,8 @@ async def next_lines(
 
 def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
     """The refusal a step that refused answers: its op's own, a child's converted
-    (`harness.public_mcp.ops.public_refusal`), naming the op and its arguments
-    (`harness.public_mcp.refusals.stamped`); `None` for a step that did not refuse."""
+    (`harness.public_mcp.ops.ops.public_refusal`), naming the op and its arguments
+    (`harness.public_mcp.ops.refusals.stamped`); `None` for a step that did not refuse."""
     outcome = result.result
     if outcome is None or outcome.ok:
         return None
@@ -737,7 +734,7 @@ def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returne
 
 def _lead(outcome: OpResult) -> str:
     """A finished step's line: its digest's first line, its frame, and the codes of its
-    warnings (`harness.public_mcp.ops.OpResult.warnings`)."""
+    warnings (`harness.public_mcp.ops.ops.OpResult.warnings`)."""
     text = outcome.text
     parts = [text.strip().split("\n", 1)[0][:LEAD_CHARS]]
     if outcome.frame_ref is not None:

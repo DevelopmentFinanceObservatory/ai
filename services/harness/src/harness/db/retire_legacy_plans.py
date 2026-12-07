@@ -7,12 +7,13 @@ reads as no plan:
 
 - a `run_plans` row is deleted. `RunLedger.plan` reads a missing row as
   `stored_run_plan` reads an unreadable one, as no plan;
-- a `runs.submission` is set to NULL. `executor.run.load_submission` refuses a
+- a `runs.submission` is set to NULL. `harness.pipeline.execution.entry.load_submission` refuses a
   missing submission as it refuses an unreadable one, so a run left unfinished
   is recorded failed, and `plan_rewrite` verifies the run by its key alone;
 - a plan in a turn's state (`turn_cursors.state`, under `"plan"` or
-  `planner.plan.PLAN_STATE_KEY`) is set to null, as
-  `harness.graph.state.readable_plan` and `planner.plan.clear_plan` leave the
+  `harness.plan.state.plan_slots.PLAN_STATE_KEY`) is set to null, as
+  `harness.turn.slots.searches.readable_plan` and
+  `harness.plan.state.plan_slots.clear_plan` leave the
   slot;
 - the `node_input` of a closed turn (`done`, `failed`, `cancelled` or
   `abandoned`) is set to NULL when every plan it holds, at any depth, is

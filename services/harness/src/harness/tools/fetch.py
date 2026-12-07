@@ -82,13 +82,14 @@ def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | Non
 
 async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
     """The spec block Search answers now for the definition on record for
-    `spec_id` (`planner.plan.recorded_identity`); `None` when none is on record.
+    `spec_id` (`recorded_identity`); `None` when none is on record.
 
     The definition is resolved through data-mcp (`resolve_definition`),
     which stores it for `get_data`, and the block is Search's own part's
-    (`resolved_spec`), as `translator.discovery._recorded_source` reads a pin.
+    (`resolved_spec`), as `harness.pipeline.translation.discovery.discover_source._recorded_source`
+    reads a pin.
     The resolve posts no scope entries, so the block is marked unread where
-    it states no scope choices (`planner.plan.scope_unread`).
+    it states no scope choices (`scope_unread`).
 
     Raises:
         DefinitionNotResolvedError: If data-mcp or Search could not be
@@ -199,7 +200,7 @@ def _attach_fetch(
 ) -> None:
     """Add a `fetch` result to every stored search reading of its spec_id,
     with `served`, how `get_data` says the frame was counted
-    (`harness.scope_choices.served_facts`), when it said, and `args`, the
+    (`harness.plan.search.scope_choices.served_facts`), when it said, and `args`, the
     call's arguments that shape its frame (`FetchReading.args`).
 
     A spec_id that no reading of this turn holds as its own, but one offered
@@ -210,8 +211,8 @@ def _attach_fetch(
     its own warnings, else the offering reading's. The offering reading is
     the newest reading offering the spec_id in any of those ways, this
     turn's before the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), so a
-    fetch of what an earlier answer offered, a count chip's included
-    (`harness.graph.switch`), reads as that offer, and this turn's offer
+    fetch of what an earlier answer offered, a count chip's included, reads as that offer, and this
+    turn's offer
     wins over an older one (`_offering`). A spec_id offered as another
     count or in other prices is a sibling, and its reading names the
     reading it is a sibling of (`SearchReading.sibling_of`) and the count
@@ -271,7 +272,7 @@ def _attach_fetch(
 
 
 def open_roles(part: SearchPart) -> list[str]:
-    """The flow parties `part` asks to hold open, each as `planner.parties.open_party` reads its word.
+    """The flow parties `part` asks to hold open, each as `open_party` reads its word.
 
     A word for one kind of flow gives its `PARTY_ROLES` word, and a word
     naming a side alone its role column: "lenders" gives "creditor" and
@@ -340,10 +341,10 @@ def _elected_count(readings: Sequence[SearchReading], offering: SearchReading) -
 
 
 def asked_roles(part: SearchPart) -> list[str]:
-    """The flow parties `part` asks for, as `planner.parties.PARTY_ROLES` words.
+    """The flow parties `part` asks for, as `PARTY_ROLES` words.
 
     Each entity's `role` and each of `open_roles` that names one party
-    (`planner.parties.party_role`): "to" and "recipients" give "recipient".
+    (`party_role`): "to" and "recipients" give "recipient".
     """
     words = [entity.role for entity in part.entities or () if entity.role]
     words += part.open_roles or []
@@ -427,7 +428,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             args["scope"] = scope.model_dump(exclude_none=True)
         # A stated reading wins, and a breakdown reads the family separately.
         # A spec a plan's step retrieved keeps the plan's reading; one a
-        # search returned is read by the compiler's own family rule.
+        # search returned is read by the default reading of its family.
         reading = stat_vars or (
             "separate"
             if breakdown is not None

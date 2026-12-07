@@ -286,7 +286,7 @@ def _postgres_database(settings: Settings) -> DatabaseHandle:
 
 def log_place_options() -> None:
     """Log that cards offer a change of places. Whether apis serves the options
-    door is learnt when the door is read (`harness.place_options.ApisPlaceOptions`),
+    door is learnt when the door is read (`harness.cards.units.place_options.ApisPlaceOptions`),
     so startup reads nothing."""
     logger.info(
         "studio place options: on (apis' options door is checked when it answers "
@@ -367,9 +367,9 @@ def create_app(
     this process rather than as separate services: one warm Cloud Run instance
     instead of four, and no cold starts on agent tool calls (see
     docs/architecture.md). Studio calls them in process
-    (`harness.agents.build_studio_surface`, `harness.mcp_client`), and outside
+    (`harness.agents.host.surface`, `harness.studio.clients`), and outside
     MCP clients reach them through the combined server
-    (`harness.combined_mcp`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
+    (`harness.public_mcp.server.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
     over the same three objects. `PRESENTATION_MCP_MOUNT_PATH` serves
     presentation-mcp's theme stylesheet alone (`_stylesheet_app`), which a
     view's iframe loads from the host's browser.
@@ -396,8 +396,8 @@ def create_app(
     )
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
-    # the three singletons from import time (see `common.service.auth`'s own module
-    # docstring), the combined parent from `build_combined_mcp`. `apply_gate`
+    # the three singletons from import time (`common.service.auth`), the
+    # combined parent from `build_combined_mcp`. `apply_gate`
     # resolves the process-wide token/disabled policy (first caller wins, and
     # every call here reads the same `resolved_settings`, so they agree) and
     # only has to act when the override says the gate should come off. This
@@ -449,17 +449,14 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    # Built above, before the combined server.
     app.state.live_refresh = live_refresh
 
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
-    # Resolver/executor call the child servers in process; the agents build their genai clients lazily, so construction here stays
-    # keyless. A missing
+    # Resolver and executor call the child servers in process; the agents build
+    # their genai clients lazily, so construction here stays keyless. A missing
     # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error
-    # frame. The planner node is the planner with
-    # `harness.agents.planner.translate.tool.build_translate`'s translation run on each `plan` call,
-    # behind `harness.agents.host.adapter.PlannerAdapter`.
+    # frame.
     # The server allows exactly the origins listed in STUDIO_CORS_ORIGINS (a
     # browser page on another port during local testing); with the list
     # empty it sends no CORS headers, which is the deployed posture.
@@ -484,7 +481,7 @@ def create_app(
     # Shared with `StudioRunner` below (`provenance=provenance`), so the
     # approved-plan path's `get_data` writer (`_RecordingSurface`) and
     # `McpExecutor`'s own direct-fetch writer land in the same store
-    # component assembly reads from -- see `harness.cards.frames.provenance`.
+    # component assembly reads from (`harness.cards.frames.provenance`).
     provenance = ProvenanceStore()
     # The store exists before the executor, which reads the lineage stored
     # with each card through it, and before the graph, because the recall
@@ -586,10 +583,9 @@ def create_app(
             # retrieval's manifest into provenance and links each answer
             # frame's lineage (`_RecordingSurface`), and a call made through
             # it outside a plan shows as a line of its own. The bare
-            # surface stays the one `build_planner` compiles the
-            # planner/translator schemas against and the planner reads
-            # skills through; neither is a plan step. The `seed` node
-            # stores definitions through the bare surface, off the
+            # surface is the one `build_planner` compiles schemas against and
+            # the planner reads skills through; neither is a plan step. The
+            # `seed` node stores definitions through the bare surface, off the
             # Activity feed.
             tool_surface=surface_recorder,
             definition_surface=tool_surface,

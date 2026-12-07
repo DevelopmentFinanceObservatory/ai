@@ -4,18 +4,18 @@
 [--conversation PK ...]` walks the harness's conversations one
 transaction each.
 
-A plan's revision is the hash of the plan as stored (`planner.plan.plan_revision`).
+A plan's revision is the hash of the plan as stored (`harness.plan.model.plan.plan_revision`).
 When a release changes the stored form of a plan, a run submission or a run record
 (`Targets`), the plan's revision moves, and with it every value that names or
 hashes it: the revision tokens in every json and jsonb column of the
 conversation's rows, their 12-character prefixes in model-facing text
-(`harness.turn_records.PlanRecord`), each run's `submission_digest` and
+(`harness.cards.records.plan.PlanRecord`), each run's `submission_digest` and
 `idempotency_key`, its `run_keys` row, the `run_plans` row and the
 `turn_specs.digest` of a changed block, and the hash a turn's inputs keep of
-the carried conversation they open on (`harness.graph.state.CarriedRef`). A
+the carried conversation they open on (`harness.turn.slots.asks.CarriedRef`). A
 request run the removed direct-recipe
 route admitted is keyed by its workflow's digest
-(`planner.legacy_request_runs.legacy_graph_digest`) instead, which moves the same
+(`harness.db.legacy_request_runs.legacy_graph_digest`) instead, which moves the same
 way. `Targets` is the identity in this release, so nothing moves and a run
 reports what a later one would find.
 
@@ -30,7 +30,7 @@ For each conversation:
    stored revision (`legacy_revision`) to the revision of its target form, but
    only when `legacy_revision` and the live model's `plan_revision` agree on the
    target (`model_drift` otherwise). A plan card the `approve` node pauses on
-   (`harness.plan_card.plan_card`) is read as the plan it offers, and its
+   (`harness.plan.card.plan_card`) is read as the plan it offers, and its
    `revision` must be that plan's (`verify_failed` otherwise); the rewrite
    reshapes the plan and keeps the card's other keys, and the revision moves
    with the plan's tokens. A map that sends two revisions to one, one
@@ -813,7 +813,7 @@ def analyse(
     leave the conversation as it is. Pure: it reads only `rows`.
 
     `principal` and `conversation_id` are the `conversations` row's columns, which
-    a run's key hashes (`harness.conversation.ledger_conversation_id`).
+    a run's key hashes (`harness.pipeline.surface.context.ledger_conversation_id`).
     """
     found = Analysis()
     values = {
@@ -1240,7 +1240,7 @@ def _rehash_carried(
     texts: dict[tuple[str, tuple[Any, ...], str], str | None],
 ) -> None:
     """Move the hash each turn's inputs keep of the carried conversation
-    (`TurnInput.carried_from`, `harness.graph.state.CarriedRef`) when the
+    (`TurnInput.carried_from`, `harness.turn.slots.asks.CarriedRef`) when the
     rewrite changed that conversation's text in `turn_state.carried_history`,
     so a turn that opens on it again reads it."""
     for row in rows:
@@ -1490,7 +1490,7 @@ async def _write(
     targets: str,
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
-    `targets`: its record (`_record`) and its before-images, then its rows."""
+    `targets`: its record (`record`) and its before-images, then its rows."""
     await record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     # A cursor whose own row or any of its child rows changed: the first key part
     # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.

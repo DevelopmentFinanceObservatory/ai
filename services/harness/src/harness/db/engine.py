@@ -55,7 +55,7 @@ COMMAND_TIMEOUT_S = 90.0
 # overflow, for the card lineage reads and the turn frame lineage restores of
 # the turns that resume at once. A read that finds it busy waits at most
 # `pool_timeout`, inside its caller's budget
-# (`harness.studio.clients.executor._LINEAGE_READ_BUDGET_S` and
+# (`harness.studio.clients.resolver.LINEAGE_READ_BUDGET_S` and
 # `harness.turn.store._FRAME_LINEAGE_READ_BUDGET_S`, 2 s each), which lets
 # the caller go on without it.
 _LINEAGE_POOL: dict[str, Any] = {"pool_size": 3, "max_overflow": 0, "pool_timeout": 1.5}

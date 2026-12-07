@@ -1,14 +1,14 @@
 """The shapes of `ask_user` and `get_skill`, for every harness agent that offers them.
 
-The minimal-surface texts (`harness.shared_tool_texts`) and the parameter
+The minimal-surface texts (`harness.plan.texts`) and the parameter
 shapes are stated once here, and each agent supplies only the body: Studio's
-orchestrator serves the texts through `orchestrator.minimal_surface`, and a
+orchestrator serves the texts through `harness.agents.orchestrator.minimal_surface`, and a
 second agent builds its declaration from `ask_user_fields` and
-`get_skill_fields` with `orchestrator.declarations.described_declaration`. The
-orchestrator's full-surface texts stay in `harness.orchestrator_tools`.
+`get_skill_fields` with `harness.agents.orchestrator.declarations.described_declaration`. The
+orchestrator's full-surface texts stay in `harness.tools`.
 
 `ask_user`'s parameters are `AskQuestion` and `AskOption`
-(`harness.graph.state`), the models a pause stores as `PendingAsk`.
+(`harness.turn.slots.asks`), the models a pause stores as `PendingAsk`.
 `get_skill`'s parameters are read from data-mcp's tool
 (`data_mcp.skills.tool.get_skill`), the call every body ends in, so a
 parameter added, renamed, retyped or re-defaulted there reaches every

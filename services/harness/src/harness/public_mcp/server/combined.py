@@ -1,6 +1,6 @@
 """The public MCP server at `/mcp/`: the endpoint outside MCP clients connect to.
 
-`build_combined_mcp` builds a public parent (`harness.public_parent`) over
+`build_combined_mcp` builds a public parent (`harness.public_mcp.server.parent`) over
 data-mcp's, analysis-mcp's and presentation-mcp's server objects, and lists only the
 tools in `PUBLIC_TOOLS`: `search`, `get_data`, `get_skill` and `export_data` as the
 children serve them, and `run_steps`, `chart` and `describe`, which the parent
@@ -8,9 +8,9 @@ registers itself (`harness.public_mcp`). The analysis verbs and the presentation
 tools are listed nowhere: Studio calls them in process, and an outside client
 reaches their work through `run_steps` and `chart`.
 
-`run_steps` (`harness.public_mcp.steps`), `chart` (`harness.public_mcp.chart`) and
-`describe` (`harness.public_mcp.describe`) run their child calls in process on the
-mounted children through a `harness.public_mcp.ops.ChildExecutor`. The parent's
+`run_steps` (`harness.public_mcp.tools.steps`), `chart` (`harness.public_mcp.tools.chart`)
+and `describe` (`harness.public_mcp.tools.describe`) run their child calls in process on
+the mounted children through a `harness.public_mcp.ops.ops.ChildExecutor`. The parent's
 `describe` takes the place of data-mcp's, which the parent's mount renames out of the
 listing.
 `run_steps`' listing reads the catalogue (`harness.public_mcp.catalogue`) over the
@@ -19,15 +19,15 @@ children's tools as `public_tool` lists them, once, on first use.
 `chart` is registered when the parent starts (`_ChartAtStartup`), as presentation-mcp
 registers its own tools from the release it admits: its schema states the chart limits
 of that release (`harness.public_mcp.catalogue.chart_schema` over
-`harness.model_facing_limits.limits`). `harness.server.create_app` starts
+`harness.cards.charts.limits.limits`). `harness.server.create_app` starts
 presentation-mcp's mount before the parent, so the release is admitted by then, and the
 tool list is complete before the first request is served. The catalogue's `chart` op,
 which `describe("op:chart")` and a `chart` step read, is built on the same schema.
 
 The `Next:` line offers a frame's moves as `run_steps` operations, complete calls as
-ready steps (`harness.public_mcp.next_projection`): after `get_data` through the
-parent's `harness.next_line.NextLine`, and after `run_steps` once per returned frame,
-each over the facts the macros read (`harness.public_mcp.macros.stated_facts`).
+ready steps (`harness.public_mcp.ops.next_projection`): after `get_data` through the
+parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
+returned frame, each over the facts the macros read (`harness.public_mcp.ops.macros.stated_facts`).
 
 `search`, `get_data`, `get_skill` and `export_data` are listed shorter than their
 children declare them (`PassthroughListing`): each description cut to its first
@@ -35,7 +35,7 @@ sentence, at most `PASSTHROUGH_DESCRIPTION_WORDS` words, and each schema descrip
 to its first sentence, with names, types, `required`, enums and bounds unchanged.
 `get_data`'s `facets` keeps the shape of its value (`FACETS_DESCRIPTION`), which its
 first sentence leaves out. The child's public shape
-(`harness.public_parent.public_tool`) applies after the transform, so a shape's
+(`harness.public_mcp.server.middleware.public_tool`) applies after the transform, so a shape's
 paragraphs, such as `get_data`'s type columns, stay.
 
 The parent serves the `dfo` skill (`harness.public_mcp.skill`), generated from the
@@ -159,8 +159,8 @@ FACETS_DESCRIPTION = (
 _DATA_MCP_DESCRIBE = "data_mcp_describe"
 
 # Each name no tool carries whose work a listed tool does: `get_skill` reads one file
-# of a skill when `path` is set, and the tools `/mcp` listed before `run_steps`,
-# `chart` and `describe` took their work.
+# of a skill when `path` is set, and `run_steps`, `chart` and `describe` do the work of
+# the tools `/mcp` once listed.
 _MERGED_NAMES: dict[str, MergedName] = {
     "get_skill_file": MergedName(
         call="Call get_skill with the same skill_id, path, offset and digest.",
@@ -218,7 +218,7 @@ def build_combined_mcp(
     without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
     Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
     tool call or resource read runs; tests shorten it. `card_replay` replays a rolling
-    frame's recipe over the series a chart draws (`harness.rolling_cards.CardReplay`);
+    frame's recipe over the series a chart draws (`harness.cards.rolling.cards.CardReplay`);
     every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
     period follows the latest data, and without it such a card refuses
     `rolling_replay_not_configured`. Call

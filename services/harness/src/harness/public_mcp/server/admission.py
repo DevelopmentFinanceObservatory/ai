@@ -1,4 +1,5 @@
-"""The public parent's admission limits: tool costs, in-flight slots, the call limits and the external-call budget."""
+"""The public parent's admission limits: tool costs, in-flight slots, the call limits and
+the external-call budget."""
 
 from __future__ import annotations
 
@@ -32,8 +33,7 @@ from mcp_types import INTERNAL_ERROR
 
 from harness.settings import Settings
 
-# The public parent logs under the logger name `/mcp`'s request lines have always
-# carried, so a reader that selects them by logger keeps finding them.
+# The logger name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
 
 # The wait a caller is told before repeating a call the in-flight cap refused. A call
@@ -146,8 +146,9 @@ def refusal(
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, built by `common.mcp.refusal_result.refusal_result`
-    as the children's `to_tool_result` build theirs."""
+    """A refusal the parent writes itself, built by
+    `common.mcp.refusal_result.refusal_result` as the children's `to_tool_result` build
+    theirs."""
     return refusal_result(
         code=code,
         retry_mode=retry_mode,
@@ -160,7 +161,7 @@ def refusal(
 def external_deadline_s(call_limit_s: float) -> float:
     """The deadline of a call through the server, which ends `EXTERNAL_CALL_MARGIN_S`
     before `call_limit_s` (half of it for a limit under twice the margin), so the
-    refusal of what ran to the deadline reaches the caller before `_CallLimit` cancels the
+    refusal of what ran to the deadline reaches the caller before `CallLimit` cancels the
     call. `get_data`'s budget and the chart's default deadline both follow it."""
     return max(call_limit_s - EXTERNAL_CALL_MARGIN_S, call_limit_s / 2)
 
@@ -171,7 +172,7 @@ class ExternalCallBudget(Middleware):
     direct budget.
 
     That deadline ends `EXTERNAL_CALL_MARGIN_S` before the call limit, so `get_data`'s
-    own refusal at its deadline reaches the caller before `_CallLimit` cancels the
+    own refusal at its deadline reaches the caller before `CallLimit` cancels the
     call."""
 
     def __init__(self, *, deadline_s: float) -> None:
@@ -492,4 +493,4 @@ class CallLimit(Middleware):
 
 
 class _Stopped:
-    """What `_CallLimit._within_limit` returns for a call the limit cancelled."""
+    """What `CallLimit._within_limit` returns for a call the limit cancelled."""

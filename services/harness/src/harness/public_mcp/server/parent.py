@@ -3,7 +3,7 @@ tool's admission cost, and the public call helpers.
 
 The public parent is a FastMCP server that mounts data-mcp's, analysis-mcp's and
 presentation-mcp's server objects unnamespaced and serves the tools it lists to
-outside MCP clients. `harness.combined_mcp` builds the one at `/mcp/`. It mounts the
+outside MCP clients. `harness.public_mcp.server.combined` builds the one at `/mcp/`. It mounts the
 very objects whose lifespans `harness.server.create_app` runs and Studio calls in
 process. FastMCP reference-counts a server's lifespan per object, so a child whose
 lifespan the app runs and that is mounted under the parent starts once. A second
@@ -17,38 +17,39 @@ through it. Studio's in-process call runs its child's own middleware alone, so a
 parent's chain is where behaviour for outside callers goes. `build_public_parent`
 adds it outermost first:
 
-- `_ExternalCallBudget` runs each call under data-mcp's
+- `ExternalCallBudget` runs each call under data-mcp's
   `EXTERNAL_CALL_BUDGET`, whose `get_data` deadline ends 3 s inside the
   call limit.
-- `_RecordReads` runs each tool call under one `common.materialisation.records.record_verdict.lookups_for_call`,
-  so the call reads each frame's mint record once and every reader in it, in-process
-  children included, answers the same verdict.
+- `_RecordReads` runs each tool call under one
+  `common.materialisation.records.record_verdict.lookups_for_call`, so the call reads each
+  frame's mint record once and every reader in it, in-process children included, answers
+  the same verdict.
 - `_PublicSurface` runs each resource read as a public one
   (`common.mcp.public_shape.on_public_surface`), so presentation-mcp's view page names
   the parent's `describe` as the call its view re-reads a component with.
-- `_RequestLog` runs each tool call, resource read and resource listing in a span the
+- `RequestLog` runs each tool call, resource read and resource listing in a span the
   telemetry backend records, marks a refusal or a raised exception on that
   span, and logs its tool or resource URI, outcome code, protocol revision,
   caller, trace id, and the client's name, version and MCP Apps declaration.
   It logs each initialize request with the same client fields.
-- `_InFlightLimit` refuses a tool call whose slots do not fit beside the calls already
+- `InFlightLimit` refuses a tool call whose slots do not fit beside the calls already
   running on this instance, and a resource read or resource listing while
   `Settings.combined_mcp_max_in_flight` calls run.
-- `_ToolCallRateLimit` draws each tool call's tokens from one token bucket.
-- `_CallLimit` cancels a tool call or resource read still running at
+- `ToolCallRateLimit` draws each tool call's tokens from one token bucket.
+- `CallLimit` cancels a tool call or resource read still running at
   `EXTERNAL_CALL_LIMIT_S`, 45 s, and a resource listing, which reads the
   skill catalogue upstream (`data_mcp.skills.resources`), at
   `_SKILLS_READ_LIMIT_S`, 10 s.
-- `harness.next_line.NextLine` appends the `Next:` line of the moves a result's
-  `_meta` carries, as the parent offers them (`harness.next_line.Offer`), and drops
+- `NextLine` appends the `Next:` line of the moves a result's
+  `_meta` carries, as the parent offers them (`Offer`), and drops
   them from `_meta`.
-- `_ShapeResults` answers each call with `shape_result`, and drops `outputSchema`
+- `ShapeResults` answers each call with `shape_result`, and drops `outputSchema`
   from `tools/list`.
-- `_PublicArguments` lists each tool as `public_tool` declares it and calls it with
+- `PublicArguments` lists each tool as `public_tool` declares it and calls it with
   `public_arguments`.
-- `_RegisterBareSpecs` runs `register_bare_specs` before each call to a mounted child
+- `RegisterBareSpecs` runs `register_bare_specs` before each call to a mounted child
   tool the caller names (`registered_tools`).
-- `_RefuseRaisedErrors` answers a call that raised with a refusal: an
+- `RefuseRaisedErrors` answers a call that raised with a refusal: an
   unknown tool name, arguments that fail the tool's input schema, or an
   exception from the tool itself. A resource read that raised an
   unexpected exception fails with fixed text.
@@ -65,7 +66,7 @@ it returns.
 The parent registers the Skills over MCP extension
 (`data_mcp.skills.extension.SkillsExtension`), since a mounted child's
 extensions do not reach it. Middleware sees no extension method, so
-`_guard_extension_method` wraps each of its handlers in the request span, one slot of
+`guard_extension_method` wraps each of its handlers in the request span, one slot of
 the shared in-flight count, and `_SKILLS_READ_LIMIT_S`. The token bucket is left out.
 Each method makes one Skills API read. The bound holds without the bucket: a host calls
 each method about once per session, the in-flight count admits a fixed number at once,
@@ -77,8 +78,8 @@ write is immediate and spends no time from it.
 The refusals a parent writes itself (`rate_limited`, `service_unavailable`,
 `tool_not_found`, `request_invalid`, `internal_error`) carry their envelope
 in the text, and their code in `_meta`, through `common.mcp.refusal_result.refusal_result`,
-as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so its
-failures put the code at the head of the `ResourceError` text, as
+as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so
+its failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
 
 data-mcp limits the apis mint slots outside callers hold, since only it
@@ -141,7 +142,8 @@ from harness.public_mcp.server.request_log import RequestLog
 # Each mounted child with its own `/healthz` handler, which the parent's `/healthz`
 # calls in process. An outside client reaches `write_component` only through `chart`,
 # which holds each write to the rules for a card whose period follows the latest data
-# (`harness.cards.rolling.cards`) as `harness.studio.clients.executor.McpExecutor` does for Studio's.
+# (`harness.cards.rolling.cards`) as `harness.studio.clients.executor.McpExecutor` does for
+# Studio's.
 _CHILDREN: tuple[tuple[FastMCP, Callable[[Request], Awaitable[Response]]], ...] = (
     (data_mcp, data_healthz),
     (analysis_mcp, analysis_healthz),
@@ -193,19 +195,19 @@ def build_public_parent(
     other mount.
 
     `limits` holds the in-flight count and token bucket the parent admits calls
-    under, and the Skills over MCP extension's methods take their slots from it too. `costs` names each
-    tool's admission cost; a tool it does not name costs `UNIT_TOOL_COST`. A cost whose
-    most does not fit `limits` raises `ValueError` naming the tool, since every call to
-    it would be refused.
+    under, and the Skills over MCP extension's methods take their slots from it too.
+    `costs` names each tool's admission cost; a tool it does not name costs
+    `UNIT_TOOL_COST`. A cost whose most does not fit `limits` raises `ValueError` naming
+    the tool, since every call to it would be refused.
     `merged_names` maps each name no tool carries whose work a listed tool does, such
     as a tool `/mcp` once listed, to the call that does it (`MergedName`); a call to one
-    refuses `tool_not_found` naming that call. `next_line` renders the `Next:` line of each result's moves as the
-    parent offers them.
+    refuses `tool_not_found` naming that call. `next_line` renders the `Next:` line of each
+    result's moves as the parent offers them.
     `call_limit_s` is the longest a tool call or resource read runs.
     `data_mcp.skills.extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
     `registered_tools` names the mounted child tools a call to which registers each bare
-    `spec_` id it passes first (`_RegisterBareSpecs`); a call to any other name
+    `spec_` id it passes first (`RegisterBareSpecs`); a call to any other name
     registers none.
     `lifespan` is the parent's own, which FastMCP enters when the parent starts and
     before the children's; where `harness.server.create_app` serves the children on
@@ -269,9 +271,10 @@ def build_public_parent(
 
 
 class _RecordReads(Middleware):
-    """Runs each tool call under one `common.materialisation.records.record_verdict.lookups_for_call`, so every
-    read of a frame's mint record in it, the macros', `chart`'s and each in-process
-    child verb's, reads the store and dfo-apis once per pair and answers one verdict."""
+    """Runs each tool call under one
+    `common.materialisation.records.record_verdict.lookups_for_call`, so every read of a
+    frame's mint record in it, the macros', `chart`'s and each in-process child verb's,
+    reads the store and dfo-apis once per pair and answers one verdict."""
 
     @override
     async def on_call_tool(
@@ -284,9 +287,9 @@ class _RecordReads(Middleware):
 
 
 class _PublicSurface(Middleware):
-    """Runs each resource read as a public one (`common.mcp.public_shape.on_public_surface`).
-    A read on a child server directly, as Studio's in-process calls make, runs as
-    that server's own."""
+    """Runs each resource read as a public one
+    (`common.mcp.public_shape.on_public_surface`). A read on a child server directly, as
+    Studio's in-process calls make, runs as that server's own."""
 
     @override
     async def on_read_resource(

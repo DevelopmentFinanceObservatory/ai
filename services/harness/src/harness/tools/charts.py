@@ -271,7 +271,7 @@ class Chart(BaseModel):
 
 async def _reads_kinds(frame: Mapping[str, Any]) -> bool:
     """Whether a cut of the registered `frame` can read its members' kinds
-    (`harness.frame_rows.reads_kinds`), within the time left of the turn: a dataset
+    (`harness.cards.frames.rows.reads_kinds`), within the time left of the turn: a dataset
     frame with no complete store pair always can, through its fetch asked again
     (`_fetched_again`).
 
@@ -295,7 +295,7 @@ async def _member_cells(
     state: Any, frame_id: str, executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """The kind read of the frame registered as `frame_id`
-    (`_read_kinds`). A read that succeeded is kept for the turn in the
+    (`read_kinds`). A read that succeeded is kept for the turn in the
     frame's entry of `ORCHESTRATOR_FRAMES_KEY`; one that failed answers None
     and is made again on the next call."""
     frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
@@ -324,7 +324,7 @@ def _card_title(
     """A card's title, and the whole it leaves out.
 
     The title is the model's `subject`, then on a card of shares the whole
-    they divide by (`harness.plan_display.share_wholes`), then the period the
+    they divide by (`harness.cards.plan_card.populations.share_wholes`), then the period the
     card shows, then on a card cut to its largest members what the cut leaves
     out and the period it ranked at, in 120 characters. A whole that fits
     only beside a shortened subject is left out of the title and returned,
@@ -409,7 +409,7 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
     rolls, and whether its members' kinds can be read where no mint record says
-    (`harness.frame_rows.kinds_known`); else `decide` asks for that when a rule needs
+    (`harness.cards.frames.rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
     reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
     return ChartFacts(rolls=bool(frame["view"].get("rolling")), reads_kinds=reads)
@@ -423,7 +423,7 @@ async def _decided(
     executor: Executor,
 ) -> ChartIntent | ChartRefusal | None:
     """`decide` of `request` on `frame`, its reads run by the shared driver
-    (`harness.chart_intent.decide_with_reads`) through `_FrameReader`, the frame's
+    (`harness.cards.charts.read_protocol.decide_with_reads`) through `_FrameReader`, the frame's
     mint record read once (`common.materialisation.records.record_verdict.lookups_for_call`). A kinds read
     that failed for now refuses the chart as one to call again (`_kinds_unread`), and
     one that ran out of the turn's time as one the turn has no time left for
@@ -463,7 +463,8 @@ def _kinds_unread() -> ChartRefusal:
 
 def _turn_time_spent() -> ChartRefusal:
     """The refusal of a chart whose cut needed a read the turn had no time left for,
-    in the words a turn's spent time is stated in (`harness.sentences.STOP_REASONS`):
+    in the words a turn's spent time is stated in
+    (`harness.cards.plan_card.sentence_tables.STOP_REASONS`):
     a repeat in this turn meets the same bound."""
     reason = STOP_REASONS[StopCode.TURN_WALL_TIME_SPENT]
     refusal = harness_refusal(
@@ -477,7 +478,7 @@ def _turn_time_spent() -> ChartRefusal:
 @dataclass(frozen=True, kw_only=True)
 class _FrameReader:
     """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
-    (`harness.frame_rows.placement_facts`), its members' kinds (`_member_cells`) and
+    (`harness.cards.frames.rows.placement_facts`), its members' kinds (`_member_cells`) and
     whether they can be read (`_reads_kinds`), and whether it rolls, which Studio reads
     from the view alone, as `_chart_facts` states it up front, so `decide` never asks."""
 
@@ -541,7 +542,7 @@ def _drawn_store_ref(payload: Mapping[str, Any], frame: Mapping[str, Any]) -> di
     registered `frame`'s store pair, unless the revision's input frame
     (`provenance.inputs[0]` of `payload`) is another. The rolling-card rules
     move a write to a frame replayed for the card's own series
-    (`harness.rolling_cards`), a derived frame read from dfo-apis under its
+    (`harness.cards.rolling.cards`), a derived frame read from dfo-apis under its
     own pair, and the card then draws that frame's values."""
     inputs = (payload.get("provenance") or {}).get("inputs") or []
     drawn = inputs[0] if inputs and isinstance(inputs[0], Mapping) else None
@@ -626,7 +627,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         cut: TopMembers | None,
     ) -> dict[str, Any]:
         """What a drawn card holds and the figures `chart` asks a reply to
-        state of it (`harness.reply_figures.card_result`), from the drawn
+        state of it (`harness.cards.frames.reply_figures.card_result`), from the drawn
         payload of `component`, a write reply's component or `_stored_card`.
         The rows of the frame the card draws (`_drawn_store_ref`) are read
         only for a name in `chart.state_values_for` that matches no series
@@ -800,7 +801,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             its change (`_unchanged_intent`). A stat card on a frame whose change a
             plan computed as a frame of its own (`change_drawn`) is written without
             its change. A stat card whose change the platform refuses
-            (`harness.chart_intent.change_refused`) is written once more without
+            (`harness.cards.charts.revise.change_refused`) is written once more without
             it. A refused write of a
             select other than the model's own (`own`), a cut or the select
             written for `{}`, carries it as `written_select`, so the model reads
@@ -826,9 +827,8 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                 intent["order"] = decided.order
             if decided.change is not None:
                 intent["change"] = decided.change
-            # The same card with no change, which a card drawn before stat cards
-            # stated one, or written again without a change the platform refused,
-            # draws.
+            # The same card with no change: what a card drawn without one, or
+            # written again after the platform refused its change, draws.
             unchanged = None if decided.change is None else _unchanged_intent(intent, decided)
             # The same card under the other choice of change, which the canvas
             # may hold for it.

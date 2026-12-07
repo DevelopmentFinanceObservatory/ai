@@ -1,9 +1,9 @@
 """The orchestrator's `get_skill`, `explain_dfo` and `sources` tools, and dfo-faq,
 the published skill a question about DFO itself is answered from.
 
-The orchestrator's `explain_dfo` (`harness.orchestrator_tools`) reads it with
+The orchestrator's `explain_dfo` (`harness.tools.reference`) reads it with
 data-mcp's `get_skill`, the tool the planner reads skills through
-(`planner.skills`), so both answer from the one published text.
+(`harness.pipeline.surface.skills`), so both answer from the one published text.
 `read_dfo_faq` reads it once per question about DFO and holds no copy.
 
 The counts of what DFO holds come from the live search catalogue, read
@@ -117,9 +117,9 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
     async def read_skill(arguments: dict[str, Any], call: OrchestratorCall) -> dict[str, Any]:
         """data-mcp's `get_skill` text for one call, or the refusal's message.
 
-        A call that does not complete, `compiler.surface`'s per-tool timeout or
+        A call that does not complete, `harness.pipeline.surface.tool_surface`'s per-tool timeout or
         an unreachable data-mcp, is an error the model may retry, as
-        `planner.skills` answers the planner, so the turn goes on. One its
+        `harness.pipeline.surface.skills` answers the planner, so the turn goes on. One its
         raise site marked not `retryable` answers as a server with no skills.
         """
         reads_file = "path" in arguments

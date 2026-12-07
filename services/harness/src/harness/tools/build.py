@@ -7,18 +7,18 @@ draws on the canvas through the graph's own presentation checks;
 with `path`; `recall` returns an earlier turn's plan record,
 readings or a canvas component in full; `explain_dfo` reads dfo-faq, DFO's
 own description of itself, beside the live counts of what DFO holds
-(`harness.dfo_faq`); `sources` reads data-mcp's catalogue of the datasets DFO
+(`harness.tools.reference`); `sources` reads data-mcp's catalogue of the datasets DFO
 holds, or one dataset's documentation. `ask_user` and `plan` record one pending
-action and hand off (`orchestrator.call.HANDED_OFF`): the orchestrator's run ends on the
+action and hand off (`harness.tools.call.HANDED_OFF`): the orchestrator's run ends on the
 call, and the turn pauses for the user's answer or runs the plan path.
 
 The model sees digests only: part readings, frame views, one-line
 summaries, and of a drawn card what it holds and the figures a reply may
-state (`harness.reply_figures`). It sees no rows. Frames are named to it by short
-ids (`harness.graph.state.frame_id_for`) kept in the turn's state, so `make_charts`
+state (`harness.cards.frames.reply_figures`). It sees no rows. Frames are named to it by short
+ids (`harness.turn.slots.frames.frame_id_for`) kept in the turn's state, so `make_charts`
 can only draw a frame `fetch` or an executed plan produced this turn, after
 `describe_frame` answered for it. `search` also stores every part it
-read, failed ones included, as a `harness.turn_records.SearchReading`
+read, failed ones included, as a `harness.cards.records.text.SearchReading`
 holding more than the model sees, and `fetch` adds its outcome to the
 readings of its spec_id. A `fetch` of a spec_id with no stored block but a
 definition on record, such as another count a search result offers, first
@@ -29,13 +29,13 @@ reads its own block from Search's answer for that definition
 refused as `capability_unavailable` this turn is refused without a call. A
 `get_data` call that does not complete, through a transport failure or an MCP
 error, is a refusal the model may retry, as an unreachable skill read is.
-Each tool's calls per turn are capped (`harness.graph.state.BUDGETS`), except
+Each tool's calls per turn are capped (`harness.turn.slots.budgets.BUDGETS`), except
 `make_charts`' calls that draw nothing, which are capped per frame arrival: a
 fetch or plan hand-back that adds a frame clears their count. The download
 surface fetches one dataset and never plans.
 
 Every tool validates the model's arguments against its annotations before its
-body runs (`_validated_arguments`), so a malformed argument comes back to the
+body runs (`harness.tools.arguments.validated_arguments`), so a malformed argument comes back to the
 model as an error naming the field, and the body receives model instances.
 """
 
@@ -123,15 +123,15 @@ def build_orchestrator_tools(
     record through (`_recorded_block`), the bare one, off the Activity feed,
     as the graph's `seed` node stores definitions. Left unset, such a fetch
     is refused.
-    `recall_part` is the callable `harness.studio_state.make_recall_part` returns. Left
+    `recall_part` is the callable `harness.turn.conversation.state.make_recall_part` returns. Left
     unset, `recall` says there is nothing to recall from. `canvas_series` is the callable
-    `harness.studio_state.make_canvas_series` returns; left unset, no series
+    `harness.turn.conversation.state.make_canvas_series` returns; left unset, no series
     counts as on the canvas. `canvas_cards` is the callable
-    `harness.studio_state.make_canvas_cards` returns; left unset, only the
+    `harness.turn.conversation.state.make_canvas_cards` returns; left unset, only the
     cards drawn this turn are known to be on the canvas. `remove_cards` is the callable
-    `harness.studio_state.make_remove_cards` returns; left unset, the tool
+    `harness.turn.conversation.state.make_remove_cards` returns; left unset, the tool
     says it is not available. `stated_scope` reads the turn's words for the
-    licence a `fetch` window's `include` is computed from (`_licensed_window`);
+    licence a `fetch` window's `include` is computed from (`harness.tools.budgets.licensed_window`);
     left unset, a typed turn the planner read no words of licenses none.
     """
     # One lock per turn, held by a make_charts call from its budget

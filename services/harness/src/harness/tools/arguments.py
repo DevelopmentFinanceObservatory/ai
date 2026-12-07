@@ -236,7 +236,7 @@ def validated_arguments(
     """`tool` wrapped to validate every argument but `call` before it runs.
 
     The orchestrator hands a tool the model's arguments as parsed JSON, whatever
-    the annotations say (`orchestrator.agent`). A call that lacks a required
+    the annotations say (`harness.agents.orchestrator.agent`). A call that lacks a required
     argument is answered first, one `{"loc": <name>, "type": "missing"}` entry
     per missing argument. The wrapper validates the rest with pydantic and calls
     `tool` with the validated values. If any fail, it returns the problems as

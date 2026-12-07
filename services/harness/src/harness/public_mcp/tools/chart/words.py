@@ -125,7 +125,7 @@ def _shown_over_cap(
 ) -> ChartRefusalError:
     """The refusal of a list naming `count` values of `compare`, more than `recipe`
     draws, offering a cut to the largest only where `decide` found the chart would then
-    be cut (`cuts`, `harness.chart_intent.ChartRefusal.cuts_without_show`). On a create
+    be cut (`cuts`, `harness.cards.charts.facts.ChartRefusal.cuts_without_show`). On a create
     the list is the call's `show`, and leaving it out cuts. On an in-place revise
     (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
     for by `compare` alone; a list the call did not send (`kept`) is the stored
