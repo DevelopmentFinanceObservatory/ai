@@ -59,7 +59,7 @@ from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
 from data_mcp.server import mcp
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import (
@@ -3484,7 +3484,7 @@ async def test_a_direct_call_takes_its_deadline_from_settings(
     """An override between the 165s default and the 170s cap takes effect."""
     clock = FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=168.0))
+    settings.set(Settings(get_data_deadline_s=168.0))
     stored = _stored_definition()
     expires_at: list[float] = []
 
@@ -3512,7 +3512,7 @@ async def test_entity_resolution_past_its_share_of_the_deadline_refuses_before_m
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A 50.05s deadline leaves pre-mint work 0.05s before the 50s it must keep."""
-    monkeypatch.setattr(get_data_tool, "Settings", lambda: Settings(get_data_deadline_s=50.05))
+    settings.set(Settings(get_data_deadline_s=50.05))
     stored = _stored_definition()
     paths: list[str] = []
 

@@ -91,7 +91,7 @@ from data_mcp.get_data.statistics_digest import render_get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.refusals.upstream_map import facet_issues_from
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import DEADLINE_RETRY_AFTER_S, current_call_budget
@@ -1467,7 +1467,7 @@ class RootMint:
 
 
 async def mint_recorded_root(
-    record: MintRecord, *, deadline: CallDeadline, settings: Settings | None = None
+    record: MintRecord, *, deadline: CallDeadline
 ) -> RootMint | QueuedOperation | ToolResult:
     """Mint the dataset `record` names again, with the `options` and `scope` it
     records, sent as recorded, and register the current frame of that rendering in
@@ -1497,7 +1497,6 @@ async def mint_recorded_root(
     Args:
         record: The mint record of the root to mint again.
         deadline: Bounds every step, as a `get_data` call's deadline does.
-        settings: This service's settings, read from the environment when `None`.
 
     Returns:
         A `RootMint` once the store holds the frame. A `QueuedOperation` for a mint
@@ -1505,10 +1504,10 @@ async def mint_recorded_root(
         which is `service_unavailable` with a wait when the mint succeeded and the
         frame could not be fetched or stored inside `deadline`.
     """
-    settings = settings or Settings()
+    config = settings()
     client = get_client()
     minted_response = await _mint_recorded_response(
-        client, record, settings=settings, deadline=deadline
+        client, record, settings=config, deadline=deadline
     )
     if isinstance(minted_response, ToolResult):
         return minted_response
@@ -1527,7 +1526,7 @@ async def mint_recorded_root(
 
     outcome = await materialise_and_register(
         manifest=_narrowed_to_rendering(manifest, options=options),
-        settings=settings,
+        settings=config,
         writer=current_writer(),
         options=options,
         scope=record.scope,

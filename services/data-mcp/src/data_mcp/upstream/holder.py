@@ -12,7 +12,7 @@ from __future__ import annotations
 from common.apis.auth import apis_auth_provider
 from common.service.holder import Holder
 
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.upstream.client import UpstreamClient
 
 
@@ -24,7 +24,7 @@ def build_client(settings: Settings) -> UpstreamClient:
 
 
 def _default_client() -> UpstreamClient:
-    return build_client(Settings())
+    return build_client(settings())
 
 
 _holder: Holder[UpstreamClient] = Holder(default_factory=_default_client)

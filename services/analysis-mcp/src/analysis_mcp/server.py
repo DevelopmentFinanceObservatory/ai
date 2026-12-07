@@ -70,7 +70,7 @@ from analysis_mcp.runner.verbs import (
     share_of,
     sum_of,
 )
-from analysis_mcp.settings import Settings
+from analysis_mcp.settings import Settings, settings
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
 from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
@@ -147,12 +147,12 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
     Jev client (`common.moves.jev`) close on shutdown too.
     """
-    settings = Settings()
+    config = settings()
     if not store_is_set():
-        set_store(await _build_store(settings))
-    holds_lookup = settings.frame_store_bucket is not None
+        set_store(await _build_store(config))
+    holds_lookup = config.frame_store_bucket is not None
     if holds_lookup:
-        install_record_lookup(base_url=settings.dfo_apis_url)
+        install_record_lookup(base_url=config.dfo_apis_url)
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
         if holds_lookup:
@@ -278,9 +278,9 @@ healthz = add_healthz(mcp)
 
 def main() -> None:
     """Console-script entry point: run analysis-mcp over streamable HTTP."""
-    settings = Settings()
+    config = settings()
     start_process(service_name="analysis-mcp")
-    serve(mcp, settings=settings, logger=logger, start_message="Starting analysis-mcp on port %d")
+    serve(mcp, settings=config, logger=logger, start_message="Starting analysis-mcp on port %d")
 
 
 if __name__ == "__main__":
