@@ -12,7 +12,7 @@ follows its redirect to the object store without it, and that refuses once the
 downloaded body exceeds `artifact.bytes` (the advertised size) rather than
 buffering an oversized body in full, a check of the fetched
 bytes against `artifact.artifact_digest` (the same check
-`data_mcp.frames.register._verify_parse_and_register` runs before it trusts a
+`data_mcp.frames.register.verify_parse_and_register` runs before it trusts a
 frame's bytes), and a read that checks the file's own `dfo.schema` metadata
 and its series against the caller's own `expected_series` (the manifest's
 `series_count`), since a schema match alone does not prove the artifact

@@ -16,7 +16,7 @@ Single stages:
 The whole call starts from an empty process with its inputs held only in the fake
 bucket, as a deployed instance holds them in GCS:
 
-- get_data: data-mcp's `_verify_parse_and_register` over the fetched artifact bytes
+- get_data: data-mcp's `verify_parse_and_register` over the fetched artifact bytes
   (digest check, footer row count, decode, store write).
 
 Each step reports `peak_rss_mb` (the process high-water mark, `ru_maxrss`, which includes
@@ -71,7 +71,7 @@ from common.materialisation.trace import MaterialisationTrace
 from common.service.row_budget import RowBudget, row_budget, set_row_budget
 from common.service.settings import BaseServiceSettings
 from data_mcp.frames.parse import frame_from_parquet_bytes
-from data_mcp.frames.register import _verify_parse_and_register
+from data_mcp.frames.register import verify_parse_and_register
 from data_mcp.get_data.manifest import strip_manifest
 from data_mcp.settings import Settings as DataSettings
 from dfo_analysis_engine.place_type import kind_column
@@ -382,7 +382,7 @@ def _setup_get_data(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
         # Read as a requested rendering, which validates every cell. The canonical path
         # trusts the cells but needs a content version minted from the frame's hash.
         outcome = asyncio.run(
-            _verify_parse_and_register(
+            verify_parse_and_register(
                 fetched=fetched,
                 artifact_digest=digest,
                 canonical=False,
