@@ -27,6 +27,7 @@ from dfo_frame_grammar import Frame
 from harness.cards.charts import facts as facts_
 from harness.cards.charts import intent as chart_intent
 from harness.cards.charts import read_protocol
+from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import (
     FrameColumns,
     SeriesCount,
@@ -59,8 +60,7 @@ from harness.cards.charts.revise import (
     revised_request,
     same_select,
 )
-from harness.cards.frames import rows as frame_rows
-from harness.cards.frames.rows import HeldUnit, PlacementFacts, PlacementQuery
+from harness.cards.charts.rows import HeldUnit, PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode
 from harness.tools import charts
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping

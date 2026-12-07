@@ -42,8 +42,7 @@ from harness.cards.charts.revise import (
     same_select,
     stored_order,
 )
-from harness.cards.frames.provenance import CardLineage, retrieval_frame_ref
-from harness.cards.frames.rows import (
+from harness.cards.charts.rows import (
     FrameUnread,
     KindsUnread,
     PlacementFacts,
@@ -53,6 +52,7 @@ from harness.cards.frames.rows import (
     placement_facts,
     reads_kinds,
 )
+from harness.cards.frames.provenance import CardLineage, retrieval_frame_ref
 from harness.cards.plan_card.sentences import advises_asking_again, failure_cause
 from harness.cards.units.card import CARD_UNIT_KEY, ConversationBlocks, UnitCard, encoded, unit_card
 from harness.cards.units.changes import card_changes, kept_card, kept_window

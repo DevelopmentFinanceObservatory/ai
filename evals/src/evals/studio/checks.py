@@ -45,7 +45,7 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
-from harness.cards.frames.reply_figures import drawn_series, series_ends
+from harness.cards.charts.reply_figures import drawn_series, series_ends
 from harness.wire.frames import STUDIO_FRAME_ADAPTER
 from pydantic import ValidationError
 

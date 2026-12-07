@@ -60,12 +60,12 @@ from harness.agents.planner.submit import held as held_
 from harness.cards.charts import binding as chart_binding
 from harness.cards.charts import limits as model_facing_limits
 from harness.cards.charts import read_protocol
+from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import empty_select_refusal
 from harness.cards.charts.facts import ChartIntent, ChartRefusal, Reads, latest_window
+from harness.cards.charts.reply_figures import card_result, drawn_series
 from harness.cards.frames import derived as derived_frames
-from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.derived import DerivedFile
-from harness.cards.frames.reply_figures import card_result, drawn_series
 from harness.cards.records.chips import basis_line
 from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading, loose_match_notes, render_readings
@@ -8637,7 +8637,7 @@ _CUT_CASES = {
         1,
     ),
     # One placement read gives both the covering select and its cut
-    # (`harness.cards.frames.rows.placement_facts`), so the frame is opened once.
+    # (`harness.cards.charts.rows.placement_facts`), so the frame is opened once.
     "empty-select-over-limit": _Cut(
         lambda: HeldFrames(providers=10, carried=True),
         10,

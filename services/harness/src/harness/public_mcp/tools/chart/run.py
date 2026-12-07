@@ -232,7 +232,7 @@ from harness.cards.charts.revise import (
     shown_select,
     stored_compare,
 )
-from harness.cards.frames.rows import (
+from harness.cards.charts.rows import (
     KindsUnread,
     PlacementFacts,
     PlacementQuery,

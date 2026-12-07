@@ -37,13 +37,7 @@ from harness.cards.charts.facts import (
 )
 from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 from harness.cards.charts.read_protocol import PLACEMENT_FAULT, decide_with_reads
-from harness.cards.charts.revise import (
-    change_refused,
-    new_headline_change,
-    pointer_root,
-    same_select,
-)
-from harness.cards.frames.reply_figures import (
+from harness.cards.charts.reply_figures import (
     DrawnSeries,
     card_result,
     drawn_series,
@@ -52,7 +46,13 @@ from harness.cards.frames.reply_figures import (
     series_cells,
     unplaced_names,
 )
-from harness.cards.frames.rows import (
+from harness.cards.charts.revise import (
+    change_refused,
+    new_headline_change,
+    pointer_root,
+    same_select,
+)
+from harness.cards.charts.rows import (
     FrameRows,
     FrameUnread,
     KindsUnread,

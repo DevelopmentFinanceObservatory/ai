@@ -22,7 +22,7 @@ import pytest
 from evals.studio import case_checks, checks, orchestrator_scripted, reply_check, run
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
-from harness.cards.frames.reply_figures import card_result
+from harness.cards.charts.reply_figures import card_result
 from harness.studio.translate.details import _FACTS_DETAIL_CAP, search_detail, sources_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator

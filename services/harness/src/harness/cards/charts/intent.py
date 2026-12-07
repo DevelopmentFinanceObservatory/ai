@@ -74,7 +74,7 @@ from harness.cards.charts.facts import (
     reads_values,
     stated_period,
 )
-from harness.cards.frames.rows import (
+from harness.cards.charts.rows import (
     Narrowed,
     PlacementFacts,
     PlacementQuery,

@@ -14,9 +14,9 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.records.record_lookup import FrameNotNamed
 from common.materialisation.records.record_verdict import verdict_of
 from dfo_frame_grammar import Frame
+from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns, every_series_selects
-from harness.cards.frames import rows as frame_rows
-from harness.cards.frames.rows import (
+from harness.cards.charts.rows import (
     FRAME_READ_SPAN,
     FrameRows,
     FrameUnread,

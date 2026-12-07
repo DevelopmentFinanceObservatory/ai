@@ -20,7 +20,7 @@ from harness.cards.charts.facts import (
     ReadsRolls,
 )
 from harness.cards.charts.intent import decide
-from harness.cards.frames.rows import PlacementFacts, PlacementQuery
+from harness.cards.charts.rows import PlacementFacts, PlacementQuery
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 
 logger = logging.getLogger(__name__)
