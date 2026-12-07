@@ -59,6 +59,7 @@ from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
 from data_mcp.refusals.refusal import ToolRefusal
+from data_mcp.server import _lifespan as data_mcp_lifespan
 from data_mcp.server import mcp
 from data_mcp.settings import Settings, settings
 from data_mcp.upstream import holder as client_holder
@@ -1220,6 +1221,31 @@ async def test_closing_the_mints_leaves_no_call_to_post_after_it(waiting: str) -
         assert "elapsed_s" not in refusal["fix"]
     assert not get_data_mint._open_mint_posts
     assert not get_data_mint._mint_ledger._held
+
+
+async def test_a_call_after_the_drain_posts_nothing_until_the_lifespan_starts_again() -> None:
+    """A call that reaches `_post_mint` after `aclose_mints`, before data-mcp's next
+    lifespan starts, sends no POST, since the upstream client closes after the drain:
+    it refuses `mint_not_sent`, retryable. Once the lifespan starts again, calls post."""
+    apis = _ApisAnswersAfter(0.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            await get_data_mint.aclose_mints()
+            refused = await _post_mint_within(upstream, 5.0)
+            posts_after_the_drain = apis.posts
+            async with data_mcp_lifespan(mcp):
+                answered = await _post_mint_within(upstream, 5.0)
+
+    assert posts_after_the_drain == 0
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+    assert isinstance(answered, httpx2.Response)
+    assert answered.status_code == 200
+    assert apis.posts == 1
 
 
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])

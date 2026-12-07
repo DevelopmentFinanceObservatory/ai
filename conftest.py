@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -148,6 +149,18 @@ def _reset_settings() -> Any:
     reset_settings()
     yield
     reset_settings()
+
+
+@pytest.fixture(autouse=True)
+def _reopen_mints() -> Any:
+    """data-mcp's `aclose_mints` closes mints until its lifespan starts again
+    (`reopen_mints`), and every member's suite runs in this one process, so a test
+    that ends data-mcp's lifespan must not refuse the mints of a later test that runs
+    none. A run that never imported data-mcp's mint module has nothing to reopen.
+    """
+    yield
+    if (mint := sys.modules.get("data_mcp.get_data.mint")) is not None:
+        mint.reopen_mints()
 
 
 @pytest.fixture(autouse=True)

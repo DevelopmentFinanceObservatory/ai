@@ -38,7 +38,7 @@ from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.frames.series_statistics import aclose_statistics_fetches
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.get_data.mint import aclose_mints
+from data_mcp.get_data.mint import aclose_mints, reopen_mints
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
@@ -123,6 +123,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_client)
         # The fetches and mints stream through the client, so they end before it closes.
         closers.push_async_callback(aclose_statistics_fetches)
+        reopen_mints()
         closers.push_async_callback(aclose_mints)
         yield
 
