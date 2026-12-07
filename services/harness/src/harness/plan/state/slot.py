@@ -96,8 +96,8 @@ def view_of_dict(raw: Any) -> Mapping[str, Any]:
     the key is unset or holds a falsy value. Any other value is returned as
     stored, as `raw or {}` returns it, where `view_of` raises or wraps it.
 
-    For the keys whose every reader read `state.get(key) or {}`, so a stored
-    value of another type meets each reader as it did."""
+    For the keys whose readers take a stored value of another type as
+    `raw or {}` gives it."""
     if isinstance(raw, dict):
         return MappingProxyType(raw)
     return raw or _EMPTY_VIEW
@@ -108,8 +108,8 @@ def tuple_of_list(raw: Any) -> tuple[Any, ...]:
     is unset or holds a falsy value. Any other value is returned as stored,
     as `raw or ()` returns it, where `tuple_of` raises or splits it.
 
-    For the keys whose every reader read `state.get(key) or ()`, so a stored
-    value of another type meets each reader as it did."""
+    For the keys whose readers take a stored value of another type as
+    `raw or ()` gives it."""
     if isinstance(raw, list):
         return tuple(raw)
     return raw or ()
