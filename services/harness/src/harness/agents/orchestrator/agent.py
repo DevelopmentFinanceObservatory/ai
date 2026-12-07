@@ -2,23 +2,25 @@
 
 `orchestrator_agent` builds the agent once per process; each run names its
 model (`harness.agents.models.gemini_model.gemini_model`) and is driven by
-`orchestrator.run.run_orchestrator`. Each tool is a function from
-`harness.orchestrator_tools.build_orchestrator_tools`, declared as
-`orchestrator.declarations.tool_declaration` states it, and run over the
-call's `orchestrator.call.OrchestratorCall` with the model's arguments as sent
-(`_tool_function`). The chart limits in a declaration are stated per model
-request, so the agent builds before a release is admitted (`_tool`). A tool
-that raises is answered with `raised` and the run goes on. A `plan` or
-`ask_user` call that records its hand-off (`orchestrator.call.HANDED_OFF`) is
-deferred. The run ends on it, and the planner's result or the user's answer
-is the call's result when the run resumes.
+`harness.agents.orchestrator.run.run_orchestrator`. Each tool is a function
+from `harness.tools.build.build_orchestrator_tools`, declared as
+`harness.agents.orchestrator.declarations.tool_declaration` states it, and run
+over the call's `harness.tools.call.OrchestratorCall` with the model's
+arguments as sent (`_tool_function`). The chart limits in a declaration are
+stated per model request, so the agent builds before a release is admitted
+(`_tool`). A tool that raises is answered with `raised_answer` and the run goes
+on. A `plan` or `ask_user` call that records its hand-off
+(`harness.tools.call.HANDED_OFF`) is deferred. The run ends on it, and the
+planner's result or the user's answer is the call's result when the run
+resumes.
 
 Every request replays the run's messages less unsigned thought summaries, with
 a call to a tool the agent lacks answered as
-`harness.gemini_agent.tool_not_found` (`harness.gemini_agent.replayed_history`).
-The instruction is the same on every request, so its prefix, with the tools,
-is one Gemini's implicit cache can match. What changes from turn to turn
-opens the contents (`orchestrator.run.Opening`).
+`harness.agents.models.gemini_agent.tool_not_found`
+(`harness.agents.models.gemini_agent.replayed_history`). The instruction is the
+same on every request, so its prefix, with the tools, is one Gemini's implicit
+cache can match. What changes from turn to turn opens the contents
+(`harness.agents.orchestrator.run.Opening`).
 """
 
 from __future__ import annotations
@@ -105,7 +107,8 @@ def orchestrator_agent(
     include_content: bool = True,
 ) -> Orchestrator:
     """The orchestrator as a Pydantic AI agent on `tools`, with `INSTRUCTION`
-    and the tool descriptions `orchestrator.declarations` states.
+    and the tool descriptions `harness.agents.orchestrator.declarations`
+    states.
 
     With no model of its own, each run names its model
     (`harness.agents.models.gemini_model.gemini_model`), so one agent serves concurrent
@@ -209,7 +212,7 @@ def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, 
     Arguments the function does not take are dropped. A function that takes
     `call` runs over an `OrchestratorCall` on the response's state view. An
     answer that is not a dict is wrapped under `result`. A body that raises an
-    `Exception` is answered with `harness.orchestrator_tools.raised_answer`
+    `Exception` is answered with `harness.tools.arguments.raised_answer`
     and logged at ERROR with its traceback. A cancellation propagates and logs
     nothing. An answer that records a hand-off (`HANDED_OFF`) defers the call,
     with the answer as the deferral's `record`.

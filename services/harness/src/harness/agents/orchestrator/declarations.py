@@ -1,28 +1,28 @@
 """The function declaration Gemini is sent for each orchestrator tool.
 
 A tool is a Python function: its name, its docstring and its parameters other
-than `call` (`orchestrator.call.OrchestratorCall`) make the declaration. The
+than `call` (`harness.tools.call.OrchestratorCall`) make the declaration. The
 parameters become one pydantic model, `<name>Params`, whose JSON schema is the
 declaration's `parameters_json_schema`, so an `Annotated[..., Field(...)]`
 parameter's description and constraints reach the model, and a tool with no
 other parameter declares none. The docstring is cleaned as `inspect.getdoc`
 cleans it. The declarations are pinned byte for byte by the requests
-recorded in `tests/fixtures/orchestrator_requests`
-(`tests/orchestrator/test_declarations.py`).
+recorded in `tests/fixtures/agents/orchestrator_requests`
+(`tests/agents/orchestrator/test_declarations.py`).
 
-The parameter descriptions `harness.orchestrator_tools` states for
+The parameter descriptions `harness.tools.texts` states for
 `gemini-4-hydrogen` (`HYDROGEN_PARAM_DESCRIPTIONS`) replace the tool's own.
 Then the tool's description and each parameter description come from
-`orchestrator.minimal_surface`, and the name, types, enums, required fields
-and structure stay as built. A text the minimal surface lacks keeps the one
-built from the tool, logged once per process, unless `MINIMAL_FULL_PATHS`
-keeps it on purpose.
+`harness.agents.orchestrator.minimal_surface`, and the name, types, enums,
+required fields and structure stay as built. A text the minimal surface lacks
+keeps the one built from the tool, logged once per process, unless
+`MINIMAL_FULL_PATHS` keeps it on purpose.
 
 Last, `tool_declaration` states the chart limits of the admitted release
-where the texts hold `harness.model_facing_limits`' tokens
+where the texts hold `harness.cards.charts.limits`' tokens
 (`model_facing_limits.state`). `unstated_declaration` leaves the tokens in
 place, for a declaration built before presentation-mcp admits a release and
-stated per model request (`orchestrator.agent`).
+stated per model request (`harness.agents.orchestrator.agent`).
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def tool_declaration(tool: FunctionType) -> types.FunctionDeclaration:
 
 
 def unstated_declaration(tool: FunctionType) -> types.FunctionDeclaration:
-    """`tool_declaration` with `harness.model_facing_limits`' tokens left in
+    """`tool_declaration` with `harness.cards.charts.limits`' tokens left in
     place, so it needs no admitted release.
 
     Raises:
@@ -144,8 +144,8 @@ def described_declaration(
     """The declaration of a tool named `name` whose parameters are `fields`, as
     `pydantic.create_model` takes them, with `description` and each parameter
     text from `texts`, keyed by dotted path. The texts are placed by the walk
-    `_minimal` makes, so a tool another agent offers under the
-    same parameters and texts declares the same schema the orchestrator serves.
+    `_minimal` makes, so a tool another agent offers under the same parameters
+    and texts declares the same schema the orchestrator serves.
     A path `texts` lacks keeps its built text, logged once per process unless
     `kept` names it; a tool with no `fields` declares no parameters, as
     `tool_declaration` does."""
@@ -169,7 +169,8 @@ def described_declaration(
 
 def described_paths(declaration: types.FunctionDeclaration) -> set[str]:
     """The dotted path of every parameter description `declaration` carries,
-    as `orchestrator.minimal_surface.MINIMAL_PARAM_DESCRIPTIONS` keys them."""
+    as `harness.agents.orchestrator.minimal_surface.MINIMAL_PARAM_DESCRIPTIONS`
+    keys them."""
     schema = copy.deepcopy(declaration.parameters_json_schema)
     found: set[str] = set()
     if isinstance(schema, dict):

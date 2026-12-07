@@ -6,7 +6,7 @@ first put in one fixed form (`in_canonical_form`). Each call, in order:
 
 1. runs `before_request`;
 2. sends the request under the turn's `TurnBudget`
-   (`harness.turn_budget.bounded_by`), with the model-time, call-cap and
+   (`harness.turn.budget.bounded_by`), with the model-time, call-cap and
    wall-clock bounds, the first-chunk resend, and the HTTP retries
    (`model_retry_options`);
 3. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
@@ -51,7 +51,7 @@ Gemini gave (`_FINISH_REASON`, `none` when the stream carried none), or the
 class of the exception the call raised (`_ERROR`). Pydantic AI's own
 `gen_ai.response.finish_reasons` maps several of Gemini's reasons onto one
 and leaves out a response that carried none. Each span also names the model
-surface the call was sent (`harness.surface.surface_fingerprint`). Those are
+surface the call was sent (`harness.agents.models.surface.surface_fingerprint`). Those are
 the instruction set and tool descriptions, the history arm of the Studio turn
 that sent it, and short hashes of the system instruction and the
 declarations as sent.
@@ -93,17 +93,17 @@ NO_PARAMETERS: dict[str, Any] = {"type": "object", "properties": {}}
 
 type Usage = types.GenerateContentResponseUsageMetadata
 
-# What every id `client_call_id` makes starts with. It is the prefix earlier
-# releases gave such ids, so the planner records and conversations stored under
-# them read the same.
+# What every id `client_call_id` makes starts with. Planner records and stored
+# conversations carry ids under this prefix, so it is fixed.
 CLIENT_CALL_ID_PREFIX = "adk-"
 
 # A planner call is sent at most this many times. The second send happens when
 # Gemini ends the first on a function call it could not parse.
 _ATTEMPTS = 2
 
-# How a Studio turn's history arm was chosen (`harness.pipeline.surface.context.TurnHistory`),
-# on each of its model spans beside `studio.surface.history`.
+# How a Studio turn's history arm was chosen
+# (`harness.pipeline.surface.context.TurnHistory`), on each of its model spans
+# beside `studio.surface.history`.
 HISTORY_MODE_ATTRIBUTE = "studio.history.mode"
 
 # Langfuse's `LangfuseOtelSpanAttributes.OBSERVATION_TYPE` is the observation
@@ -200,7 +200,7 @@ class GeminiStream:
     """The streamed call `GoogleModel` makes, with its hooks and budget.
 
     `role` is the agent the stream serves, which each attempt that reported
-    usage names to the turn (`harness.conversation.note_model_usage`).
+    usage names to the turn (`harness.pipeline.surface.context.note_model_usage`).
     `passes_text` passes answer text on as it arrives; left false, every chunk
     is held to the call's end (step 3 of the module docstring).
 
@@ -409,8 +409,8 @@ def surface_attributes(config: types.GenerateContentConfig) -> dict[str, str]:
     """The surface attributes of a call sent `config`, in canonical form. They
     hold the hash of its system instruction and of its declarations, each as the
     SDK's JSON less unset fields, in the order sent, and the history arm of the
-    Studio turn that sent it (`harness.conversation.current_history`), with how
-    that arm was chosen as `studio.history.mode`. A call outside a Studio turn
+    Studio turn that sent it (`harness.pipeline.surface.context.current_history`),
+    with how that arm was chosen as `studio.history.mode`. A call outside a Studio turn
     carries no history, and names the `digest` arm and no mode."""
     declarations = [
         json.loads(declaration.model_dump_json(exclude_none=True))
@@ -471,7 +471,8 @@ def _without_client_call_ids(contents: Any) -> list[Any]:
     contents are passed on as they are, uncopied.
 
     A call the model sent without an id carries one (`_with_client_call_ids`),
-    and a later request of the run replays it. The model sent no id, so it is sent none.
+    and a later request of the run replays it. The model sent no id, so it is
+    sent none.
     """
     return [
         _stripped(content) if _holds_client_call_id(content) else content for content in contents
@@ -532,7 +533,7 @@ def in_canonical_form(config: Any) -> types.GenerateContentConfig:
 
     - the system instruction, one user `Content` of one text part, becomes
       that text. Pydantic AI's notes on lookalike frames go in the contents
-      (`harness.gemini_agent.GeminiModel`);
+      (`harness.agents.models.gemini_agent.GeminiModel`);
     - one `Tool` per function declaration becomes one `Tool` of them all, in
       order;
     - a declaration whose parameters schema is the empty object

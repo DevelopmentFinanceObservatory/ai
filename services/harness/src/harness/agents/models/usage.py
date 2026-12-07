@@ -1,8 +1,8 @@
 """One log line per model call, with the token counts the API reported.
 
-Every component that calls a model funnels its `usage_metadata` through
-`log_usage`, so a grep for "token usage" over a server log reconstructs
-what a turn cost. Logging only -- nothing reads these numbers back.
+Every component that calls a model passes its `usage_metadata` to `log_usage`,
+so a grep for "token usage" over a server log reconstructs what a turn cost.
+Nothing reads these numbers back.
 """
 
 from __future__ import annotations

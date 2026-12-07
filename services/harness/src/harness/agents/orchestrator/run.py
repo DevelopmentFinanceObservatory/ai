@@ -19,22 +19,23 @@ they happen:
   digests.
 
 A response with neither answer text nor a function call
-(`harness.gemini_agent.holds_no_answer`) is not sent back for another try.
-It ends the run `Answered`, with no text, when the run drew a card itself
-(`run_drew_a_card`), on the reply of its `remove_cards` calls when it took a card off
-the canvas instead, and raises `EmptyResponseError` otherwise.
+(`harness.agents.models.gemini_agent.holds_no_answer`) is not sent back for
+another try. It ends the run `Answered`, with no text, when the run drew a card
+itself (`run_drew_a_card`), on the reply of its `remove_cards` calls when it
+took a card off the canvas instead, and raises `EmptyResponseError` otherwise.
 
 A turn whose first response makes one `remove_cards` call and holds no
 answer text ends after that call: the harness writes the reply from the
-call's answer (`harness.orchestrator_tools.removal_reply`), streams it as a
+call's answer (`harness.tools.asks.removal_reply`), streams it as a
 `TextDelta` and ends on it, with no second model call. The run leaves
 Pydantic AI's `Agent.iter` loop after the call's tools node, before the next
 model request node, and yields the reply once the agent's run has closed.
 
 The run happens in the caller's task, so cancelling the caller cancels the
 model stream and any tool in flight. A call a bound of the turn's budget
-closes ends the run on the bound's sentence (`orchestrator.model`), as an
-`Answered` like any other; `TurnBudget.closed` says which bound it was.
+closes ends the run on the bound's sentence
+(`harness.turn.budget.bounded_by`), as an `Answered` like any other;
+`TurnBudget.closed` says which bound it was.
 """
 
 from __future__ import annotations
@@ -95,8 +96,8 @@ logger = logging.getLogger(__name__)
 # Carried by the request holding the date and digests. Pydantic AI merges
 # consecutive requests into one content unless their `instructions` differ, so
 # it is a content of its own, as is the user's message when a seed hand-back
-# follows it (`harness.agents.models.gemini_agent.QUESTION_INSTRUCTIONS`). Only the latest
-# request's instructions reach the model, so neither text is sent.
+# follows it (`harness.agents.models.gemini_agent.QUESTION_INSTRUCTIONS`). Only
+# the latest request's instructions reach the model, so neither text is sent.
 _DIGESTS_INSTRUCTIONS = "The turn's date and digests."
 
 # The marker a stored request carries in place of the instruction
@@ -106,8 +107,8 @@ _STORED_INSTRUCTIONS: dict[str, str] = {
     INSTRUCTION.strip(): "orchestrator.agent.HYDROGEN_INSTRUCTION",
 }
 # Each marker a stored request may carry, with the instruction a load puts in
-# its place. Turns stored on `gemini-3.8-flash` carry
-# `orchestrator.agent.INSTRUCTION`, and load the current instruction.
+# its place. Turns stored on `gemini-3.8-flash` carry the second marker and load
+# the current instruction.
 _LOADED_INSTRUCTIONS = {
     "orchestrator.agent.HYDROGEN_INSTRUCTION": INSTRUCTION.strip(),
     "orchestrator.agent.INSTRUCTION": INSTRUCTION.strip(),
@@ -148,8 +149,9 @@ def _without_signatures(response: ModelResponse) -> ModelResponse:
 
     Gemini's guidance for history moved from another model is to send it with
     no signatures. Pydantic AI then gives each response's first function call
-    the documented dummy signature, and `harness.gemini_agent.replayed_history`
-    drops the thought summaries, now unsigned.
+    the documented dummy signature, and
+    `harness.agents.models.gemini_agent.replayed_history` drops the thought
+    summaries, now unsigned.
     """
     parts: list[ModelResponsePart] = []
     for part in response.parts:
@@ -314,7 +316,7 @@ async def run_orchestrator(
     `history` `HandedOff` gave and the `hand_back` that answers its deferred
     call. `state` is the turn's state and `turn_id` its id, the same on every
     run of the turn: each tool call reads them as its
-    `orchestrator.call.OrchestratorCall`. `model` is the run's model
+    `harness.tools.call.OrchestratorCall`. `model` is the run's model
     (`harness.agents.models.gemini_model.gemini_model`, on the turn's budget).
     `conversation_id` is the conversation the run's spans name
     (`gen_ai.conversation.id`). On a resume it takes the place of the id the
@@ -324,16 +326,18 @@ async def run_orchestrator(
     The first request opens with the date and the digests as one user content,
     then the user's message as its own, then the seed hand-back when there is
     one. A response with neither answer text nor a function call ends the run
-    `Answered`, with no text, where the run drew a card itself (`run_drew_a_card`), and
-    on the reply of its `remove_cards` calls where it took a card off the canvas
-    instead. Any other exception the model or Pydantic AI raises propagates.
+    `Answered`, with no text, where the run drew a card itself
+    (`run_drew_a_card`), and on the reply of its `remove_cards` calls where it
+    took a card off the canvas instead. Any other exception the model or Pydantic AI raises
+    propagates.
 
     Raises:
         EmptyResponseError: A model response held neither answer text nor a
             function call, and the run drew and removed no card.
         StreamResumedError: google-genai resumed a stream over output no
-            continuation token covers (`harness.gemini_wire.resumed_over_output`),
-            a dropped connection a later attempt may not meet.
+            continuation token covers
+            (`harness.agents.models.gemini_wire.resumed_over_output`), a
+            dropped connection a later attempt may not meet.
         NoCallWaitsError: `hand_back` answers no call `history` waits on.
         ValueError: Neither or both of an opening and a resume were given.
     """
@@ -474,15 +478,17 @@ def run_drew_a_card(
     state: Mapping[str, Any], turn_id: str, before: frozenset[tuple[str, int]]
 ) -> bool:
     """Whether a run of turn `turn_id` that began with `before` drawn
-    (`harness.orchestrator_tools.drawn_cards`) drew a card itself.
+    (`harness.tools.charts.drawn_cards`) drew a card itself.
 
-    A run answers the user it runs for, on the turn's message, an `ask_user` answer
-    or a plan's approval, when its final response holds text, or, where that
-    response holds no answer (`harness.gemini_agent.holds_no_answer`), when the run
-    drew a card, or else took a card off the canvas, which the reply of its
-    `remove_cards` calls then reports (`harness.orchestrator_tools.removal_reply`). A
-    card drawn before a hand-back answered the run that drew it, not the user's reply. Every card a turn shows is drawn by `make_charts`: the execute
-    node of an approved plan publishes frames, which the agent then draws. Text a
+    A run answers the user it runs for, on the turn's message, an `ask_user`
+    answer or a plan's approval, when its final response holds text, or, where
+    that response holds no answer
+    (`harness.agents.models.gemini_agent.holds_no_answer`), when the run drew a
+    card, or else took a card off the canvas, which the reply of its
+    `remove_cards` calls then reports (`harness.tools.asks.removal_reply`). A
+    card drawn before a hand-back answered the run that drew it, not the user's
+    reply. Every card a turn shows is drawn by `make_charts`: the execute node
+    of an approved plan publishes frames, which the agent then draws. Text a
     response streamed beside its calls ("Looking it up.") is narration, which
     answers nothing."""
     return bool(drawn_cards(state, turn_id) - before)
@@ -563,7 +569,7 @@ def _written_state(deps: OrchestratorDeps, held: Mapping[str, Any]) -> dict[str,
     blocks. A block the calls wrote (one that is not the object `held`, the
     blocks before the response, holds under its id) is copied deep, and the
     rest are shared. A writer replaces a block whole
-    (`harness.graph.state.stored_mapping`), so a shared block stays as the
+    (`harness.turn.slots.keys.stored_mapping`), so a shared block stays as the
     event read it."""
     written: dict[str, Any] = {}
     for key in deps.view.written:
@@ -583,7 +589,7 @@ def _written_state(deps: OrchestratorDeps, held: Mapping[str, Any]) -> dict[str,
 def _answer(event: FunctionToolResultEvent, tools: Sequence[str]) -> types.FunctionResponse:
     """A call's answer as the function response the model reads: the tool's
     own answer, or `tool_not_found`'s for a tool the agent lacks, as the
-    history replays it (`harness.gemini_agent.replayed_history`)."""
+    history replays it (`harness.agents.models.gemini_agent.replayed_history`)."""
     part = event.part
     if part.tool_name not in tools:
         body = tool_not_found(part.tool_name, tools)

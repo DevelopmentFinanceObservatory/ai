@@ -2,11 +2,10 @@
 
 Studio's agents run on one model, `STUDIO_MODEL`. The orchestrator's and the
 planner's instructions, the orchestrator's tool descriptions
-(`orchestrator.declarations`) and the wording of some tool results and
-referrals were written for it and evaluated on it. `harness.server.create_app`
-and the evals that assemble a studio of their own refuse to start when
-`MODEL_NAME` or `PLANNER_MODEL_NAME` names another model
-(`check_studio_models`).
+(`harness.agents.orchestrator.declarations`) and the wording of some tool
+results and referrals are written for it and evaluated on it.
+`harness.server.create_app` refuses to start when `MODEL_NAME` or
+`PLANNER_MODEL_NAME` names another model (`check_studio_models`).
 
 Each model call's span names the surface it was sent
 (`surface_fingerprint`).
@@ -19,8 +18,8 @@ import re
 
 from harness.settings import StudioHistory
 
-# The model Studio's orchestrator, planner and Edit Card run on, by its name as
-# the developer API is sent it (`resolved_model_name`).
+# The model Studio's orchestrator, planner and Edit Card run on, by the name the
+# developer API takes (`resolved_model_name`).
 STUDIO_MODEL = "gemini-4-hydrogen"
 
 # The names Gemini serves: its own models, Gemma 4 and later, the model
@@ -58,9 +57,9 @@ class SurfaceRefusedError(RuntimeError):
 
 
 def resolved_model_name(name: str, *, setting: str = "MODEL_NAME") -> str:
-    """`name` as the Gemini developer API is sent it: any `Gemini:` class
-    prefix dropped (`gemini_model_name`), so the
-    orchestrator and Edit Card call one model under one name.
+    """`name` as the Gemini developer API takes it: any `Gemini:` class
+    prefix dropped (`gemini_model_name`), so the orchestrator and Edit Card
+    call one model under one name.
 
     A leading `models/` is dropped, so `models/gemini-4-hydrogen` names the
     same model as its bare name. `setting` names the variable `name` came from
@@ -107,9 +106,9 @@ def surface_fingerprint(
 ) -> dict[str, str]:
     """The span attributes naming the model surface one model call was sent:
     the instruction set (`hydrogen`) and tool descriptions (`minimal`), the
-    `history` arm of the turn that sent it (`harness.studio_state.TurnUsage.history`), and the
-    first 12 hex digits of the sha256 of the system `instruction` (empty when
-    none) and of the `declarations` as JSON."""
+    `history` arm of the turn that sent it
+    (`harness.turn.conversation.usage.TurnUsage.history`), and the first 12 hex digits of the sha256
+    of the system `instruction` (empty when none) and of the `declarations` as JSON."""
     return {
         "studio.surface.prompt_variant": "hydrogen",
         "studio.surface.tool_desc": "minimal",

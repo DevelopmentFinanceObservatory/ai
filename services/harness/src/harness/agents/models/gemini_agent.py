@@ -1,10 +1,10 @@
 """What a Pydantic AI agent on Gemini needs of the harness, whichever agent it is.
 
 `GEMINI_PROFILE` is the model profile an agent's model is built on, the one
-`harness.gemini_wire.in_canonical_form` expects, and `GeminiModel` the
-`GoogleModel` both agents run on, which sends Pydantic AI's notes on
-lookalike frames in the contents. `declared_tool`
-serves a function under its Gemini declaration. `UNLIMITED_RETRIES`,
+`harness.agents.models.gemini_wire.in_canonical_form` expects, and
+`GeminiModel` the `GoogleModel` both agents run on, which sends Pydantic AI's
+notes on lookalike frames in the contents. `declared_tool` serves a function
+under its Gemini declaration. `UNLIMITED_RETRIES`,
 `NO_REQUEST_LIMIT` and `QUESTION_INSTRUCTIONS` are the run settings both
 agents share. `replayed_history` is the history processor that puts a run's
 messages in the form they are stored and replayed in. `response_parts` turns
@@ -48,9 +48,9 @@ from harness.agents.models.gemini_wire import CLIENT_CALL_ID_PREFIX, NO_PARAMETE
 from harness.pipeline.surface.tool_surface import TransientFaultError
 
 # The harness's changes to Gemini's profile, which `GoogleModel(profile=...)`
-# merges over the provider's own for the model. Declarations are sent as given
-# (no JSON schema transformer), and nothing is added to the instruction about
-# system messages mid-conversation (inline system prompts supported).
+# merges over the provider's own. Declarations are sent as given (no JSON schema
+# transformer), and nothing is added to the instruction about system messages
+# mid-conversation (inline system prompts supported).
 GEMINI_PROFILE = GoogleModelProfile(
     json_schema_transformer=None, supports_inline_system_prompts=True
 )
@@ -62,19 +62,20 @@ class GeminiModel(GoogleModel):
 
     When the history holds text that looks like one of Pydantic AI's frames,
     such as a `<system>` tag in a user message or a tool result, Pydantic AI
-    adds a note on that text, and the first time an announcement of what such
+    adds a note on that text and, the first time, an announcement of what such
     notes mean, each as a `_FrameworkNote` system part of the request it
     belongs to. `GoogleModel` would send them in the system instruction, the
     head of the prefix Gemini's implicit cache matches, so a note would change
-    that prefix mid-run and make it differ per conversation. This model sends each as a user text part where Pydantic AI
-    placed it in its request, after the item it describes, so the system
-    instruction is the agent's instruction alone on every request
-    (`harness.gemini_wire.in_canonical_form`). Any other system part is left
-    to `GoogleModel`, and the canonical form refuses it.
+    that prefix mid-run and make it differ per conversation. This model sends
+    each as a user text part where Pydantic AI placed it in its request, after
+    the item it describes, so the system instruction is the agent's instruction
+    alone on every request
+    (`harness.agents.models.gemini_wire.in_canonical_form`). Any other system
+    part is left to `GoogleModel`, and the canonical form refuses it.
 
     A note on a tool result names the call by its id, unless the id is one the
-    harness made (`harness.gemini_wire.client_call_id`), which the wire strips
-    from the contents. Such a note names the tool alone.
+    harness made (`harness.agents.models.gemini_wire.client_call_id`), which the
+    wire strips from the contents. Such a note names the tool alone.
     """
 
     @override
@@ -163,9 +164,10 @@ class RecordingState:
     """A view over a state mapping that reads and writes through to it and
     records each key written through the view, in first-write order.
 
-    The view is a `planner.plan.SessionState`. Writes made to the mapping by
-    anything but the view are unrecorded, save `written`: keys the view counts
-    as written from the start, which another writer wrote before it.
+    The view is a `harness.plan.state.plan_slots.SessionState`. Writes made to
+    the mapping by anything but the view are unrecorded, save `written`: keys
+    the view counts as written from the start, which another writer wrote before
+    it.
     """
 
     def __init__(self, state: MutableMapping[str, Any], *, written: Iterable[str] = ()) -> None:
@@ -194,9 +196,9 @@ class RecordingState:
 class EmptyResponseError(UnexpectedModelBehavior, TransientFaultError):
     """The model's response held neither answer text nor a function call
     (`holds_no_answer`), and the run drew and removed no card
-    (`orchestrator.run.run_drew_a_card`), so it has nothing to go on with. The same
-    request samples again on a later attempt, so the fault is transient
-    (`compiler.surface.TransientFaultError`)."""
+    (`harness.agents.orchestrator.run.run_drew_a_card`), so it has nothing to go
+    on with. The same request samples again on a later attempt, so the fault is
+    transient (`harness.pipeline.surface.tool_surface.TransientFaultError`)."""
 
 
 def holds_no_answer(response: ModelResponse) -> bool:
@@ -238,10 +240,9 @@ def replayed_history(
     """A history processor that puts a run's messages in the form they are
     stored: each call to a tool not in `tools` answered with `unknown`'s answer
     (`tool_not_found` unless given), in place of the retry Pydantic AI answers it
-    with, and each response less
-    its unsigned thought summaries (`without_unsigned_thoughts`). It runs
-    before every model request, and Pydantic AI keeps what it returns as the
-    run's messages."""
+    with, and each response less its unsigned thought summaries
+    (`without_unsigned_thoughts`). It runs before every model request, and
+    Pydantic AI keeps what it returns as the run's messages."""
 
     async def process(messages: list[ModelMessage]) -> list[ModelMessage]:
         return [

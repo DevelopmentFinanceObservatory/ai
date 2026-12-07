@@ -41,10 +41,10 @@ def gemini_model(
     Args:
         model_name: The Gemini model, as google-genai names it.
         client: The google-genai client the model's calls go through. It is
-            left unchanged. The model calls a wrapper over its streamed call.
+            left unchanged; the model calls a wrapper over its streamed call.
         budget: The turn's budget, or None to run every call unbounded.
         role: The agent each call's usage is recorded under
-            (`harness.conversation.note_model_usage`).
+            (`harness.pipeline.surface.context.note_model_usage`).
         passes_text: Pass answer text on as it arrives. Left false, every chunk
             is held to the call's end.
         before_request: Run before each request (`BeforeRequest`).

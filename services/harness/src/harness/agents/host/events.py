@@ -2,14 +2,14 @@
 (`harness.turn.events`), which the Studio translator turns into wire frames.
 
 `orchestrate` emits its status line (`AgentStatus`) and the events of the
-agent's run as they happen (`orchestrator.run`): answer text as it streams,
-each whole model response, and each response's tool answers. `planner`
-emits `PlannerStarted` as each entry starts, then each model response
-(`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of
-its run as they happen (`planner.pydantic_agent`). `execute` emits each
-progress report of a plan step as the executor sends it (`StepProgress`),
-and once the run is over each step's ending (`StepSettled`), as does `seed`
-for a run it carries on (`harness.graph.resume`). `seed` also emits the turn
+agent's run as they happen (`harness.agents.orchestrator.run`): answer text as
+it streams, each whole model response, and each response's tool answers.
+`planner` emits `PlannerStarted` as each entry starts, then each model response
+(`PlannerResponse`) and each response's tool answers (`PlannerAnswers`) of its
+run as they happen (`harness.agents.planner.pydantic_run`). `execute` emits
+each progress report of a plan step as the executor sends it (`StepProgress`),
+and once the run is over each step's ending (`StepSettled`), as does `seed` for
+a run it carries on (`harness.graph.nodes.resume`). `seed` also emits the turn
 state it wrote (`SeedWritten`). `GraphEvent` is their union.
 """
 
@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, Any
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 
 if TYPE_CHECKING:
-    # `harness.agents.planner.pydantic_run` reaches this module through `harness.agents.planner.call` and
-    # `harness.graph.nodes.orchestrate`, so its names are read for typing only.
+    # `harness.agents.planner.pydantic_run` reaches this module through
+    # `harness.agents.planner.call` and `harness.graph.nodes.orchestrate`, so
+    # its names are read for typing only.
     from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
     from harness.pipeline.surface.tool_surface import ToolCallResult
 
@@ -49,8 +50,8 @@ class AgentStatus:
 @dataclass(frozen=True)
 class StepProgress:
     """A progress report of the approved plan's step `step_id`, which calls
-    `tool` and computes `verb` (`compiler.arguments.step_verb`, the op itself when it
-    is no verb): the report's `message`, if it has one, and the step's row on the
+    `tool` and computes `verb` (`harness.pipeline.surface.arguments.step_verb`, the
+    op itself when it is no verb): the report's `message`, if it has one, and the step's row on the
     plan card the user approved, its 1-based `position` among `count` rows,
     the row's `description` and whether its result answers the question
     (`gives_answer`). The four row fields are `None` when the card shows
@@ -69,14 +70,14 @@ class StepProgress:
 @dataclass(frozen=True)
 class StepSettled:
     """How plan step `step_id`, which calls `tool` and computes `verb` (as
-    `StepProgress` names them), ended (`executor.outcomes.StepEnding`):
+    `StepProgress` names them), ended (`harness.pipeline.execution.outcomes.StepEnding`):
     `complete`, or failed. A complete step states `result`, the answer of its
     last call, to the tool `called`. A failed one states its own call's
     refusal as `result`, when that refusal is what stopped it, else
     `failure`, the `code`, `retry_mode` and `fix` its user's sentence reads
-    (`harness.sentences.failure_sentence`). `duration_ms` is its last call's,
+    (`harness.cards.plan_card.sentences.failure_sentence`). `duration_ms` is its last call's,
     `None` for an ending only the run's outcome states. Emitted once per step
-    with an ending (`executor.outcomes.step_endings`) once the run is over.
+    with an ending (`harness.pipeline.execution.outcomes.step_endings`) once the run is over.
     `run_id` names the run, `None` for one no ledger holds."""
 
     step_id: str
