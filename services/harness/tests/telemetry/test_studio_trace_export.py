@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import common.telemetry.tracing as telemetry_module
-import harness.studio.routes as studio_module
+import harness.studio.routes.router as studio_module
 import harness.studio.stream.stream as studio_stream_module
 import httpx2
 import pytest

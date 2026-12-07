@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-import harness.studio.routes as studio_module
+import harness.studio.routes.router as studio_module
 import harness.turn.ledger as run_ledger_module
 import harness.turn.store as turn_store_module
 import httpx2

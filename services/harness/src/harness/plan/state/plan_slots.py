@@ -440,7 +440,7 @@ type EarlierBlocks = Callable[[str], Mapping[str, Any] | None]
 
 # The current conversation's index of the spec blocks earlier turns stored
 # (`harness.turn.conversation.state.ConversationState.earlier_blocks`), set by
-# `harness.studio.routes` for each segment. Each call builds the index over the
+# `harness.studio.routes.router` for each segment. Each call builds the index over the
 # turns closed by then. A turn's session state holds no earlier turn's block,
 # so a pin or a fetch of one reads it here.
 current_earlier_blocks: ContextVar[Callable[[], EarlierBlocks] | None] = ContextVar(
@@ -483,7 +483,7 @@ def earlier_block(spec_id: str) -> Mapping[str, Any] | None:
 # The current conversation's lookup of the definition a search in it
 # recorded for a spec_id, this turn or an earlier one
 # (`harness.turn.conversation.state.ConversationState.recorded_identity`), set by
-# `harness.studio.routes` for each segment beside `current_earlier_blocks`. Every
+# `harness.studio.routes.router` for each segment beside `current_earlier_blocks`. Every
 # identity it returns hashes to its spec_id.
 current_recorded_identity: ContextVar[Callable[[str], RecordedDefinition | None] | None] = (
     ContextVar("recorded_identity", default=None)

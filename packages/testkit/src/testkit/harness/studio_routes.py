@@ -30,7 +30,7 @@ from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.context import current_conversation_id
 from harness.settings import HistorySettings, Settings
-from harness.studio.routes import create_studio_router
+from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import HEARTBEAT_INTERVAL_S, StudioRunner
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget

@@ -267,6 +267,6 @@ judge wording with a rubric. Rubric text follows the lessons in
 independent, and leave the judge no route to excuse a miss.
 
 What the set deliberately does not cover: cancel and client-disconnect
-(timing-dependent; proven in `services/harness/tests/studio/test_routes.py` and
+(timing-dependent; proven in `services/harness/tests/studio/routes/test_routes.py` and
 against real uvicorn), and heartbeat cadence (no `seq`, ignored by
 clients).

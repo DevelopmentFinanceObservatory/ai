@@ -97,7 +97,7 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.licence import Licence
-from harness.studio import routes as studio_module
+from harness.studio.routes import router as studio_module
 from harness.turn.slots.searches import readable_plan
 from harness.turn.store import AgentRecord
 from testkit.harness.scripted_genai import ScriptedGenai

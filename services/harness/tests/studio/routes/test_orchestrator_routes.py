@@ -21,7 +21,7 @@ from testkit.harness.studio_routes import (
     turn_body,
 )
 
-from ..support.graph.graph_turns import agent_read
+from ...support.graph.graph_turns import agent_read
 
 
 async def test_a_plain_text_turn_streams_the_agents_answer_over_the_studio_routes(

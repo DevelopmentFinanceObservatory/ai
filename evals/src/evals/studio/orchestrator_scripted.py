@@ -74,7 +74,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.settings import HistorySettings, Settings
-from harness.studio.routes import create_studio_router
+from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
