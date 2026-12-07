@@ -3,7 +3,7 @@
 A run is left `pending` when publishing its results hit a fault worth
 retrying, and `admitted` or `running` when the turn that ran it ended before
 its computation did. The next turn of the same conversation carries each one
-on before the agent runs (`executor.run.resume_run`): a pending run resumes
+on before the agent runs (`harness.pipeline.execution.entry.resume_run`): a pending run resumes
 publication, an unfinished computation runs its stored workflow again, the
 tools answering what the store already holds. A completed run's answer
 frames (`harness.graph.answer.answer_frames`) are linked to the retrievals
@@ -21,18 +21,20 @@ is the one the turn that admitted it wrote.
 A completed run's delivery is decided by `harness.graph.delivery.deliver`, as
 `plan_done` decides it for a run that completes in its own turn:
 `Resumed.acknowledge`, called once the hand-back is in the turn's cursor,
-records each run whose frames were all read `executor.ledger.Delivered`, and
-a run with a frame left unread is recorded `executor.ledger.Undelivered`, its
+records each run whose frames were all read
+`harness.pipeline.execution.ledger.Delivered`, and a run with a frame left
+unread is recorded `harness.pipeline.execution.ledger.Undelivered`, its
 standing carrying `harness.graph.delivery.RESULT_UNDELIVERED`, and is listed
 again by the next turn until the delivery bound ends it.
 
 Carrying a run on never ends the turn. A run whose stored submission is
 missing or unreadable is recorded failed (`run_record_unreadable`); a fault
-the computation raises again is recorded by `executor.run` as it was the
-first time; anything the run ledger's store raises is
-`executor.ledger.LedgerUnavailableError` (`executor.ledger.store_faults`),
-which is logged and leaves the run as it is, for the next turn to carry on
-until the resume bound (`executor.ledger.MAX_PUBLICATION_RESUMES`,
+the computation raises again is recorded by `harness.pipeline.execution.run` as on the first
+attempt; anything the run ledger's store raises is
+`harness.pipeline.execution.ledger.LedgerUnavailableError`
+(`harness.pipeline.execution.ledger.store_faults`), which is logged and leaves
+the run as it is, for the next turn to carry on until the resume bound
+(`harness.pipeline.execution.ledger.MAX_PUBLICATION_RESUMES`,
 `MAX_PENDING_AGE`) ends it; any other exception is logged and the run
 recorded failed (`resume_failed`), so no later turn tries it again. A Stop
 that cancels the turn while a run is carried on ends the run, recorded
@@ -107,8 +109,8 @@ _RESUMED_LEAD = (
 class Resumed:
     """The runs carried on: `hand_back` is what the agent reads, and
     `acknowledge` records each completed run it delivers `Delivered`. Call
-    it only once the turn's cursor holds `hand_back`; a run it could not
-    record is delivered again the next turn."""
+    it once the turn's cursor holds `hand_back`; a run it could not record
+    is delivered again the next turn."""
 
     hand_back: dict[str, str]
     acknowledge: Callable[[], Awaitable[None]]

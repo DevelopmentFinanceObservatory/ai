@@ -57,21 +57,25 @@ def offer(
     ctx: NodeCtx[GraphEvent], node_input: dict[str, Any], *, early_mints: EarlyMints | None
 ) -> Pause:
     """Pause on the plan card `node_input`, the plan the node before drafted
-    or revised, recording in session state the units each of its rows for a
-    unit question's whole unit offers, by its slot, read off the plan on
-    record as the planner states it (`harness.graph.state.unit_row_offers`),
-    under the card's revision (`harness.graph.state.save_card_unit_offers`).
-    The pause commits them with the state, and the card builder
-    (`harness.studio_translate`) reads them off the state the pause reports
-    (`harness.turn.events.Paused.state`). The payload stays the plan card
-    alone, which every release reads back as a plan.
+    or revised.
 
-    A card pending approval is offered to `early_mints` (`harness.early_mint`),
-    which starts its retrievals unless it already started that revision. The
-    offer runs after the pause commits (`NodeCtx.after_commit`), so a node
-    that dies before the commit and runs again offers once, and one that dies
-    between the commit and the offer offers nothing, and the run then asks
-    for its frames itself. The answer reaches `decide`, which makes no offer.
+    Session state records, by slot and under the card's revision, the units
+    each row for a unit question's whole unit offers, read off the plan on
+    record as the planner states it
+    (`harness.turn.slots.units.unit_row_offers`,
+    `harness.turn.slots.units.save_card_unit_offers`). The pause commits them
+    with the state, and the card builder (`harness.studio.translate`) reads
+    them off the state the pause reports (`harness.turn.events.Paused.state`).
+    The payload is the plan card alone, which every release reads back as a
+    plan.
+
+    A card pending approval is offered to `early_mints`
+    (`harness.pipeline.early_mint`), which starts its retrievals unless it
+    already started that revision. The offer runs after the pause commits
+    (`NodeCtx.after_commit`), so a node that dies before the commit and runs
+    again offers once, and one that dies between the commit and the offer
+    offers nothing, and the run then asks for its frames itself. The answer
+    reaches `decide`, which makes no offer.
     """
     if early_mints is not None:
         offered = stored_plan(ctx.state.get("plan"), state_key="plan")
@@ -97,7 +101,7 @@ def offer(
 def _card_unit_offers(state: SessionState, node_input: Mapping[str, Any]) -> dict[str, UnitOffer]:
     """The units each row of the plan card `node_input` for a unit
     question's whole unit offers, by its slot, read off the plan on record
-    as the planner states it (`harness.graph.state.unit_row_offers`)."""
+    as the planner states it (`harness.turn.slots.units.unit_row_offers`)."""
     on_record = stored_plan(state.get("plan"), state_key="plan")
     if on_record is None:
         return {}
@@ -111,7 +115,7 @@ def decide(
 ) -> Next:
     """The user's `answer` to the plan card, as an edge. Revision-bound.
 
-    `ctx.state["plan"]` always holds a `planner.plan.Plan`, since every
+    `ctx.state["plan"]` always holds a `harness.plan.model.plan.Plan`, since every
     `PlannerModel` drafts one. A plan is keyed on `plan_revision(plan)`, a
     content hash that changes with every amendment. A plan stored in a shape
     this release does not read (`readable_plan`) has no revision for the
@@ -125,7 +129,7 @@ def decide(
     An answer approves when it names the revision and says, under `at`, when
     the user gave it, as an ISO 8601 time with its offset: the studio's
     interrupt route sends the time it recorded the first answer to this
-    pause (`harness.approval.ApprovalRecord.at`), so a retry resuming the
+    pause (`harness.turn.conversation.approval.ApprovalRecord.at`), so a retry resuming the
     same answer later approves as of the same moment. The `approved` edge
     carries the plan stamped with that time (`Plan.approved_at`), from which
     the approval's lifetime runs. An answer with no such time approves
@@ -138,19 +142,18 @@ def decide(
 
     An answer carrying `switch` (`{"choice_id", "option_id"}`, a scope choice
     the user moved on the card) routes `switch` to the `switch` node
-    (`harness.graph.switch`), which offers the revised plan back here. A
-    switch of a planner decision's row (`harness.decision_pick.decision_pick`)
+    (`harness.graph.nodes.switch`), which offers the revised plan back here. A
+    switch of a planner decision's row (`harness.agents.host.decision_pick.decision_pick`)
     routes `amend` with the plan, the `pick` and the `switch`, and the
     `planner` node replans holding the pick. The row of a unit question's
-    whole unit (`submission.prices_choice.unit_slot`) is no planner pick
-    (`harness.plan_display.switchable_decision`): its switch, with the `unit`
+    whole unit (`harness.pipeline.prices.unit_slot`) is no planner pick
+    (`harness.cards.plan_card.display.switchable_decision`): its switch, with the `unit`
     it names when it names one, routes `switch`, which re-reads the parts.
 
     Once the approval commits (`NodeCtx.after_commit`), it records a
     `plan.approved` span (nesting under the segment's `turn.segment` span)
     and a log line with the same facts, `plan_version` and `amended`, and
-    withdraws the card's
-    early calls still waiting for a slot (`EarlyMints.withdraw`). A crash
+    withdraws the card's early calls still waiting for a slot (`EarlyMints.withdraw`). A crash
     before the commit decides the answer again; one after it records
     neither.
     """
@@ -158,7 +161,7 @@ def decide(
     if plan is not None and rests_on_stale_whole(plan, cast(SessionState, ctx.state)):
         # A share over a whole an earlier release compiled by editing the
         # part's identity: the whole is asked of Search again, so the question
-        # is planned again rather than run as the old card showed it.
+        # is planned again instead of run as the card showed it.
         logger.warning("plan rests on a whole an earlier release compiled; planning again")
         ctx.state["plan"] = None
         return Next("amend", {"unreadable_plan": True, "stale_whole": True, "answer": answer})

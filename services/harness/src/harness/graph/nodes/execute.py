@@ -101,14 +101,14 @@ def record_served_scopes(
     """Keep on the turn's search readings how each retrieval of a run was counted.
 
     Each evidence record's `get_data` manifest
-    (`_RecordingSurface.retrieval_manifest`, looked up via `getattr` like
+    (`RecordingSurface.retrieval_manifest`, looked up via `getattr` like
     `link_evidence`) gives its `served_facts`, which every reading of the
     record's spec_id with scope choices keeps on its fetch
     (`SearchReading.with_served`), as a `fetch` of it would. A record of a
-    windowed copy (`planner.plan.windowed_pins`) serves the readings of the
+    windowed copy (`harness.plan.state.plan_slots.windowed_pins`) serves the readings of the
     spec_id it was copied from too, the ones the turn's search read. The
     readings are written back only when one changed. A record of a compile
-    alignment moved inputs onto (`planner.plan.aligned_pins`), which no
+    alignment moved inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no
     reading holds, is kept by the compile's spec_id under
     `ORCHESTRATOR_ALIGNED_SERVED_KEY`, for the plan record's basis of it.
     """
@@ -150,12 +150,12 @@ def _replan_refusal(
     origins: Mapping[str, str],
 ) -> dict[str, Any]:
     """The refusal payload the planner node reads on a "replan" route:
-    each outcome kind's own identity plus its diagnosis, never a numeric step
-    index -- the compiled workflow steps are named, not ordinal. `also_stopped`
+    each outcome kind's own identity plus its diagnosis. A step is named, never
+    given as a numeric index, since the compiled workflow's steps are not ordinal. `also_stopped`
     names the same wave's other stops (`outcome.also_stopped`), each in this
     same per-kind shape, empty when the wave surfaced only this one. A spec_id
     a `Refused` payload names is its origin's when the stop read a windowed copy
-    (`origins`, from `planner.plan.windowed_origins`), since the planner was shown
+    (`origins`, from `harness.plan.state.plan_slots.windowed_origins`), since the planner was shown
     the origin."""
     return {
         **_refusal_shape(outcome, origins=origins),
@@ -186,7 +186,7 @@ def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> b
     later attempt gets past (`permanent_transport_stop`). A wave with any other stop replans.
 
     It answers another question than the wave's remedy
-    (`executor.outcomes.remedy`). A dead end is a wave the planner cannot
+    (`harness.pipeline.execution.outcomes.remedy`). A dead end is a wave the planner cannot
     get past by drafting the same brief again with the refusal in hand. The
     remedy says whether a plan from another brief can. A tool's stop another
     source avoids (`facet_not_available`) is a dead end whose remedy is
@@ -252,7 +252,7 @@ def _refusal_shape(
             "tool": outcome.tool.name,
             "requirement_id": outcome.requirement_id,
             "spec_id": outcome.spec_id,
-            # Whatever the refusal itself offered, verbatim -- same helper
+            # Whatever the refusal itself offered, verbatim, from the same helper
             # `MethodChoiceNeeded.candidates` is minted from at
             # `harness/pipeline/execution/run.py`. A rediscovery with nothing attached sends
             # the planner back to search with nothing to choose from.
@@ -287,7 +287,7 @@ class _CardPlace:
 
 
 def _card_places(plan: PlannerPlan) -> dict[str, _CardPlace]:
-    """Each plan card row's place, by step id (`plan_display.card_rows`).
+    """Each plan card row's place, by step id (`harness.cards.plan_card.display.card_rows`).
 
     The card's rows, not the workflow's steps, give the count, so a step
     the card folds away (a rolling copy) has no place and the count matches
@@ -316,7 +316,7 @@ def _step_progress(
     place: _CardPlace | None,
 ) -> StepProgress:
     """Step `step_id`'s progress report, naming the verb it computes
-    (`compiler.arguments.step_verbs`), with its `place` on the plan card, each row
+    (`harness.pipeline.surface.arguments.step_verbs`), with its `place` on the plan card, each row
     field `None` when the card shows no row for the step."""
     return StepProgress(
         step_id=step_id,
@@ -405,7 +405,8 @@ def _kept_asks(
 
 
 def _failed_step(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> dict[str, Any]:
-    """`execute`'s `failed_step`, once the replan budget is spent (`executor.outcomes.failed_step`).
+    """`execute`'s `failed_step`, once the replan budget is spent
+    (`harness.pipeline.execution.outcomes.failed_step`).
 
     A stop no tool refused and no evidence check explains is told by its kind
     alone, so its `detail`, which can quote an exception, the ledger's failure
@@ -449,7 +450,7 @@ def _not_run(ctx: NodeCtx[GraphEvent], plan: PlannerPlan | None) -> Next:
     """Where `execute` goes for a plan it does not run. An unreadable plan
     (`readable_plan`) routes `replan` with `{"unreadable_plan": True}`, and no
     replan is spent on it. An approval stored over a field the plan does not
-    have reads as awaiting approval (`planner.plan.Plan`), so its card is
+    have reads as awaiting approval (`harness.plan.model.plan.Plan`), so its card is
     offered again (`reapprove`), saying why."""
     if plan is None:
         return Next("replan", {"unreadable_plan": True})
@@ -474,109 +475,109 @@ def execute_node(
         """Run the approved plan's compiled workflow through the tool surface.
 
         `execute_approved_plan` owns the run: its admission to `run_ledger`
-        under the user's approval of the revision (the turn's user approved it
-        at `approve`), keyed on the conversation (`ledger_conversation_id`) so a
-        later turn executing the same revision, or this node run again after
-        a crash, carries the run on; per-step retry, the
-        per-capability transport policy, the checks that turn a step's own
-        declared shape into a refusal, and the completion gate. This node only
-        reads what came back and maps it onto the graph's two outgoing edges.
-        Before the run, the plan is stored in `run_ledger` under its revision
-        (`store_run_plan`), so a later turn that completes the run lists its
-        notes. After it, the turn's search readings keep how each retrieval
-        was served (`record_served_scopes`), for the answer's basis line.
+        under the user's approval of the revision, keyed on the conversation
+        (`ledger_conversation_id`) so a later turn executing the same revision,
+        or this node run again after a crash, carries the run on; per-step
+        retry, the per-capability transport policy, the checks that turn a
+        step's own declared shape into a refusal, and the completion gate. This
+        node reads what comes back and maps it onto the graph's two outgoing
+        edges. Before the run, the plan is stored in `run_ledger` under its
+        revision (`store_run_plan`), so a later turn that completes the run
+        lists its notes. After it, the turn's search readings keep how each
+        retrieval was served (`record_served_scopes`), for the answer's basis
+        line.
+
         An `Accepted` run routes "ok" with its presentable terminal steps'
         frame refs (`answer_frames`) and summaries (`presentable_steps`) and,
         when the ledger holds it, the run's standing under `run`
-        (`executor.completion.run_hand_back`). A completed run presents every
-        terminal step: it first aliases each terminal frame's provenance to
-        the retrieval(s) that actually feed it, per frame, after restoring
-        from the ledger the lineage of a run an earlier turn or another
-        process computed (`link_accepted_run`); `plan_done` decides its
-        delivery once it has described its frames. A run
-        whose derived results are not all published with their replay
-        recipes, standing `pending` with its run ID or `failed` with the
-        publication's code, presents only its retrieved terminal frames,
-        restored and linked the same way, so the agent states no derived
-        figure the run has not completed. A run whose progress the
+        (`harness.pipeline.execution.completion.run_hand_back`). A completed
+        run presents every terminal step: it aliases each terminal frame's
+        provenance to the retrieval(s) that feed it, after restoring from the
+        ledger the lineage of a run an earlier turn or another process
+        computed (`link_accepted_run`); `plan_done` decides its delivery once it
+        has described its frames. A run whose derived results are not all
+        published with their replay recipes, standing `pending` with its run ID
+        or `failed` with the publication's code, presents only its retrieved
+        terminal frames, restored and linked the same way, so the agent states
+        no derived figure the run has not completed. A run whose progress the
         ledger's store could not record or read (`LedgerUnavailableError`)
         routes "ok" with no frames, standing `unfinished`
-        (`executor.completion.unrecorded_hand_back`): it is left for the
-        conversation's next turn to carry on, no replan is spent, and the
-        plan is left `EXECUTING`. A run the store could not admit, and that
-        the approval admitted none of, stands `not_started`
-        (`run_not_started`): nothing was run, nothing carries on, and the
-        plan is left as approved.
-        `MethodChoiceNeeded` and `RediscoveryNeeded` route "replan" while the budget allows and "ok"
-        with `failed_step` once it is spent, the same as any other
-        `Refused`. The "replan" refusal names the model's own steps and
-        requirements in place of the copies the plan's split added
+        (`harness.pipeline.execution.completion.unrecorded_hand_back`): the
+        conversation's next turn carries it on, no replan is spent, and the
+        plan stays `EXECUTING`. A run the store could not admit, and that the
+        approval admitted none of, stands `not_started` (`run_not_started`):
+        nothing runs, nothing carries on, and the plan stays as approved.
+
+        `MethodChoiceNeeded` and `RediscoveryNeeded` route "replan" while the
+        budget allows and "ok" with `failed_step` once it is spent, as any
+        other `Refused` does. The "replan" refusal names the model's own steps
+        and requirements in place of the copies the plan's split added
         (`_planner_refusal`); `failed_step` keeps the copies' ids, and
-        `plan_done` maps them where it hands them on. A stopped run hands back only its presentable steps'
-        frames and summaries (`presentable_steps`: its retrieved ones, since
-        its derived ones are never published, so a finished derived terminal
-        is withheld and `plan_done` reports it `not_run`); its answer frames
-        have their provenance linked as an accepted run's are, and the asks
-        they compute are kept for the plan call (`_kept_asks`), so
-        `plan_done` can list them whichever later run, unfinished run or
-        planner refusal ends the call.
-        The "ok" route carries those frames as final; the "replan" refusal
-        names the asks they compute (`computed_asks`), since the new plan
-        runs from the start.
-        The exceptions are a wave whose every stop is a dead end no replan
-        reaches (`_is_dead_end`): a plain `Refused` whose own `payload` is a
-        `ToolFailure` `executor.classify.classify_refusal` calls
+        `plan_done` maps them where it hands them on. A stopped run hands back
+        only its presentable steps' frames and summaries (`presentable_steps`:
+        its retrieved ones, since its derived ones are never published, so a
+        finished derived terminal is withheld and `plan_done` reports it
+        `not_run`); its answer frames have their provenance linked as an
+        accepted run's are, and the asks they compute are kept for the plan
+        call (`_kept_asks`), so `plan_done` can list them whichever later run,
+        unfinished run or planner refusal ends the call. The "ok" route carries
+        those frames as final; the "replan" refusal names the asks they compute
+        (`computed_asks`), since the new plan runs from the start.
+
+        Two cases close the turn on the failed step at once, with the refusal's
+        own remedy and no replan spent, so the budget does not go on
+        reproducing the identical failing call. One is a wave whose every stop
+        is a dead end no replan reaches (`_is_dead_end`): a plain `Refused`
+        whose own `payload` is a `ToolFailure`
+        `harness.pipeline.execution.classify.classify_refusal` calls
         `Disposition.STOP`, or an evidence stop failing on
         `stat_var_family_moved` and nothing that move does not explain
         (`_family_moved`), whose family a replan in this turn would approve
-        again as it was; and a wave whose remedy (`executor.outcomes.remedy`
-        of its `failed_step`, decided by its most severe stop) is anything but
-        `REPLAN`: a service that did not answer, a fact the user decides on,
-        or a fault of the system, which a second approval would not get past.
-        The turn closes right there on the failed step with the refusal's own
-        remedy and no replan spent, so the budget does not go on reproducing
-        the identical failing call.
-        `Refused(NOT_APPROVED)` and `Refused(STALE_REVISION)` mean the workflow's own `approve` node let
-        through a plan it should not have -- a replan here would loop on the
-        same defect, so those raise instead.
+        again as it was. The other is a wave whose remedy
+        (`harness.pipeline.execution.outcomes.remedy` of its `failed_step`,
+        decided by its most severe stop) is anything but `REPLAN`: a service
+        that did not answer, a fact the user decides on, or a fault of the
+        system, which a second approval would not get past.
+        `Refused(NOT_APPROVED)` and `Refused(STALE_REVISION)` mean the
+        workflow's own `approve` node let through a plan it should not have; a
+        replan would loop on the same defect, so those raise.
 
-        Each step's progress report is emitted as it arrives
-        (`StepProgress`). Once the run returns, each step's ending is emitted
-        (`StepSettled`): the one the executor recorded as the step ended, else
-        the one its outcome states (`executor.outcomes.step_endings`), before
-        anything else is read. A run that raises instead, the ledger's fault
-        or a defect, has no outcome: each ending the executor recorded is
-        emitted, and Studio closes every other step's open line failed, with
-        the ledger fault's hand-back or the turn's error. A Stop that cancels
-        the node ends the run with
-        it, recorded failed (`StopScope.turn_stopped`). A client that left,
-        or a lost lease, cancels the node and leaves the run unfinished:
-        the conversation's next turn carries it on (`harness.graph.resume`),
+        Each step's progress report is emitted as it arrives (`StepProgress`).
+        Once the run returns, each step's ending is emitted (`StepSettled`)
+        before anything else is read: the one the executor recorded as the step
+        ended, else the one its outcome states
+        (`harness.pipeline.execution.outcomes.step_endings`). A run that
+        raises, from the ledger's fault or a defect, has no outcome: each
+        ending the executor recorded is emitted, and Studio closes every other
+        step's open line failed, with the ledger fault's hand-back or the
+        turn's error. A Stop that cancels the node ends the run with it,
+        recorded failed (`StopScope.turn_stopped`). A client that left, or a
+        lost lease, cancels the node and leaves the run unfinished: the
+        conversation's next turn carries it on (`harness.graph.nodes.resume`),
         as does this node run again from the cursor.
 
-        The run is usually admitted already: the studio's interrupt route admits
-        it in the save that records the approval, with the same candidate and
-        key, and stores its plan, which this node's store of it leaves as it is;
-        its admission then finds the run and computes it, counting no resume. A
+        The studio's interrupt route usually admits the run in the save that
+        records the approval, with the same candidate and key, and stores its
+        plan, which this node's store of it leaves as it is; the node's
+        admission then finds the run and computes it, counting no resume. A
         store that cannot record that admission leaves the run the approval
         admitted (`APPROVED_RUN_KEY`) held, standing `unfinished` under its id,
         for the next turn to carry on; with none admitted it stands
         `not_started`. A run whose `Start` the store keeps refusing stays
         `admitted` and is carried on by each later turn
-        (`harness.graph.resume`), each counting a resume, until it fails
-        `computation_abandoned` at `MAX_PUBLICATION_RESUMES`. A turn that closes
-        `abandoned` or `failed` between the approval and this node leaves that
-        run unfinished for the next turn to carry on, as a crash after this
-        node's admission does; only a Stop, which closes the turn `cancelled`,
-        ends it.
+        (`harness.graph.nodes.resume`), each counting a resume, until it fails
+        `computation_abandoned` at `MAX_PUBLICATION_RESUMES`. A turn that
+        closes `abandoned` or `failed` between the approval and this node
+        leaves that run unfinished for the next turn to carry on, as a crash
+        after this node's admission does; only a Stop, which closes the turn
+        `cancelled`, ends it.
 
-        A plan stored in a shape this release does not read
-        (`readable_plan`) runs nothing and spends no replan: it routes
-        `"replan"` with `{"unreadable_plan": True}`, and `planner` drafts the
-        question from the start.
-        An approval stored over a field the plan does not have reads as awaiting
-        approval (`planner.plan.Plan`), so nothing runs and the node routes
-        `"reapprove"`, offering its card again (`_not_run`).
+        A plan stored in a shape this release does not read (`readable_plan`)
+        runs nothing and spends no replan: it routes `"replan"` with
+        `{"unreadable_plan": True}`, and `planner` drafts the question from the
+        start. An approval stored over a field the plan does not have reads as
+        awaiting approval (`harness.plan.model.plan.Plan`), so nothing runs and
+        the node routes `"reapprove"`, offering its card again (`_not_run`).
         """
         del node_input
         if tool_surface is None:
@@ -632,7 +633,7 @@ def execute_node(
             )
         except Exception as exc:
             # Each line still open closes failed with the turn's error
-            # (`harness.studio.translate.translator._Translator`), or with the ledger
+            # (`harness.studio.translate.translator.Translator`), or with the ledger
             # fault's hand-back below. A fault emitting the endings is logged,
             # so the run's own exception is the one raised.
             try:
@@ -698,7 +699,7 @@ def execute_node(
                     # tool) produced each ref, the pair the store holds its
                     # frame under (`store_ref`), and that it is final.
                     # `outcome.results` is keyed over `workflow.terminal_steps`
-                    # (`harness.pipeline.execution.run._Run.execute`), so every entry here is a
+                    # (`harness.pipeline.execution.run.Run.execute`), so every entry here is a
                     # terminal step's; a DAG can have more than one.
                     "frame_ref_steps": [
                         {

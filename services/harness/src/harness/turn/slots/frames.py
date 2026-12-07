@@ -31,7 +31,7 @@ type DescribedFrame = tuple[dict[str, Any], dict[str, Any], dict[str, Any] | Non
 
 class PlanStepRef(NamedTuple):
     """A plan step: the revision of the plan it ran in
-    (`planner.plan.plan_revision`) and its id. A replan reuses step ids and
+    (`harness.plan.model.plan.plan_revision`) and its id. A replan reuses step ids and
     a new plan line counts its versions from 1 again, so the revision names
     the plan where the step id alone does not."""
 
@@ -41,8 +41,8 @@ class PlanStepRef(NamedTuple):
 
 def plan_step_ref(revision: object, step_id: object) -> PlanStepRef | None:
     """The plan step `step_id` of the plan of `revision`, or None unless both
-    are non-empty strings, as a hand-back or kept ask stored without the
-    plan's revision has none."""
+    are non-empty strings: an entry stored without the plan's revision names
+    no step."""
     if isinstance(revision, str) and revision and isinstance(step_id, str) and step_id:
         return PlanStepRef(revision, step_id)
     return None
@@ -70,16 +70,16 @@ def register_frames(
     them again for the members' kinds of a frame whose entry states no complete
     store pair (`stated_store_ref`), which names no mint record to read them from.
     `wholes` maps the id of a frame holding shares to the whole they divide
-    by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
+    by (`harness.cards.plan_card.populations.share_wholes`), kept as the entry's `whole`,
     which `make_charts` states in the card's title. `changes` maps the id of a
     frame holding the change of another frame to that frame's id
-    (`harness.plan_display.change_inputs`), kept as the entry's `change_of`: a
+    (`harness.cards.plan_card.display.change_inputs`), kept as the entry's `change_of`: a
     stat card `make_charts` draws on that other frame then states no change of
     its own. `plan_steps` maps the id
     of a frame a plan's final step returned to that step, kept as the
     entry's `FRAME_PLAN_STEP` and `FRAME_PLAN_REVISION`, which `make_charts`
     hands the card it draws on the frame (`frame_plan_ref`). The entry is
-    stored with the turn's state, so a card drawn after a replan carried the
+    stored with the turn's state, so a card drawn after a replan carries the
     frame forward, or after a restart, names the plan step it came from.
     Each registration writes the entry whole, so a frame a `fetch` registers
     again carries no plan step and no `change_of`.

@@ -2,40 +2,40 @@
 
 The `approve` node routes an answer carrying `switch` here. The node reads
 the decision the user switched and every decision the card lists with it
-(`harness.plan_display.listed_together`), and for each the source it pins
-and that source's stored scope (`harness.turn_records.SearchReading.scope`).
+(`harness.cards.plan_card.display.listed_together`), and for each the source it pins
+and that source's stored scope (`harness.cards.records.text.SearchReading.scope`).
 It posts the scope's base identity with its entries and the switch
-(`harness.scope_choices.switch_entries`) through data-mcp's
-`resolve_definition` (`translator.discovery.resolve_definition`), which
+(`harness.plan.search.scope_choices.switch_entries`) through data-mcp's
+`resolve_definition` (`harness.pipeline.translation.discovery.resolution.resolve_definition`), which
 registers the identity they compile to. That answer is the switched pin.
 The plan pins it, and its reading and pin source state the dataset over
 the years the question asked for. Admission finds it on record through
-its saved pin source (`planner.plan.identity_on_record`), so where the
+its saved pin source (`harness.plan.state.plan_slots.identity_on_record`), so where the
 plan reads it over a window of its own, admission copies it over that
-window (`submission.service._window_pins`) and the translation resolves
+window (`harness.agents.planner.submit.chain._window_pins`) and the translation resolves
 the copy. The turn keeps Search's answers
-(`translator.discovery.resolving_once`), so a switch repeating one the
+(`harness.pipeline.translation.discovery.resolution.resolving_once`), so a switch repeating one the
 turn made posts nothing. The
 plan is then revised by the planner adapter with no model call
 (`harness.graph.interfaces.PlannerModel.revise`): each requirement pinning a
 switched source pins the compiled one, the decisions follow their pins,
 and the plan compiles again. The node stores each new reading, so later
 searches carry the switch, and offers the revised plan back to `approve`
-with what else moved (`harness.scope_choices.moved_choices`).
+with what else moved (`harness.plan.search.scope_choices.moved_choices`).
 
 The switch reads each requirement as the planner states it
-(`submission.service.statement`): an input alignment moved onto another
-pin's compile (`planner.plan.AlignedInput`) reads the pin it states. A switch
+(`harness.agents.planner.submit.pins.statement`): an input alignment moved onto another
+pin's compile (`harness.plan.model.requirements.AlignedInput`) reads the pin it states. A switch
 of that pin's row moves it with every other requirement stating the pin, and
 admission aligns it again from the switched pin. The row of an axis alignment
 moved for one input (`scope_<axis>_of_<requirement id>`) posts the compile's
-scope (`planner.plan.compiled_pin`) and moves that input alone: the user
+scope (`harness.plan.state.plan_slots.compiled_pin`) and moves that input alone: the user
 takes it over, so it pins the switched dataset as its own. Its words, roles
 and every other choice stay those of the pin it states. Switched back to the
 option its own pin counts, the input keeps that pin, since the user's pick
 states the axis and alignment leaves a stated axis alone. A row of a pin no
 reading names, such as a compile a requirement pins directly, posts the scope
-of the block the card read the row from (`planner.plan.held_sources`), under
+of the block the card read the row from (`harness.plan.state.standing.held_sources`), under
 the words and parties of the requirements stating the pin.
 
 Each requirement the switch re-pins drops the source it stated
@@ -45,36 +45,35 @@ the requirement's identity, and text left behind would have discovery,
 compile and the run's evidence check judge the new dataset against the old
 one's name.
 
-The card names a choice by its row's id (`harness.plan_display.choice_id`),
+The card names a choice by its row's id (`harness.cards.plan_card.display.choice_id`),
 which every switch of the conversation keeps.
 
 A switch of the row stating how pins are counted
-(`harness.plan_display.count_choice_id`) moves every pin the row stands for
+(`harness.cards.plan_card.display.count_choice_id`) moves every pin the row stands for
 to its other count Search already named beside it, a dataset with a
 definition on record, so it posts nothing to Search: every requirement
 stating one of those pins is re-pinned to that pin's other count in one
 revision, with the user's pick held (`_switched_count`).
 
 A switch of the row stating the whole unit a unit question's answer holds
-its parts to (`submission.prices_choice.unit_slot`) re-reads, in the unit
+its parts to (`harness.pipeline.prices.unit_slot`) re-reads, in the unit
 picked, each series the requirements citing the row pin
-(`harness.graph.orchestrate.reread_in_unit`), which already carries any count
+(`harness.graph.nodes.orchestrate.reread_in_unit`), which already carries any count
 or scope switch of the card, and re-pins each of those requirements to its
 own pin's read, stating that unit, in one revision (`_switched_unit`). A pin
 Search cannot read in that unit fails the whole switch. A row stating a
 part's whole unit under the part's own prices slot
-(`submission.prices_choice.prices_slot`) cannot be switched, nor can a unit
+(`harness.pipeline.prices.prices_slot`) cannot be switched, nor can a unit
 row whose requirements state no one unit or pin a series with no block on
-record (`harness.graph.state.unit_row_offers`).
+record (`harness.turn.slots.units.unit_row_offers`).
 
 A switch Search refuses (`requested_option_unavailable`,
 `conflicting_requested_options`), or one that fails anywhere else, offers
 the unchanged plan again with `switch_failed` naming the option, the
-refusal's code, one sentence saying why (`harness.sentences.
-refusal_reason` for a refused revision) and whether the same switch can
-succeed if asked again (`retryable`), and leaves the plan, the planner's
-drafting state and the turn's readings as they were (`_RESTORED_KEYS`). A
-switch the user stops ends the same way under `SWITCH_CANCELLED`, so the
+refusal's code, one sentence saying why (`harness.cards.plan_card.sentence_tables.refusal_reason`
+for a refused revision) and whether the same switch can succeed if asked again (`retryable`), and
+leaves the plan, the planner's drafting state and the turn's readings as they were
+(`_RESTORED_KEYS`). A switch the user stops ends the same way under `SWITCH_CANCELLED`, so the
 card stays answerable: the revision runs under the turn's `StopScope`
 (`harness.turn.node.NodeCtx.stop`), so the first Stop while it runs ends
 the revision and the node returns its offer, which the loop writes with the
@@ -265,15 +264,15 @@ class _Target:
     `moved_for` is `None` for a pin's own scope decision, which every
     requirement stating `pin` follows. Its scope is that of the newest reading
     of `pin`, and `block` is `None`; with no such reading, the scope is that of
-    the block on record for `pin` (`planner.plan.held_sources`), `block` that
+    the block on record for `pin` (`harness.plan.state.standing.held_sources`), `block` that
     block, and `reading` the requirements' own (`_stated_reading`). For an
-    input alignment moved onto a compile (`planner.plan.AlignedPin`), the
+    input alignment moved onto a compile (`harness.plan.state.plan_slots.AlignedPin`), the
     decision on an axis it moved is that requirement's alone: `moved_for` is
     its id, `scope` the compile's, and `block` the compile's spec block.
 
     `origin` is the spec block the switch posts the named sets of (`_groups`)
     and copies the rows of the search that served it from
-    (`compiler.sources.with_origin_showing_keys`): `block` where there is one,
+    (`harness.plan.search.envelope.with_origin_showing_keys`): `block` where there is one,
     else the block stored for `pin` or the one the planner was shown for it.
     `None` when none is on record, as for a scope read from a reading alone.
     """
@@ -315,7 +314,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
         One route out, `"offer"`, to the `approve` node: the revised plan
         with a new revision and `moved`, or the unchanged plan with a
         `switch_failed`, which the plan card shows on the row the user
-        switched (`harness.studio_translate`), so no chat message repeats it.
+        switched (`harness.studio.translate`), so no chat message repeats it.
         """
         pick = node_input.get("switch") if isinstance(node_input, dict) else None
         pick = pick if isinstance(pick, dict) else {}
@@ -327,7 +326,7 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
         before = restorable_state(ctx)
         try:
             # A `resolve_definition` call this turn already made is served its
-            # answer (`harness.pipeline.translation.discovery.discover_source.resolving_once`).
+            # answer (`harness.pipeline.translation.discovery.resolution.resolving_once`).
             with resolving_once(cast(SessionState, ctx.state)):
                 output = await unless_stopped(
                     ctx,
@@ -563,7 +562,7 @@ async def _switched_plan(
         is not None
     ]
     # Admission finds each switched dataset on record through its saved pin source
-    # (`harness.plan.model.plan.held_sources`), so it copies the dataset over the plan's years.
+    # (`harness.plan.state.standing.held_sources`), so it copies the dataset over the plan's years.
     revised = await planner.revise(
         ctx=ctx,
         prior_plan=plan.model_dump(mode="json"),
@@ -620,17 +619,17 @@ async def _switched_count(
     planner: PlannerModel,
 ) -> dict[str, Any]:
     """The `approve` payload of `plan` revised for a switch of its count row
-    (`harness.plan_display.count_choice_id`) to the count `option_id` names.
+    (`harness.cards.plan_card.display.count_choice_id`) to the count `option_id` names.
 
     The row states how the pins it stands for are counted
-    (`harness.plan_display.listed_together`), each pin `decision` or one
+    (`harness.cards.plan_card.display.listed_together`), each pin `decision` or one
     listed with it, a windowed copy read as the pin it copies. The row's
-    counts are those every pin offers (`harness.plan_display.count_options`),
+    counts are those every pin offers (`harness.cards.plan_card.display.count_options`),
     and each pin's other count is a dataset Search already named beside it,
     with a definition on record (`_count_spec_ids`), so nothing is posted to
     Search: every requirement stating any of the pins
-    (`submission.service.statement`) is re-pinned to its pin's other count
-    (`planner.plan.repinned`) in one revision, and the plan is revised with
+    (`harness.agents.planner.submit.pins.statement`) is re-pinned to its pin's other count
+    (`harness.plan.model.plan.repinned`) in one revision, and the plan is revised with
     no model call, the user's pick of each count held
     (`PlannerModel.revise`'s `picked`), so the measure decision admission
     writes for each new pin is the user's. Nothing else moves.
@@ -714,37 +713,37 @@ async def _switched_unit(
     surface: ToolSurface,
 ) -> dict[str, Any]:
     """The `approve` payload of `plan` revised for a switch of its unit row,
-    the decision under `slot` (`submission.prices_choice.unit_slot`), to the
+    the decision under `slot` (`harness.pipeline.prices.unit_slot`), to the
     unit picked (`_picked_unit`).
 
     The plan holds the row: its unit is the one the requirements citing it
-    state (`submission.prices_choice.plan_unit`), and its series are the
+    state (`harness.pipeline.prices.plan_unit`), and its series are the
     distinct pins of those requirements as the planner states them
-    (`submission.service.statement`, `harness.graph.state.unit_rows`), which
+    (`harness.agents.planner.submit.pins.statement`, `harness.turn.slots.units.unit_rows`), which
     already carry any count or scope switch of the card. The row's offer is
     the one the card showed, recomputed from those pins' blocks
-    (`harness.graph.state.unit_row_offers`). Each pin is read in the unit
+    (`harness.turn.slots.units.unit_row_offers`). Each pin is read in the unit
     picked at once (`_reread_pin`), with the series the unit question's
     answer fetched for each part of the row the plan has not absorbed
-    (`submission.prices_choice.unabsorbed_parts`) where Search reads it
+    (`harness.pipeline.prices.unabsorbed_parts`) where Search reads it
     (`_reread_unread`), each series Search read
     is held as the source of the series it replaces (`_hold_read_sources`),
     and each such part's read is recorded for a later plan to pin
-    (`harness.graph.state.record_units_reread`) once the revision lands. Every
+    (`harness.turn.slots.units.record_units_reread`) once the revision lands. Every
     requirement citing the row is re-pinned to its own pin's read
-    (`planner.plan.repinned`) and states the unit. The plan is revised with
+    (`harness.plan.model.plan.repinned`) and states the unit. The plan is revised with
     no model call, the unit picked held for the row (`PlannerModel.revise`'s
     `units`), and admission writes the row again in that unit
-    (`submission.prices_choice.prices_decisions`). Each pin, each such part
+    (`harness.pipeline.prices.prices_decisions`). Each pin, each such part
     and each series read for them is decided `user` in the unit picked
-    (`harness.graph.state.user_prices`).
+    (`harness.turn.slots.units.user_prices`).
 
     Raises:
         SwitchFailedError: Non-retryable when the plan holds no such row or
             no requirement cites it, the row offers no unit, or the unit
             picked lies outside its offer or is the one it holds; as
-            Search's refusal says (`harness.unit_switch.UnitRefused`) when
-            it cannot read a pin in the unit, or for now a series of a part
+            Search's refusal says (`harness.cards.units.switch.UnitRefused`) when
+            it cannot read a pin in the unit, or a series of a part
             the plan does not read; and as the revision's refusal when it
             is refused.
     """
@@ -870,15 +869,15 @@ async def _reread_pin(
     readings: Sequence[SearchReading],
 ) -> UnitResubmitted | UnitRefused | None:
     """Search's read of the series `pin` in `unit`
-    (`harness.graph.orchestrate.reread_in_unit`), `None` when its block
-    (`harness.graph.state.pin_block`) is served in `unit` as it stands: for
+    (`harness.graph.nodes.orchestrate.reread_in_unit`), `None` when its block
+    (`harness.turn.slots.units.pin_block`) is served in `unit` as it stands: for
     another count with no block of its own, when its definition requests
     the unit.
 
     The series is posted from the newest of `readings` of it, so a scope a
-    switch read it with stands (`harness.unit_switch.resubmit_unit`), else
+    switch read it with stands (`harness.cards.units.switch.resubmit_unit`), else
     from its block. A pin a count switch moved to another count of a series
-    (`harness.graph.state.counted_from`) has no reading of its own: it is
+    (`harness.turn.slots.units.counted_from`) has no reading of its own: it is
     posted from that series' newest reading, its scope compiled over the
     count's identity (`_count_reading`).
 
@@ -915,9 +914,9 @@ async def _reread_unread(
     """`_reread_pin` for the series a unit question's answer fetched for a
     part of the row the plan does not read: `None` when no block on record
     states it or Search refuses it in `unit` for good. The row offers what
-    its pins convert into (`harness.graph.state.unit_row_offers`), so such a
+    its pins convert into (`harness.turn.slots.units.unit_row_offers`), so such a
     part cannot hold the switch back; with no read in `unit`, it sits on no
-    row (`submission.prices_choice.plan_held_choices`). A refusal the same
+    row (`harness.pipeline.prices.plan_held_choices`). A refusal the same
     switch can escape (`UnitRefused.retryable`) is answered as it stands, so
     the switch fails and can be asked again, and the part is not left off
     the row by a passing fault."""
@@ -948,10 +947,10 @@ def _count_reading(reading: SearchReading | None, block: Mapping[str, Any]) -> S
 
 def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
-    as a pin source (`planner.plan.pin_sources`), the pin's source replaced
+    as a pin source (`harness.plan.state.plan_slots.pin_sources`), the pin's source replaced
     by it (`_pin_source`), as a scope switch holds what it compiles.
     Admission and the revision's discovery read the re-pinned requirement's
-    dataset from that block (`translator.discovery`), so a series Search
+    dataset from that block (`harness.pipeline.translation.discovery`), so a series Search
     answered for scope entries, which a search for its identity alone does
     not find again, is found."""
     state = cast(SessionState, ctx.state)
@@ -971,7 +970,7 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
 def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoice:
     """The unit a switch of a unit row offering `offer` picks: `unit` when
     the answer states one, which `option_id` must name
-    (`harness.unit_offer.unit_option_id`), else the whole unit the row lists
+    (`harness.cards.units.offer.unit_option_id`), else the whole unit the row lists
     under `option_id` (`row_units`).
 
     Raises:
@@ -1011,7 +1010,7 @@ def _unit_not_switchable() -> SwitchFailedError:
     """The refusal of a switch of a whole unit no re-read can move: a row
     under a part's prices slot, or a unit row whose requirements state no
     one unit or pin a series with no block on record
-    (`harness.graph.state.unit_row_offers`)."""
+    (`harness.turn.slots.units.unit_row_offers`)."""
     return SwitchFailedError(
         "This plan's unit cannot be changed here. Ask for the unit you want.",
         code=SCOPE_CHOICE_NOT_APPLIED,
@@ -1026,8 +1025,8 @@ def _already_chosen() -> SwitchFailedError:
 def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
     """Each count a pin of `pin` may be counted as, by label, with its spec_id.
 
-    Read from the elected measure (`planner.workflow.ElectedMeasure`) of the
-    block on record for `pin` (`planner.plan.held_sources`, else this turn's
+    Read from the elected measure (`harness.plan.terms.workflow.ElectedMeasure`) of the
+    block on record for `pin` (`harness.plan.state.standing.held_sources`, else this turn's
     or an earlier turn's search): its own label for `pin` and each other
     count with the spec_id Search gave it. A pin that is itself one of those
     other counts may hold no block, as when the planner pinned it from the
@@ -1074,7 +1073,7 @@ def _moved_entries(
 
     A move is listed under its row's id (`_moved_row`), so one move across
     several switched sources sharing a row, or showing none, is listed once.
-    `stated` is `plan` as the planner states it (`submission.service.statement`).
+    `stated` is `plan` as the planner states it (`harness.agents.planner.submit.pins.statement`).
     """
     pins = {item.spec_id for item in switched}
     moved: dict[str, dict[str, str]] = {}
@@ -1095,7 +1094,7 @@ def _moved_row(
 ) -> str:
     """The card's id for the choice of `item`'s compiled scope Search names `moved`.
 
-    The id of `plan`'s row for it (`harness.plan_display.choice_id`); for a
+    The id of `plan`'s row for it (`harness.cards.plan_card.display.choice_id`); for a
     choice the plan holds no decision for, so the card shows no row, the id
     such a row would have over every switched source (`switched`,
     `pinned_choice_id` on `stated`, the plan as the planner states it), so
@@ -1152,17 +1151,17 @@ def _target(
 ) -> _Target:
     """What switching `decision`, a decision of `plan`'s switched row, moves (`_Target`).
 
-    A pin's own scope decision (`planner.plan.is_scope_choice`) moves the pin it
+    A pin's own scope decision (`harness.plan.model.decisions.is_scope_choice`) moves the pin it
     fixes, a windowed copy read as the pin it copies (`to_origin`), from the
     newest reading of it with a scope holding the decision's axis. With no such
     reading, it moves from the block on record for the pin (`on_record`,
-    `planner.plan.held_sources`), the one the card read the row from: a
+    `harness.plan.state.standing.held_sources`), the one the card read the row from: a
     dataset the planner was shown, or a compile it was not. The switched
     dataset is then read as the requirements stating the pin (`stated`, the
     plan as the planner states it) state it (`_stated_reading`). A decision on an
     axis alignment moved for one requirement (`held`), which only that
     requirement cites and which fixes the pin it states, moves that requirement
-    alone, from the compile it is pinned to (`planner.plan.compiled_pin`): its
+    alone, from the compile it is pinned to (`harness.plan.state.plan_slots.compiled_pin`): its
     scope and block are the compile's, and its reading the newest of the pin the
     alignment record says it states (`AlignedInput.stated_pin`), with a scope or
     none, whose words and roles the input keeps.
@@ -1262,7 +1261,7 @@ def _scope_on(
 def _stated_reading(stated: PlannerPlan, *, pin: str) -> SearchReading:
     """`pin`, which no reading names, read as each requirement of `stated` pinning it
     states it: under its measure, naming and holding open the parties a search for
-    it would (`translator.discovery.requirement_parties`).
+    it would (`harness.pipeline.translation.discovery.search.requirement_parties`).
 
     A switch re-pins every one of those requirements and stores one reading of
     the switched dataset, so they must agree.
@@ -1317,11 +1316,11 @@ def _groups(
     reading: SearchReading, block: Mapping[str, Any] | None, *, pin: str
 ) -> tuple[ResolvedGroup, ...]:
     """The entity groups a switch of `reading`, pinned as `pin`, posts beside the part,
-    as every resubmit posts them (`compiler.sources.wire_groups`), so Search names
+    as every resubmit posts them (`harness.plan.search.groups.wire_groups`), so Search names
     them again.
 
     They are `block`'s groups, read for what the resubmit posts alone
-    (`compiler.sources.readable_wire_groups`), where `block` is at hand and names
+    (`harness.plan.search.groups.readable_wire_groups`), where `block` is at hand and names
     sets that read, else the groups `reading` was resolved with
     (`SearchReading.entity_groups`) where those read, else none where `block`
     reads and names none.
@@ -1364,13 +1363,14 @@ async def _resubmit(
     reading names, the block's the switch read it from (`_Target`), and
     `entries` the switch's (`switch_entries`). The same
     resubmit a compile on another basis posts
-    (`planner.source_reads.compile_on_basis`), through
-    `translator.discovery.resolve_definition`: the part's entity groups
-    beside it, as every resubmit posts them (`compiler.sources.wire_groups`),
+    (`harness.agents.planner.reads.source_reads.compile_on_basis`), through
+    `harness.pipeline.translation.discovery.resolution.resolve_definition`: the part's entity groups
+    beside it, as every resubmit posts them (`harness.plan.search.groups.wire_groups`),
     so Search names them again (`_groups`). The answer's spec states the rows
     and source constraints of the search that served `target.origin`, where
-    they still name its parties (`translator.discovery.resolve_definition_at`);
-    with no origin it states none, which is logged.
+    they still name its parties
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`); with no origin it
+    states none, which is logged.
 
     Raises:
         SwitchFailedError: If the call does not complete, Search refuses it,
@@ -1446,7 +1446,7 @@ def _reading_digest(item: _Switched, *, axis: str) -> dict[str, Any]:
     Search echoes the spec_id data-mcp posts as the part's text, so the
     reading keeps the words the user's search used. The axes the planner
     settled stay the planner's through the switch, less the switched axis,
-    which is now the user's (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`):
+    which is the user's (`harness.plan.search.scope_choices.PLANNER_AXES_BLOCK_KEY`):
     those its words settled on the reading (`SearchReading.planner_axes`), or,
     for a source read from its block (`_Target.block`), those the block marks,
     every axis alignment moved among them.
@@ -1472,13 +1472,13 @@ def _pin_source(
     It keeps none of the replaced source's warnings. A card lists rows of a
     pin from a search part that dropped part of the ask only once the
     translator's own search, asking the requirement's roles and years,
-    answered with that pin and dropped nothing (`translator.discovery`), so
+    answered with that pin and dropped nothing (`harness.pipeline.translation.discovery`), so
     the identity the switch resubmits from answers the requirement. The
     switched dataset is Search's answer for that identity on the option the
     user picked, which posts no text for Search to drop, and the run
-    retrieves the dataset the card shows (`translator.discovery.narrowed_pin`).
-    A reading of it in a later turn carries no warnings either
-    (`_reading_digest`).
+    retrieves the dataset the card shows
+    (`harness.pipeline.translation.discovery.pins.narrowed_pin`). A reading of it in a later turn
+    carries no warnings either (`_reading_digest`).
     """
     (part,) = digest["part_digests"]
     block = part["spec_block"]
@@ -1629,12 +1629,12 @@ async def _apply_other_count(
 ) -> dict[str, str]:
     """Apply a count chip: read the part the answer read as spec_id
     `spec_id` as `option_id`, one of the other counts its reading offers
-    (`harness.turn_records.stored_count`), and return the hand-back the
+    (`harness.cards.records.chips.stored_count`), and return the hand-back the
     agent answers from.
 
     The other count is a dataset Search already named, with a definition on
     record from the turn that offered it
-    (`harness.studio_state.ConversationState.recorded_identity`), so nothing
+    (`harness.turn.conversation.state.ConversationState.recorded_identity`), so nothing
     is resubmitted. Its spec_id is fetched with the orchestrator's `fetch`
     tool once for each way the answer fetched the part
     (`FetchReading.args`), and the fetch reads it as the offering reading's

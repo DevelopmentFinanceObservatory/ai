@@ -15,7 +15,7 @@ from harness.settings import StudioHistory
 # for each turn close and each pause one of its writes commits.
 TURN_LOG_EVENT = "studio.turn"
 # The message, and the `event` field, of the log line written for each model
-# call attempt of a turn (`harness.studio.store.store.write_model_call_line`).
+# call attempt of a turn (`harness.studio.store.turn_lines.write_model_call_line`).
 MODEL_CALL_LOG_EVENT = "studio.model_call"
 
 # A turn record's `ended_by` for a turn the user ended by typing a different
@@ -24,7 +24,8 @@ NEW_QUESTION = "new_question"
 # The reply such a turn closes on, which a client that does not read
 # `done.new_question` still shows.
 SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new question."
-# What the conversation digest says of such a turn (`_history_turn`).
+# What the conversation digest says of such a turn
+# (`harness.turn.conversation.digest.history_turn`).
 SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
 
 # The salt ahead of the conversation id in the hash that assigns its history
@@ -43,7 +44,7 @@ def history_arm(conversation_id: str, *, full_share: float) -> StudioHistory:
 
 def loads_as_history(history: object) -> bool:
     """Whether `history`, a stored carried conversation, is JSON text that
-    validates as this revision's `orchestrator.run.StoredHistory`."""
+    validates as `harness.agents.orchestrator.run.StoredHistory`."""
     # `harness.agents.orchestrator.run` imports `harness.turn.slots.keys`, which imports this module.
     from harness.agents.orchestrator.run import StoredHistory  # noqa: PLC0415
 
@@ -62,17 +63,17 @@ class TurnUsage:
     `TURN_LOG_EVENT` line and its telemetry spans.
 
     `caller` is the `conversation:` caller the harness's MCP clients send for
-    the conversation (`harness.conversation.current_conversation_caller`).
+    the conversation (`harness.pipeline.surface.context.current_conversation_caller`).
     `account` is the website's digest of a signed-in account, `visitor` the
-    website's `ip:` caller, and `surface` the turn's `harness.wire.Surface`
+    website's `ip:` caller, and `surface` the turn's `harness.wire.requests.Surface`
     value; each is `None` when the request named none. `prompt_source` is
-    the `harness.wire.PromptSource` value of a turn whose question came from
+    the `harness.wire.requests.PromptSource` value of a turn whose question came from
     an example the page offered, and `None` for a typed one or a value outside those three. `fetched_specs` holds
     each spec a foreground `get_data` call retrieved and `drawn_specs` each
     spec a card drawn this turn rests on, once each, in the order first used
-    (`compiler.surface.current_spec_uses`). `trace_id` is the turn's
+    (`harness.pipeline.surface.tool_surface.current_spec_uses`). `trace_id` is the turn's
     `ConversationState.trace_id`, so a stored usage naming another turn's
-    reads as unset (`harness.studio_store._turn_usage`). `started_at` is when
+    reads as unset (`harness.studio.store.serialize.turn_usage`). `started_at` is when
     `begin_turn` began the turn, as an ISO 8601 UTC timestamp, so a turn
     closed days later still counts on the day it ran.
 
@@ -89,7 +90,7 @@ class TurnUsage:
     `reset:<reason>` from the whole digest (`ConversationState.carried_opening`).
     It is `None` on a `digest` turn and on a turn that opened no orchestrator,
     such as an Edit Card or a card change (`apply_change`, `apply_unit`).
-    Each is `None` on a turn that began before the harness kept it.
+    Each is `None` where the turn recorded none.
     """
 
     trace_id: str | None = None

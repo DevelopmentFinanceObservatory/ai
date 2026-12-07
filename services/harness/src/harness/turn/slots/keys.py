@@ -1,12 +1,12 @@
 """The turn's state contract.
 
 The keys and statuses the turn's nodes and the orchestrator's tools
-(`harness.orchestrator_tools`) read and write, the inputs a turn opens with
-(`TurnInput`), the one pending action the agent's hand-off records, the
-tools' budgets, and the helpers more than one node reads: the stored plan
-(`readable_plan`), the answers to the agent's question (`resume_answers`),
-and the read-only reads of the large containers (`stored_mapping`,
-`stored_sequence`).
+(`harness.tools`) read and write, and the read-only reads of the large
+containers (`stored_mapping`, `stored_sequence`). The inputs a turn opens with
+(`TurnInput`) and the answers to the agent's question (`resume_answers`) are
+in `harness.turn.slots.asks`, the pending action (`pending_action`) and the
+tools' budgets (`BUDGETS`) in `harness.turn.slots.budgets`, and the stored
+plan (`readable_plan`) in `harness.turn.slots.searches`.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
 # Compile spec_id -> how a plan step's retrieval of it was served, as
 # `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
-# inputs onto (`harness.plan.model.plan.aligned_pins`), which no search reading holds.
+# inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no search reading holds.
 # Written by `execute` (`record_served_scopes`), read by `plan_done`
 # (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
 ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
@@ -77,13 +77,13 @@ ORCHESTRATOR_UNIT_READ_KEY = "orchestrator:unit_read"
 # the served unit when Search refuses the re-read. Written once, by the `ask`
 # node: admission holds the part to that unit in the plan that first states
 # it (`harness.agents.planner.call.prices_chosen`), and the plan holds it from then on
-# (`harness.agents.planner.submit.chain._user_prices`).
+# (`harness.agents.planner.submit.held._user_prices`).
 ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # Each part a unit question put on a unit row that the plan does not read
 # -> the series Search read it as in the unit a switch of the row picked,
 # and that unit, as `ServedUnit` JSON (`units_reread`, `record_units_reread`).
 # Written only by a unit row's switch (`harness.graph.nodes.switch`), for those
-# parts alone, and read only for them (`harness.agents.planner.submit.chain._user_prices`):
+# parts alone, and read only for them (`harness.agents.planner.submit.held._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
 # The decision on each part's prices this turn, part identity
@@ -93,7 +93,7 @@ ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
 # (`harness.turn.price_gate.serve_part`). A part's first read writes `default` or
 # `default_refused` once (`decide_price`); a user's pick of prices writes
 # `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
-# decisions are kept with the turn (`harness.studio.store.store.keep_turn_records`)
+# decisions are kept with the turn (`harness.studio.store.writes.keep_turn_records`)
 # and reach later turns as the prior ledger's `price_decisions`.
 ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
 # The series a `fetch` or a card change served a part through in constant
@@ -110,7 +110,7 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # the series their fetches defaulted (`unit_defaults`), seeded by
 # `harness.studio.routes` from `ConversationState.prior_ledger_state`; unset when no
 # earlier turn read any. The blocks
-# themselves resolve through `harness.plan.model.plan.earlier_block`.
+# themselves resolve through `harness.plan.state.plan_slots.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
 # `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
@@ -123,20 +123,20 @@ ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
 # conversation (`harness.graph.nodes.orchestrate._carried_opening`). The node also
 # records it on the turn before any model call (`CarriedSource.reset`); this
 # key carries it to a pause's line and to a segment resumed on another
-# instance, and `harness.studio.store.store.keep_turn_records` records it as the
+# instance, and `harness.studio.store.writes.keep_turn_records` records it as the
 # turn's `history_chain`.
 ORCHESTRATOR_CHAIN_RESET_KEY = "orchestrator:chain_reset"
 # True on a `full` turn whose orchestrator answered with a conversation to
 # carry (the `answered` edge's output), so a turn whose closing write failed
 # is told apart from one that had nothing to carry
-# (`harness.studio.store.store.record_closed_turn`).
+# (`harness.studio.store.writes.record_closed_turn`).
 ORCHESTRATOR_CARRIES_KEY = "orchestrator:carries"
 # spec_id -> the refusal message of a fetch or a plan step that read it and
 # was refused `capability_unavailable` this turn; `fetch` refuses it again
 # without a call.
 ORCHESTRATOR_UNAVAILABLE_KEY = "orchestrator:unavailable"
 # The chip a turn applies, `{"choice_id", "option_id", "spec_id"}`
-# (`harness.wire.frames.ApplyChoice`), in the opening state of a turn requested
+# (`harness.wire.units.ApplyChoice`), in the opening state of a turn requested
 # with `apply_choice`; `seed` applies it
 # (`harness.graph.nodes.switch.apply_stored_choice`) and `turn_budgets` reads it,
 # the orchestrator's tools included, so it is state rather than an input.
@@ -163,7 +163,7 @@ ORCHESTRATOR_REPLANNED_STOP_KEY = "orchestrator:replanned_stop"
 # which then finds the run and its stored plan already there.
 APPROVED_RUN_KEY = "orchestrator:approved_run"
 # The user's words for each amendment of this plan call's plan that the
-# planner drafted, in order, each cut to `harness.plan.model.plan.MAX_QUESTION_CHARS`.
+# planner drafted, in order, each cut to `harness.plan.model.text.MAX_QUESTION_CHARS`.
 # Written by the `planner` node, cleared by `plan_start`, and handed to the
 # agent by `plan_done`, since the amendment reaches the planner alone.
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
@@ -189,10 +189,10 @@ NEW_QUESTION_KEY = "orchestrator:new_question"
 # when the replan does not land (`harness.graph.nodes.planning`), written when the
 # replan pauses on a planner-side ask and cleared when the entry ends, so it
 # is set only while such a replan is paused. Outside the drafting prefixes
-# the restore resets (`harness.graph.nodes.switch._DRAFTING_PREFIXES`).
+# the restore resets (`harness.agents.host.switch_outcome._DRAFTING_PREFIXES`).
 PICK_REPLAN_KEY = "switch:pick_replan"
 # The status a plan hand-back carries when the planner made no plan, and
-# when the approved plan ran; `studio_translate._Translator` shows the first as
+# when the approved plan ran; `harness.studio.translate.translator` shows the first as
 # a failed step and the second as nothing.
 ORCHESTRATOR_PLAN_FAILED_STATUS = "Reading why no plan was made"
 ORCHESTRATOR_PLAN_RAN_STATUS = "Reading the plan's results"
@@ -205,7 +205,7 @@ def stored_mapping(state: SessionState, key: str) -> Mapping[str, Any]:
     For the large containers a turn reads many times (frames, spec blocks,
     readings, the prior ledger). An assignment through the view raises
     `TypeError`, so every change is an assignment to the key, which the
-    orchestrator's `harness.gemini_agent.RecordingState` records. Its
+    orchestrator's `harness.agents.models.gemini_agent.RecordingState` records. Its
     entries are the stored objects, so a change is built on a copy
     (`dict(view)`, `{**entry, ...}`) and assigned to the key.
     """
