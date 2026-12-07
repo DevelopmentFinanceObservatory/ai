@@ -38,7 +38,7 @@ class Lifecycle:
     def __init__(self) -> None:
         self._state: Literal["open", "shut", "closed"] = "open"
         self._deadline: float | None = None
-        self._kept: set[asyncio.Task[Any]] = set()
+        self._kept: set[asyncio.Future[Any]] = set()
         # Set once the running drain has ended; a second `close` waits on it.
         self._drained: asyncio.Event | None = None
 
@@ -72,8 +72,8 @@ class Lifecycle:
     async def close(self) -> None:
         """Shut the gate if it is open, then cancel every kept task on the running loop
         that no one has cancelled yet, all at once, and wait for all of them until the
-        deadline, again for any task kept during the wait. A second `close` waits for the first one's drain to end; one
-        after it returns at once. At the deadline it logs ERROR with how many kept
+        deadline, again for any task kept during the wait. A second `close` waits for
+        the first one's drain to end; one after it returns at once. At the deadline it logs ERROR with how many kept
         tasks still run, and returns. It ends in the closed state, cancelled or not."""
         if self._state == "closed":
             return
@@ -96,16 +96,16 @@ class Lifecycle:
             for task in running:
                 # A task already cancelled is left to unwind: a second cancel would cut
                 # its cleanup short.
-                if not task.cancelling():
+                if not (isinstance(task, asyncio.Task) and task.cancelling()):
                     task.cancel()
             _, left = await asyncio.wait(running, timeout=max(self.deadline() - loop.time(), 0))
             if left:
                 logger.error("%d kept task(s) still running at the shutdown deadline", len(left))
                 return
 
-    def keep[T](self, task: asyncio.Task[T]) -> asyncio.Task[T]:
-        """Hold `task` until it ends, so nothing collects it mid-flight and `close`
-        ends it. Returns `task`."""
+    def keep[F: asyncio.Future[Any]](self, task: F) -> F:
+        """Hold `task`, a task or a future, until it ends, so nothing collects it
+        mid-flight and `close` ends it. Returns `task`."""
         if not task.done():
             self._kept.add(task)
             task.add_done_callback(self._kept.discard)

@@ -13,6 +13,7 @@ from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode, internal_error_message
 from common.reading.lists import joined
 from common.service.flight import wait_within
+from common.service.lifecycle import LIFECYCLE
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
@@ -488,8 +489,11 @@ class _EditReader:
 
 def _run_on(task: asyncio.Task[Any]) -> None:
     """Hold `task`, a kinds read the edit stopped waiting for, in `_ABANDONED_READS`
-    until it ends, and log how a failed one ended, which no waiter logs."""
+    until it ends, and log how a failed one ended, which no waiter logs. The process
+    lifecycle keeps it too, so the shutdown ends it before the clients it reads
+    through close."""
     _ABANDONED_READS.add(task)
+    LIFECYCLE.keep(task)
     task.add_done_callback(_kinds_read_ended)
 
 

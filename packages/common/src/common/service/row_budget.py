@@ -42,6 +42,7 @@ import threading
 from collections.abc import Awaitable
 from typing import Any, Self
 
+from common.service.lifecycle import LIFECYCLE
 from common.service.settings import BaseServiceSettings
 
 logger = logging.getLogger(__name__)
@@ -140,9 +141,10 @@ class RowClaim:
         until it ends. A deadline or a cancellation that stops the awaiting coroutine
         leaves `work` running, as it leaves a worker thread running, and a `release`
         in the meantime gives the rows back only when `work` ends. Work that then
-        fails has no caller left to raise to, so its exception is logged."""
+        fails has no caller left to raise to, so its exception is logged. The process
+        lifecycle keeps the work, so the shutdown ends it."""
         name = getattr(work, "__qualname__", repr(work))
-        task = asyncio.ensure_future(work)
+        task = LIFECYCLE.keep(asyncio.ensure_future(work))
         self._work.add(task)
         task.add_done_callback(self._work_ended)
         try:

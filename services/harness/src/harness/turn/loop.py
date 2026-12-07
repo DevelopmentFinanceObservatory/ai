@@ -56,6 +56,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, override
 
+from common.service.lifecycle import LIFECYCLE
+
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn import transcript as entries
@@ -482,13 +484,17 @@ def pending_owed_work() -> frozenset[asyncio.Task[None]]:
 def _start_owed(owed: _Owed, key: TurnKey) -> None:
     """Run the works of `owed` not yet started in a task of their own,
     bounded at `OWED_WORK_TIMEOUT_S` and held in `OWED_WORK` until it ends,
-    when any exception it ended on, a cancellation included, is logged."""
+    when any exception it ended on, a cancellation included, is logged. The
+    process lifecycle keeps it too: the shutdown waits for it with the owners,
+    then cancels it if it runs on, before the clients it calls through close."""
 
     async def bounded() -> None:
         async with asyncio.timeout(OWED_WORK_TIMEOUT_S):
             await owed.run()
 
-    task = asyncio.create_task(bounded(), name=f"owed work of turn {key} node {owed.node}")
+    task = LIFECYCLE.keep(
+        asyncio.create_task(bounded(), name=f"owed work of turn {key} node {owed.node}")
+    )
     OWED_WORK.add(task)
 
     def ended(done: asyncio.Task[None]) -> None:

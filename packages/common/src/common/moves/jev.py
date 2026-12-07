@@ -28,6 +28,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from common.moves.rules import CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
 from common.service.call_limit import CallDeadline
 from common.service.flight import wait_within
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import JSON_FIELDS
 from common.service.settings import SettingsAccessor, blank_is_unset
 
@@ -358,8 +359,10 @@ _exchanges: set[asyncio.Task[dict[str, float]]] = set()
 def _in_background(
     exchange: Coroutine[object, object, dict[str, float]],
 ) -> asyncio.Task[dict[str, float]]:
-    """`exchange` as a task that runs to its end whether or not its caller waits."""
-    task = asyncio.ensure_future(exchange)
+    """`exchange` as a task that runs to its end whether or not its caller waits. The
+    process lifecycle keeps it too, so the shutdown ends it before the Jev client
+    closes."""
+    task = LIFECYCLE.keep(asyncio.ensure_future(exchange))
     _exchanges.add(task)
     task.add_done_callback(_settled)
     return task
