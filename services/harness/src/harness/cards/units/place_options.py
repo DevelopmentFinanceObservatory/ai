@@ -219,6 +219,8 @@ class ApisPlaceOptions:
         return OPTIONS_DOOR in doors
 
     async def aclose(self) -> None:
+        """End every lookup still running, then close the client they read through."""
+        await self._running.aclose()
         await self._client.aclose()
 
 
