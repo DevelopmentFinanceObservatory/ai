@@ -39,8 +39,8 @@ def include_block(
     """The spec block a retrieval of the pin `spec_id` reads its `include` against
     (`licensed_include`): for a windowed copy in `copies` (`windowed_pins`), the
     block of the pin it was copied from; otherwise the pin's own, from `blocks`,
-    the blocks on record. Admission (`submission.service._window_pins`) and
-    discovery (`translator.discovery`) both resolve it here. `None` where neither
+    the blocks on record. Admission (`harness.agents.planner.submit.chain._window_pins`) and
+    discovery (`harness.pipeline.translation.discovery`) both resolve it here. `None` where neither
     is on record."""
     copy = copies.get(spec_id)
     origin = copy.windowed_from if copy is not None else spec_id
@@ -55,7 +55,8 @@ def save_found_sources(state: SessionState, blocks: Mapping[str, Mapping[str, An
 
 
 # The key a found block carries for the `plan_revision` of the discovery search
-# that wrote its rows (`harness.pipeline.translation.discovery.discover_source.discover_source`). A found block a
+# that wrote its rows
+# (`harness.pipeline.translation.discovery.discover_source.build_discover_source`). A found block a
 # scope read answered carries none.
 FOUND_BY_BLOCK_KEY = "_found_by"
 
@@ -108,7 +109,7 @@ def standing_block(
       The block saying most stands: `holder`'s on a tie, then `compiled`'s,
       then each of `rivals` in order.
     - Only the scope content moves. `holder` keeps the record of the answer
-      that served it (`_SHOWING_KEYS`, and the warnings its entry holds
+      that served it (`SHOWING_KEYS`, and the warnings its entry holds
       beside the block), and no other block's record moves to it.
     - The axes a block marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) say
       who settled the scope choices it states, so they move with a search's

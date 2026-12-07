@@ -1,18 +1,18 @@
 """Does an operation actually carry out the requirement it names?
 
-`planner.operations.Operation` and `planner.plan.EvidenceRequirement` share
-one calculation vocabulary (`planner.records`) precisely so this module can
-compare them field for field: `mismatches` is what `compiler.compile` and
-`planner.plan._translation_and_workflow_agree` both call to prove that every
+`harness.plan.terms.operations.Operation` and `harness.plan.model.requirements.EvidenceRequirement`
+share one calculation vocabulary (`harness.plan.terms.records`) precisely so this module can
+compare them field for field: `mismatches` is what `harness.pipeline.compilation.compile` and
+`harness.plan.model.plan.Plan._translation_and_workflow_agree` both call to prove that every
 requirement a plan states is carried out, exactly once, by an operation that
 repeats its calculation fields rather than merely naming it.
 
-This lives in its own module, not in `planner.operations`, to break a cycle:
-`planner.plan` already imports `Translation` from `planner.operations` at
-module level, so `planner.operations` cannot import the requirement classes
-from `planner.plan` at module level in return. `planner.proof` imports both
+This lives in its own module, not in `harness.plan.terms.operations`, to break a cycle:
+`harness.plan.model.plan` already imports `Translation` from `harness.plan.terms.operations` at
+module level, so `harness.plan.terms.operations` cannot import the requirement classes
+from `harness.plan.model.plan` at module level in return. `harness.plan.model.proof` imports both
 and is itself imported lazily, inside `_translation_and_workflow_agree`,
-never at `planner.plan`'s own module level.
+never at `harness.plan.model.plan`'s own module level.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def mismatches(
     reference that does not resolve: an operation's `input` (or a side's
     `input`, or a join's `left`/`right`) has to equal
     `satisfied_by[<the requirement's corresponding input id>]`, the id of the
-    operation that `compiler.compile` established carries out that upstream
+    operation that `harness.pipeline.compilation.compile` established carries out that upstream
     requirement, and a side's `entity` has to equal the requirement side's.
     Those report as `input`, `minuend`, `subtrahend`, `left`, `right`,
     `numerator` or `denominator`. A comparison's `minuend` is its operation's
@@ -88,7 +88,7 @@ def mismatches(
         requirement: What the operation is meant to carry out.
         operation: What the translation proposes for it.
         satisfied_by: Requirement id to the id of the one operation
-            `compiler.compile` established carries it out.
+            `harness.pipeline.compilation.compile` established carries it out.
 
     Returns:
         The differing field names, empty when `operation` agrees with

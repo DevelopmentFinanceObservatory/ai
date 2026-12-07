@@ -10,8 +10,8 @@ when they are on the same side (`same_party`). Words about different
 sources keep their kind of flow: "donor" and "creditor" are two parties
 there. `across_party` reads the
 closed vocabulary an `across` word takes, the party an open axis holds whole.
-`planner.plan` checks a requirement's entities against its `across` with
-them, and `compiler.evidence` matches both to a source's columns.
+`harness.plan.model.plan` checks a requirement's entities against its `across` with
+them, and `harness.pipeline.evidence` matches both to a source's columns.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 The translator proposes a `Translation`: operations that retrieve each
 requirement's evidence and work on it, and which of them answer the question.
-`compiler.compile` turns those into tool calls. The set is closed on purpose,
+`harness.pipeline.compilation.compile` turns those into tool calls. The set is closed on purpose,
 and an operation carries only what the compiler needs to build a call --
 which requirement it retrieves, which earlier operation it reads, a reduction,
 a window, an entity by name. Tool names, column names and frame references are
@@ -11,7 +11,7 @@ so none of them can be proposed.
 
 Every operation carries out exactly one requirement (`requirement_id`) and
 repeats that requirement's calculation fields, so the compiler can compare
-one against the other and prove they agree -- see `planner.proof.mismatches`.
+one against the other and prove they agree -- see `harness.plan.model.proof.mismatches`.
 """
 
 from __future__ import annotations
@@ -204,7 +204,7 @@ class SumOfOperation(TaggedModel):
 class RankOperation(TaggedModel):
     """Rank `input`'s entities against each other.
 
-    Mirrors `planner.plan.RankRequirement`'s own fields, so the compiler can
+    Mirrors `harness.plan.model.requirements.RankRequirement`'s own fields, so the compiler can
     compare them field for field.
     """
 
@@ -313,7 +313,7 @@ class ShareOfOperation(TaggedModel):
 
     @model_validator(mode="after")
     def _sides_differ(self) -> ShareOfOperation:
-        # As `harness.plan.model.plan.ShareOfRequirement._sides_differ`: one side keyed by
+        # As `harness.plan.model.requirements.ShareOfRequirement._sides_differ`: one side keyed by
         # `axis` and pooled across it is each member's share of their total.
         if (
             self.numerator == self.denominator

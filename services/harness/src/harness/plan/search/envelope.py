@@ -247,7 +247,7 @@ def outcome_from_envelope(
         """`specs`, each with the part's bound refs and source mentions. A spec
         that states either key where the part states none keeps its own: the
         record a wordless resolve copied from the block it was compiled from
-        (`translator.discovery.resolve_definition_at`)."""
+        (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`)."""
         return tuple(
             {
                 **spec,
@@ -422,7 +422,7 @@ def source_from_spec_block(block: Mapping[str, object]) -> SelectedSource:
     `coverage.window` is a series window only when `coverage.kind` is
     `exact`; a `breadth` or `bare` coverage carries none.
     The block's `_bound_refs`, the rows of the part that carried it
-    (`bound_refs`, written by `harness.tool_contracts.resolver_digest`),
+    (`bound_refs`, written by `harness.pipeline.contracts.resolver_digest`),
     are the source's `bound_refs`; a block without them binds none.
 
     Raises:
@@ -574,7 +574,7 @@ def with_origin_showing_keys(
     A compile, scope switch or unit read posts `origin`'s identity and named sets
     with no words, so its block states no `_bound_refs` and no `_resolved_sources`,
     the two keys that say which refs a search's words named and which source
-    constraints it confirmed (`planner.plan.standing_block`). Without them a pin of
+    constraints it confirmed (`harness.plan.state.standing.standing_block`). Without them a pin of
     the compiled block names a set by its label alone, which need not be the
     user's words. This copies them from `origin`:
 

@@ -165,7 +165,7 @@ class BaseYearUnstatedError(ValueError):
     """A `Unit` states constant prices with no `base_year`.
 
     Typed so `propose_plan` answers it with the base year the requirement's
-    source states, where one does (`submission.prices_choice.base_year_refusal`).
+    source states, where one does (`harness.pipeline.prices.base_year_refusal`).
     """
 
 
@@ -228,9 +228,9 @@ class WholeOf(StrictModel):
     """The part a dataset requirement is the whole of: that part's figure with one axis widened.
 
     `propose_plan` asks Search for the part's whole on `axis`
-    (`planner.source_reads.compile_whole`), which holds every other choice of
+    (`harness.agents.planner.reads.source_reads.compile_whole`), which holds every other choice of
     the part, and pins the requirement to Search's answer
-    (`submission.service._declared_wholes`).
+    (`harness.agents.planner.submit.alignment.bases.declared_wholes`).
     """
 
     part: Identifier
@@ -334,7 +334,7 @@ class DatasetRequirement(TaggedModel):
         exclude_if=lambda whole_of: whole_of is None,
     )
     # The provider option the user's words ask this figure to count, which admission
-    # counts its pin on (`harness.agents.planner.submit.chain._declared_claims`).
+    # counts its pin on (`harness.agents.planner.submit.alignment.bases.declared_claims`).
     scope_options: Annotated[tuple[ProviderOptionId, ...], HASHED_WHEN_SET] = Field(
         default=(), max_length=1, exclude_if=lambda options: not options
     )
@@ -411,7 +411,7 @@ class DatasetRequirement(TaggedModel):
         `across=('donor',)`, an entity with no role or a place role sits in
         `across=('country',)`, and 'donor' and 'provider' state one party. A
         word outside the party vocabulary is left for
-        `compiler.evidence.open_axes_for` to refuse. A whole (`whole_of`)
+        `harness.pipeline.evidence.entities.open_axes_for` to refuse. A whole (`whole_of`)
         covers what its part covers (`whole_read`), so it may name nobody.
         """
         if not self.across:
@@ -819,7 +819,7 @@ class QuotientRequirement(_ProviderAligned):
 
 
 # analysis-mcp inner-joins on `time_period` and the keys the compiler writes,
-# the role pairs `harness.plan.shapes.roles.join_key_pairs` finds. `_join_shape` refuses
+# the role pairs `harness.plan.shapes.rules.join_key_pairs` finds. `_join_shape` refuses
 # a join with none.
 class JoinRequirement(TaggedModel):
     """Join two requirements' results into one frame.
@@ -880,9 +880,9 @@ class FilterRequirement(TaggedModel):
         analysis-mcp compares predicates by their canonical form
         (`analysis_mcp.opspec.identity._sorted_unique_predicates`), which sorts an
         entity list, and two predicates equal here compile to one form
-        (`compiler.compile._filter_arguments`). So do two whose names
-        resolve to one entity, which only the sources show, and the
-        compiler refuses those (`compiler.arguments.op_spec_errors`).
+        (`harness.pipeline.compilation.program.arguments.ArgumentWriter._filter_arguments`). So do
+        two whose names resolve to one entity, which only the sources show, and the
+        compiler refuses those (`harness.pipeline.surface.arguments.op_spec_errors`).
         """
         reject_repeats((predicate_key(p) for p in self.predicates), what="predicate")
         return self
@@ -1023,7 +1023,7 @@ class UnsupportedPlanError(ValueError):
     """A plan rule refused a calculation the system cannot carry out.
 
     Distinct from a malformed draft. No reshaping of the plan states the
-    calculation, so `propose_plan` (`planner.tools.propose`) answers with the
+    calculation, so `propose_plan` (`harness.agents.planner.tools.propose`) answers with the
     `unsupported` outcome and requires a `Decline` naming `operation`.
     """
 
@@ -1117,7 +1117,7 @@ def check_asks_accounted(
     not. An ask the user's amendment removed (`dropped`) is accounted for
     by that alone, and an answer or decline of it is a repeat. An answer
     names any requirement the plan states, one another requirement reads
-    included. `translator.mechanical.build_translation`
+    included. `harness.pipeline.translation.mechanical.build_translation`
     makes each a terminal, so its result reaches the answer. A number past
     the asks listed is a malformed draft. A gap, two answers or two declines
     is `AsksUnaccountedError`.
@@ -1208,7 +1208,8 @@ def among_members(
 
 
 def on_side(entities: Iterable[Entity], word: str) -> tuple[Entity, ...]:
-    """The entities of `entities` whose role names the party `word` names (`planner.parties.same_party`)."""
+    """The entities of `entities` whose role names the party `word` names
+    (`harness.plan.terms.parties.same_party`)."""
     return tuple(
         entity for entity in entities if entity.role is not None and same_party(entity.role, word)
     )
@@ -1232,7 +1233,7 @@ def check_references(
 
     `Plan` validation passes every decision as both `slots` and `made`.
     `propose_plan` checks the model's drafts the same way before any Search
-    read the plan waits on (`submission.service._draft_unreferenced`), since
+    read the plan waits on (`harness.agents.planner.submit.chain._draft_unreferenced`), since
     none of these rules reads a pin.
 
     Raises:
@@ -1367,7 +1368,7 @@ def stated_coverage_fault(whole: DatasetRequirement) -> str | None:
 
     A whole covers what its part covers, widened on its axis (`whole_read`),
     so `entities` or `across` on it could only disagree with that. A proposal
-    stating either is refused (`submission.service._Patch`). A plan stored with
+    stating either is refused (`harness.agents.planner.submit.chain._Patch`). A plan stored with
     them keeps them and reads them as derived (`without_stated_coverage`).
     """
     if whole.whole_of is None:
@@ -1386,11 +1387,11 @@ def without_stated_coverage(requirement: EvidenceRequirement) -> EvidenceRequire
     """`requirement` without the `entities` and `across` it states where it is a whole
     (`stated_coverage_fault`).
 
-    A proposal stating them is refused (`submission.service._Patch`), and a stored
+    A proposal stating them is refused (`harness.agents.planner.submit.chain._Patch`), and a stored
     plan can still hold them. The stored plan keeps them, since they feed the
     revision its user approved (`plan_revision`), and every reader of the whole's
     coverage derives it from the part (`whole_read`). The planner's view of the
-    plan drops them (`harness.switch_outcome.as_authored`), so an amendment
+    plan drops them (`harness.agents.host.switch_outcome.as_authored`), so an amendment
     repeating what it was shown is not refused.
     """
     if (
@@ -1441,7 +1442,7 @@ def whole_on_source(
 
     It covers its part's parties less the side it opens (`whole_read`), and on
     that side what the source serves there. Where the source leaves that side
-    open (`compiler.sources.open_side_column`), that is the side's word in
+    open (`harness.plan.search.groups.open_side_column`), that is the side's word in
     `across`, one row per party there, which the aggregate `propose_plan` added
     sums (`WholeSum`). Otherwise it is the parties the source binds there, as
     entities by their refs, the total Search counts the side as. With no
@@ -1753,7 +1754,7 @@ def rolling_groups(
     Two nodes share a group when some node of `reads` reads both, directly
     or through others, and the relation is transitive. Each group and the
     list of them keep the order of `rolling`. A plan's requirements and a
-    workflow's steps group alike (`compiler.rolling.anchor_groups`), so the
+    workflow's steps group alike (`harness.pipeline.compilation.rolling.anchor_groups`), so the
     rule a plan is held to is the one its run resolves by.
     """
     group_of = {node: {node} for node in rolling}
@@ -1794,7 +1795,7 @@ def passes_observation_years(
     Every step on the way, `dataset_id` included and `reader_id` left out,
     has to pass the years each row was observed in up to the next: a growth
     does not, nor does a step that combines the years it reads
-    (`_licence_for`), and a two-sided step does only when both its sides
+    (`licence_for`), and a two-sided step does only when both its sides
     do. A start that follows the newest data, read through such steps,
     bounds the years the dataset holds; read above a collapse, it bounds
     the years the collapse picked or summed, and the dataset keeps its
@@ -2126,9 +2127,9 @@ def check_rolling_years_agree(requirements_by_id: Mapping[str, EvidenceRequireme
     """Reject rolling years that stand for different newest years where a run reads one, or for one the data lacks.
 
     The run resolves one newest year for each group of rolling requirements
-    (`rolling_groups`, as `compiler.rolling.anchor_groups` groups their
+    (`rolling_groups`, as `harness.pipeline.compilation.rolling.anchor_groups` groups their
     steps) and writes every rolling year of the group as that year moved by
-    its offset (`compiler.rolling.resolved_arguments`). Every rule here
+    its offset (`harness.pipeline.compilation.rolling.resolved_arguments`). Every rule here
     reads the years a plan states, so all of a group's rolling years state
     one newest year (`RelativePeriod.latest_implied_by`): within one filter
     or window, and across the steps one result reads. That year is one the
@@ -2308,9 +2309,9 @@ def admitted_among(axis_role: RoleDimension) -> RankAmong:
     """The one `among` a rank over `axis_role` may state.
 
     A filter that narrowed the axis to named entities leaves only them to
-    rank, so the rank is 'named', and `_rank_shape` refuses 'named' over an
+    rank, so the rank is 'named', and `rank_shape` refuses 'named' over an
     axis no filter narrowed. Over any other axis the rank is 'population',
-    which `planner.shapes.rejects` refuses over a narrowed one.
+    which `harness.plan.shapes.rules.rejects` refuses over a narrowed one.
     """
     return RankAmong.NAMED if axis_role.narrowed else RankAmong.POPULATION
 
@@ -2407,10 +2408,10 @@ def _check_side_entity_is_named(
 
     A side naming no entity is one series on every dimension but the one
     `keyed` names, so an open dimension left on it is refused
-    (`planner.shapes.open_on_whole_side`), as the compiler refuses it.
+    (`harness.plan.shapes.roles.open_on_whole_side`), as the compiler refuses it.
     `one_figure` is whether the reader takes one figure from each side, and
     `keyable` whether `side` is an un-keyed reader's numerator, which `axis`
-    would key (`planner.shapes.open_whole_side_reason`).
+    would key (`harness.plan.shapes.roles.open_whole_side_reason`).
     """
     if side.entity is None:
         role = open_on_whole_side(side_shape.roles, keyed=keyed)
@@ -2722,7 +2723,7 @@ def one_year_followed(
     """`requirements` once the step `step_id` reads the one year `read` names, and nothing else changes.
 
     This is the change a `period_reduction_unstated` refusal offers
-    (`submission.service.OneYear`). A rank sets its own window on the year,
+    (`harness.agents.planner.submit.pins.OneYear`). A rank sets its own window on the year,
     both ends rolling at `read.offset` where it follows the newest data. An
     aggregate reads its own input through a new filter keeping the year with
     op `eq`, rolling at that offset, under the first free id of `one_year`,
@@ -2838,7 +2839,7 @@ def years_reduced(
 ) -> YearsHeld | None:
     """The years `requirement` turns into one figure per entity; `None` when it reduces none.
 
-    A step that combines the years it reads (`_licence_for`) reduces the
+    A step that combines the years it reads (`licence_for`) reduces the
     years its input holds (`_years_held`) when they are several
     (`YearsHeld.several`). An `aggregate` that groups by `period`, and a
     `rank` that is `per_period` or states no `reduction`, keep them.
@@ -2857,7 +2858,7 @@ def _years_held(
 
     The input holds years per entity when its rows are labelled with the
     years they were observed in (`TimeLabel.OBSERVATION`). Every
-    `planner.shapes` transform keeps that reading: a step that collapses the
+    `harness.plan.shapes` transform keeps that reading: a step that collapses the
     years labels its rows a `SPAN`, one that picks a year per entity labels
     them `PICKED`, each two-sided verb takes the narrower label of its sides
     and the years both hold, and a filter or a window that leaves one year
@@ -2874,7 +2875,7 @@ def _years_read(
     """The years of `input_shape` `requirement` reads; `None` when no dataset requirement bounds them.
 
     They are the input's `period` and its `drift` once a rank's own window
-    is applied (`shapes.windowed`). Each `planner.shapes` transform states
+    is applied (`shapes.windowed`). Each `harness.plan.shapes` transform states
     how newer data moves them: a dataset retrieved with no end year adds
     each newer year until a fixed bound stops it. They stay one year when
     the last year is fixed there, or when the first year and the last both
@@ -2910,7 +2911,7 @@ def _one_year_read(years: Period, drift: PeriodDrift) -> OneYearRead:
     where it is open to each series' newest, which at offset 0 the anchor
     marks for half the series at least. A fixed last year, and one a fixed
     bound stops (`until`), give a fixed year, since a year on the anchor
-    over years a fixed bound caps runs out (`planner.shapes.anchor_year_stays`).
+    over years a fixed bound caps runs out (`harness.plan.shapes.roles.anchor_year_stays`).
     """
     if not anchor_year_stays(drift):
         return OneYearRead(year=years.end, offset=None)
@@ -2947,7 +2948,7 @@ def operand_roles(
     state (`unknown_names`), so it reaches an open dimension only where a
     named one shares its role phrase. A `PlaceLevel` keeps one level of the place
     dimension. Each is resolved against its input's shape the way the
-    shape transform resolves it (`planner.shapes.roles_named`).
+    shape transform resolves it (`harness.plan.shapes.rules.roles_named`).
     """
     selected: list[RoleDimension] = []
     if isinstance(requirement, RankRequirement):
@@ -2987,8 +2988,8 @@ def open_window(start_year: int) -> dict[str, object]:
 class AlignedInput(StrictModel):
     """A dataset requirement admission pinned to the compiled pin `spec_id` in place of the pin it states.
 
-    `submission.service._aligned_bases` derives it on every proposal, from
-    the requirement as the planner states it and the pins compiled so far,
+    `harness.agents.planner.submit.alignment.derivations.aligned_bases` derives it on every
+    proposal, from the requirement as the planner states it and the pins compiled so far,
     as `key` names the compile (`AlignedPin.key`). The recorded plan pins
     `spec_id`. `stated_pin` and the source fields are the requirement's as
     stated, which the pin to `spec_id` cleared (`repinned`), so the

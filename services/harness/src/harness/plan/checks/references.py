@@ -33,8 +33,8 @@ class WholeSum(StrictModel):
 class AsksUnaccountedError(ValueError):
     """A plan leaves an ask the brief lists unaccounted for, or answers or declines one twice.
 
-    `propose_plan` (`planner.tools.propose`) answers it with a typed problem naming the
-    asks, so the model adds the missing `answered` or `declined` entry
+    `propose_plan` (`harness.agents.planner.tools.propose`) answers it with a typed problem naming
+    the asks, so the model adds the missing `answered` or `declined` entry
     rather than reshaping requirements.
     """
 
@@ -78,7 +78,7 @@ class WholeIsItsMemberError(ValueError):
     requirement its denominator reads, and `named` the entities that
     requirement names alone on that side, each of which the numerator names
     too (`check_wholes_span_their_totals`). `propose_plan`
-    (`planner.tools.propose`) answers it with a typed problem naming the ways
+    (`harness.agents.planner.tools.propose`) answers it with a typed problem naming the ways
     out.
     """
 
@@ -111,7 +111,7 @@ class AskRoleDroppedError(ValueError):
     `dropped` holds each such ask's dropped parties (`roles_not_kept`) and
     `together` every party of each of those asks that breaks down by both
     parties of a flow, which one output keeps at once, each in the word its
-    `AskBreakdown.by` holds. `propose_plan` (`planner.tools.propose`) answers
+    `AskBreakdown.by` holds. `propose_plan` (`harness.agents.planner.tools.propose`) answers
     it with a typed problem naming each ask and party, so the model keeps
     the party or declines that part.
     """

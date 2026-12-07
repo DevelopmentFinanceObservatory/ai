@@ -71,9 +71,9 @@ class DecisionFixes(StrictModel):
     `settle_decisions` writes it from the field names a `DecisionDraft`
     lists, reading each value off the requirements that cite the decision.
     `propose_plan` sets `source_spec_id` on the measure and scope decisions
-    it writes for a pin (`submission.service._measure_decisions`,
+    it writes for a pin (`harness.agents.planner.submit.chain._measure_decisions`,
     `_scope_decisions`) and moves it with the pin
-    (`submission.service._repinned`). Every requirement citing a decision
+    (`harness.plan.model.plan.repinned`). Every requirement citing a decision
     states each value it fixes, `source_spec_id` aside (`fix_disagreements`).
     """
 
@@ -241,7 +241,7 @@ class ScopeOptionState(StrictModel):
 
 
 class DecisionScope(StrictModel):
-    """The scope choice a scope decision states (`harness.scope_choices.ScopeChoice`).
+    """The scope choice a scope decision states (`harness.plan.search.scope_choices.ScopeChoice`).
 
     `choice_id` names the choice and `axis` the axis it settles. `options`
     holds one state per `Decision.options` label, in the same order.
@@ -249,7 +249,7 @@ class DecisionScope(StrictModel):
     Search's default settled it, and `None` on a decision recorded without it.
     `line` says the decision's rationale is the plan card's line where the option
     a figure is counted on and the user's words part
-    (`submission.service._provider_line`); the card shows it on the row.
+    (`harness.agents.planner.submit.chain._provider_line`); the card shows it on the row.
     """
 
     choice_id: str = Field(max_length=MAX_SCOPE_ID_CHARS)
@@ -260,7 +260,7 @@ class DecisionScope(StrictModel):
 
 
 # How a calculation qualifies the answer where its inputs differ on one aligned
-# axis, one caveat per axis (`harness.agents.planner.submit.chain._DIFFERENCES`).
+# axis, one caveat per axis (`harness.agents.planner.submit.held.DIFFERENCES`).
 DifferenceCaveat = Literal["providers_differ", "bases_differ"]
 
 # How a decision `propose_plan` writes qualifies the answer (`Decision.caveat`): a
@@ -323,7 +323,7 @@ def search_pin_slot(spec_id: str) -> str:
 
     `propose_plan` writes that decision itself when a requirement pins a
     measure offered by a source a search settled on
-    (`submission.service._measure_decisions`).
+    (`harness.agents.planner.submit.chain._measure_decisions`).
     Derived from `spec_id`, so two pins never collide; `spec_id` already
     matches `Identifier`'s pattern, so the prefixed slot does too.
     """
@@ -401,7 +401,7 @@ FixedField = Literal[
 # field's value off the requirements that cite it.
 # The fields a draft names whose value is one member of an enum. A decision fixing one of
 # them alone chooses between that enum's values, and the plan card words each value
-# (`harness.cards.plan_card.display.FIXED_VALUE_WORDS`).
+# (`harness.cards.plan_card.titles.FIXED_VALUE_WORDS`).
 ENUM_FIXED_FIELDS: Mapping[str, type[StrEnum]] = {
     "stat_vars": StatVarReading,
     "reduction": Reduction,
@@ -483,8 +483,8 @@ def bound_fixes(requirement: EvidenceRequirement, decision: Decision) -> dict[st
     """The values `decision.fixes` states that `requirement`, citing it, is held to, by field.
 
     A field the decision leaves unset is left out, and so is one the
-    requirement's kind does not declare (`_declares`) and `source_spec_id`
-    (`_UNCHECKED_FIXES`).
+    requirement's kind does not declare (`declares`) and `source_spec_id`
+    (`UNCHECKED_FIXES`).
     """
     if decision.fixes is None:
         return {}
@@ -498,7 +498,8 @@ def bound_fixes(requirement: EvidenceRequirement, decision: Decision) -> dict[st
 def fix_disagreements(
     requirement: EvidenceRequirement, decision: Decision
 ) -> list[FixDisagreement]:
-    """Each value of `bound_fixes` that `requirement` states otherwise, tuples compared as sets (`_same`)."""
+    """Each value of `bound_fixes` that `requirement` states otherwise, tuples compared as sets
+    (`same`)."""
     return [
         FixDisagreement(field, fixed, held(requirement, field))
         for field, fixed in bound_fixes(requirement, decision).items()
@@ -530,7 +531,7 @@ def check_requirements_honour_their_decisions(
 
     `propose_plan` upholds this by construction: `settle_decisions` reads a
     drafted decision's values off its citing requirements, and
-    `submission.service.admit` drops or refuses a carried decision an
+    `harness.agents.planner.submit.chain.admit` drops or refuses a carried decision an
     amendment contradicts. Every slot in `decision_ids` is already known to
     name a decision the plan makes.
     """
@@ -559,9 +560,8 @@ def settle_decisions(
     `Decision` with no `fixes`.
 
     A field the citing requirements disagree on is dropped because its
-    readers (`harness.turn_records._periods`, `harness.graph.answer.
-    _reading_set_by`) only describe the plan and fall back to their default
-    wording.
+    readers (`harness.cards.records.text.periods`, `harness.graph.answer._reading_set_by`) only
+    describe the plan and fall back to their default wording.
 
     Args:
         drafts: The decisions as `propose_plan` took them.
@@ -597,7 +597,7 @@ class PlanStatus(TitlelessEnum):
     `DRAFT` is a plan whose decisions and requirements are recorded and whose
     workflow is not. `PENDING_APPROVAL` carries that workflow and awaits the
     user. `APPROVED` records the user's answer. No code sets `REJECTED`, which
-    plans stored by earlier planners can carry; `planner.tools.declare_ready`
+    plans stored by earlier planners can carry; `harness.agents.planner.tools.declare_ready`
     refuses a plan holding it. `EXECUTING`,
     `COMPLETED` and `FAILED` belong to the run an approved plan starts: it
     completes when every step succeeds and every requirement is met, and fails
@@ -615,11 +615,11 @@ class PlanStatus(TitlelessEnum):
 
 class ScopeWords(StrictModel):
     """The provider options the user's words name, as Search read the latest turn whose
-    words name one (`planner.stated_scope.TextReading.mentions`), which the plan card's
-    lines are judged against (`submission.service._provider_records`).
+    words name one (`harness.pipeline.stated_scope.TextReading.mentions`), which the plan card's
+    lines are judged against (`harness.agents.planner.submit.alignment.bases.provider_records`).
 
     `summing` is the option Search read where those words sum the bilateral and
-    multilateral lines (`planner.stated_scope.StatedOption.sums_providers`), which a
+    multilateral lines (`harness.pipeline.stated_scope.StatedOption.sums_providers`), which a
     dataset reads as its own option counting core contributions; `None` otherwise.
 
     `total` is set where those words ask for a total (`TextReading.total`, "total US
@@ -641,7 +641,7 @@ def is_code_written(decision: Decision) -> bool:
     """Whether `propose_plan` wrote `decision` itself: a search pin's measure
     (`is_search_pin`), a scope choice (`Decision.scope`), a caveat
     (`Decision.caveat`), or the prices the user chose for a part, the one
-    decision fixing `DecisionFixes.prices` (`submission.prices_choice`).
+    decision fixing `DecisionFixes.prices` (`harness.pipeline.prices`).
     Admission rewrites these on every proposal."""
     return (
         decision.scope is not None

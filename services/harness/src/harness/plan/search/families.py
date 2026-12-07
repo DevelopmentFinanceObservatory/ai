@@ -410,7 +410,7 @@ def open_entity_axes_of(resolved: Mapping[str, object]) -> tuple[OpenEntityAxis,
     the scope lists, which a flow retrieval does not return; on the place
     axis the scope's count wins, since it lists the members it counts. A
     column a `resolved.entities` entry binds is not open. Never
-    raises: `harness.tool_contracts` reads the search envelope with it
+    raises: `harness.pipeline.contracts` reads the search envelope with it
     too, where a malformed field must not fail the digest.
     """
     bound = {text(entity.get("role")) for entity in sequence(resolved.get("entities"))}
@@ -463,7 +463,7 @@ def measure_named_by_query(block: Mapping[str, object]) -> bool:
 
     They did when, for each other count of the flow the block offers
     (`ElectedMeasure.other_counts`, the options
-    `submission.service.measure_choices` offers), every measure axis on
+    `harness.agents.planner.submit.chain.measure_choices` offers), every measure axis on
     which that count's `measure_axis_values` differ from the block's own
     has its `resolved.trace.slot_filters` entries all of provenance
     `text_recognized`. An axis both counts agree on does not matter, so

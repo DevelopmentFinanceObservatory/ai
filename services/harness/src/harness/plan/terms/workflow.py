@@ -1,6 +1,6 @@
 """The compiled workflow: exactly what runs once a plan is approved.
 
-`compiler.compile` builds one from a `Translation`. Each `WorkflowStep` names
+`harness.pipeline.compilation.compile` builds one from a `Translation`. Each `WorkflowStep` names
 its tool, the literal arguments the compiler wrote, and the `Binding`s that
 take an earlier step's output where a value exists only once the plan runs --
 a frame reference, above all. `Workflow.sources` records what discovery
@@ -78,7 +78,7 @@ class ResolvedGroup(StrictModel):
     "G7"). `group_id` is the membership registry's id for a set the graph holds
     no node for ("groups/OECD.DAC.Region.Asia"), `None` when `ref` is set or
     the set is no registry group; a resubmit posts it so Search restores the
-    set and the total its dataset publishes for it (`compiler.sources.wire_groups`).
+    set and the total its dataset publishes for it (`harness.plan.search.groups.wire_groups`).
     `total` is the party the dataset publishes as the set's own total
     (`GroupOfSeven`, `DACAfrica`) when the role binds that one party; `None`
     when the role binds the set's members, one entity each. `whole_of` names
@@ -103,7 +103,7 @@ class ResolvedGroup(StrictModel):
     rows are the set (its ref, total or registry id, or exactly the parties
     its role column binds), or, where Search bound it no row, when its name
     is the label, case-folded. On the set's side of the flow it is met by the
-    source under either reading (`compiler.evidence.resolve_group`), except
+    source under either reading (`harness.pipeline.evidence.entities.resolve_group`), except
     that one asking for the members is not met by the total.
     """
 
@@ -178,7 +178,7 @@ class ReadingSetBy(TitlelessEnum):
     """Who set a source's `StatVarReading`.
 
     `plan` is the dataset requirement's own `stat_vars`. `rule` is
-    `compiler.sources.default_reading`, applied where the requirement leaves
+    `harness.plan.search.families.default_reading`, applied where the requirement leaves
     it unset.
     """
 
@@ -273,7 +273,7 @@ class SelectedSource(StrictModel):
     (CRS) and ONE Imputed Multilateral Sectors"). Each is `None` when the
     envelope states none, as from a Search that predates them or on a source
     recorded before them; the plan card then names the source by the labels
-    Search composed (`harness.plan_display.concept_name`).
+    Search composed (`harness.cards.plan_card.titles.concept_name`).
 
     `elected_measure` is the measure partition `search` elected among those
     the definition's family holds, with the others it offers in its place
@@ -285,7 +285,7 @@ class SelectedSource(StrictModel):
     and the source names no one `unit_ref`; `None` otherwise.
 
     `provenance_account` is `resolved.facets.provenance.account`:
-    `"provider"` (`compiler.sources.PROVIDER_ACCOUNT`) for a table of the
+    `"provider"` (`harness.plan.search.envelope.PROVIDER_ACCOUNT`) for a table of the
     flows a provider reports, as the OECD and ONE aid tables are; `None`
     when the envelope states none.
 
@@ -295,14 +295,14 @@ class SelectedSource(StrictModel):
     or a floor (`False`). `served_count` is `resolved.stat_vars.served_count`,
     how many StatVars the mint serves for the definition, which `search`
     states only once the membership settled; one makes the source a single
-    series (`compiler.sources.is_family`). Each is `None` when the envelope
+    series (`harness.plan.search.families.is_family`). Each is `None` when the envelope
     did not state it.
 
     The binding itself is the population `resolved.shape.member_count`
     counts, kept as `shape_member_count`, which can exceed the confirmed
     members. `shape_member_digest` is `resolved.shape.member_digest`, the
     digest of that population's sorted bare dcids
-    (`compiler.sources.member_digest`), which `search` states only when the
+    (`harness.plan.search.families.member_digest`), which `search` states only when the
     population is exact; `None` when it is inexact or the envelope carries
     none. The membership check compares it against the binding a retrieval
     traces.
@@ -323,10 +323,10 @@ class SelectedSource(StrictModel):
     `resolved.slots`: the ones with a constraint property that is not
     inapplicable, bound to no value, to a set, or to a value whose code
     system admitted its descendants. `stat_var_reading` is how the
-    retrieval reads a family (`compiler.sources.is_family`), `None` for a
+    retrieval reads a family (`harness.plan.search.families.is_family`), `None` for a
     source binding one StatVar, and
     `stat_var_reading_set_by` who set it; the compiler states both
-    (`compiler.sources.stat_var_reading`).
+    (`harness.plan.search.families.stat_var_reading`).
 
     `slot_codes` holds, for each constraint property the binding bounds,
     every code it admits: a value with the descendants the code index widened
@@ -337,7 +337,7 @@ class SelectedSource(StrictModel):
     its values widen, so the codes it admits are unknown. An unbound
     property is absent. The whole field is `None` when the block states no
     slots or a binding this reader does not know
-    (`compiler.sources.family_overlap` then cannot decide what two families
+    (`harness.plan.search.families.family_overlap` then cannot decide what two families
     share).
 
     `open_entity_axes` are the entity axes the source left open, one per column and
@@ -346,13 +346,13 @@ class SelectedSource(StrictModel):
     entity binds is never among them. A source built from a `search` block
     carries a tuple, empty when it leaves no axis open. `None` means the
     axes were never read, as on a source recorded without the field, and
-    `translator.discovery.DiscoveryLog.selectable` does not offer such a
+    `harness.pipeline.translation.discovery.log.DiscoveryLog.selectable` does not offer such a
     source to a requirement that states `across`.
 
     `provider_counted` is the label of the provider option the source counts,
     the active option of its block's provider scope choice, `None` where the
     block states none; the plan card names it beside a provider whole
-    (`harness.plan_display`). It is plain text, since the label comes from
+    (`harness.cards.plan_card.display`). It is plain text, since the label comes from
     another service.
 
     `groups` are the named sets the source binds, one per role column at
@@ -361,35 +361,35 @@ class SelectedSource(StrictModel):
 
     `entity_refs` maps a requirement's entity name, case-folded, that
     matches no label of `entities` to the graph ref it resolves to
-    (`translator.discovery.resolve_entity_refs`), so "United States" finds
-    the entity labelled "United States of America" by ref
-    (`compiler.evidence.named_members`). Empty until that resolve runs, and
+    (`harness.pipeline.translation.discovery.definitions.resolve_entity_refs`), so "United States"
+    finds the entity labelled "United States of America" by ref
+    (`harness.pipeline.evidence.entities.named_members`). Empty until that resolve runs, and
     for a source whose names all match by label.
 
     `bound_refs` holds one `BoundEntity` for each entity row of the search
     part that Search bound refs for, in row order (the part's
-    `entity_refs`, `compiler.sources.bound_refs`), so "G7" names the set
+    `entity_refs`, `harness.plan.search.envelope.bound_refs`), so "G7" names the set
     Search labels "Group of Seven" by its ref `GroupOfSeven`, and two rows
     written "Congo" each name the Congo they pin
-    (`compiler.evidence.named_members`). Empty for a part stating no
+    (`harness.pipeline.evidence.entities.named_members`). Empty for a part stating no
     `entity_refs`. A source Search answered for an identity, which
     restates no entity, holds the rows of the search that found the
     dataset: a pin resolved again over its period
-    (`translator.discovery._recorded_source`) or over its licensed years
-    (`translator.discovery._licensed_outcome`). Empty for one no such search
-    is on record for, whose names match by label and the graph's resolve
+    (`harness.pipeline.translation.discovery.discover_source._recorded_source`) or over its licensed
+    years (`harness.pipeline.translation.discovery.discover_source._licensed_outcome`). Empty for
+    one no such search is on record for, whose names match by label and the graph's resolve
     door alone.
 
     `code_paths` maps each code the identity binds on a breakdown's code
-    system (`compiler.sources.bound_codes`) to its path through the code
+    system (`harness.plan.search.families.bound_codes`) to its path through the code
     hierarchy, from the root down to the code itself: `CRSPurposeCode120`
     (health) reads `("CRSPurposeCode100", "CRSPurposeCode120")`. A path's
-    length less one is the code's level. `translator.discovery.fetch_code_paths`
-    reads them from the graph's `specializationOf` parents for a requirement
-    stating a breakdown, and `compiler.shapes.breakdown_level` sets the level
-    the breakdown reads from them. Empty until that read runs, and for a
-    source no breakdown reads. `leaf_codes` are those of the codes the same
-    read found nothing below (the node states no `children` link): a leaf
+    length less one is the code's level.
+    `harness.pipeline.translation.discovery.definitions.fetch_code_paths` reads them from the
+    graph's `specializationOf` parents for a requirement stating a breakdown, and
+    `harness.pipeline.compilation.shapes.breakdown_level` sets the level the breakdown reads from
+    them. Empty until that read runs, and for a source no breakdown reads. `leaf_codes` are those of
+    the codes the same read found nothing below (the node states no `children` link): a leaf
     keeps its own level when named alone. A named code missing from it has
     children, or was read before the field was recorded, and reads the
     level below it, which for a leaf apis answers under the code's own label.
@@ -404,7 +404,7 @@ class SelectedSource(StrictModel):
     `definition` is the source's own definition, read from data-mcp's
     `describe` rather than `search`; for a StatVar it is the graph's
     constraint encoding ("mp=count,pt=Person"), not prose.
-    `translator.discovery.fetch_definitions`
+    `harness.pipeline.translation.discovery.definitions.fetch_definitions`
     populates it, at compile time, for a genuinely `definite`-origin source
     only. `None` before that fetch runs, and left `None` after a fetch that
     timed out, was refused, or never named this source's own stat var: a
@@ -508,20 +508,20 @@ class SelectedSource(StrictModel):
 class WorkflowStep(StrictModel):
     """One tool call, with its literal arguments and its bindings kept apart.
 
-    `input_schema_hash` is the structural hash (`compiler.surface.schema_hash`)
+    `input_schema_hash` is the structural hash (`harness.pipeline.surface.tool_surface.schema_hash`)
     of the tool's argument schema this step was compiled against, so the
     executor can tell when the tool has changed underneath an approved plan.
     `output_schema_hash` is the same, for the tool's declared output schema,
     when it declares one. A plan compiled before pins went structural holds
     the hash of the whole schema instead, which the executor still accepts
-    against an unchanged schema (`compiler.surface.schema_matches_pin`).
+    against an unchanged schema (`harness.pipeline.surface.tool_surface.schema_matches_pin`).
 
     `expected_role_keys` is the compiler's own prediction of this step's
     output role columns, sorted the way `Frame.build` itself sorts role keys.
     It and the role columns in `args` are spelled in the approved source's
     vocabulary (a flow axis such as `origin`). At execution the executor
     binds them to the columns of the frame the step reads
-    (`compiler.frame_columns`): it spells the arguments the way that frame
+    (`harness.pipeline.surface.frame_columns`): it spells the arguments the way that frame
     spells them, and compares a successful call's declared `role_keys`
     against `expected_role_keys` in that spelling, or, for a filter, against
     the role keys its input declared, since a filter keeps every role column
@@ -529,7 +529,7 @@ class WorkflowStep(StrictModel):
     carries no column for refuses `COLUMN_UNBOUND` before the call. Approving
     a plan approves the roles each step reads and produces; the column names
     those roles take, and the StatVars each frame holds, come from the
-    retrieved frame (`compiler.frame_columns.bound_stat_var_count`).
+    retrieved frame (`harness.pipeline.surface.frame_columns.bound_stat_var_count`).
 
     `id` must equal `operation_id`. The compiler resolves a frame binding by
     naming the operation that produces it (`compile._frame_from`), and that
@@ -611,7 +611,7 @@ class Workflow(StrictModel):
     def source_of(self, step_id: str) -> SelectedSource | None:
         """The source retrieval `step_id` was compiled from, or `None` for a step that retrieves nothing.
 
-        `compiler.compile` lists `sources` one per evidence binding, in binding
+        `harness.pipeline.compilation.compile` lists `sources` one per evidence binding, in binding
         order, so the source at the binding's own position is the step's even
         where two retrievals share a `spec_id` and read it differently. A
         workflow listing them otherwise names the source by `spec_id` alone.

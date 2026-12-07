@@ -4,7 +4,7 @@ A card is the plan as `Plan.model_dump(mode="json")` writes it, with the keys
 in `PLAN_CARD_KEYS` beside its fields. Every node that offers a plan for
 approval builds its card with `plan_card`, so these are the only keys a card
 adds. Readers take them out before reading the rest as a plan
-(`harness.studio_translate`, `harness.db.plan_rewrite`).
+(`harness.studio.translate`, `harness.db.plan_rewrite`).
 """
 
 from __future__ import annotations
