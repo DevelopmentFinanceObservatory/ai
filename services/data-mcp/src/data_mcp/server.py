@@ -42,7 +42,7 @@ from data_mcp.get_data.mint import aclose_mints
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
-from data_mcp.settings import Settings
+from data_mcp.settings import Settings, settings
 from data_mcp.skills.resources import SkillsProvider
 from data_mcp.skills.tool import get_skill
 from data_mcp.sources.tool import sources
@@ -98,21 +98,21 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
     """
-    settings = Settings()
-    logger.info("search_sends_conversation_context=%s", settings.search_sends_conversation_context)
+    config = settings()
+    logger.info("search_sends_conversation_context=%s", config.search_sends_conversation_context)
     # `_build_store` can construct a real `storage.Client()`, which touches
     # ADC and possibly the metadata server -- `to_thread` crosses that onto a
     # worker thread instead of blocking the event loop at startup, matching
     # every other GCS call in `gcs.py`.
-    set_store(await asyncio.to_thread(_build_store, settings))
-    if settings.frame_store_bucket is not None:
+    set_store(await asyncio.to_thread(_build_store, config))
+    if config.frame_store_bucket is not None:
         install_store_if_unset(
-            bucket_name=settings.frame_store_bucket,
-            verify_content_version_on_read=settings.frame_store_verify_content_version,
+            bucket_name=config.frame_store_bucket,
+            verify_content_version_on_read=config.frame_store_verify_content_version,
         )
-    holds_lookup = settings.frame_store_bucket is not None
+    holds_lookup = config.frame_store_bucket is not None
     if holds_lookup:
-        install_record_lookup(base_url=settings.dfo_apis_url)
+        install_record_lookup(base_url=config.dfo_apis_url)
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
         if holds_lookup:
@@ -189,10 +189,10 @@ mcp.add_provider(SkillsProvider())
 
 def main() -> None:
     """Console-script entry point: run data-mcp over streamable HTTP."""
-    settings = Settings()
+    config = settings()
     start_process(service_name="data-mcp")
-    set_client(build_client(settings))
-    serve(mcp, settings=settings, logger=logger, start_message="Starting data-mcp on port %d")
+    set_client(build_client(config))
+    serve(mcp, settings=config, logger=logger, start_message="Starting data-mcp on port %d")
 
 
 if __name__ == "__main__":

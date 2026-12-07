@@ -52,7 +52,7 @@ from itertools import chain
 from typing import Annotated, Any, NamedTuple, cast
 
 from common.reading.lists import joined
-from data_mcp.settings import Settings as DataMcpSettings
+from data_mcp.settings import settings as data_mcp_settings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
 
@@ -1648,7 +1648,7 @@ def _first_years_on_record(
     (`over_ceiling`). A requirement with none that the split reads from
     its first year is refused (`_first_year_refusal`).
     """
-    ceiling = DataMcpSettings().max_frame_rows
+    ceiling = data_mcp_settings().max_frame_rows
     years = []
     for requirement in requirements:
         if not isinstance(requirement, DatasetRequirement) or not requirement.period_end_open:
@@ -1766,7 +1766,7 @@ def _first_year_refusal(
             fault=OpenPeriodFault.FIRST_YEAR_UNKNOWN,
             spec_id=pin,
         )
-    ceiling = DataMcpSettings().max_frame_rows
+    ceiling = data_mcp_settings().max_frame_rows
     assert history.rows is not None and history.rows > ceiling, history
     return RollingPlanError(
         RollingIssue.FRAME_TOO_LARGE,

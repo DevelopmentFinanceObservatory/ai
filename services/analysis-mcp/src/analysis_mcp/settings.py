@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from common.service.settings import FrameServiceSettings, blank_is_unset
+from common.service.settings import FrameServiceSettings, SettingsAccessor, blank_is_unset
 from pydantic import SecretStr, field_validator
 
 
@@ -60,3 +60,7 @@ class Settings(FrameServiceSettings):
     _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
         blank_is_unset
     )
+
+
+# This process's `Settings`, read from the environment on the first call.
+settings = SettingsAccessor(Settings)
