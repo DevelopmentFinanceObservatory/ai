@@ -22,7 +22,7 @@ from harness.turn.store import Cursor
 from harness.wire.frames import PlanApproved, PlanProposed
 
 
-def _taken_approval(
+def taken_approval(
     conversation: ConversationState, cursor: Cursor, card: PlanProposed | None
 ) -> PlanApproved | None:
     """The `plan.approved` frame of `card`, the plan card an answer
@@ -47,7 +47,7 @@ def _taken_approval(
     return plan_approved(card, seq=0, baseline=conversation.turn_choice_baseline)
 
 
-def _turn_approvals(
+def turn_approvals(
     conversation: ConversationState, taken: PlanApproved | None
 ) -> list[PlanApproved]:
     """Every `plan.approved` the turn recorded, then `taken` when the turn
@@ -59,7 +59,7 @@ def _turn_approvals(
     return approvals
 
 
-def _approval_admission(
+def approval_admission(
     studio: StudioRunner,
     state: Mapping[str, Any],
     pending: PendingInterrupt,

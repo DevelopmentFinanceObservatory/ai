@@ -20,7 +20,7 @@ from harness.pipeline.surface.context import (
 from harness.pipeline.surface.tool_surface import SpecUse, current_spec_uses
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
 from harness.settings import Settings
-from harness.studio.routes.claim import _release_claim
+from harness.studio.routes.claim import release_claim
 from harness.studio.runner import SegmentWork, StudioRunner
 from harness.studio.stream.relay import StudioStream
 from harness.studio.stream.stream import LockHold, open_stream
@@ -35,7 +35,7 @@ from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import PlanApproved, PlanProposed
 
 
-def _set_turn_sinks(
+def set_turn_sinks(
     store: StudioStore, principal: str, conversation_id: str, conversation: ConversationState
 ) -> None:
     """Point the sinks a turn's work reports to at the current turn of
@@ -86,7 +86,7 @@ def _spec_use_sink(
     return note
 
 
-def _set_turn_context(
+def set_turn_context(
     principal: str, conversation_id: str, conversation: ConversationState, settings: Settings
 ) -> None:
     """Make the turn's context current for the request: set in the request
@@ -113,7 +113,7 @@ def _set_turn_context(
     start_turn_budget(settings)
 
 
-def _run_segment(
+def run_segment(
     studio: StudioRunner,
     *,
     principal: str,
@@ -184,7 +184,7 @@ async def _replay_pause(
     try:
         await studio.store.save(principal, conversation_id, work)
     except ConversationStale:
-        await _release_claim(studio.store, principal, conversation_id, hold, segment_id, turn=turn)
+        await release_claim(studio.store, principal, conversation_id, hold, segment_id, turn=turn)
         if stale is not None:
             return stale
         return tool_error_response(
@@ -198,7 +198,7 @@ async def _replay_pause(
         )
     conversation = studio.store.current(principal, conversation_id)
     assert conversation is not None
-    _set_turn_context(principal, conversation_id, conversation, settings)
+    set_turn_context(principal, conversation_id, conversation, settings)
     # The segment's owner takes the lease and the lock hold from here on.
     return open_stream(
         SegmentWork(

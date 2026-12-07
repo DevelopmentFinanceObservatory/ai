@@ -19,22 +19,22 @@ from harness.pipeline.surface.context import (
 )
 from harness.settings import Settings
 from harness.studio.auth import principal_for
-from harness.studio.routes.approvals import _taken_approval, _turn_approvals
+from harness.studio.routes.approvals import taken_approval, turn_approvals
 from harness.studio.routes.claim import (
-    _acquire_or_conflict,
-    _answer_after_stop,
-    _release_claim,
-    _release_claim_save,
-    _streaming_conflict_response,
-    _unclaimed,
+    acquire_or_conflict,
+    answer_after_stop,
+    release_claim,
+    release_claim_save,
+    streaming_conflict_response,
     studio_identity,
+    unclaimed,
 )
-from harness.studio.routes.reads import _unknown_conversation_response
+from harness.studio.routes.reads import unknown_conversation_response
 from harness.studio.routes.segment import (
     _replay_pause,
-    _run_segment,
-    _set_turn_context,
-    _set_turn_sinks,
+    run_segment,
+    set_turn_context,
+    set_turn_sinks,
 )
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.pending import PendingInterrupt
@@ -203,7 +203,7 @@ def build_resume(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
         conversation_id = body.conversation_id
-        hold = await _acquire_or_conflict(studio.store, principal, conversation_id)
+        hold = await acquire_or_conflict(studio.store, principal, conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
         # As in `/interrupt`: the working copy of the claim, whose trace
@@ -219,11 +219,11 @@ def build_resume(
             conversation = await studio.store.load(principal, conversation_id)
             if conversation is None:
                 hold.release()
-                return _unknown_conversation_response(conversation_id)
+                return unknown_conversation_response(conversation_id)
             if await studio.store.stop_live(principal, conversation_id):
                 # A Stop live for the turn closes it, which leaves no turn to
                 # carry on.
-                return await _answer_after_stop(
+                return await answer_after_stop(
                     studio,
                     principal,
                     conversation_id,
@@ -258,12 +258,12 @@ def build_resume(
                 try:
                     segment_id = studio.store.claim_segment(principal, conversation_id, work)
                 except SegmentBusy as exc:
-                    return await _unclaimed(
+                    return await unclaimed(
                         studio.store,
                         principal,
                         conversation_id,
                         hold,
-                        _streaming_conflict_response(
+                        streaming_conflict_response(
                             "another request is streaming on this conversation",
                             retry_after_seconds=exc.retry_after_seconds,
                         ),
@@ -288,7 +288,7 @@ def build_resume(
                     await studio.store.save(principal, conversation_id, work)
                 except StopPending:
                     saving = None
-                    return await _answer_after_stop(
+                    return await answer_after_stop(
                         studio,
                         principal,
                         conversation_id,
@@ -298,19 +298,19 @@ def build_resume(
                     )
                 except ConversationStale:
                     saving = None
-                    return await _unclaimed(
+                    return await unclaimed(
                         studio.store,
                         principal,
                         conversation_id,
                         hold,
-                        _streaming_conflict_response(
+                        streaming_conflict_response(
                             "another request is streaming on this conversation"
                         ),
                         turn=claiming,
                     )
                 saving = None
         except BaseException as exc:
-            await _release_claim_save(
+            await release_claim_save(
                 studio.store,
                 principal,
                 conversation_id,
@@ -348,7 +348,7 @@ def build_resume(
                 else _not_open_turn_response(body.turn_index)
             )
             if refusal is not None:
-                await _release_claim(
+                await release_claim(
                     studio.store, principal, conversation_id, hold, segment_id, turn=claiming
                 )
                 return refusal
@@ -380,7 +380,7 @@ def build_resume(
                 try:
                     await studio.store.save(principal, conversation_id, work)
                 except ConversationStale:
-                    await _release_claim(
+                    await release_claim(
                         studio.store, principal, conversation_id, hold, segment_id, turn=claiming
                     )
                     return _resume_conflict("the conversation changed before this resume was saved")
@@ -392,14 +392,14 @@ def build_resume(
                 (p for p in conversation.pending.values() if p.resuming_segment == segment_id),
                 None,
             )
-            _set_turn_sinks(studio.store, principal, conversation_id, conversation)
+            set_turn_sinks(studio.store, principal, conversation_id, conversation)
             if answered is not None and studio.surface_recorder is not None:
                 studio.surface_recorder.set_step_labels(
                     ledger_conversation_id(principal, conversation_id),
                     answered.step_labels,
                     answered.card_steps,
                 )
-            _set_turn_context(principal, conversation_id, conversation, settings)
+            set_turn_context(principal, conversation_id, conversation, settings)
             approving = (
                 answered.card
                 if answered is not None
@@ -410,9 +410,9 @@ def build_resume(
             # An approval the turn took before its client left goes out
             # first, with every other the turn recorded, since the page may
             # have read none of them.
-            taken = _taken_approval(conversation, claimed, approving)
+            taken = taken_approval(conversation, claimed, approving)
             # The segment's owner takes the lease and the lock hold from here on.
-            return _run_segment(
+            return run_segment(
                 studio,
                 principal=principal,
                 conversation_id=conversation_id,
@@ -422,10 +422,10 @@ def build_resume(
                 hold=hold,
                 hold_removals=body.hold_removals,
                 approving=None if taken is not None else approving,
-                restored=_turn_approvals(conversation, taken),
+                restored=turn_approvals(conversation, taken),
             )
         except BaseException as exc:
-            await _release_claim(
+            await release_claim(
                 studio.store,
                 principal,
                 conversation_id,

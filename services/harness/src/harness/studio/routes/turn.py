@@ -33,16 +33,16 @@ from harness.studio.auth import principal_for
 from harness.studio.edit.change import change_events
 from harness.studio.edit.swap import edit_events
 from harness.studio.routes.claim import (
-    _acquire_or_conflict,
-    _answer_after_stop,
-    _close_stopped_turn,
-    _release_claim,
-    _streaming_conflict_response,
-    _unclaimed,
+    acquire_or_conflict,
+    answer_after_stop,
+    close_stopped_turn,
+    release_claim,
+    streaming_conflict_response,
     studio_identity,
+    unclaimed,
 )
-from harness.studio.routes.reads import _offering, _unknown_conversation_response
-from harness.studio.routes.segment import _run_segment, _set_turn_context, _set_turn_sinks
+from harness.studio.routes.reads import offering, unknown_conversation_response
+from harness.studio.routes.segment import run_segment, set_turn_context, set_turn_sinks
 from harness.studio.runner import EditWork, StudioRunner
 from harness.studio.stream.stream import open_stream
 from harness.turn import transcript as entries
@@ -115,17 +115,17 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
-        hold = await _acquire_or_conflict(studio.store, principal, body.conversation_id)
+        hold = await acquire_or_conflict(studio.store, principal, body.conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
         # The segment this request claimed once its claim save landed, which
         # every failure before the stream starts releases, and the working
         # copy its claim began the turn on, whose trace records how it let
-        # go (`_release_claim`).
+        # go (`release_claim`).
         claimed: str | None = None
         # The lease id this request's lease claim writes, from the claim's
         # start until it returns or refuses: a claim that raised may have
-        # committed it (`_release_claim`'s `unsure`).
+        # committed it (`release_claim`'s `unsure`).
         leasing: str | None = None
         begun: ConversationState | None = None
         try:
@@ -141,7 +141,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     # on or to change the unit of, or a chip under an answer)
                     # this store never had.
                     hold.release()
-                    return _unknown_conversation_response(body.conversation_id)
+                    return unknown_conversation_response(body.conversation_id)
                 try:
                     conversation = await studio.store.create(principal, body.conversation_id)
                 except ConversationExists:
@@ -157,9 +157,9 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 # A Stop live for the turn left open, by a stream whose close
                 # failed or whose lease lapsed, ends that turn before this
                 # one begins.
-                refused = await _close_stopped_turn(studio, principal, body.conversation_id)
+                refused = await close_stopped_turn(studio, principal, body.conversation_id)
                 if refused is not None:
-                    return await _unclaimed(
+                    return await unclaimed(
                         studio.store, principal, body.conversation_id, hold, refused
                     )
                 conversation = await studio.store.load(principal, body.conversation_id)
@@ -171,7 +171,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 hold.release()
                 return checked
             moved = await card_move(
-                conversation, body, places=_offering(studio), places_gated=_places_gated(studio)
+                conversation, body, places=offering(studio), places_gated=_places_gated(studio)
             )
             if isinstance(moved, JSONResponse):
                 hold.release()
@@ -182,7 +182,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             if moved is not None:
                 user_message = change_request_line(moved)
             # The conversation's identity, set in the request task's context
-            # (`_set_turn_context` sets it again with the rest of the turn's)
+            # (`set_turn_context` sets it again with the rest of the turn's)
             # before the turn begins, so the turn records the caller its MCP
             # clients send. The graph's in-process dfo-apis calls (the
             # executor's statistics and labels, the translator's lookups) run
@@ -212,7 +212,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # after the claim leaves the turn index where it was, and the
             # segment expires by its own TTL. The turn's trace is minted
             # here, so a claim that fails ends a span on the trace the turn
-            # would have had (`_release_claim`).
+            # would have had (`release_claim`).
             begun = ConversationState(
                 conversation_id=body.conversation_id,
                 trace_id=wire_id("tr"),
@@ -227,12 +227,12 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             except SegmentBusy as exc:
                 # Each refusal is raised before the claim's COMMIT.
                 leasing = None
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
                     hold,
-                    _streaming_conflict_response(
+                    streaming_conflict_response(
                         "another request is streaming on this conversation",
                         retry_after_seconds=exc.retry_after_seconds,
                     ),
@@ -240,7 +240,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 )
             except TurnMoved as exc:
                 leasing = None
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
@@ -251,24 +251,24 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             except StopPending:
                 # A `ConversationStale` of its own kind, so it is caught first.
                 leasing = None
-                return await _answer_after_stop(
+                return await answer_after_stop(
                     studio,
                     principal,
                     body.conversation_id,
                     hold,
-                    _streaming_conflict_response(
+                    streaming_conflict_response(
                         "the conversation's previous turn was stopped", retry_after_seconds=1
                     ),
                     turn=begun,
                 )
             except ConversationStale:
                 leasing = None
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
                     hold,
-                    _streaming_conflict_response(
+                    streaming_conflict_response(
                         "another request is streaming on this conversation"
                     ),
                     turn=begun,
@@ -296,19 +296,19 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # drop the card a follow-up names.
             checked = turn_refusal_or_chip(work, body)
             if isinstance(checked, JSONResponse):
-                await _release_claim(
+                await release_claim(
                     studio.store, principal, body.conversation_id, hold, claimed, turn=begun
                 )
                 return checked
             moved = await card_move(
                 work,
                 body,
-                places=_offering(studio),
+                places=offering(studio),
                 listed=moved.listed if isinstance(moved, ChangeMove) else None,
                 places_gated=_places_gated(studio),
             )
             if isinstance(moved, JSONResponse):
-                await _release_claim(
+                await release_claim(
                     studio.store, principal, body.conversation_id, hold, claimed, turn=begun
                 )
                 return moved
@@ -338,7 +338,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # so do the in-process dfo-apis calls.
             current_turn_id.set(work.trace_id)
             set_supplied_turn(work.trace_id)
-            _set_turn_sinks(studio.store, principal, body.conversation_id, work)
+            set_turn_sinks(studio.store, principal, body.conversation_id, work)
             work.auto_add = body.auto_add
             if body.client_features is not None:
                 work.client_features = declared_features(body.client_features)
@@ -411,7 +411,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             )
             conversation = studio.store.current(principal, body.conversation_id)
             assert conversation is not None
-            _set_turn_context(principal, body.conversation_id, conversation, settings)
+            set_turn_context(principal, body.conversation_id, conversation, settings)
             if moved is not None:
                 # A card's change of unit, years or places runs in code as an
                 # edit does: no graph, no model, the card redrawn in its slot.
@@ -473,7 +473,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 )
             (cursor,) = opened
             # The segment's owner takes the lease and the lock hold from here on.
-            return _run_segment(
+            return run_segment(
                 studio,
                 principal=principal,
                 conversation_id=body.conversation_id,
@@ -486,7 +486,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         except BaseException as exc:
             # The stream's owner releases the segment and lets go of the
             # lock hold. A failure before the owner starts releases them
-            # here (`_release_claim`), which does nothing once a refusal
+            # here (`release_claim`), which does nothing once a refusal
             # above let go of the hold. A failure after the lease's claim
             # drops the lease. One before the begin-turn save commits also
             # gives up the unsaved working copy, and leaves the turn left
@@ -496,7 +496,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             # any open turn. A lease claim that raised may have committed
             # its lease, a COMMIT that landed and then timed out say, so
             # that lease is dropped too (`leasing`).
-            await _release_claim(
+            await release_claim(
                 studio.store,
                 principal,
                 body.conversation_id,

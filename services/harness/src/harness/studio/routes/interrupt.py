@@ -29,22 +29,22 @@ from harness.studio.answers import (
     switch_answer,
 )
 from harness.studio.auth import principal_for
-from harness.studio.routes.approvals import _approval_admission, _taken_approval
+from harness.studio.routes.approvals import approval_admission, taken_approval
 from harness.studio.routes.claim import (
-    _acquire_or_conflict,
-    _answer_after_stop,
-    _release_claim,
-    _release_claim_save,
-    _streaming_conflict_response,
-    _unclaimed,
+    acquire_or_conflict,
+    answer_after_stop,
+    release_claim,
+    release_claim_save,
+    streaming_conflict_response,
     studio_identity,
+    unclaimed,
 )
-from harness.studio.routes.reads import _unknown_conversation_response
+from harness.studio.routes.reads import unknown_conversation_response
 from harness.studio.routes.segment import (
     _replay_pause,
-    _run_segment,
-    _set_turn_context,
-    _set_turn_sinks,
+    run_segment,
+    set_turn_context,
+    set_turn_sinks,
 )
 from harness.studio.runner import RejectWork, StudioRunner
 from harness.studio.stream.stream import open_stream
@@ -123,12 +123,12 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
         account, visitor = studio_identity(
             account=x_dfo_account, caller=x_dfo_caller, settings=settings
         )
-        hold = await _acquire_or_conflict(studio.store, principal, body.conversation_id)
+        hold = await acquire_or_conflict(studio.store, principal, body.conversation_id)
         if isinstance(hold, JSONResponse):
             return hold
         # The working copy of a claim about to be saved, whose trace records
         # how a request let go of its claim before its stream started
-        # (`_release_claim`), the segment that save claims, and that segment
+        # (`release_claim`), the segment that save claims, and that segment
         # from the save's start until it returns or refuses, which a save
         # that raised may have committed (`saving`).
         claiming: ConversationState | None = None
@@ -138,11 +138,11 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             conversation = await studio.store.load(principal, body.conversation_id)
             if conversation is None:
                 hold.release()
-                return _unknown_conversation_response(body.conversation_id)
+                return unknown_conversation_response(body.conversation_id)
             if await studio.store.stop_live(principal, body.conversation_id):
                 # A Stop live for the turn ends it first, which leaves no
                 # pause to answer.
-                return await _answer_after_stop(
+                return await answer_after_stop(
                     studio,
                     principal,
                     body.conversation_id,
@@ -201,7 +201,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             )
             answerable = paused_here or retried or replaying
             if not (answerable or resuming):
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
@@ -218,12 +218,12 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             try:
                 segment_id = studio.store.claim_segment(principal, body.conversation_id, work)
             except SegmentBusy as exc:
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
                     hold,
-                    _streaming_conflict_response(
+                    streaming_conflict_response(
                         "another request is streaming on this conversation",
                         retry_after_seconds=exc.retry_after_seconds,
                     ),
@@ -232,7 +232,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 # A retry of an answer that resumed the turn is refused only
                 # once no segment resuming it is live: while one is, it is
                 # answered 409 above, as for any retry.
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
@@ -248,7 +248,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 # resumed it. Refused for good: a live segment above would
                 # already have caught a retry of the SAME answer, so a
                 # mismatch reaching here can never become a match later.
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
@@ -301,7 +301,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 # first, which leaves no pause to answer. Like the conflict
                 # below, it is raised before the save's COMMIT.
                 saving = None
-                return await _answer_after_stop(
+                return await answer_after_stop(
                     studio,
                     principal,
                     body.conversation_id,
@@ -311,17 +311,17 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 )
             except ConversationStale:
                 saving = None
-                return await _unclaimed(
+                return await unclaimed(
                     studio.store,
                     principal,
                     body.conversation_id,
                     hold,
-                    _streaming_conflict_response("another request already answered this interrupt"),
+                    streaming_conflict_response("another request already answered this interrupt"),
                     turn=claiming,
                 )
             saving = None
         except BaseException as exc:
-            await _release_claim_save(
+            await release_claim_save(
                 studio.store,
                 principal,
                 body.conversation_id,
@@ -348,7 +348,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             # to be answered again as the reloaded conversation shows it.
             claimed = await studio.turns.open_cursor(principal, body.conversation_id)
             if not _same_open_pause(cursor, claimed):
-                await _release_claim(
+                await release_claim(
                     studio.store, principal, body.conversation_id, hold, segment_id, turn=claiming
                 )
                 return tool_error_response(
@@ -419,7 +419,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                     # on by the next turn's `seed`.
                     # A first answer answers the open pause on the claimed cursor.
                     assert cursor is not None
-                    admission = _approval_admission(
+                    admission = approval_admission(
                         studio,
                         cursor.state,
                         pending,
@@ -454,7 +454,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 # The lease this request holds refuses every other save, so
                 # only a takeover after it lapsed moves the conversation
                 # here, and nothing of the answer was stored.
-                await _release_claim(
+                await release_claim(
                     studio.store, principal, body.conversation_id, hold, segment_id, turn=claiming
                 )
                 return tool_error_response(
@@ -473,7 +473,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
             # (`PendingInterrupt.step_labels`). They and the spec-use sink
             # are set before anything below can run the graph or close the
             # turn.
-            _set_turn_sinks(studio.store, principal, body.conversation_id, conversation)
+            set_turn_sinks(studio.store, principal, body.conversation_id, conversation)
             if studio.surface_recorder is not None:
                 studio.surface_recorder.set_step_labels(
                     ledger_conversation_id(principal, body.conversation_id),
@@ -555,15 +555,15 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 answer = {"approved": None, "amendment": body.payload}
             # The user's words as amended, so a search after the resume reads the
             # refined ask and no switch's label.
-            _set_turn_context(principal, body.conversation_id, conversation, settings)
+            set_turn_context(principal, body.conversation_id, conversation, settings)
             # The approved plan goes out when the graph's `approve` node takes
             # the approval. A retry finds that node run already when the dead
             # attempt's write of it committed, and sends it first instead, since
             # the client that left may never have read it.
             approving = pending.card if body.decision is InterruptDecision.APPROVE else None
-            taken = _taken_approval(conversation, cursor, approving)
+            taken = taken_approval(conversation, cursor, approving)
             # The segment's owner takes the lease and the lock hold from here on.
-            return _run_segment(
+            return run_segment(
                 studio,
                 principal=principal,
                 conversation_id=body.conversation_id,
@@ -586,7 +586,7 @@ def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType
                 restored=() if taken is None else (taken,),
             )
         except BaseException as exc:
-            await _release_claim(
+            await release_claim(
                 studio.store,
                 principal,
                 body.conversation_id,

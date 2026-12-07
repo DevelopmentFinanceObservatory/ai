@@ -58,7 +58,7 @@ def studio_identity(
     )
 
 
-def _streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
+def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
     """The 409 `TRANSIENT_UNAVAILABLE` every claim conflict answers with,
     whichever guard caught it: the process-local lock (`_acquire_or_conflict`),
     a live segment lease held by any instance (`SegmentBusy`), or the store's
@@ -77,7 +77,7 @@ def _streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -
     )
 
 
-async def _acquire_or_conflict(
+async def acquire_or_conflict(
     store: StudioStore, principal: str, conversation_id: str
 ) -> LockHold | JSONResponse:
     """Take the conversation's lock BEFORE loading or touching any turn
@@ -95,12 +95,12 @@ async def _acquire_or_conflict(
     """
     lock = store.lock_for(principal, conversation_id)
     if lock.locked():
-        return _streaming_conflict_response("another request is streaming on this conversation")
+        return streaming_conflict_response("another request is streaming on this conversation")
     await lock.acquire()
     return LockHold(lock)
 
 
-class _ClaimLost(Exception):  # noqa: N818 -- names the outcome, not an error kind
+class ClaimLost(Exception):  # noqa: N818 -- names the outcome, not an error kind
     """A Stop's own close of the turn gave way to another writer: its claim
     lost to another request, the lease it claimed was taken over, or the
     turn moved since it was read. The turn did not close. When the claim
@@ -127,13 +127,13 @@ async def _act_on_stop(
         return None
     try:
         return await _stop_turn_at(studio, principal, conversation_id, cursor)
-    except _ClaimLost:
-        return _streaming_conflict_response(
+    except ClaimLost:
+        return streaming_conflict_response(
             "the conversation's previous turn is still being stopped", retry_after_seconds=1
         )
 
 
-async def _close_stopped_turn(
+async def close_stopped_turn(
     studio: StudioRunner, principal: str, conversation_id: str
 ) -> Response | None:
     """The Stop handling `/turn` and `/interrupt` share when a Stop is live
@@ -148,7 +148,7 @@ async def _close_stopped_turn(
     return await _act_on_stop(studio, principal, conversation_id)
 
 
-async def _answer_after_stop(
+async def answer_after_stop(
     studio: StudioRunner,
     principal: str,
     conversation_id: str,
@@ -160,13 +160,13 @@ async def _answer_after_stop(
     """Close the turn a live Stop names (`_close_stopped_turn`), let go of
     `hold` (`_unclaimed`, given `turn`), and answer that close's refusal,
     else `then`."""
-    refused = await _close_stopped_turn(studio, principal, conversation_id)
-    return await _unclaimed(
+    refused = await close_stopped_turn(studio, principal, conversation_id)
+    return await unclaimed(
         studio.store, principal, conversation_id, hold, refused or then, turn=turn
     )
 
 
-async def _release_claim(
+async def release_claim(
     store: StudioStore,
     principal: str,
     conversation_id: str,
@@ -268,7 +268,7 @@ async def _stop_open_turn(
                 studio, principal, conversation_id, None, clear_lease=True
             )
         except ConversationStale as exc:
-            raise _ClaimLost from exc
+            raise ClaimLost from exc
         if wrote:
             # No stream is left to export the close's outcome.
             await flush_telemetry()
@@ -305,7 +305,7 @@ async def _stop_turn_at(
         await studio.store.save(principal, conversation_id, stopping=True)
     except (SegmentBusy, ConversationStale) as exc:
         # Each is raised before the claim save's COMMIT.
-        raise _ClaimLost from exc
+        raise ClaimLost from exc
     except BaseException:
         # Any other failure of the claim save may have committed its lease,
         # a cancel during the COMMIT say, so the lease is dropped
@@ -318,7 +318,7 @@ async def _stop_turn_at(
     try:
         try:
             if not await studio.store.request_cancel(principal, conversation_id):
-                raise _ClaimLost
+                raise ClaimLost
 
             async def close_cursor(conn: AsyncConnection, _pk: int) -> None:
                 assert segment_id is not None
@@ -332,10 +332,10 @@ async def _stop_turn_at(
             wrote = await _save_turn_closed(
                 studio, principal, conversation_id, cursor, alongside=close_cursor
             )
-        except _ClaimLost:
+        except ClaimLost:
             raise
         except (ConversationStale, CursorStale, SegmentLost) as exc:
-            raise _ClaimLost from exc
+            raise ClaimLost from exc
         except Exception:
             logger.exception(
                 "studio stop: conversation %s's turn could not be closed; its Stop stays live",
@@ -394,7 +394,7 @@ async def _save_turn_closed(
         raise
 
 
-async def _release_claim_save(
+async def release_claim_save(
     store: StudioStore,
     principal: str,
     conversation_id: str,
@@ -421,7 +421,7 @@ async def _release_claim_save(
         and live.segment is not None
         and live.segment.id == segment_id
     )
-    await _release_claim(
+    await release_claim(
         store,
         principal,
         conversation_id,
@@ -433,7 +433,7 @@ async def _release_claim_save(
     )
 
 
-async def _unclaimed(
+async def unclaimed(
     store: StudioStore,
     principal: str,
     conversation_id: str,
@@ -445,5 +445,5 @@ async def _unclaimed(
     """Answer `response` for a request whose claim save never committed,
     once it has let go of it (`_release_claim`, given `turn`), so the live
     state stays as loaded."""
-    await _release_claim(store, principal, conversation_id, hold, None, turn=turn)
+    await release_claim(store, principal, conversation_id, hold, None, turn=turn)
     return response

@@ -10,13 +10,13 @@ from typing import Any
 from harness.studio.translate.details import ChartKey, listed_charts
 
 # A failed step a later try can recover: its wire step id, label and tool.
-type _FailedStep = tuple[str, str, str | None]
+type FailedStep = tuple[str, str, str | None]
 
 
-type _CorrectionKey = tuple[str, bool]
+type CorrectionKey = tuple[str, bool]
 
 
-def _correction_key(name: str, args: Mapping[str, Any]) -> _CorrectionKey:
+def correction_key(name: str, args: Mapping[str, Any]) -> CorrectionKey:
     """What a later completed call must share with a refused one to correct it:
     the tool, and for `get_skill` whether the call reads a file, given a `path`,
     or a skill's first page. A null `path` reads the first page, as an absent
@@ -25,7 +25,7 @@ def _correction_key(name: str, args: Mapping[str, Any]) -> _CorrectionKey:
 
 
 def _take_corrected[T](
-    queue: dict[_CorrectionKey, list[tuple[int, T]]], key: _CorrectionKey, order: int
+    queue: dict[CorrectionKey, list[tuple[int, T]]], key: CorrectionKey, order: int
 ) -> list[T]:
     """The entries `queue` holds under `key` that a completed call, the
     `order`th made, corrects, taken out of it: those refused before it was
@@ -37,7 +37,7 @@ def _take_corrected[T](
     return [entry for before, entry in queued if before < order]
 
 
-def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
+def retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
     """What makes a later call the same step tried again: the same tool with
     the same arguments. A plan hand-off is keyed by its tool alone, since a
     turn plans one question and the agent rewords its brief on a retry."""
@@ -52,32 +52,32 @@ class RetryLedger:
     each kept under the key a later call must share with it (`_retry_key`,
     `_correction_key`)."""
 
-    # The failed steps a later try can still recover, by `_retry_key`:
+    # The failed steps a later try can still recover, by `retry_key`:
     # each one's wire step id, label and tool.
-    failed: dict[tuple[str, str], list[_FailedStep]] = field(default_factory=dict)
+    failed: dict[tuple[str, str], list[FailedStep]] = field(default_factory=dict)
     # Failed steps whose refusal asked for a corrected call, by
-    # `_correction_key`, each with the number of calls made before it: a
+    # `correction_key`, each with the number of calls made before it: a
     # later call under the same key that completes corrects them.
-    uncorrected: dict[_CorrectionKey, list[tuple[int, _FailedStep]]] = field(default_factory=dict)
+    uncorrected: dict[CorrectionKey, list[tuple[int, FailedStep]]] = field(default_factory=dict)
     # Failed `make_charts` steps whose refused charts each asked for a
     # corrected chart, each with the number of calls made before it and
     # the `_chart_key` of those charts: a later call that completes and
     # asks for every one of them again corrects it.
-    unredrawn: list[tuple[int, frozenset[ChartKey], _FailedStep]] = field(default_factory=list)
-    # Quiet calls refused as ones to correct, by `_correction_key`, each
+    unredrawn: list[tuple[int, frozenset[ChartKey], FailedStep]] = field(default_factory=list)
+    # Quiet calls refused as ones to correct, by `correction_key`, each
     # with the number of calls made before it and its failure sentence:
     # shown at the segment's end unless a later call under the key
     # completes.
-    held: dict[_CorrectionKey, list[tuple[int, str]]] = field(default_factory=dict)
+    held: dict[CorrectionKey, list[tuple[int, str]]] = field(default_factory=dict)
 
-    def corrected(self, correction: _CorrectionKey, order: int) -> list[_FailedStep]:
+    def corrected(self, correction: CorrectionKey, order: int) -> list[FailedStep]:
         """The shown steps awaiting correction under `correction` that a
         completed call, the `order`th made, corrects (`_take_corrected`), and
         the held refusals it corrects dropped."""
         _take_corrected(self.held, correction, order)
         return _take_corrected(self.uncorrected, correction, order)
 
-    def redrawn(self, args: Mapping[str, Any], order: int) -> list[_FailedStep]:
+    def redrawn(self, args: Mapping[str, Any], order: int) -> list[FailedStep]:
         """The failed `make_charts` steps that a completed call of it, the
         `order`th made with `args`, corrects: those refused before it was made
         whose refused charts it asks for again, every one."""
@@ -85,7 +85,7 @@ class RetryLedger:
         self.unredrawn = [entry for entry in self.unredrawn if entry[2] not in corrected]
         return corrected
 
-    def redraws(self, listed: frozenset[ChartKey], order: int) -> list[_FailedStep]:
+    def redraws(self, listed: frozenset[ChartKey], order: int) -> list[FailedStep]:
         """The failed `make_charts` steps a call, the `order`th made, asking
         for the charts `listed` draws again: those refused before it was made
         whose refused charts are all among `listed`."""
