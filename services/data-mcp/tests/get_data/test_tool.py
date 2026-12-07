@@ -58,6 +58,7 @@ from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
 from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
+from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.server import mcp
 from data_mcp.settings import Settings, settings
 from data_mcp.upstream import holder as client_holder
@@ -1082,6 +1083,58 @@ async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window
     assert "elapsed_s" in refusal["fix"]
     assert abs(refusal["retry_after_s"] - repeated["retry_after_s"]) < 1.0
     assert apis.closed == 1
+
+
+class _ApisCutAfterTheWrite(httpx2.AsyncBaseTransport):
+    """apis whose connection breaks once the mint POST's body is written out."""
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        await _body_written(request)
+        raise httpx2.ReadError("connection broke before the answer")
+
+
+@pytest.mark.parametrize("how", ["left", "cut"])
+async def test_an_unanswered_post_past_its_ledger_window_is_told_the_short_wait(
+    how: str,
+) -> None:
+    """A call that leaves a written POST (`left`), or whose written POST broke (`cut`),
+    after its ledger slot's window ended is told `DEADLINE_RETRY_AFTER_S`, the least
+    wait any unanswered mint names, since the ledger no longer holds the request."""
+    clock = FakeClock()
+    deadline = CallDeadline(expires_at=60.0, clock=clock)
+    held = HeldMint(request_key="k", started_at=0.0, answer_by=50.0, expires_at=-30.0)
+    written = get_data_mint._WrittenOut(on_sent=None, held=held, clock=clock)
+    if how == "left":
+        written.mark()
+        closed = asyncio.create_task(asyncio.sleep(60, httpx2.Response(200)))
+        closed.cancel()
+        await asyncio.wait({closed})
+        post = get_data_mint._OpenPost(
+            task=closed,
+            ended=asyncio.get_running_loop().create_future(),
+            written=written,
+            held=held,
+            started_at=0.0,
+            waits_out_sync_mint=False,
+        )
+        refusal = post.left_unanswered(spec_id="spec", waited_s=1.0, now=clock.now)
+    else:
+        async with UpstreamClient(
+            settings=_settings(), transport=_ApisCutAfterTheWrite()
+        ) as upstream:
+            refusal = await get_data_mint._send_mint(
+                upstream,
+                _REQUEST_BODY,
+                held=held,
+                spec_id="spec",
+                deadline=deadline,
+                admission=None,
+                written=written,
+            )
+
+    assert isinstance(refusal, ToolRefusal)
+    assert "elapsed_s" in (refusal.fix or {})
+    assert refusal.retry_after_s == DEADLINE_RETRY_AFTER_S
 
 
 async def test_closing_the_mints_closes_every_open_post_before_the_client_closes() -> None:
