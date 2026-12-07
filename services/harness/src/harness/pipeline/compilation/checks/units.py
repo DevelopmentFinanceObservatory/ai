@@ -49,7 +49,7 @@ class UnitChecks(BuildBase):
 
         analysis-mcp pairs two slices only when their `unit` cells are equal
         (`cross_frame_unit_mismatch`), and each side's unit is read ahead as
-        its source declares it (`_frame_unit`): the request object for a
+        its source declares it (`frame_unit`): the request object for a
         definition bound to a unit by request, the source's unit ref for any
         other. A converted frame's cells add whose prices deflated a
         constant-price amount (`deflation_basis`), which no request states, so
@@ -147,7 +147,7 @@ class UnitChecks(BuildBase):
 
     def _source_held(self, op_id: str, unit: JsonValue | ComposedUnit) -> bool:
         """Whether `unit`, the frame unit at `op_id` (`_side_unit`), is the one its single
-        upstream source declares (`_frame_unit`), so a change to that source's
+        upstream source declares (`frame_unit`), so a change to that source's
         requirement changes it."""
         source = self._source_upstream(op_id)
         return (
@@ -331,9 +331,9 @@ class UnitChecks(BuildBase):
     def _ratio_held(self, op_id: str) -> Ratio | None:
         """The ratio the frame at `op_id` holds, or `None` when it holds none.
 
-        `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in
+        `Ratio.UNITLESS` for a rank position. `Ratio.CHANGE` for a frame in
         `RELATIVE_CHANGE_UNIT`, a relative growth or an absolute change of one, and
-        `_Ratio.SHARE` for one in `PERCENT_UNIT` that reads a `share_of`
+        `Ratio.SHARE` for one in `PERCENT_UNIT` that reads a `share_of`
         (`_reads_share`).
         """
         resolved = self.shapes.get(op_id)
@@ -494,9 +494,9 @@ class UnitChecks(BuildBase):
     ) -> FrameUnit | ComposedUnit:
         """The unit the frame at `op_id` declares in its `unit` cells, as far as it is known ahead.
 
-        Where the unit comes from is `compiler.unit_pairs.frame_unit_source`'s,
-        which plan pricing reads too (`compiler.unit_pairs.unit_groups`). A
-        retrieval declares its source's unit (`_frame_unit`), and an aggregate,
+        Where the unit comes from is `harness.pipeline.compilation.unit_pairs.frame_unit_source`'s,
+        which plan pricing reads too (`harness.pipeline.compilation.unit_pairs.unit_groups`). A
+        retrieval declares its source's unit (`frame_unit`), and an aggregate,
         a filter or a rank keeps its input's. A `share_of` result declares
         `PERCENT_UNIT`. A relative `growth` declares `RELATIVE_CHANGE_UNIT`, a
         fraction of the start value, and an absolute one its input's unit, as the
@@ -594,10 +594,11 @@ class UnitChecks(BuildBase):
 
     def _derived_whole_of(self, part: Mapping[str, object], whole: Mapping[str, object]) -> bool:
         """Whether a requirement of `whole`, the requirement ids a denominator rests
-        on, is the declared whole (`planner.plan.WholeOf`) of one of `part`'s, the
-        requirement ids its numerator rests on. A plan reads a whole only as the
+        on, is the declared whole (`harness.plan.model.requirements.WholeOf`) of one of `part`'s,
+        the requirement ids its numerator rests on. A plan reads a whole only as the
         denominator of a share or quotient whose denominator rests on that whole
-        alone and whose numerator rests on its part alone (`planner.plan._whole_read_fault`),
+        alone and whose numerator rests on its part alone
+        (`harness.plan.model.requirements._whole_read_fault`),
         so one such requirement settles both operands."""
         return any(
             isinstance(stated := self.plan_requirements.get(requirement_id), DatasetRequirement)
@@ -615,10 +616,10 @@ def _part_words(part: JsonValue | StatVarPart) -> str:
 
 
 def _denoted_unit(source: SelectedSource, unit: JsonValue) -> Unit | None:
-    """The currency and price basis a frame unit `_frame_unit` returns denotes; `None` when unknown.
+    """The currency and price basis a frame unit `frame_unit` returns denotes; `None` when unknown.
 
     A request object states both. A unit ref states its currency by its
-    structure (`compiler.evidence.read_unit_dcid`), and its price basis
+    structure (`harness.pipeline.evidence.units.read_unit_dcid`), and its price basis
     either the same way or, for a bare currency such as `CurrencyUSD`,
     through the StatVar shape's `measurement_qualifier`: `Nominal` is
     current prices, which is how apis decides a request for current
@@ -688,12 +689,12 @@ def _denoted_words(unit: Unit) -> str:
 
 
 def _bound_unit_words(unit: JsonValue, denoted: Unit | None) -> str:
-    """A bound frame unit `_frame_unit` returns, named exactly, for an issue's reason."""
+    """A bound frame unit `frame_unit` returns, named exactly, for an issue's reason."""
     return _denoted_words(denoted) if denoted is not None else f"unit {unit!r}"
 
 
 def _unit_cell(unit: JsonValue, denoted: Unit | None) -> str:
-    """A frame unit `_frame_unit` returns, in words for an issue's reason."""
+    """A frame unit `frame_unit` returns, in words for an issue's reason."""
     if denoted is not None:
         return _denoted_words(denoted)
     if isinstance(unit, dict):

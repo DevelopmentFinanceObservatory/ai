@@ -9,10 +9,10 @@ keeps its two sides' one unit. A `quotient_of` writes the composed pair of
 its numerator's and denominator's units, so two quotients pair numerator
 with numerator and denominator with denominator. A `share_of` writes per
 cent and a relative growth a fraction of the start value, so each ends what
-the frame carries from the retrievals behind it. `compiler.compile` reads a
+the frame carries from the retrievals behind it. `harness.pipeline.compilation.compile` reads a
 side's unit through `frame_unit_source`, and `unit_groups` names the
 retrievals each pairing operation needs in one unit, for
-`harness.price_gate.price_plan_reads`.
+`harness.turn.price_gate.price_plan_reads`.
 """
 
 from __future__ import annotations
@@ -125,7 +125,7 @@ def unit_shape(
     operations: Mapping[str, Operation], op_id: str, *, seen: frozenset[str] = frozenset()
 ) -> UnitShape:
     """The requirements whose retrieved unit the frame at `op_id` carries
-    (`frame_unit_source`, `UnitShape`), as `compiler.compile`'s `_side_unit`
+    (`frame_unit_source`, `UnitShape`), as `harness.pipeline.compilation.compile`'s `_side_unit`
     composes the unit itself: a sum carries its two sides' one shape, and a
     quotient pairs its numerator's set with its denominator's."""
     operation = None if op_id in seen else operations.get(op_id)

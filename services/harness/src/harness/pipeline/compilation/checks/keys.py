@@ -33,7 +33,7 @@ class KeyChecks(BuildBase):
 
         A retrieval returns a row for each member of every axis its source
         leaves open, while its shape keeps only the columns its requirement
-        names or covers with `across` (`compiler.shapes`). An open axis
+        names or covers with `across` (`harness.pipeline.compilation.shapes`). An open axis
         outside those, holding several members or an uncounted number,
         repeats each kept entity once per member of it. Empty when `op_id`
         reads no retrieval through filters alone, since an aggregate, a growth
@@ -55,8 +55,8 @@ class KeyChecks(BuildBase):
 
         `SHARE_KEY_UNKNOWN` for a share, `QUOTIENT_KEY_UNKNOWN` for a quotient.
 
-        Each side is looked up under the phrase `_keyed_axes` keys it by.
-        `planner.shapes.rejects` refuses the same fact at the shape level
+        Each side is looked up under the phrase `keyed_axes` keys it by.
+        `harness.plan.shapes.rules.rejects` refuses the same fact at the shape level
         (`INPUT_SHAPE_UNSUPPORTED`, by plan-vocabulary role phrase); this
         states it at the column-resolution level `_key_arguments` depends
         on.
@@ -148,7 +148,7 @@ class KeyChecks(BuildBase):
     def _check_join_keys_overlap(self, operation: JoinOperation) -> None:
         """Report `KEYS_DISJOINT` when a join key's two columns hold no entity in common.
 
-        analysis-mcp matches a key pair by value (`planner.shapes.join_key_pairs`),
+        analysis-mcp matches a key pair by value (`harness.plan.shapes.rules.join_key_pairs`),
         so WHO's Kenya on `observationAbout` against CRS's Uganda on
         `destination` matches no row. Each side's members are the refs its
         source resolves under the key column that still reach the join
@@ -180,7 +180,7 @@ class KeyChecks(BuildBase):
         """Report `INPUT_SHAPE_UNSUPPORTED` when a side holds several entities on a column outside its keys.
 
         analysis-mcp joins one row per key on each side, and refuses a key
-        that repeats (`role_ambiguous`). `planner.shapes.rejects` refuses a
+        that repeats (`role_ambiguous`). `harness.plan.shapes.rules.rejects` refuses a
         breakdown or an open party outside the keys. It cannot refuse a named
         role, since the plan does not count the entities it names. Here the
         resolved members do (`_column_members`): Germany and France as
@@ -271,14 +271,14 @@ class KeyChecks(BuildBase):
         tightest `EntityIn` predicate any
         `FilterOperation` along the way names for it -- by the predicate's
         own `role` phrase, or, unqualified, by resolving each of its names
-        against `role`'s source the way `compiler.shapes.
-        _resolved_narrowed_roles` does. A predicate that still leaves
-        several labels standing pools exactly as meaninglessly as no filter
+        against `role`'s source the way
+        `harness.pipeline.compilation.shapes._resolved_narrowed_roles` does. A predicate that still
+        leaves several labels standing pools exactly as meaninglessly as no filter
         at all, so this counts what remains rather than trusting a filter's
         mere presence.
 
         An open entity axis counts the members its source states, which
-        `compiler.evidence.open_axes_for` admits only when counted. No
+        `harness.pipeline.evidence.entities.open_axes_for` admits only when counted. No
         filter narrows one: an `EntityIn` may only name the requirement's
         own entities, and none sits on an open axis.
         """
@@ -331,9 +331,9 @@ def _narrowed_by_filter(
     """`retained`, narrowed by `operation`'s own `EntityIn` predicates that name `role`.
 
     A predicate stating its own `role` narrows `retained` only when that
-    phrase names `role` (`planner.shapes.roles_named`); an unqualified one narrows it only for the names
-    that resolve onto `role.column` -- a column-for-column mirror of
-    `compiler.shapes._resolved_narrowed_roles`, which only proves *that* a
+    phrase names `role` (`harness.plan.shapes.rules.roles_named`); an unqualified one narrows it
+    only for the names that resolve onto `role.column` -- a column-for-column mirror of
+    `harness.pipeline.compilation.shapes._resolved_narrowed_roles`, which only proves *that* a
     predicate narrows a column, not *by how much*. A predicate naming
     nothing that resolves here leaves `retained` untouched.
     """

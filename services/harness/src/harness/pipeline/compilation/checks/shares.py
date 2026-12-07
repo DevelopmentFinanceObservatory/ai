@@ -54,8 +54,8 @@ class ShareChecks(BuildBase):
         does not hold a party its numerator keeps.
 
         A share is a part over its whole, so on each donor or recipient side
-        (`compiler.sources.WHOLE_COLUMNS`) the denominator holds every party the
-        numerator keeps there, by `compiler.sources.parties_outside`, read against
+        (`harness.plan.search.groups.WHOLE_COLUMNS`) the denominator holds every party the
+        numerator keeps there, by `harness.plan.search.groups.parties_outside`, read against
         every source the denominator rests on together. Each operand keeps the
         parties `_side_parties` folds through its operations: a numerator filtered
         to Kenya from a source resolving Kenya and the United States keeps Kenya,
@@ -65,7 +65,7 @@ class ShareChecks(BuildBase):
         identity's parties and named set until the plan narrows it; narrowed, it
         holds the parties it keeps, its named set only while the set's total is
         among them, and no country it does not keep
-        (`compiler.sources.countries_apart`). A column the denominator is keyed by
+        (`harness.plan.search.families.countries_apart`). A column the denominator is keyed by
         pairs its rows key by key and is not checked here: `_check_keys_overlap`
         refuses two key columns sharing no entity, and analysis-mcp reports a
         numerator key the denominator lacks as `unmatched_key`.
@@ -73,7 +73,7 @@ class ShareChecks(BuildBase):
         Nothing is checked where either operand's parties are unknown, whether or
         not it names an entity, where either keeps no party on a column, where the
         denominator rests on a whole Search derived from a requirement the numerator
-        rests on (`planner.plan.WholeOf`) and keeps every party it reads, since
+        rests on (`harness.plan.model.requirements.WholeOf`) and keeps every party it reads, since
         Search refuses a whole that does not hold its part (`part_outside_whole`),
         where the
         denominator's key column does not resolve, or where both rest on the same
@@ -343,12 +343,12 @@ class ShareChecks(BuildBase):
     def _check_whole_side(self: Build, op_id: str, side: Side, *, keyed: str | None) -> None:
         """Report `ENTITY_REQUIRED` when a side naming no entity still holds several series.
 
-        A side keyed by an axis (`_keyed_axes`) reads one series per member
+        A side keyed by an axis (`keyed_axes`) reads one series per member
         of the column `keyed` names, so that column is left out and every
         other column is held to the rule.
 
         Reads the side's own resolved shape, the frame at `side.input`, as
-        `planner.plan._check_side_entity_is_named` reads the plan's. A role
+        `harness.plan.model.requirements._check_side_entity_is_named` reads the plan's. A role
         column an aggregate or a rank collapsed is gone. A filter's narrowed
         flag says only that it named entities, so each column reads the
         labels still reaching the side (`_retained_labels`): a filter keeping
@@ -360,7 +360,7 @@ class ShareChecks(BuildBase):
         the rule on that result's key column. One surviving column makes the
         side ambiguous, checked in this order: a column on which several of
         the entities its requirement names still reach the side, an open
-        column, whose members nobody named (`planner.shapes.open_on_whole_side`,
+        column, whose members nobody named (`harness.plan.shapes.roles.open_on_whole_side`,
         which the plan refuses on too), or a column on which several of
         the labels its source resolves still reach it.
         """
@@ -443,7 +443,7 @@ def _names_on_column(
     entity per role column, a donor and its recipient say, is one series,
     which a whole side reads as it is. Two on one column are two series a
     whole side would pool. A set's name counts once
-    (`compiler.evidence.named_members`); its members still reaching the
+    (`harness.pipeline.evidence.entities.named_members`); its members still reaching the
     reader are `_labels_on_column`'s to count.
     """
     return [
@@ -474,7 +474,7 @@ def _held_side(
     whole: Parties, requirement_id: str, column: str, narrowed: Collection[tuple[str, str]]
 ) -> WholeSide | None:
     """What the source of `requirement_id` behind the denominator `whole` holds on
-    `column`, for `_Build._check_share_holds_part`: what its identity binds and the
+    `column`, for `Build._check_share_holds_part`: what its identity binds and the
     named set it states there (`source_whole_side`), or, where the plan narrowed it
     (`narrowed`), the parties it keeps, with the set only while its total is kept."""
     held = source_whole_side(whole.sources[requirement_id], column)

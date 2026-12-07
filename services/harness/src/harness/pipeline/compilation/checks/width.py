@@ -44,9 +44,9 @@ class WidthChecks(BuildBase):
         A retrieval writes no `scope` (see `_retrieve_arguments`), so the
         frame carries every entity the definition holds. A surplus role
         column (the source binds a party there the requirement does not name
-        on it, `compiler.evidence.binds_unnamed`) that no filter has narrowed
+        on it, `harness.pipeline.evidence.entities.binds_unnamed`) that no filter has narrowed
         to the named ones carries those flags through every step
-        (`compiler.shapes._carry_columns`), so a reader only reads its own
+        (`harness.pipeline.compilation.shapes._carry_columns`), so a reader only reads its own
         input's shape. Three readers report, each once:
 
         - an aggregate grouped by no entity, or a whole side of a two-sided
@@ -162,7 +162,7 @@ class WidthChecks(BuildBase):
         requirement names a party on counts (`_names_a_party_on`), and `skip`,
         a population rank's axis, is the field the rank states. An open axis
         and a breakdown's codes bind no entity, so neither is ever surplus
-        (`compiler.shapes._retrieve_resolved`). Reads
+        (`harness.pipeline.compilation.shapes._retrieve_resolved`). Reads
         `self.shapes[input_id].columns` directly, in the order `sides` names
         them -- deterministic, and enough for one issue naming one
         requirement, since a pooling operation with several surplus sides
@@ -182,7 +182,7 @@ class WidthChecks(BuildBase):
 
     def _names_a_party_on(self, role: ResolvedRole) -> bool:
         """Whether `role`'s requirement names a party its source binds on `role`'s column
-        (`compiler.evidence.named_by_column`)."""
+        (`harness.pipeline.evidence.entities.named_by_column`)."""
         requirement = self.requirements.get(role.requirement_id)
         source = self._source_of(role.requirement_id)
         if not isinstance(requirement, DatasetRequirement) or source is None:
@@ -277,9 +277,9 @@ def _filter_role(
 
     The phrase is the role every entity of `requirement` on `column` states, or
     `PLACE_PHRASE` when none states one. It has to be one each of those
-    entities is stated under (`planner.plan.stated_under`, as
-    `planner.plan.unknown_names` reads a filter's names) and to name `column`
-    alone among `roles` (`planner.shapes.role_named`, as a filter's role is
+    entities is stated under (`harness.plan.model.plan.stated_under`, as
+    `harness.plan.model.plan.unknown_names` reads a filter's names) and to name `column`
+    alone among `roles` (`harness.plan.shapes.rules.role_named`, as a filter's role is
     resolved).
     """
     on_column = [
@@ -303,7 +303,7 @@ def _surplus_labels(
 ) -> list[str]:
     """The labels of the parties `source` binds on the role `column` that `requirement` does not name there.
 
-    Named is per column, as `surplus` is set (`compiler.evidence.named_by_column`,
+    Named is per column, as `surplus` is set (`harness.pipeline.evidence.entities.named_by_column`,
     which reads a named set as every party it binds on its column), so the
     labels are those of the one column a step folds. Distinct case-folded, in
     the source's order.
@@ -321,7 +321,7 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
 
     An aggregate grouped by no entity pools its one input, and a two-sided operation
     whichever of its sides takes no `entity`. A side of a dividing verb keyed
-    by an axis (`_keyed_axes`) keeps one row per member of that column and
+    by an axis (`keyed_axes`) keeps one row per member of that column and
     pools the rest, so its phrase rides along; `None` pools every column.
 
     A growth writes the requirement's role columns as `entity_by`, an

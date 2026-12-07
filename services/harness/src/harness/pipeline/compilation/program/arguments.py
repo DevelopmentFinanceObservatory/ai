@@ -82,7 +82,7 @@ class ArgumentWriter(BuildBase):
         re-mints nothing.
 
         `breakdown` is the requirement's code system at the level
-        `compiler.shapes.breakdown_level` sets from the codes the source
+        `harness.pipeline.compilation.shapes.breakdown_level` sets from the codes the source
         names: apis sums the family within each code rolled up to that level,
         so the frame carries one series per code under the family's own ref.
 
@@ -148,7 +148,7 @@ class ArgumentWriter(BuildBase):
     def _aggregate_arguments(self, operation: AggregateOperation) -> Arguments | None:
         """An aggregate's arguments: its `group_by` as literal columns (`_group_columns`),
         each open column the aggregate summing a whole's open side keeps apart
-        (`planner.plan.HistorySplit.kept_open`) among them."""
+        (`harness.plan.model.requirements.HistorySplit.kept_open`) among them."""
         resolved = self.shapes.get(operation.input)
         if resolved is None:
             return None
@@ -280,7 +280,7 @@ class ArgumentWriter(BuildBase):
     ) -> dict[str, JsonValue] | None:
         """`numerator_by`/`denominator_by`, keyed by name so canonicalisation cannot mispair them.
 
-        Resolves the literal column each side's key (`_keyed_axes`) names
+        Resolves the literal column each side's key (`keyed_axes`) names
         from that side's own resolved shape; `None` when a lookup fails,
         which `_check_key_axes` has already reported as `SHARE_KEY_UNKNOWN`.
         An un-keyed numerator writes neither argument. A denominator read
@@ -363,8 +363,8 @@ class ArgumentWriter(BuildBase):
     def _join_arguments(self, operation: JoinOperation) -> Arguments | None:
         """Write every key explicitly, as `join_keys` in the left frame's names and `right_keys` mapping each to the right's.
 
-        One key per `planner.shapes.join_key_pairs` pair of the two sides'
-        resolved roles, the rule `compiler.shapes` refuses a join with none
+        One key per `harness.plan.shapes.rules.join_key_pairs` pair of the two sides'
+        resolved roles, the rule `harness.pipeline.compilation.shapes` refuses a join with none
         on. Written for a same-name key too, so analysis-mcp matches exactly
         the pairs that rule checked.
         """
@@ -550,7 +550,7 @@ class ArgumentWriter(BuildBase):
         """The entities of `source` that the entity `requirement` states as `name` names, for `_frame_entity`.
 
         One entity, or a named set's members on its role column
-        (`compiler.evidence.named_members`). `None` when `requirement`
+        (`harness.pipeline.evidence.entities.named_members`). `None` when `requirement`
         states no such entity, under `role` when one is given.
         """
         candidates = entities_named(requirement, name, role)
@@ -587,7 +587,7 @@ def _group_columns(
     `ENTITY`, the breakdown's alone for `BREAKDOWN`, the frame's own period column for
     `PERIOD`. An open column is left out of every group, so the aggregate sums it,
     unless `kept_open` names its role, as the aggregate summing a whole's open side
-    keeps apart each party its part leaves open (`planner.plan.WholeSum`)."""
+    keeps apart each party its part leaves open (`harness.plan.checks.references.WholeSum`)."""
     columns: list[str] = []
     for key in group_by:
         if key is GroupBy.PERIOD:

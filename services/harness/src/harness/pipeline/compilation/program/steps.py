@@ -58,7 +58,7 @@ class StepBuilder(BuildBase):
         the rolling steps are completed once every step's arguments are
         written. Every other step's arguments are checked first. A rolling step's
         are checked before the walk with a placeholder population
-        (`compiler.arguments.with_bound_population`), which tells the walk the steps
+        (`harness.pipeline.surface.arguments.with_bound_population`), which tells the walk the steps
         it is to pass over (`_populations`). When the walk states the step's
         population, the step is checked with it instead, as the tool reads it, and a
         population that breaks a rule of the tool's, such as the length of an
@@ -135,8 +135,8 @@ class StepBuilder(BuildBase):
 
         The steps that stand on one newest period form a group and carry one
         population: one entry for each chain from a terminal step, through one of
-        them, down to a retrieval (`compiler.rolling.group_populations`). Each group
-        is walked alone, over the chains through it, so a step on none of them is
+        them, down to a retrieval (`harness.pipeline.compilation.rolling.group_populations`). Each
+        group is walked alone, over the chains through it, so a step on none of them is
         never read. No group is walked when a step has no arguments, which an issue
         already explains.
 
@@ -233,7 +233,7 @@ class StepBuilder(BuildBase):
         are every role the source resolves an entity under, the columns of the
         retrieval's own shape, and the place-type column when the retrieval
         asks for one. The frame's own spelling of them is known once it is
-        retrieved (`compiler.frame_columns`).
+        retrieved (`harness.pipeline.surface.frame_columns`).
         """
         source = self.sources[operation.id]
         requirement = self.requirements.get(operation.requirement_id)
@@ -310,7 +310,7 @@ class StepBuilder(BuildBase):
         A binding the tool does not declare is refused first. The arguments are
         checked against the tool's JSON Schema and, once they fit it, for an
         analysis-mcp verb, against the verb's own op-spec checks
-        (`compiler.arguments.op_spec_errors`). Two entity filters naming one
+        (`harness.pipeline.surface.arguments.op_spec_errors`). Two entity filters naming one
         entity, one under its role and one under none, both write the same
         `category_match`, which analysis-mcp refuses as a predicate stated twice.
         """
