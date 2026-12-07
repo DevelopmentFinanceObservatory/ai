@@ -432,11 +432,48 @@ def test_a_role_holding_group_totals_counts_its_providers_and_states_the_totals(
         {"party": 70, "total": 14, "residual": 4, "example_total": _EXAMPLE_TOTAL}
     )
 
-    assert sections[0] == "Net ODA to Kenya, 2024, from 74 providers."
+    assert sections[0] == "Net ODA to Kenya, 2024, from 70 providers and 4 unspecified providers."
     assert sections[1] == (
         'The data also has 14 group totals, such as "DAC countries", that add up providers'
         " already listed. top_n and total_by leave them out."
     )
+
+
+def test_the_kenya_provider_shape_counts_parties_alone() -> None:
+    sections = _kenya_oda(
+        {"party": 74, "total": 14, "residual": 0, "example_total": _EXAMPLE_TOTAL}
+    )
+
+    assert sections[0] == "Net ODA to Kenya, 2024, from 74 providers."
+
+
+def test_residuals_without_totals_are_counted_apart_from_the_parties() -> None:
+    manifest = strip_manifest(
+        _manifest_payload(
+            entities={},
+            dimensions=[
+                {"count": 166, "label": "financingRecipient", "axis": "destination"},
+                {"count": 1, "label": "years"},
+            ],
+            window={"kind": "range", "start_year": 2022, "end_year": 2022},
+            rows=166,
+        )
+    )
+    recipients = {
+        "property": {"ref": "financingRecipient", "label": "recipient"},
+        "count": 166,
+        "party_kinds": {"party": 141, "total": 0, "residual": 25},
+    }
+
+    text = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={},
+        dropped_roles=[],
+        description=_description(fixed=[], varies=[recipients]),
+    )
+
+    assert "to 141 recipients and 25 unallocated amounts" in text
+    assert "group total" not in text
 
 
 def test_one_group_total_is_named_as_the_one() -> None:

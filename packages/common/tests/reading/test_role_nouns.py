@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from common.reading.role_nouns import role_nouns
+from common.reading.role_nouns import residual_members_text, role_nouns
 
 
 @pytest.mark.parametrize(
@@ -33,3 +33,16 @@ from common.reading.role_nouns import role_nouns
 )
 def test_role_nouns(column: str | None, stated: object, nouns: tuple[str, str]) -> None:
     assert role_nouns(column, stated) == nouns
+
+
+@pytest.mark.parametrize(
+    ("axis", "count", "text"),
+    [
+        ("destination", 25, "25 unallocated amounts"),
+        ("destination", 1, "1 unallocated amount"),
+        ("origin", 1, "1 unspecified creditor"),
+        ("origin", 3, "3 unspecified creditors"),
+    ],
+)
+def test_residual_members_text(axis: str, count: int, text: str) -> None:
+    assert residual_members_text(axis, count, ("creditor", "creditors")) == text

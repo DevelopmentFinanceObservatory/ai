@@ -327,8 +327,9 @@ def freshness_text(facts: CardFacts) -> str | None:
 
 
 def warning_texts(facts: CardFacts) -> list[str]:
-    """Every warning of `facts`, whole, as `kind: detail`."""
-    return [f"{warning.kind.replace('_', ' ')}: {warning.detail}" for warning in facts.caveats]
+    """Every warning of `facts`, whole: the sentence alone, since its `kind` is an
+    internal name and the sentence says what it covers."""
+    return [warning.detail for warning in facts.caveats]
 
 
 def citation_text(facts: CardFacts) -> str | None:

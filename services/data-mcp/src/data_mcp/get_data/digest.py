@@ -46,7 +46,7 @@ from common.reading.figures import SERIES_LINE_CAP
 from common.reading.held_note import held_sentence, pertinent, reached_runs
 from common.reading.lists import joined
 from common.reading.periods import span_words
-from common.reading.role_nouns import role_nouns
+from common.reading.role_nouns import residual_members_text, role_nouns
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES, WHOLE_SIDE_POPULATIONS
 
 from data_mcp.get_data.manifest import (
@@ -413,20 +413,23 @@ def _role_dimensions(
 
 
 def _role_count(dim: CoverageDimension, description: VersionDescription | None) -> str:
-    """How many members an open role holds, such as "from 74 providers": the parties and
-    residuals alone when the description counts the role's group totals apart
-    (`group_totals_lines` states those), else every member."""
-    singular, plural = role_nouns(dim.label, _stated_noun(dim))
+    """How many members an open role holds, such as "from 74 providers" or "to 141
+    recipients and 25 unallocated amounts": the parties, then the residuals in search's
+    words, when the description states the role's party kinds, else every member. Group
+    totals are in neither count (`group_totals_lines` states them)."""
+    nouns = role_nouns(dim.label, _stated_noun(dim))
     count = _listed_count(dim, description)
-    noun = singular if count == 1 else plural
-    return f"{_AXIS_PREPOSITIONS.get(_dimension_axis(dim) or '', 'for')} {count} {noun}"
+    text = f"{count} {nouns[0] if count == 1 else nouns[1]}"
+    kinds = _role_kinds(description, dim.label)
+    if kinds is not None and kinds.residuals:
+        text += f" and {residual_members_text(_dimension_axis(dim), kinds.residuals, nouns)}"
+    return f"{_AXIS_PREPOSITIONS.get(_dimension_axis(dim) or '', 'for')} {text}"
 
 
 def _listed_count(dim: CoverageDimension, description: VersionDescription | None) -> int:
-    """A role's members as the digest counts them: its parties and residuals alone when
-    the description counts the role's group totals apart, else every member."""
+    """A role's parties when the description states its party kinds, else every member."""
     kinds = _role_kinds(description, dim.label)
-    return dim.count if kinds is None else kinds.listed
+    return dim.count if kinds is None else kinds.parties
 
 
 def _stated_noun(dim: CoverageDimension) -> dict[str, str] | None:
@@ -436,24 +439,26 @@ def _stated_noun(dim: CoverageDimension) -> dict[str, str] | None:
 
 @dataclass(frozen=True, kw_only=True)
 class _RoleKinds:
-    """A role's members split by party kind: `listed` parties and residuals, and `totals`
+    """A role's members split by party kind: its `parties`, its `residuals`, and `totals`
     group totals adding up parties already listed, one of them labelled `example`."""
 
-    listed: int
+    parties: int
+    residuals: int
     totals: int
     example: str | None
 
 
 def _role_kinds(description: VersionDescription | None, role: str) -> _RoleKinds | None:
-    """The description's party-kind counts for `role` when it states them and the role
-    holds group totals, else `None`, and the role's members are counted as one."""
+    """The description's party-kind counts for `role` when it states them, else `None`,
+    and the role's members are counted as one."""
     if description is None:
         return None
     kinds = party_kinds(description, role)
-    if kinds is None or not kinds.total:
+    if kinds is None:
         return None
     return _RoleKinds(
-        listed=kinds.party + kinds.residual,
+        parties=kinds.party,
+        residuals=kinds.residual,
         totals=kinds.total,
         example=None if kinds.example_total is None else kinds.example_total.label,
     )
@@ -469,7 +474,7 @@ def group_totals_lines(
     lines = []
     for dim in coverage.dimensions:
         kinds = _role_kinds(description, dim.label)
-        if kinds is None:
+        if kinds is None or not kinds.totals:
             continue
         plural = role_nouns(dim.label, _stated_noun(dim))[1]
         if kinds.totals == 1:

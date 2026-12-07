@@ -95,7 +95,7 @@ def test_every_warning_prints_whole() -> None:
     warnings = [{"kind": "no_data", "detail": f"Gap {i}. " + "word " * 60} for i in range(5)]
     facts = card_facts({"provenance": {"warnings": warnings}})
 
-    assert warning_texts(facts) == [f"no data: {warning['detail']}" for warning in warnings]
+    assert warning_texts(facts) == [warning["detail"] for warning in warnings]
 
 
 def test_narration_is_labelled_as_the_models_voice() -> None:
@@ -601,7 +601,7 @@ def test_warnings_and_a_partial_period_reach_the_summary() -> None:
 
     assert "The card includes partial data." in lines
     for year in range(2015, 2020):
-        assert f"coverage gap: {year} is not reported." in lines
+        assert f"{year} is not reported." in lines
 
 
 def test_a_warning_reaches_the_summary_only_where_its_code_shows_to_the_model() -> None:
@@ -614,8 +614,8 @@ def test_a_warning_reaches_the_summary_only_where_its_code_shows_to_the_model() 
 
     lines = text_projection(envelope).splitlines()
 
-    assert "coverage gap: Model reads." in lines
-    assert "coverage gap: No code." in lines
+    assert "Model reads." in lines
+    assert "No code." in lines
     assert not any("Harness only." in line for line in lines)
 
 

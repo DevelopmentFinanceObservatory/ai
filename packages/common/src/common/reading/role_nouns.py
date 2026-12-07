@@ -39,3 +39,13 @@ def role_nouns(column: str | None, stated: object = None) -> tuple[str, str]:
         return _ROLE_NOUNS[column]
     axis = IDENTITY_KEY_AXES.get(column or "")
     return _AXIS_NOUNS.get(axis or "", MEMBER_NOUNS)
+
+
+def residual_members_text(axis: str | None, count: int, nouns: tuple[str, str]) -> str:
+    """How prose counts `count` residual members of a role on `axis`: lines a source
+    publishes for numbers no one party reports. On the destination they read as amounts
+    ("25 unallocated amounts"); elsewhere as the role's noun ("1 unspecified creditor"),
+    the wording dfo-apis search uses."""
+    if axis == "destination":
+        return f"{count} unallocated amount{'' if count == 1 else 's'}"
+    return f"{count} unspecified {nouns[0] if count == 1 else nouns[1]}"
