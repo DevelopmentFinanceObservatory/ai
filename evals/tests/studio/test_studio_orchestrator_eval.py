@@ -1219,25 +1219,39 @@ _UNIT_OFFER = {
 }
 
 
+_UNIT_QUESTION = {"id": "q1", "question": "In which prices?", "input": "unit", "unit": _UNIT_OFFER}
+_MULTI_SELECT_QUESTION = {
+    "id": "q1",
+    "question": "Which sectors?",
+    "input": "multi_select",
+    "options": [{"id": "o1", "label": "Health"}, {"id": "o2", "label": "Education"}],
+    "allow_free_text": True,
+}
+
+
 @pytest.mark.parametrize(
-    ("scripted", "sent"),
+    ("question", "scripted", "sent"),
     [
-        ([], {"kind": "unit", "currency": "USD", "prices": "current"}),
+        (_UNIT_QUESTION, [], {"kind": "unit", "currency": "USD", "prices": "current"}),
         (
+            _UNIT_QUESTION,
             [{"unit": {"prices": "constant"}}],
             {"kind": "unit", "currency": "USD", "prices": "constant", "base_year": 2023},
         ),
+        (_MULTI_SELECT_QUESTION, [], {"kind": "options", "option_ids": ["o1"]}),
+        (_MULTI_SELECT_QUESTION, [{"option": 2}], {"kind": "options", "option_ids": ["o2"]}),
+        (
+            _MULTI_SELECT_QUESTION,
+            [{"options": [1, 2]}],
+            {"kind": "options", "option_ids": ["o1", "o2"]},
+        ),
     ],
-    ids=["start", "changed"],
+    ids=["start", "changed", "multi-default", "multi-one-pick", "multi-ticks"],
 )
-def test_a_unit_question_is_answered_with_its_start_changed_by_the_script(
-    scripted: list[dict[str, Any]], sent: dict[str, Any]
+def test_each_question_form_is_answered_in_the_kind_it_takes(
+    question: dict[str, Any], scripted: list[dict[str, Any]], sent: dict[str, Any]
 ) -> None:
-    pause = {
-        "questions": [
-            {"id": "q1", "question": "In which prices?", "input": "unit", "unit": _UNIT_OFFER}
-        ]
-    }
+    pause = {"questions": [question]}
 
     assert run._elicitation_reply(pause, scripted) == ({"q1": sent}, None)
 
