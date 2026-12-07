@@ -167,7 +167,7 @@ from harness.turn.conversation.segment import (
     Segment,
     SegmentBusy,
     SegmentLost,
-    _wire_id,
+    wire_id,
 )
 from harness.turn.conversation.state import ConversationState
 from harness.turn.ledger import end_unfinished
@@ -753,7 +753,7 @@ class StudioStore:
         if live is not None and live.expires_at > entry.read_at:
             raise SegmentBusy(retry_after_seconds=math.ceil(live.expires_at - entry.read_at))
         segment = Segment(
-            id=_wire_id("seg"), owner=_OWNER_ID, expires_at=entry.read_at + SEGMENT_TTL_S
+            id=wire_id("seg"), owner=_OWNER_ID, expires_at=entry.read_at + SEGMENT_TTL_S
         )
         target.segment = segment
         entry.lease_stamp = entry.read_stamp
@@ -807,7 +807,7 @@ class StudioStore:
         live = entry.state.segment
         if live is not None and live.expires_at > entry.read_at:
             raise SegmentBusy(retry_after_seconds=math.ceil(live.expires_at - entry.read_at))
-        lease_id = segment_id if segment_id is not None else _wire_id("seg")
+        lease_id = segment_id if segment_id is not None else wire_id("seg")
         stamp = self._clock()
 
         async def write(conn: AsyncConnection) -> Callable[[], TurnLease]:
@@ -831,7 +831,7 @@ class StudioStore:
                         "WHERE id = :pk RETURNING lease_expires_at"
                     ),
                     {
-                        "minted": _wire_id("stop"),
+                        "minted": wire_id("stop"),
                         "pk": entry.pk,
                         "segment_id": lease_id,
                         "owner": _OWNER_ID,
@@ -1435,7 +1435,7 @@ class StudioStore:
                                 "conversation_id": conversation_id,
                                 "segment_id": segment_id,
                                 "ttl": SEGMENT_TTL_S,
-                                "minted": _wire_id("stop"),
+                                "minted": wire_id("stop"),
                             },
                         )
                     ).first()
@@ -1807,7 +1807,7 @@ class StudioStore:
                             "principal": principal,
                             "conversation_id": conversation_id,
                             "segment_id": segment_id,
-                            "minted": _wire_id("stop"),
+                            "minted": wire_id("stop"),
                         },
                     )
                 if entry.held == segment_id:
@@ -1868,7 +1868,7 @@ class StudioStore:
         else:
             assign = "stop_id = :minted, stop_turn = :turn_index"
             guard = f"AND {TURN_INDEX_SQL} = :turn_index "
-            values = {**keys, "minted": _wire_id("stop"), "turn_index": turn_index}
+            values = {**keys, "minted": wire_id("stop"), "turn_index": turn_index}
         update = text(
             f"UPDATE conversations SET {assign} {live}{guard}"
             "RETURNING lease_segment_id, lease_owner, lease_expires_at"

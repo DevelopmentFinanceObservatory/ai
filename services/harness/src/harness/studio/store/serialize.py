@@ -17,10 +17,10 @@ from harness.db.jsonb import to_json_param
 from harness.settings import StudioHistory
 from harness.turn.conversation.approval import ApprovalRecord
 from harness.turn.conversation.pending import (
-    _PendingChoice,
-    _PendingInterrupt,
-    _PendingOption,
-    _PendingQuestion,
+    PendingChoice,
+    PendingInterrupt,
+    PendingOption,
+    PendingQuestion,
 )
 from harness.turn.conversation.segment import Segment
 from harness.turn.conversation.state import ConversationState
@@ -221,7 +221,7 @@ def deserialize_segment(value: Any) -> Segment | None:
     )
 
 
-def _serialize_pending(pending: dict[str, _PendingInterrupt]) -> dict[str, Any]:
+def _serialize_pending(pending: dict[str, PendingInterrupt]) -> dict[str, Any]:
     return {
         interrupt_id: {
             "adk_id": p.adk_id,
@@ -459,7 +459,7 @@ def _units_back(frame: dict[str, Any], units: Mapping[str, Any] | None) -> dict[
 _OWN_INPUT = "own_input"
 
 
-def _stored_question(question: _PendingQuestion) -> dict[str, Any]:
+def _stored_question(question: PendingQuestion) -> dict[str, Any]:
     """`question` as the conversation row keeps it. A unit question is kept in the
     form a client that renders no unit question is asked it: a `single_select` over
     the offer's whole units, with the offer and `native_input` `unit`, so a loader
@@ -489,12 +489,12 @@ def _stored_question(question: _PendingQuestion) -> dict[str, Any]:
     return stored
 
 
-def _loaded_question(stored: Mapping[str, Any]) -> _PendingQuestion:
+def _loaded_question(stored: Mapping[str, Any]) -> PendingQuestion:
     """The question `_stored_question` kept, a unit question in its own form again,
     listing its whole units as options, so a page that was sent it as a pick answers
     it (`harness.studio._answer_kinds`)."""
     own = stored.get(_OWN_INPUT) == ElicitationInput.UNIT.value
-    return _PendingQuestion(
+    return PendingQuestion(
         id=stored["id"],
         question=stored["question"],
         # A unit question keeps its whole units, which a page sent it as a pick answers.
@@ -610,8 +610,8 @@ def _loaded_frame(entry: Mapping[str, Any], index: int, stored: Any) -> Any:
         return None
 
 
-def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
-    pending = _PendingInterrupt(
+def _deserialize_entry(entry: dict[str, Any]) -> PendingInterrupt:
+    pending = PendingInterrupt(
         adk_id=entry["adk_id"],
         kind=entry["kind"],
         plan_version=entry.get("plan_version"),
@@ -622,10 +622,10 @@ def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
         resuming_segment=entry.get("resuming_segment"),
         answer=entry.get("answer"),
         choices={
-            choice_id: _PendingChoice(
+            choice_id: PendingChoice(
                 active=choice["active"],
                 options={
-                    option_id: _PendingOption(label=option["label"], status=option["status"])
+                    option_id: PendingOption(label=option["label"], status=option["status"])
                     for option_id, option in choice["options"].items()
                 },
             )
@@ -645,7 +645,7 @@ def _deserialize_entry(entry: dict[str, Any]) -> _PendingInterrupt:
     return pending
 
 
-def _deserialize_pending(data: dict[str, Any]) -> dict[str, _PendingInterrupt]:
+def _deserialize_pending(data: dict[str, Any]) -> dict[str, PendingInterrupt]:
     return {interrupt_id: _deserialize_entry(entry) for interrupt_id, entry in data.items()}
 
 

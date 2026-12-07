@@ -32,7 +32,7 @@ from harness.plan.state.plan_slots import PLAN_STATE_KEY
 from harness.studio.store.store import StudioStore
 from harness.turn import transcript
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
-from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.ledger import admit_on, store_plan_on
 from harness.turn.slots.asks import CarriedRef, TurnInput
@@ -284,7 +284,7 @@ async def seed(
             choices=[],
         )
     )
-    state.pending["int_1"] = _PendingInterrupt(
+    state.pending["int_1"] = PendingInterrupt(
         adk_id="int_1", kind="plan", plan_version=1, plan_revision=revision
     )
     inputs: Json = {}

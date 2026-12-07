@@ -130,9 +130,9 @@ from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import (
     CardRemoval,
     ConversationState,
-    _apply_operations,
-    _next_manifest,
+    apply_operations,
     land_component,
+    next_manifest,
     remove_cards,
 )
 from harness.turn.price_gate import serve_part
@@ -5546,11 +5546,11 @@ async def test_make_charts_reads_a_card_the_user_added_back(
     await tools["make_charts"]([_wide_chart()], ctx)
     await tools["remove_cards"](ctx, ["cmp_01"])
     state = executor.state
-    applied = _apply_operations(
+    applied = apply_operations(
         state.components, state.composition, [AddOp(op=MutationOp.ADD, component_id="cmp_01")]
     )
     assert isinstance(applied, tuple)
-    state.composition = _next_manifest(state.composition, applied[0], actor=CompositionActor.USER)
+    state.composition = next_manifest(state.composition, applied[0], actor=CompositionActor.USER)
     ctx.turn_id = "turn-2"
 
     again = await tools["make_charts"]([_wide_chart()], ctx)

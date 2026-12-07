@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, Any, override
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.tool_surface import transient
 from harness.turn import transcript as entries
-from harness.turn.conversation.segment import HEARTBEAT_INTERVAL_S, SegmentLost, _wire_id
+from harness.turn.conversation.segment import HEARTBEAT_INTERVAL_S, SegmentLost, wire_id
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.node import Next, Node, NodeCtx, Pause, StopScope, TurnKey
 from harness.turn.store import (
@@ -471,13 +471,13 @@ def _closes(before: Cursor, *, segment_id: str, status: TurnStatus) -> Callable[
 # The longest the commit's owed work `_settle` starts may run, and the
 # tasks running it, each held until it ends (`pending_owed_work`).
 OWED_WORK_TIMEOUT_S = 30.0
-_OWED_WORK: set[asyncio.Task[None]] = set()
+OWED_WORK: set[asyncio.Task[None]] = set()
 
 
 def pending_owed_work() -> frozenset[asyncio.Task[None]]:
     """The tasks running a committed write's owed work that a cut segment
     left behind (`_settle`), for the app's shutdown to wait on."""
-    return frozenset(_OWED_WORK)
+    return frozenset(OWED_WORK)
 
 
 def _start_owed(owed: _Owed, key: TurnKey) -> None:
@@ -490,10 +490,10 @@ def _start_owed(owed: _Owed, key: TurnKey) -> None:
             await owed.run()
 
     task = asyncio.create_task(bounded(), name=f"owed work of turn {key} node {owed.node}")
-    _OWED_WORK.add(task)
+    OWED_WORK.add(task)
 
     def ended(done: asyncio.Task[None]) -> None:
-        _OWED_WORK.discard(done)
+        OWED_WORK.discard(done)
         if done.cancelled():
             logger.error("turn %s: the owed work of node %s was cancelled", key, owed.node)
         elif (error := done.exception()) is not None:
@@ -1059,7 +1059,7 @@ async def drive[E](
                 # leaves another way, ends, or goes past that node is stopped.
                 return await _close_on_taken_stop(store, segment, key=key, segment_id=segment_id)
 
-            interrupt_id = _wire_id("int")
+            interrupt_id = wire_id("int")
             segment.writing = _Writing(
                 reports=Paused(
                     kind=result.kind,

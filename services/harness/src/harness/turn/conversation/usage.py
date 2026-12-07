@@ -25,7 +25,7 @@ NEW_QUESTION = "new_question"
 # `done.new_question` still shows.
 SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new question."
 # What the conversation digest says of such a turn (`_history_turn`).
-_SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
+SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
 
 # The salt ahead of the conversation id in the hash that assigns its history
 # arm (`history_arm`), so another split hashed on the same ids divides the
@@ -41,7 +41,7 @@ def history_arm(conversation_id: str, *, full_share: float) -> StudioHistory:
     return "full" if int.from_bytes(digest[:8], "big") / 2**64 < full_share else "digest"
 
 
-def _loads_as_history(history: object) -> bool:
+def loads_as_history(history: object) -> bool:
     """Whether `history`, a stored carried conversation, is JSON text that
     validates as this revision's `orchestrator.run.StoredHistory`."""
     # `harness.agents.orchestrator.run` imports `harness.turn.slots.keys`, which imports this module.

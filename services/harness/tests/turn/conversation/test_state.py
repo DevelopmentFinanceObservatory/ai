@@ -71,16 +71,16 @@ from harness.turn.conversation import digest as digest_
 from harness.turn.conversation import segment
 from harness.turn.conversation import state as studio_state
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
-from harness.turn.conversation.digest import CONVERSATION_DIGEST_MAX_BYTES, _digest_entry
-from harness.turn.conversation.pending import _PendingInterrupt, _PendingQuestion
+from harness.turn.conversation.digest import CONVERSATION_DIGEST_MAX_BYTES, digest_entry
+from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
     ConversationState,
-    _next_manifest,
     land_component,
     make_recall_part,
+    next_manifest,
     remove_cards,
 )
 from harness.turn.conversation.usage import TurnUsage
@@ -146,7 +146,7 @@ _UNIT_OFFER = UnitOffer.model_validate(
 
 # A unit question as `/interrupt` keeps it: its input, the offer an answer must lie
 # inside, and its whole units, which a page sent it as a pick answers with.
-_UNIT_QUESTION = _PendingQuestion(
+_UNIT_QUESTION = PendingQuestion(
     id="q2",
     question="In which prices?",
     options=dict(whole_unit_options(_UNIT_OFFER)),
@@ -353,7 +353,7 @@ def _two_entity_component() -> dict:
 
 
 def test_digest_entry_carries_the_entities_and_span_the_card_shows() -> None:
-    entry = _digest_entry(_two_entity_component())
+    entry = digest_entry(_two_entity_component())
 
     assert entry["type"] == "line_chart"
     assert entry["title"] == "Life expectancy in Guatemala and Nigeria"
@@ -374,7 +374,7 @@ def test_digest_entry_takes_nothing_but_the_title_from_the_resolved_revision() -
     }
     assert component["payload"]["component"]["series"][0]["label"]
 
-    entry = _digest_entry(component)
+    entry = digest_entry(component)
 
     assert entry["title"] == "Life expectancy in Guatemala and Nigeria"
     assert "entities" not in entry
@@ -396,17 +396,17 @@ def test_digest_entry_stays_bounded_however_many_series_the_frame_holds() -> Non
     ]
     component["fact_summary"]["series"] = many
 
-    entry = _digest_entry(component)
+    entry = digest_entry(component)
 
-    assert len(entry["entities"]) == digest_._DIGEST_SHOW_CAP
+    assert len(entry["entities"]) == digest_.DIGEST_SHOW_CAP
     state = _canvas({"cmp_two": entry})
     digest = state.canvas_listing_state()
     assert digest is not None
     (block,) = digest["blocks"]
-    assert len(block["entities"]) == digest_._DIGEST_SHOW_CAP
-    assert all(_serialised(name) <= digest_._DIGEST_NAME_BYTE_CAP for name in block["entities"])
+    assert len(block["entities"]) == digest_.DIGEST_SHOW_CAP
+    assert all(_serialised(name) <= digest_.DIGEST_NAME_BYTE_CAP for name in block["entities"])
     assert block["entities_truncated"] == {
-        "showing": digest_._DIGEST_SHOW_CAP,
+        "showing": digest_.DIGEST_SHOW_CAP,
         "total": 200,
         "rule": "display order",
     }
@@ -416,7 +416,7 @@ def test_digest_entry_omits_what_a_component_does_not_show() -> None:
     """A note card names no entity and no span: it keeps neither key
     rather than carrying empty lists. It carries no title
     either, so its type stands in."""
-    entry = _digest_entry(
+    entry = digest_entry(
         {
             "type": "note_narration",
             "revision": 1,
@@ -537,25 +537,25 @@ def test_a_drawn_card_is_listed_while_the_canvas_holds_the_revision_it_was_drawn
     assert studio_state.remove_cards(state, ["cmp_one"], all_cards=False)[0] == ["cmp_one"]
     assert listed() == ["cmp_two"]
 
-    applied = studio_state._apply_operations(
+    applied = studio_state.apply_operations(
         state.components, state.composition, [AddOp(op=MutationOp.ADD, component_id="cmp_one")]
     )
     assert isinstance(applied, tuple)
-    state.composition = _next_manifest(state.composition, applied[0], actor=CompositionActor.USER)
+    state.composition = next_manifest(state.composition, applied[0], actor=CompositionActor.USER)
     assert listed() == ["cmp_two", "cmp_one"]
 
     revised = [
         block.model_copy(update={"revision": 2}) if block.component_id == "cmp_two" else block
         for block in state.composition.blocks
     ]
-    state.composition = _next_manifest(state.composition, revised, actor=CompositionActor.USER)
+    state.composition = next_manifest(state.composition, revised, actor=CompositionActor.USER)
     assert listed() == ["cmp_one"]
 
 
 def test_an_entry_stored_without_series_ids_gives_those_its_fact_summary_lists() -> None:
     """An entry a conversation stored before entries held series ids loads
     as it is, and the canvas's series are then the ones its summary lists."""
-    entry = _digest_entry(_two_entity_component())
+    entry = digest_entry(_two_entity_component())
     stored = {key: value for key, value in entry.items() if key != "series_ids"}
     assert stored != entry
 
@@ -563,7 +563,7 @@ def test_an_entry_stored_without_series_ids_gives_those_its_fact_summary_lists()
     assert _canvas({"cmp_two": {"type": "line_chart", "revision": 1}}).canvas_series_ids() == []
 
 
-def _shows(name: str, time: str, *, count: int = digest_._DIGEST_SHOW_CAP) -> dict[str, Any]:
+def _shows(name: str, time: str, *, count: int = digest_.DIGEST_SHOW_CAP) -> dict[str, Any]:
     """The `entities` / `time` keys `_digest_shows` adds to an entry."""
     return {"entities": [name] * count, "time": time}
 
@@ -589,7 +589,7 @@ def _canvas(entries: dict[str, dict[str, Any]], *, turn: int | None = None) -> C
         )
         for component_id, entry in entries.items()
     ]
-    state.composition = _next_manifest(None, blocks, actor=CompositionActor.MODEL)
+    state.composition = next_manifest(None, blocks, actor=CompositionActor.MODEL)
     return state
 
 
@@ -677,7 +677,7 @@ def test_an_oversized_title_is_cut_and_says_so():
     title = digest["blocks"][0]["title"]
     assert title.endswith(digest_._CUT_MARKER)
     assert title.startswith("ttt")
-    assert _serialised(title) <= digest_._TITLE_BYTE_CAP
+    assert _serialised(title) <= digest_.TITLE_BYTE_CAP
 
 
 def test_a_title_of_escaped_characters_is_cut_by_its_serialised_size():
@@ -688,7 +688,7 @@ def test_a_title_of_escaped_characters_is_cut_by_its_serialised_size():
     assert digest is not None
     title = digest["blocks"][0]["title"]
     assert title.endswith(digest_._CUT_MARKER)
-    assert _serialised(title) <= digest_._TITLE_BYTE_CAP
+    assert _serialised(title) <= digest_.TITLE_BYTE_CAP
 
 
 def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subset():
@@ -714,16 +714,14 @@ def test_an_oversized_fact_summary_keeps_its_leading_series_and_labels_the_subse
     }
     assert [item["id"] for item in summary["series"]] == [item["id"] for item in series[:showing]]
     assert summary["shared_coordinates"] == {"unit": "Year"}
-    assert _serialised(summary) <= digest_._FACT_SUMMARY_BYTE_CAP
-    assert (
-        _serialised({**summary, "series": series[: showing + 1]}) > digest_._FACT_SUMMARY_BYTE_CAP
-    )
+    assert _serialised(summary) <= digest_.FACT_SUMMARY_BYTE_CAP
+    assert _serialised({**summary, "series": series[: showing + 1]}) > digest_.FACT_SUMMARY_BYTE_CAP
 
 
 @pytest.mark.parametrize(
     ("recipe_bytes", "series", "kept", "cut"),
     [
-        (digest_._FACT_SUMMARY_BYTE_CAP, 3, False, False),
+        (digest_.FACT_SUMMARY_BYTE_CAP, 3, False, False),
         (digest_._UNIT_OBJECT_BYTE_CAP + 100, 3, True, False),
         (0, BIG // 500, True, True),
     ],
@@ -785,11 +783,11 @@ def test_an_oversized_fact_summary_becomes_a_stub_that_says_it_was_cut():
         summary = digest["blocks"][0]["fact_summary"]
         assert set(summary) == {"cut"}
         assert str(_serialised(oversized)) in summary["cut"]
-        assert _serialised(summary) <= digest_._FACT_SUMMARY_BYTE_CAP
+        assert _serialised(summary) <= digest_.FACT_SUMMARY_BYTE_CAP
 
 
 def test_a_fact_summary_at_its_cap_is_kept_and_one_byte_over_is_cut():
-    cap = digest_._FACT_SUMMARY_BYTE_CAP
+    cap = digest_.FACT_SUMMARY_BYTE_CAP
     at_cap = "s" * (cap - 2)  # the two quotes complete the cap
     state = _canvas(
         {"cmp_01": _entry("at", at_cap), "cmp_02": _entry("over", at_cap + "s")},
@@ -808,11 +806,11 @@ def _largest_canvas() -> ConversationState:
     every card just inside its cap, and past their caps this turn's cards, the
     pinned cards of an earlier turn, the cards still on the canvas of another,
     and turns of cards off the canvas."""
-    title = "t" * (digest_._TITLE_BYTE_CAP - 2)
-    summary = "s" * (digest_._FACT_SUMMARY_BYTE_CAP - 2)
+    title = "t" * (digest_.TITLE_BYTE_CAP - 2)
+    summary = "s" * (digest_.FACT_SUMMARY_BYTE_CAP - 2)
     shows = _shows(
-        "n" * (digest_._DIGEST_NAME_BYTE_CAP - 2),
-        "y" * (digest_._DIGEST_TIME_BYTE_CAP - 2),
+        "n" * (digest_.DIGEST_NAME_BYTE_CAP - 2),
+        "y" * (digest_.DIGEST_TIME_BYTE_CAP - 2),
     )
     group = studio_state._DIGEST_BLOCK_CAP + studio_state._LISTING_COMPACT_CAP + 2
     # Oldest first: the pinned cards' turn, turns of one card off the canvas,
@@ -850,7 +848,7 @@ def _largest_canvas() -> ConversationState:
             state.turn_components = cards
         else:
             state.turns.append({"user": "u", "assistant": "a", "cards": cards})
-    state.composition = _next_manifest(None, blocks, actor=CompositionActor.MODEL)
+    state.composition = next_manifest(None, blocks, actor=CompositionActor.MODEL)
     return state
 
 
@@ -890,7 +888,7 @@ def test_the_canvas_listing_stays_under_its_maximum_however_large_the_inputs():
         f"cmp_{index:016d}": _entry(
             ASTRAL * BIG,
             {"series": ["x" * BIG]},
-            shows=_shows(ASTRAL * BIG, ASTRAL * BIG, count=3 * digest_._DIGEST_SHOW_CAP),
+            shows=_shows(ASTRAL * BIG, ASTRAL * BIG, count=3 * digest_.DIGEST_SHOW_CAP),
         )
         for index in range(3 * studio_state._DIGEST_BLOCK_CAP)
     }
@@ -910,7 +908,7 @@ def test_a_card_taken_off_the_canvas_this_turn_is_named_off_it_and_says_so():
     as on the canvas."""
     state = _canvas({"cmp_01": _entry("Aid", _fact_summary()), "cmp_02": _entry("Debt", None)})
     assert state.composition is not None
-    state.composition = _next_manifest(
+    state.composition = next_manifest(
         state.composition, state.composition.blocks[:1], actor=CompositionActor.USER
     )
 
@@ -984,7 +982,7 @@ def _turns_of_cards(
             state.turn_components = cards
         else:
             state.turns.append({"user": "u", "assistant": "a", "cards": cards})
-    state.composition = _next_manifest(
+    state.composition = next_manifest(
         None,
         [
             CompositionBlock(
@@ -1287,7 +1285,7 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
     state.components[huge_id] = state.components.pop("cmp_01")
     state.components[huge_id]["type"] = "t" * BIG
     state.components["cmp_02"]["title"] = {"text": "t" * BIG}
-    state.composition = _next_manifest(
+    state.composition = next_manifest(
         None,
         [
             CompositionBlock(
@@ -1307,15 +1305,15 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
     assert digest is not None
     assert _serialised(digest) <= CANVAS_LISTING_MAX_BYTES
     first, second = digest["blocks"]
-    assert _serialised(first["component_id"]) <= digest_._BLOCK_ID_BYTES
+    assert _serialised(first["component_id"]) <= digest_.BLOCK_ID_BYTES
     assert first["component_id"].endswith(digest_._CUT_MARKER)
-    assert _serialised(first["type"]) <= digest_._BLOCK_TYPE_BYTES
-    assert _serialised(second["title"]) <= digest_._TITLE_BYTE_CAP
+    assert _serialised(first["type"]) <= digest_.BLOCK_TYPE_BYTES
+    assert _serialised(second["title"]) <= digest_.TITLE_BYTE_CAP
     assert state.components[huge_id]["type"] == "t" * BIG  # the digest cuts a copy
 
 
 def test_every_component_type_fits_the_type_cap_so_a_real_type_is_never_cut():
-    assert all(_serialised(kind.value) <= digest_._BLOCK_TYPE_BYTES for kind in ComponentType)
+    assert all(_serialised(kind.value) <= digest_.BLOCK_TYPE_BYTES for kind in ComponentType)
 
 
 def test_recall_serves_the_uncut_canvas_entries():
@@ -2040,8 +2038,8 @@ def test_a_turn_with_a_huge_cards_list_stays_under_the_byte_cap():
     assert digest is not None
     assert _serialised(digest) <= CONVERSATION_DIGEST_MAX_BYTES
     (turn,) = digest["turns"]
-    assert len(turn["cards"]) == digest_._HISTORY_CARD_CAP
-    assert turn["cards_omitted"] == len(cards) - digest_._HISTORY_CARD_CAP
+    assert len(turn["cards"]) == digest_.HISTORY_CARD_CAP
+    assert turn["cards_omitted"] == len(cards) - digest_.HISTORY_CARD_CAP
     assert turn["cards"][0]["title"].endswith(digest_._CUT_MARKER)
     assert turn["cards"][0]["component_id"] == "cmp_0000000000000000"
 
@@ -2112,8 +2110,8 @@ def test_the_conversation_digest_holds_its_cap_for_any_size_of_a_single_id():
 # --- reads as no longer awaiting a client answer -----------------------------
 
 
-def _pending(*, resuming_segment: str | None = None) -> _PendingInterrupt:
-    return _PendingInterrupt(adk_id="adk_1", kind="plan", resuming_segment=resuming_segment)
+def _pending(*, resuming_segment: str | None = None) -> PendingInterrupt:
+    return PendingInterrupt(adk_id="adk_1", kind="plan", resuming_segment=resuming_segment)
 
 
 @pytest.mark.parametrize("new_plan", [True, False])
@@ -2127,7 +2125,7 @@ def test_a_stored_pending_card_keeps_new_plan_beside_the_card(new_plan: bool) ->
         ).read_text()
     )
     card = PlanProposed.model_validate({**raw, "new_plan": new_plan})
-    pending = _PendingInterrupt(adk_id="adk_1", kind="plan", card=card)
+    pending = PendingInterrupt(adk_id="adk_1", kind="plan", card=card)
 
     entry = serialize._serialize_pending({"int_1": pending})["int_1"]
     restored = serialize._deserialize_entry(json.loads(json.dumps(entry)))
@@ -2152,7 +2150,7 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
     )
     card = PlanProposed.model_validate(raw)
     note = MessageComplete(event="message.complete", seq=8, text="Version 1 is still there.")
-    pending = _PendingInterrupt(adk_id="adk_1", kind="plan", card=card, frames=(note, card))
+    pending = PendingInterrupt(adk_id="adk_1", kind="plan", card=card, frames=(note, card))
 
     entry = serialize._serialize_pending({"int_1": pending})["int_1"]
     restored = serialize._deserialize_entry(json.loads(json.dumps(entry)))
@@ -2172,7 +2170,7 @@ def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -
         ).read_text()
     )
     note = MessageComplete(event="message.complete", seq=8, text="Still there.")
-    pending = _PendingInterrupt(
+    pending = PendingInterrupt(
         adk_id="adk_1", kind="plan", card=PlanProposed.model_validate(raw), frames=(note,)
     )
     entry = json.loads(json.dumps(serialize._serialize_pending({"int_1": pending})["int_1"]))
@@ -2304,7 +2302,7 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     assert approved.steps[0].id and approved.choices and approved.choices[0].step_ids
     note = MessageComplete(event="message.complete", seq=8, text="Version 1 is still there.")
     state = ConversationState(conversation_id=CONVERSATION)
-    state.pending["int_1"] = _PendingInterrupt(
+    state.pending["int_1"] = PendingInterrupt(
         adk_id="adk_1", kind="plan", card=unit_card, frames=(note, proposed, unit_card)
     )
     state.record_approved(approved)
@@ -2394,7 +2392,7 @@ def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     question = dataclasses.replace(
         _UNIT_QUESTION, id="q1", unit=offer, options=dict(whole_unit_options(offer))
     )
-    pending = _PendingInterrupt(
+    pending = PendingInterrupt(
         adk_id="adk_1",
         kind="elicitation",
         frames=(note, asked),
@@ -2588,13 +2586,13 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
-    state.pending["int_1"] = _PendingInterrupt(
+    state.pending["int_1"] = PendingInterrupt(
         adk_id="adk_1",
         kind="plan",
         plan_version=2,
         plan_revision="rev_1",
         questions=(
-            _PendingQuestion(
+            PendingQuestion(
                 id="q1", question="Which count?", options={"spec_a": "Net"}, skippable=True
             ),
             _UNIT_QUESTION,
@@ -2619,7 +2617,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     await store_a.mutate_composition(
         "principal",
         CONVERSATION,
-        lambda manifest, _components: _next_manifest(
+        lambda manifest, _components: next_manifest(
             manifest, [block], actor=CompositionActor.MODEL
         ),
     )
@@ -2654,7 +2652,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert pending.plan_version == 2
     assert pending.plan_revision == "rev_1"
     assert pending.questions == (
-        _PendingQuestion(
+        PendingQuestion(
             id="q1", question="Which count?", options={"spec_a": "Net"}, skippable=True
         ),
         _UNIT_QUESTION,
@@ -3620,7 +3618,7 @@ def _one_block_manifest(
     block = CompositionBlock(
         component_id=component_id, revision=1, type=ComponentType.LINE_CHART, title="One"
     )
-    return _next_manifest(manifest, [block], actor=CompositionActor.USER)
+    return next_manifest(manifest, [block], actor=CompositionActor.USER)
 
 
 async def test_mutate_composition_writes_the_returned_manifest(new_store) -> None:
@@ -3632,7 +3630,7 @@ async def test_mutate_composition_writes_the_returned_manifest(new_store) -> Non
     def mutate(manifest: CompositionManifest | None, _components: object) -> CompositionManifest:
         assert manifest is not None
         pinned = manifest.blocks[0].model_copy(update={"pinned": True})
-        return _next_manifest(manifest, [pinned], actor=CompositionActor.USER)
+        return next_manifest(manifest, [pinned], actor=CompositionActor.USER)
 
     result = await store.mutate_composition("principal", CONVERSATION, mutate)
 
@@ -3661,7 +3659,7 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
     def pin(manifest: CompositionManifest | None, _components: object) -> CompositionManifest:
         assert manifest is not None
         pinned = manifest.blocks[0].model_copy(update={"pinned": True})
-        return _next_manifest(manifest, [pinned], actor=CompositionActor.USER)
+        return next_manifest(manifest, [pinned], actor=CompositionActor.USER)
 
     await store_b.mutate_composition("principal", CONVERSATION, pin)
 
@@ -4297,11 +4295,11 @@ def _user_adds(component_id: str) -> Any:
     def mutate(
         manifest: CompositionManifest | None, components: dict[str, dict[str, Any]]
     ) -> CompositionManifest:
-        applied = studio_state._apply_operations(
+        applied = studio_state.apply_operations(
             components, manifest, [AddOp(op=MutationOp.ADD, component_id=component_id)]
         )
         assert isinstance(applied, tuple)
-        return _next_manifest(manifest, applied[0], actor=CompositionActor.USER)
+        return next_manifest(manifest, applied[0], actor=CompositionActor.USER)
 
     return mutate
 
@@ -5089,7 +5087,7 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         builds.append("built")
         raise RuntimeError("bad plan record")
 
-    monkeypatch.setattr(studio_state, "_turn_identities", fail)
+    monkeypatch.setattr(studio_state, "turn_identities", fail)
     store = new_store()
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()

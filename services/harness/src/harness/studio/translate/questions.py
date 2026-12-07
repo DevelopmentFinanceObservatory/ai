@@ -8,7 +8,7 @@ from typing import Any
 from harness.cards.units.offer import unit_words, whole_unit_options, whole_units
 from harness.plan.card import PLAN_CARD_KEYS
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.turn.conversation.pending import _PendingQuestion
+from harness.turn.conversation.pending import PendingQuestion
 from harness.wire.frames import ElicitationInput, ElicitationOption, ElicitationQuestion
 from harness.wire.requests import ClientFeature
 from harness.wire.units import UnitOffer
@@ -78,7 +78,7 @@ def asked_question(
     )
 
 
-def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -> _PendingQuestion:
+def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -> PendingQuestion:
     """`asked` as `/interrupt` checks its answer, `entry` the `ask` node's
     question it was built from (`None` for the planner's ask). A unit question
     keeps its offer, and one sent in another form than its own keeps that form
@@ -92,7 +92,7 @@ def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -
     else:
         native = None
     unit = UnitOffer.model_validate(offer["offer"]) if offer else None
-    return _PendingQuestion(
+    return PendingQuestion(
         id=asked.id,
         question=asked.question,
         # A unit question sent as one lists its whole units, which a page that was

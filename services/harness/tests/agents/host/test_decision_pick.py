@@ -51,7 +51,7 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
 from harness.public_mcp.ops.ops import vouched_executor
-from harness.turn.conversation.digest import _turn_identities
+from harness.turn.conversation.digest import turn_identities
 from harness.turn.store import AgentRecord
 
 from ...support.agents.basis_alignment import HEALTH, TOTAL, provider_block
@@ -1358,7 +1358,7 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
-    token = current_recorded_identity.set(_turn_identities({_GROSS: _FRANCE_KENYA}, ()).get)
+    token = current_recorded_identity.set(turn_identities({_GROSS: _FRANCE_KENYA}, ()).get)
     try:
         card = propose(
             question="how much aid does France give Kenya",

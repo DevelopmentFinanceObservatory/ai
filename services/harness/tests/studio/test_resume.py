@@ -41,7 +41,7 @@ from harness.studio.store.standing import (
     turn_standing,
 )
 from harness.studio.store.store import StudioStore
-from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.conversation.state import ConversationState
 from harness.turn.store import TurnStatus, TurnStore
@@ -480,10 +480,10 @@ async def test_a_resume_carries_on_an_answer_its_client_left_before_the_turn_too
     assert _events(resumed)[-1] == "done"
 
 
-def _entry(interrupt_id: str, *, answered: bool = False, framed: bool = True) -> _PendingInterrupt:
+def _entry(interrupt_id: str, *, answered: bool = False, framed: bool = True) -> PendingInterrupt:
     """A plan pause's entry, holding the frame it was sent as unless it is
     one stored before entries kept their frames (`framed` false)."""
-    return _PendingInterrupt(
+    return PendingInterrupt(
         adk_id=interrupt_id,
         kind="plan",
         resuming_segment="seg_left" if answered else None,
@@ -576,7 +576,7 @@ _READ_TABLE = [
 def test_every_state_the_read_reports_has_one_page_action(
     cursor: TurnStatus | None,
     pause_id: str | None,
-    pending: tuple[_PendingInterrupt, ...],
+    pending: tuple[PendingInterrupt, ...],
     recorded: bool,
     lease_seconds: float | None,
     status: str,
@@ -728,7 +728,7 @@ def test_a_closed_turn_reads_the_status_its_record_states(
 
 
 # The pause's entry, by how it stands against the cursor's pause `int_1`.
-_ENTRIES: dict[str, tuple[_PendingInterrupt, ...]] = {
+_ENTRIES: dict[str, tuple[PendingInterrupt, ...]] = {
     "no-entry": (),
     "awaiting": (_entry("int_1"),),
     "answer-left": (_entry("int_1", answered=True),),
@@ -1408,7 +1408,7 @@ def test_a_carried_answer_stored_past_the_word_cap_is_carried_whole(answer: dict
     """The cap on a request's own words (`MAX_INTERRUPT_TEXT_CHARS`) holds for new
     input only: an answer `/interrupt` stored past the cap is rebuilt for `/resume`
     in full."""
-    pending = _PendingInterrupt(
+    pending = PendingInterrupt(
         adk_id="int_1", kind="plan", resuming_segment="seg_left", answer=answer
     )
 

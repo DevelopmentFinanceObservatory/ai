@@ -48,12 +48,12 @@ from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.digest import (
     PLAN_LINK_KEY,
     REPLACED_CARD_KEY,
-    _block_title,
-    _digest_entry,
-    _turn_component_entry,
+    block_title,
     card_runs,
+    digest_entry,
+    turn_component_entry,
 )
-from harness.turn.conversation.state import ConversationState, _block_index, _replace_block
+from harness.turn.conversation.state import ConversationState, block_index, replace_block
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
 from harness.turn.slots.searches import store_search
 from harness.wire.frames import ActivityStep, StepProduced, StepStatus, component_created
@@ -549,11 +549,11 @@ def swapped(
             work.write_tokens = {**work.write_tokens, created.component_id: token}
         if (
             gone is not None
-            and _block_index(work.composition, old_component_id) is None
-            and _block_index(work.composition, created.component_id) is None
+            and block_index(work.composition, old_component_id) is None
+            and block_index(work.composition, created.component_id) is None
         ):
             return SwapLanded.GONE
-        entry = _digest_entry(component)
+        entry = digest_entry(component)
         if kept is not None:
             entry[CARD_UNIT_KEY] = kept
         if fetched is not None:
@@ -576,10 +576,10 @@ def swapped(
             entry[PLAN_LINK_KEY] = plan
         work.components[created.component_id] = entry
         work.turn_components.append(
-            _turn_component_entry(
+            turn_component_entry(
                 component_id=created.component_id,
                 type=created.type,
-                title=_block_title(component),
+                title=block_title(component),
                 action="recreated",
                 window=entry.get("time"),
                 runs=runs,
@@ -587,7 +587,7 @@ def swapped(
         )
         if also is not None:
             also(work)
-        swapped = _replace_block(
+        swapped = replace_block(
             work,
             old_component_id=old_component_id,
             component=component,

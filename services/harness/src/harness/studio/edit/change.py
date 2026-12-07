@@ -86,7 +86,7 @@ from harness.studio.edit.reads import (
     with_years,
 )
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation.state import ConversationState, _block_index
+from harness.turn.conversation.state import ConversationState, block_index
 from harness.turn.slots.frames import frame_store_ref
 
 logger = logging.getLogger(__name__)
@@ -324,7 +324,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # refused as the route refuses a card off the canvas, and nothing is
     # written.
     gone = (step("u3", "Redraw the card", failed=UNIT_GONE_NOTE), EditClosed(UNIT_GONE_NOTE))
-    if _block_index(conversation.composition, move.component_id) is None:
+    if block_index(conversation.composition, move.component_id) is None:
         for event in gone:
             yield event
         return

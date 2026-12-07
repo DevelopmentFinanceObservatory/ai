@@ -26,7 +26,7 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.studio.store.serialize import assign_changed, shallow_copy
 from harness.studio.store.standing import ConversationStale, Renewal
 from harness.studio.store.store import StudioStore
-from harness.turn.conversation.state import ConversationState, _next_manifest
+from harness.turn.conversation.state import ConversationState, next_manifest
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import StudioRunLedger
 from harness.wire.cards import (
@@ -75,7 +75,7 @@ def _block(component_id: str) -> CompositionBlock:
 def _adding(component_id: str):
     def mutate(manifest: CompositionManifest | None, _components: object) -> CompositionManifest:
         blocks = [*(manifest.blocks if manifest else []), _block(component_id)]
-        return _next_manifest(manifest, blocks, actor=CompositionActor.USER)
+        return next_manifest(manifest, blocks, actor=CompositionActor.USER)
 
     return mutate
 

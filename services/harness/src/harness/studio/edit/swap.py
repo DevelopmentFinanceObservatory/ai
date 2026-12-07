@@ -38,7 +38,7 @@ from harness.studio.edit.reads import (
     swapped,
 )
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation.digest import _block_title, card_runs
+from harness.turn.conversation.digest import block_title, card_runs
 from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import StepProduced, component_revised
 
@@ -246,7 +246,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
                 produced=StepProduced(component_id=component_id, revision=revised.revision),
             )
             caught_up = _is_no_op(component, current_revision)
-            title = _block_title(component) if caught_up else patch.get("title")
+            title = block_title(component) if caught_up else patch.get("title")
             lineage = recorder.card_lineage(component)
             runs = card_runs(component, lineage)
             offered = revised_card(

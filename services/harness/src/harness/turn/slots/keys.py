@@ -31,7 +31,7 @@ ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "
 # (`harness.plan.model.plan.plan_revision`), read together by `frame_plan_ref`.
 FRAME_PLAN_STEP = "plan_step"
 FRAME_PLAN_REVISION = "plan_revision"
-_PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
+PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
 # spec_id -> its search spec block, kept by the turn store as rows of their own.
 ORCHESTRATOR_SPECS_KEY = SPECS_KEY
 # The action the agent's `plan` or `ask_user` call recorded, which the
