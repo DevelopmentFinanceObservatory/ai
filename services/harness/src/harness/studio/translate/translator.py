@@ -335,7 +335,7 @@ class Translator:
       never shows;
     - each tool call, as an `activity.step` labelled from its arguments the
       moment the model makes it, with what it works on as `detail`
-      (`_call_detail`), completed when the tool returns. A
+      (`call_detail`), completed when the tool returns. A
       hand-off to the planner and a skill read show only when they fail:
       the planner's own lines follow a hand-off, and a skill read is
       background, not progress. A refusal of one that asks the model to
@@ -1728,9 +1728,13 @@ class Translator:
             if name in _QUIET_CALLS:
                 self._quiet_calls[call.id or ""] = (name, args)
                 continue
-            measure = self._measure(args.get("spec_id")) if name == "fetch" else None
+            measure = (
+                measure_of(self._conversation, args.get("spec_id")) if name == "fetch" else None
+            )
             label = tool_call_label(name, args, measure)
-            detail = self._call_detail(name, args)
+            detail = call_detail(
+                name, args, offered=self._offered_text, retries=self._retries, calls=self._calls
+            )
             frame = self._step(None, label, StepStatus.RUNNING, tool=name, detail=detail)
             self._open_calls[call.id or frame.step_id] = (
                 frame.step_id,
@@ -1864,7 +1868,7 @@ class Translator:
             if failed:
                 status, detail = StepStatus.FAILED, answer_failure(answer)
             else:
-                status, detail = self._outcome(response.name or "", args, answer)
+                status, detail = call_outcome(response.name or "", args, answer)
                 if response.name == "search":
                     self._offered_text |= offered_text(args, answer)
             # Studio closes a `pending` line only on a frame with a duration;
@@ -1915,24 +1919,6 @@ class Translator:
         frames.extend(self._end_note())
         return frames
 
-    def _call_detail(self, name: str, args: dict[str, Any]) -> str | None:
-        """The running detail of an agent tool call, from its arguments, cut
-        at a word to `LINE_DETAIL_CAP`: the words a search looks for, led by
-        `again: ` when it sends the user's words for one part an earlier
-        result offered that search for (`searches_part_again`), and the
-        charts a `make_charts` call draws (`charts_detail`)."""
-        if name == "search":
-            searched = searched_for(args)
-            if not searched:
-                return None
-            again = searches_part_again(args, offered=self._offered_text)
-            return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
-        if name == "make_charts":
-            listed = listed_charts(args)
-            again = bool(listed) and bool(self._retries.redraws(listed, self._calls))
-            return charts_detail(args, again=again)
-        return None
-
     def _reading_status(
         self,
         read: list[tuple[str, dict[str, Any], dict[str, Any], bool, str | None]],
@@ -1969,7 +1955,9 @@ class Translator:
                 (running for name, *_, running in read if name == stage and running), None
             )
         elif stage == "fetch":
-            label, detail = self._looking_at(results, records)
+            label, detail = looking_at(
+                self._conversation, results, records, surface_recorder=self._surface_recorder
+            )
         elif stage == "search":
             label = READING_LABELS[stage]
             limits = (search_limits(answer) for _, answer, failed in results if not failed)
@@ -1979,86 +1967,6 @@ class Translator:
         else:
             label, detail = READING_LABELS[stage], None
         return self._open_status(label, detail=detail[:STEP_DETAIL_CAP] if detail else None)
-
-    def _looking_at(
-        self,
-        fetched: list[tuple[dict[str, Any], dict[str, Any], bool]],
-        records: list[ExecutorRecord],
-    ) -> tuple[str, str | None]:
-        """The line and detail for a batch of fetches. One fetch names its
-        measure, and the years its data covers when its retrieval states
-        them, with its summary as detail; several list each measure and
-        summary in the detail."""
-        if len(fetched) == 1:
-            args, answer, failed = fetched[0]
-            measure = None if failed else self._measure(args.get("spec_id"))
-            if measure is None:
-                return LOOKING_AT_DATA, None
-            years = self._fetched_years(records).get(str(args.get("spec_id")))
-            label = f"Looking at {measure}, {years}" if years else f"Looking at {measure}"
-            summary = answer.get("summary")
-            return label, str(summary) if summary else None
-        lines = []
-        for args, answer, failed in fetched:
-            if failed:
-                continue
-            pieces = (self._measure(args.get("spec_id")), answer.get("summary"))
-            lines.append(": ".join(str(piece) for piece in pieces if piece))
-        return LOOKING_AT_DATA, "; ".join(line for line in lines if line) or None
-
-    def _fetched_years(self, records: list[ExecutorRecord]) -> dict[str, str]:
-        """The years each fetch's retrieval in `records` covers, such as 2000-2023,
-        by spec_id, read off the manifest the retrieval recorded. Empty with
-        no surface recorder to read manifests through."""
-        if self._surface_recorder is None:
-            return {}
-        years: dict[str, str] = {}
-        for record in records:
-            if (
-                record.tool != "get_data"
-                or record.step_id is not None
-                or record.result.get("outcome") != "ok"
-            ):
-                continue
-            for ref in record.result.get("frame_refs") or []:
-                manifest = self._surface_recorder.retrieval_manifest(frame_ref=ref) or {}
-                window = (manifest.get("coverage") or {}).get("window") or {}
-                start, end = window.get("start_year"), window.get("end_year")
-                if isinstance(start, int) and isinstance(end, int):
-                    years[str(record.args.get("spec_id"))] = year_span(start, end)
-        return years
-
-    def _outcome(
-        self, name: str, args: dict[str, Any], answer: dict[str, Any]
-    ) -> tuple[StepStatus, str | None]:
-        """A call that returned no error or refusal: its status and detail."""
-        if name == "search":
-            return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
-        if name == "fetch":
-            return StepStatus.COMPLETE, facts(answer.get("summary"), answer.get("period_note"))
-        if name == "make_charts":
-            return charts_outcome(args, answer)
-        if name == "explain_dfo":
-            return StepStatus.COMPLETE, explain_detail(answer)
-        if name == "sources":
-            return StepStatus.COMPLETE, sources_detail(answer)
-        return StepStatus.COMPLETE, None
-
-    def _measure(self, spec_id: Any) -> str | None:
-        """The measure a search in this conversation returned `spec_id` for,
-        in the question's words: from this turn's readings, which a resumed
-        segment keeps, then earlier turns', newest first."""
-        turns = [self._conversation.turn_readings] + [
-            turn.get("readings") or [] for turn in reversed(self._conversation.turns)
-        ]
-        for readings in turns:
-            for reading in reversed(readings):
-                offered = [reading.get("spec_id")] + [
-                    candidate.get("spec_id") for candidate in reading.get("candidates") or []
-                ]
-                if spec_id in offered and reading.get("text"):
-                    return str(reading["text"])
-        return None
 
     def _block_of(self, spec_id: str) -> dict[str, Any] | None:
         """The spec block of `spec_id`: this turn's, else an earlier turn's."""
@@ -2401,3 +2309,114 @@ def _minimal_plan_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
     problems = answer.get("problems") or ()
     first = problems[0] if problems and isinstance(problems[0], Mapping) else {}
     return {"outcome": answer.get("outcome"), "code": answer.get("code") or first.get("code")}
+
+
+def call_detail(
+    name: str, args: dict[str, Any], *, offered: set[str], retries: RetryLedger, calls: int
+) -> str | None:
+    """The running detail of an agent tool call, from its arguments, cut
+    at a word to `LINE_DETAIL_CAP`: the words a search looks for, led by
+    `again: ` when it sends the user's words for one part an earlier
+    result offered that search for (`searches_part_again`), and the
+    charts a `make_charts` call draws (`charts_detail`)."""
+    if name == "search":
+        searched = searched_for(args)
+        if not searched:
+            return None
+        again = searches_part_again(args, offered=offered)
+        return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
+    if name == "make_charts":
+        listed = listed_charts(args)
+        again = bool(listed) and bool(retries.redraws(listed, calls))
+        return charts_detail(args, again=again)
+    return None
+
+
+def call_outcome(
+    name: str, args: dict[str, Any], answer: dict[str, Any]
+) -> tuple[StepStatus, str | None]:
+    """A call that returned no error or refusal: its status and detail."""
+    if name == "search":
+        return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
+    if name == "fetch":
+        return StepStatus.COMPLETE, facts(answer.get("summary"), answer.get("period_note"))
+    if name == "make_charts":
+        return charts_outcome(args, answer)
+    if name == "explain_dfo":
+        return StepStatus.COMPLETE, explain_detail(answer)
+    if name == "sources":
+        return StepStatus.COMPLETE, sources_detail(answer)
+    return StepStatus.COMPLETE, None
+
+
+def looking_at(
+    conversation: ConversationState,
+    fetched: list[tuple[dict[str, Any], dict[str, Any], bool]],
+    records: list[ExecutorRecord],
+    *,
+    surface_recorder: RecordingSurface | None,
+) -> tuple[str, str | None]:
+    """The line and detail for a batch of fetches. One fetch names its
+    measure, and the years its data covers when its retrieval states
+    them, with its summary as detail; several list each measure and
+    summary in the detail."""
+    if len(fetched) == 1:
+        args, answer, failed = fetched[0]
+        measure = None if failed else measure_of(conversation, args.get("spec_id"))
+        if measure is None:
+            return LOOKING_AT_DATA, None
+        years = _fetched_years(records, surface_recorder=surface_recorder).get(
+            str(args.get("spec_id"))
+        )
+        label = f"Looking at {measure}, {years}" if years else f"Looking at {measure}"
+        summary = answer.get("summary")
+        return label, str(summary) if summary else None
+    lines = []
+    for args, answer, failed in fetched:
+        if failed:
+            continue
+        pieces = (measure_of(conversation, args.get("spec_id")), answer.get("summary"))
+        lines.append(": ".join(str(piece) for piece in pieces if piece))
+    return LOOKING_AT_DATA, "; ".join(line for line in lines if line) or None
+
+
+def _fetched_years(
+    records: list[ExecutorRecord], *, surface_recorder: RecordingSurface | None
+) -> dict[str, str]:
+    """The years each fetch's retrieval in `records` covers, such as 2000-2023,
+    by spec_id, read off the manifest the retrieval recorded. Empty with
+    no surface recorder to read manifests through."""
+    if surface_recorder is None:
+        return {}
+    years: dict[str, str] = {}
+    for record in records:
+        if (
+            record.tool != "get_data"
+            or record.step_id is not None
+            or record.result.get("outcome") != "ok"
+        ):
+            continue
+        for ref in record.result.get("frame_refs") or []:
+            manifest = surface_recorder.retrieval_manifest(frame_ref=ref) or {}
+            window = (manifest.get("coverage") or {}).get("window") or {}
+            start, end = window.get("start_year"), window.get("end_year")
+            if isinstance(start, int) and isinstance(end, int):
+                years[str(record.args.get("spec_id"))] = year_span(start, end)
+    return years
+
+
+def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
+    """The measure a search in this conversation returned `spec_id` for,
+    in the question's words: from this turn's readings, which a resumed
+    segment keeps, then earlier turns', newest first."""
+    turns = [conversation.turn_readings] + [
+        turn.get("readings") or [] for turn in reversed(conversation.turns)
+    ]
+    for readings in turns:
+        for reading in reversed(readings):
+            offered = [reading.get("spec_id")] + [
+                candidate.get("spec_id") for candidate in reading.get("candidates") or []
+            ]
+            if spec_id in offered and reading.get("text"):
+                return str(reading["text"])
+    return None
