@@ -12,8 +12,8 @@ shape, the reason it may not -- reader-facing prose, or `None` when it may.
 
 This module imports no requirement or operation class. Every transform and
 every `rejects` rule takes primitives -- `FrameShape`, `RoleDimension`,
-`Period`, plain strings and enums -- which is what lets both `planner.plan`
-(driving it from requirements) and `compiler.shapes` (driving it from
+`Period`, plain strings and enums -- which is what lets both `harness.plan.model.plan`
+(driving it from requirements) and `harness.pipeline.compilation.shapes` (driving it from
 operations, through a wrapper that resolves each role to a source column)
 share one rule set with no import cycle between them.
 
@@ -115,8 +115,8 @@ def open_on_whole_side[R: SideRole](roles: Sequence[R], *, keyed: str | None) ->
     the one it is keyed by (`keyed`, the role phrase of a keyed `share_of`
     or `quotient_of` side). An open dimension holds every member of a party
     nobody named, so the side cannot say which it reads. A breakdown's codes
-    are left to the reading verb. `planner.plan` refuses the plan and
-    `compiler.compile` the operation on this one rule
+    are left to the reading verb. `harness.plan.model.plan` refuses the plan and
+    `harness.pipeline.compilation.compile` the operation on this one rule
     (`open_whole_side_reason`).
     """
     key = role_named(roles, keyed) if keyed is not None else None
@@ -188,10 +188,10 @@ def years_run_out(shape: FrameShape) -> str | None:
     passes a fixed one (`StartDrift.TRAILS`), and a fixed bound caps
     the last year: the end is fixed, or a moving end stops at `until`. Each
     new year moves the first year a year closer to that cap, whichever step
-    states either bound, until the frame keeps none (`_stays`). A window or
+    states either bound, until the frame keeps none (`stays`). A window or
     a filter keeping one year on the anchor over years a fixed bound caps
-    runs out the same way. `planner.plan` and `compiler.shapes` read this on
-    every step's output, so a first year that follows the newest data is
+    runs out the same way. `harness.plan.model.plan` and `harness.pipeline.compilation.shapes` read
+    this on every step's output, so a first year that follows the newest data is
     refused against a fixed last year in the same filter or window as in a
     step it reads, or on the other side of a two-sided verb.
     """
@@ -210,7 +210,7 @@ def anchor_year_stays(drift: PeriodDrift) -> bool:
     """Whether a year on the anchor stays inside the years of a frame moving as `drift` says.
 
     A fixed bound that caps the last year, a fixed end or a moving end that
-    stops at `until`, leaves it behind (`_stays`).
+    stops at `until`, leaves it behind (`stays`).
     """
     return stays(MovingYear(moves=EndDrift.ANCHOR), last_year(drift), after=False)
 
@@ -236,8 +236,8 @@ def growth_endpoint_leaves(
     endpoint leaves an input whose first year rises with the newest data,
     or will once it passes a fixed one (`StartDrift.TRAILS`). An
     endpoint that follows the newest data over a first year doing the same
-    moves with it (`_stays`). `planner.plan` and `compiler.shapes` read
-    this on every growth.
+    moves with it (`stays`). `harness.plan.model.plan` and `harness.pipeline.compilation.shapes`
+    read this on every growth.
     """
     first, last = first_year(shape.drift), last_year(shape.drift)
     for name, year, relative in (
@@ -274,10 +274,10 @@ def window_outside(shape: FrameShape, window: Period) -> str | None:
 
     A retrieval's years start at its dataset's first year on record for a
     read of its whole history, and at the stated start otherwise
-    (`planner.plan.retrieved_period`), so a window starting before the
+    (`harness.plan.model.plan.retrieved_period`), so a window starting before the
     stated start fits a whole-history read. A shape with no period holds no
-    years for a window to fall outside. `planner.plan` and `compiler.compile`
-    read this on every growth.
+    years for a window to fall outside. `harness.plan.model.plan` and
+    `harness.pipeline.compilation.compile` read this on every growth.
     """
     held = shape.period
     if held is None or held.covers(window):
@@ -292,16 +292,16 @@ def anchor_misses(sides: Sequence[FrameShape], anchored: Collection[str]) -> str
     """Why a two-sided step's open side can lack the years its other side follows, or `None`.
 
     `anchored` is the retrievals the run resolves the step's newest year
-    over (`planner.plan.anchored_over`). A side whose first or last year
+    over (`harness.plan.model.text.anchored_over`). A side whose first or last year
     follows that year keeps years counted from it as newer data arrives. A
     side whose last year is each series' own newest (`EndDrift.DATA`)
     reaches the year only when it is resolved over that side's retrievals
     too: otherwise the side's dataset can lag the other's, and the two
     share no year once the other reports one it lacks. A rolling bound on a
-    step reading both sides resolves the year over both. `_stays` takes a
+    step reading both sides resolves the year over both. `stays` takes a
     last year on each series' own newest as reaching the newest year, which
-    this rule makes true. `planner.plan` and `compiler.shapes` read it on
-    every step with two sides.
+    this rule makes true. `harness.plan.model.plan` and `harness.pipeline.compilation.shapes` read
+    it on every step with two sides.
     """
     if not any(_follows_the_anchor(side.drift) for side in sides):
         return None
@@ -398,7 +398,7 @@ def retrieved(
     mixed, since it cannot know which axis an `across` word covers. The
     compiler states both from the selected source: only a source that leaves
     `observationAbout` open over several places mixes levels
-    (`compiler.evidence.opens_place_axis`).
+    (`harness.pipeline.evidence.entities.opens_place_axis`).
 
     `end_open` says the retrieval states no end year (`period_end_open`), so
     newer data adds years after `period`, up to each series' own newest
@@ -467,7 +467,7 @@ def aggregated(
 
     A group by entity keeps apart the open dimensions `kept_open` names by
     role, as the aggregate summing a whole's open side keeps each party its
-    part leaves open (`planner.plan.WholeSum`).
+    part leaves open (`harness.plan.checks.references.WholeSum`).
     """
     period = shape.period
     if by_period:
@@ -715,7 +715,7 @@ def year_filter(
     keeps the years an `ne` removes as removed (`PeriodDrift.excluded`),
     here and in every later step, so a later bound or window ending on one
     of them ends on the year beyond it. An `ne` names a fixed year over
-    years that newer data does not move, since `planner.plan` refuses any
+    years that newer data does not move, since `harness.plan.model.plan` refuses any
     other (`RollingIssue.EXCLUSION_ROLLS`). A filter
     with no year predicate leaves `period` as it is and leaves no one year,
     whatever `period` spans. An unbounded `period` stays unbounded, and one
@@ -948,7 +948,7 @@ def shared(
     reads with no reduction. It can also hold one row per entity when only
     the denominator does, such as a yearly series over a denominator
     filtered to one year; `one_row_per_entity` reads the numerator alone,
-    and `period`, the years both sides hold (`_paired_years`), then names
+    and `period`, the years both sides hold (`paired_years`), then names
     the one year. `scope` takes no part in this shape. It is accepted for
     symmetry with `rejects`, which does read it.
     """
@@ -984,7 +984,7 @@ def quotiented(
     no column of the result. analysis-mcp's `run_quotient_of` writes one row
     per numerator key per period both sides report, so the output holds one
     row per entity when either side does, and its period is the years both
-    hold (`_paired_years`). It drops a key the denominator has no group for and says so in
+    hold (`paired_years`). It drops a key the denominator has no group for and says so in
     its result, which does not make the output `limited`: only a rank
     `limit` upstream does, on the numerator, or on a denominator keyed by
     `denominator_axis`, whose missing entities take their numerator rows

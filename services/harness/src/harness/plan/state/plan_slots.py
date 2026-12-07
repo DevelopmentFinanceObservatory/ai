@@ -59,12 +59,12 @@ UNSUPPORTED_STATE_KEY = "planner:unsupported"
 AMENDMENT_ENTRY_STATE_KEY = "planner:amendment_entry"
 # The steps holding a user's pick that a draft of the planner's current entry left
 # out, each named once in a problem on an amendment
-# (`harness.agents.planner.run.carried_picks`); an entry that opens clears it
-# (`harness.agents.host.adapter.open_entry`).
+# (`harness.agents.planner.carried.carried_picks`); an entry that opens clears it
+# (`harness.agents.host.answers.open_entry`).
 PICKS_WARNED_STATE_KEY = "planner:picks_warned"
 # The steps holding a user's picked share denominator that a draft of the current
 # entry made a share of one total, each named once in a problem on an amendment
-# (`harness.agents.planner.run.carried_picks`). An entry that opens clears it, and so does
+# (`harness.agents.planner.carried.carried_picks`). An entry that opens clears it, and so does
 # a run resumed on the user's answer, whose model never read those problems
 # (`harness.agents.host.adapter.PlannerAdapter._run_planner`).
 PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
@@ -80,9 +80,9 @@ DECISION_PICK_STATE_KEY = "planner:decision_pick"
 # The session-state slot holding the `UnsupportedOperation` of every decline
 # earned in the planner's current entry that the recorded plan may make but
 # need not: a first-draft entry or a translation that refers a requirement
-# back as unmeetable (`harness.agents.planner.translate.tool._earned_decline`) earns one. It holds for the rest of the
-# entry, whatever later plans change, and no plan owes it. Cleared and kept
-# with `UNSUPPORTED_STATE_KEY`.
+# back as unmeetable (`harness.agents.planner.translate.repairs._earned_decline`) earns one. It
+# holds for the rest of the entry, whatever later plans change, and no plan owes it. Cleared and
+# kept with `UNSUPPORTED_STATE_KEY`.
 OPTIONAL_DECLINES_STATE_KEY = "planner:optional_declines"
 
 # Optional declines that may end the entry when every ask is declined and
@@ -91,7 +91,7 @@ TERMINAL_DECLINES_STATE_KEY = "planner:terminal_declines"
 
 # The asks a `period_reduction_unstated` refusal named in the planner's
 # current entry, by number. No optional decline covers one of them
-# (`harness.agents.planner.submit.chain._declinable`). Cleared and kept with
+# (`harness.agents.planner.submit.pins._declinable`). Cleared and kept with
 # `UNSUPPORTED_STATE_KEY`.
 REDUCTION_REFUSED_ASKS_STATE_KEY = "planner:reduction_refused_asks"
 
@@ -111,7 +111,7 @@ REFUSAL_DETAILS_STATE_KEY = "planner:refused_spec_details"
 # (`harness.agents.planner.reads.source_reads.pin_by_search`) and each compile
 # (`harness.agents.planner.reads.source_reads.compile_on_basis`, `compile_whole`). An answer served
 # again keeps the time of the call that made it
-# (`harness.pipeline.translation.discovery.discover_source.answered_once_at`), so it
+# (`harness.pipeline.translation.discovery.resolution.answered_once_at`), so it
 # moves nothing (`record_spec_searched`). Kept beside the pins, whose stored
 # shape it leaves as it was.
 SPEC_SEARCHED_STATE_KEY = "planner:spec_searched_at"
@@ -121,45 +121,46 @@ SPEC_SEARCHED_STATE_KEY = "planner:spec_searched_at"
 # (`pin_sources`). `harness.agents.host.adapter` writes it from the search
 # readings its first message renders, one entry per spec_id they name.
 # `propose_plan` (`harness.agents.planner.tools`) reads a settled entry's measure choice and
-# the identity its block carries, and `harness.pipeline.translation.discovery.discover_source.discover_source`
-# builds a pinned requirement's source from an entry with no `search` call.
+# the identity its block carries, and
+# `harness.pipeline.translation.discovery.discover_source.build_discover_source` builds a pinned
+# requirement's source from an entry with no `search` call.
 PIN_SOURCES_STATE_KEY = "planner:pin_sources"
 
 # The session-state slot holding a `WindowedPin` for every pin of a dataset
 # whose identity a search in the conversation recorded
 # (`recorded_identity`), that the plan `propose_plan` (`harness.agents.planner.tools.propose`) last
 # recorded moves to that identity over a dataset requirement's own period.
-# `harness.pipeline.translation.discovery.discover_source.discover_source` takes such a requirement's source
-# from Search's answer for the copy's identity, with no `search` call. Each
+# `harness.pipeline.translation.discovery.discover_source.build_discover_source` takes such a
+# requirement's source from Search's answer for the copy's identity, with no `search` call. Each
 # is stored whole, its identity included.
 # Unset until a plan pins such a copy.
 WINDOWED_PINS_STATE_KEY = "planner:windowed_pins"
 
 # The session-state slot holding each pin compiled to put a calculation's
 # inputs on one measure basis or provider scope, or a declared whole over its
-# part (`AlignedPin`), which `harness.agents.planner.submit.chain._aligned_bases` reads and
-# `harness.agents.planner.reads.source_reads.with_source_reads` writes
-# (`harness.agents.planner.submit.chain.save_aligned_pin`).
+# part (`AlignedPin`), which `harness.agents.planner.submit.alignment.derivations.aligned_bases`
+# reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes
+# (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
 ALIGNED_PINS_STATE_KEY = "planner:aligned_pins"
 
 # The session-state slot holding the spec block of each source a referral
-# offers the planner in place of a pin (`harness.pipeline.translation.discovery.discover_source.discover_source`),
-# or that a scope read answered (`harness.agents.planner.reads.source_reads.read_scope`), by spec_id.
-# `held_sources` reads it. Recording a plan drops each block it
-# cannot pin (`keep_found_sources`).
+# offers the planner in place of a pin
+# (`harness.pipeline.translation.discovery.discover_source.build_discover_source`), or that a scope
+# read answered (`harness.agents.planner.reads.source_reads.read_scope`), by spec_id. `held_sources`
+# reads it. Recording a plan drops each block it cannot pin (`keep_found_sources`).
 FOUND_SOURCES_STATE_KEY = "planner:found_sources"
 
 # The key a spec block carries when Search served it other than as a definite
 # search part's own spec, as a candidate, a nearest series or a resolve posting
 # no scope entries, and it states no `resolved.scope_choices` (`scope_unread`):
 # whether its series has any is unknown until its identity is resolved
-# (`harness.agents.planner.submit.chain._aligned_bases`).
+# (`harness.agents.planner.submit.alignment.derivations.aligned_bases`).
 SCOPE_UNREAD_BLOCK_KEY = "_scope_unread"
 
 # The session-state slot holding, for each pin compiled (`AlignedPin.key`),
 # the warning codes on its origin's record when it was compiled
 # (`CompileWarnings`), written beside it by
-# `harness.agents.planner.submit.chain.save_aligned_pin`, an empty list included. Kept off
+# `harness.agents.planner.submit.alignment.pins.save_aligned_pin`, an empty list included. Kept off
 # `AlignedPin`, so a build that predates it still loads the compiles. A
 # compile with no entry was held before the slot existed.
 ALIGNED_PIN_WARNINGS_STATE_KEY = "planner:aligned_pin_warnings"
@@ -191,7 +192,7 @@ FULL_HISTORIES_STATE_KEY = "planner:full_histories"
 # `MAX_ASK_CHARS` characters each (`load_asks`). The orchestrator's
 # `plan_start` node writes it beside the brief on every plan call, and the
 # `plan` tool refuses a call that lists none
-# (`harness.tools.build._asks_refusal`). `harness.agents.host.adapter` lists the asks in the
+# (`harness.tools.asks.asks_refusal`). `harness.agents.host.adapter` lists the asks in the
 # planner's first message, and `propose_plan` (`harness.agents.planner.tools.propose`) copies them onto
 # every plan it records, so `Plan` refuses one that does not account for each
 # exactly once. Unset, a plan carries no asks and no ask is accounted for.
@@ -225,7 +226,7 @@ class AskBreakdown(StrictModel):
 
     `by` holds one word for each side of the flow: one ask is one output,
     whose flow has one giving and one receiving party, so two words for one
-    side (`planner.parties.words_for_one_party`) are two outputs and are
+    side (`harness.plan.terms.parties.words_for_one_party`) are two outputs and are
     rejected. `over` may hold several words for one side, as a total of aid
     and debt from every donor and creditor does: a total sums each away. At
     least one of them names a party.
@@ -310,7 +311,7 @@ def retrieves_period(
     `period_end_open` is retrieved over a range with no end year, from
     `first_year` where it reads its dataset's whole history, the year the
     plan's split reads it from (`HistorySplit.whole_history`), and from its
-    period's start otherwise (`submission.service._window_pins`).
+    period's start otherwise (`harness.agents.planner.submit.chain._window_pins`).
     """
     if not requirement.period_end_open:
         return window == period_window(requirement.period, include=include)
@@ -342,7 +343,7 @@ def full_history(block: Mapping[str, Any]) -> FullHistory | None:
     kind `all`) states it: any other answer reads the years inside the
     window it was asked for. The first year is `resolved.download.window`'s,
     the first year of the points a mint writes, or else
-    `resolved.stat_vars.data_date_range`'s, as `harness.tool_contracts`
+    `resolved.stat_vars.data_date_range`'s, as `harness.pipeline.contracts`
     reads the `window` the planner is shown. The rows are
     `resolved.download.rows`, which counts through any projection years the
     definition holds, so they bound the rows of the same years retrieved up
@@ -567,9 +568,9 @@ def shown_definition(spec_id: str, block: Mapping[str, Any]) -> DefinitionOnReco
     set when it carries one that cannot be put on record: data-mcp's refusal
     (`caller_definition`: it does not hash to `spec_id`, has no RFC 8785
     form, or its compact JSON is past `MAX_IDENTITY_BYTES`;
-    `harness.studio_state._turn_identities` leaves such an identity off the
+    `harness.turn.conversation.digest.turn_identities` leaves such an identity off the
     record too), or the named sets of a block that is not readable as a
-    source (`compiler.sources.source_from_spec_block`).
+    source (`harness.plan.search.envelope.source_from_spec_block`).
     """
     identity = block_identity(block)
     if identity is None:
@@ -595,15 +596,16 @@ def identity_or_refusal(
 
     The definition is the one a search in the conversation recorded
     (`recorded_identity`), else the one `definition_lookup` answers:
-    `submission.service.admit` and the translator pass the discovery log's
-    (`translator.discovery.DiscoveryLog.recorded_definition`), which holds
+    `harness.agents.planner.submit.chain.admit` and the translator pass the discovery log's
+    (`harness.pipeline.translation.discovery.log.DiscoveryLog.recorded_definition`), which holds
     each source the translator offered. Otherwise it is the one `pin`'s
     block in `shown` carries, when data-mcp would take it
     (`shown_definition`). A pin compiled in code is on record through that
     block alone. A scope choice switched on the plan card
-    (`harness.graph.switch`) or an input put on its calculation's basis
-    (`planner.source_reads.compile_on_basis`, `planner.source_reads.compile_whole`)
-    is held in `held_sources` and in no search record.
+    (`harness.graph.nodes.switch`) or an input put on its calculation's basis
+    (`harness.agents.planner.reads.source_reads.compile_on_basis`,
+    `harness.agents.planner.reads.source_reads.compile_whole`) is held in `held_sources` and in no
+    search record.
 
     The reason is `None` with a definition, and when none is on record
     because no search recorded one and `pin`'s block, if any, carries none.
@@ -626,7 +628,7 @@ def identity_on_record(
     """The definition on record for `pin`; `None` when none is (`identity_or_refusal`).
 
     A shown block that cannot be put on record, or is not readable as a
-    source (`compiler.sources.source_from_spec_block`), puts none on record.
+    source (`harness.plan.search.envelope.source_from_spec_block`), puts none on record.
     """
     return identity_or_refusal(pin, shown=shown, definition_lookup=definition_lookup).definition
 
@@ -654,18 +656,18 @@ class PinSource(StrictModel):
     part that returned it. `settled` says the search settled on it: a
     `definite` part, or a candidate or nearest series the orchestrator
     fetched (`chosen`); a pin of a settled source's measure states the
-    measure decision `propose_plan` writes (`submission.service.measure_choices`).
+    measure decision `propose_plan` writes (`harness.agents.planner.submit.chain.measure_choices`).
     `earlier_turn` says an earlier turn of the conversation
     read it and no search this turn returned it; its block is then not held
     here but read through `earlier_block` (`spec_block`). `other_count_of`
     is the spec_id of the source that offered this one as another way of
     counting its flow, when only a `fetch` of it settled it
-    (`harness.turn_records.SearchReading.other_count_of`): its block then
+    (`harness.cards.records.text.SearchReading.other_count_of`): its block then
     names its own measure, which search did not elect. A source offered as
     the same count in other prices has none: its block elects the count
     search elected for the source that offered it. `asked_roles` are the
     flow parties the search part that settled on it asked for, each a
-    `planner.parties.PARTY_ROLES` word, empty when it named none.
+    `harness.plan.terms.parties.PARTY_ROLES` word, empty when it named none.
     """
 
     provenance_ref: str | None = None
@@ -703,8 +705,8 @@ def warning_codes(warnings: object) -> tuple[str, ...]:
 class PinVerdict(StrictModel):
     """Whether admission judged the pin `spec_id` of the dataset requirement
     `requirement_id` to answer a narrower question than the one asked
-    (`narrowed`, `translator.discovery.narrowed_pin`). `spec_id` is the pin the
-    requirement holds in the plan recorded with the verdict: the copy
+    (`narrowed`, `harness.pipeline.translation.discovery.pins.narrowed_pin`). `spec_id` is the pin
+    the requirement holds in the plan recorded with the verdict: the copy
     (`WindowedPin`) or the dataset on record admission moved it to."""
 
     requirement_id: str
@@ -754,15 +756,15 @@ class AlignedPin(StrictModel):
     """A pin compiled from the pin `origin` on the options `option_ids`, which Search answered as `spec_id`.
 
     `option_ids` holds one option per axis moved, measure basis or provider
-    scope, sorted (`submission.service.Realignment.option_ids`). `digest` is
-    Search's answer as a search's digest
-    (`harness.tool_contracts.resolver_digest`), which the planner adapter stores
+    scope, sorted (`harness.agents.planner.submit.alignment.pins.Realignment.option_ids`). `digest`
+    is Search's answer as a search's digest
+    (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
     as a reading of the conversation.
 
     A declared whole (`whole_axis` set, `DatasetRequirement.whole_of`) is
     the total Search derives from the part pinned to `origin` on `whole_axis`,
     every other choice held on the part's options, and moves no option
-    (`option_ids` empty, `submission.service.Realignment.whole_axis`).
+    (`option_ids` empty, `harness.agents.planner.submit.alignment.pins.Realignment.whole_axis`).
 
     The warning codes on the origin's record when it was compiled are held
     beside it (`compile_warnings`).
@@ -806,8 +808,9 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     A declared whole compiled by an earlier release is left out, and the
     omission is logged at debug level, since every reader of a turn reads the
     pins again, so every reader holds the same pins: admission asks
-    Search for the whole again (`submission.service._declared_wholes`), and its
-    compile replaces the old pin (`submission.service.save_aligned_pin`).
+    Search for the whole again (`harness.agents.planner.submit.alignment.bases.declared_wholes`),
+    and its compile replaces the old pin
+    (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
     """
     pins = [AlignedPin.model_validate(raw) for raw in state.get(ALIGNED_PINS_STATE_KEY) or ()]
     stale = [pin.spec_id for pin in pins if not pin.current]
@@ -851,8 +854,9 @@ def scope_unread(block: Mapping[str, Any]) -> dict[str, Any]:
     Search states a part's scope choices on a `definite` search part, and on
     a resolve that posts scope entries, alone. A candidate, a nearest series,
     or a resolve posting none states none whatever choices its series has, so
-    admission reads them first (`submission.service._aligned_bases`). A
-    block stating them says how it is counted wherever it came from.
+    admission reads them first
+    (`harness.agents.planner.submit.alignment.derivations.aligned_bases`). A block stating them says
+    how it is counted wherever it came from.
     """
     if states_scope_choices(block):
         return dict(block)
@@ -866,7 +870,7 @@ class CompileWarnings(StrictModel):
     """The warning codes under which Search dropped part of the ask for the
     origin of the compile `origin`, `option_ids`, `whole_axis` names
     (`AlignedPin.key`), as the origin's record held them when it was compiled
-    (`translator.discovery.pin_warnings`). A compile from a part that
+    (`harness.pipeline.translation.discovery.pins.pin_warnings`). A compile from a part that
     answered a narrower question answers that narrower question too."""
 
     origin: str
@@ -989,11 +993,11 @@ def save_amendment_entry(state: SessionState, amended: bool) -> None:
 
 class NewQuestionSource(TitlelessEnum):
     """Which of the user's messages asks the new question when the planner reads
-    the user's amendment as a different question (`planner.minimal.agent`'s
+    the user's amendment as a different question (`harness.agents.planner.run`'s
     `new_question` hand-back): `amendment`, the change they asked for on the
     plan card, or `answer`, their own-words answer to the question the planner
     asked about it, which the harness hands on, as stored, as the next turn
-    (`harness.graph.planning`)."""
+    (`harness.graph.nodes.planning`)."""
 
     AMENDMENT = "amendment"
     ANSWER = "answer"
@@ -1050,7 +1054,7 @@ class RefusedSpec(StrictModel):
     """A spec_id the executor refused, with the refusal's `code` and the time the planner entry answering it began.
 
     `code` and `refused_at` are `None` for a spec_id `REFUSAL_DETAILS_STATE_KEY`
-    holds nothing for, which `harness.turn_records.refusals_in_force` holds in
+    holds nothing for, which `harness.cards.records.search.refusals_in_force` holds in
     force for good.
     """
 

@@ -170,7 +170,7 @@ def readable_wire_groups(
 
 
 def _optional_text(group: Mapping[str, object], key: str, *, role: str) -> str | None:
-    """`group[key]`, `None` where it is absent, null or empty, as `_groups` reads it,
+    """`group[key]`, `None` where it is absent, null or empty, as `groups` reads it,
     `group` the set on `role`.
 
     Raises:
@@ -197,8 +197,8 @@ def readable_groups(block: Mapping[str, object]) -> tuple[ResolvedGroup, ...] | 
 
 
 # The role column a whole over every donor or recipient leaves open, by
-# `harness.plan.model.plan.WholeOf.axis`. A part and its whole are checked for containment on
-# these columns alone (`parties_outside`).
+# `harness.plan.model.requirements.WholeOf.axis`. A part and its whole are checked for containment
+# on these columns alone (`parties_outside`).
 WHOLE_COLUMNS: Mapping[str, str] = {"donor": "origin", "recipient": "destination"}
 
 # The prefix of the axis an identity key outside `IDENTITY_KEY_AXES` names (`identity_side`).
@@ -240,17 +240,17 @@ def open_side_column(axes: Iterable[OpenEntityAxis] | None, role: str) -> str | 
     flow `role` names, one row per party there; `None` where none is open there,
     the block binding that side to a total, or where `role` names no side.
 
-    A whole (`planner.plan.WholeOf`) opening that side reads it open where Search
+    A whole (`harness.plan.model.requirements.WholeOf`) opening that side reads it open where Search
     leaves it so, as the CRS does over every donor, and an aggregate sums it
-    (`planner.plan.WholeSum`). Admission reads the axes off Search's block for the
-    whole's pin (`submission.service._whole_sums`), `compile_whole` holds them to
+    (`harness.plan.checks.references.WholeSum`). Admission reads the axes off Search's block for the
+    whole's pin (`harness.agents.planner.submit.chain._whole_sums`), `compile_whole` holds them to
     Search's statement that it summed the side
-    (`planner.source_reads._whole_fault`), and the compiler and the whole's coverage
-    read them off the source the plan retrieves the whole from
-    (`compiler.compile._Build._check_whole_sum`, `planner.plan.whole_on_source`),
-    which every answer for the whole's spec_id states, whole request or not. Axes
-    that were never read (`None`, a source recorded without the field) say
-    nothing of the side, and each reader decides what that means.
+    (`harness.agents.planner.reads.source_reads._whole_fault`), and the compiler and the whole's
+    coverage read them off the source the plan retrieves the whole from
+    (`harness.pipeline.compilation.checks.coverage.CoverageChecks._check_whole_sum`,
+    `harness.plan.model.requirements.whole_on_source`), which every answer for the whole's spec_id
+    states, whole request or not. Axes that were never read (`None`, a source recorded without the
+    field) say nothing of the side, and each reader decides what that means.
     """
     side = flow_side(role)
     if side is None:
@@ -298,20 +298,21 @@ def named_by_part(
     `whole` keeps.
 
     `whole` is a derived whole's source, viewed with its part's for each reader
-    (`compiler.compile.sources_named_by_parts`), or a pin's source resolved again by
-    its identity and stored with the rows of the search that found it
-    (`translator.discovery._recorded_source`, `translator.discovery._licensed_outcome`).
+    (`harness.pipeline.compilation.state.sources_named_by_parts`), or a pin's source resolved again
+    by its identity and stored with the rows of the search that found it
+    (`harness.pipeline.translation.discovery.discover_source._recorded_source`,
+    `harness.pipeline.translation.discovery.discover_source._licensed_outcome`).
 
     A source holds two kinds of fact: the parties its dataset binds (`entities`,
     `groups`), which belong to its spec_id, and which ref a request's words mean
     (`bound_refs`, `entity_refs`), which belong to a search's wording. A whole
     takes its names from its part and its dataset from a request with no words
-    (`planner.source_reads.compile_whole`), so its own source states the parties
-    and its part's states the names. The view keeps `whole`'s parties and adds,
+    (`harness.agents.planner.reads.source_reads.compile_whole`), so its own source states the
+    parties and its part's states the names. The view keeps `whole`'s parties and adds,
     after its own, each row of `part.bound_refs` and each `part.entity_refs` entry
     with a ref among the parties `whole` states (an entity's ref, a set's ref,
     published total or registry id) on a column outside the side `opened`, the side
-    the whole widens (`planner.plan.whole_side`). The whole's own facts take
+    the whole widens (`harness.plan.model.requirements.whole_side`). The whole's own facts take
     precedence: a part row whose identity or words a row of the whole's binds, and a
     part entry for a name the whole's `entity_refs` holds, are not carried. A part's
     name for a party the whole does not state, as on the side it opens or a side
@@ -582,7 +583,7 @@ def _left_out(group: ResolvedGroup) -> str:
 
 def wire_groups(groups: Sequence[ResolvedGroup]) -> dict[str, dict[str, str]]:
     """`groups` as `resolved.entity_groups` states them, keyed by role column,
-    for a resubmit to post beside the identity they stand for (`_groups`).
+    for a resubmit to post beside the identity they stand for (`groups`).
 
     `total` is not posted. Search recomputes it from what the role binds,
     and a server that predates the field refuses it. `group_id` is posted

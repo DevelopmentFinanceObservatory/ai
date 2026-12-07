@@ -1,6 +1,6 @@
 """The words a plan card states a rank's or a share_of's reading in.
 
-`harness.plan_display` turns a plan into the card a user approves, and states
+`harness.cards.plan_card.display` turns a plan into the card a user approves, and states
 what a rank's `among`, `per_period` and `limit` mean and what a keyed
 `share_of`'s `denominator_scope` means, population and series-shape claims a
 person should read in words, not infer from a field name. This module holds
@@ -8,13 +8,13 @@ those words, plus `pluralize` and `entities_phrase`, the general building
 blocks the builders reach for.
 
 `datasets_of` walks a requirement back to the dataset requirements its value
-ultimately reads, the same walk `plan_display._measure_of` makes for a
+ultimately reads, the same walk `harness.cards.plan_card.steps.measure_of` makes for a
 requirement's measure. `narrowing_step` walks the same lineage for the last
-step that drops rows. `_measure_of` stays in `plan_display` because only the
-card states a measure for a share_of's denominator.
+step that drops rows. `harness.cards.plan_card.steps.measure_of` stays with the
+card because only the card states a measure for a share_of's denominator.
 
-`planner` must not import `harness`, so this module, imported from
-`harness.plan_display`, lives under `planner/`.
+`harness.plan` does not import `harness.cards`, so this module, imported from
+`harness.cards.plan_card.display`, lives under `harness.plan.model`.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ from harness.plan.terms.records import (
     RankDirection,
 )
 
-# How a plan card and `harness.cards.records.plan.open_prices` word each prices
+# How a plan card and `harness.cards.records.prices.open_prices` word each prices
 # basis, the labels of a part's prices decision when the user chose no
 # whole unit (`harness.pipeline.prices.PricesChoice.label`).
 CURRENT_PRICES = "current prices"

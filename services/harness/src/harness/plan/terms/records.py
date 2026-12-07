@@ -1,7 +1,7 @@
 """Value types every plan record is built from.
 
-`planner.plan`, `planner.operations` and `planner.workflow` all build on
-these, so they live below all three: a `StrictModel` base, the identifier and
+`harness.plan.model.plan`, `harness.plan.terms.operations` and `harness.plan.terms.workflow` all
+build on these, so they live below all three: a `StrictModel` base, the identifier and
 year types the records reference each other with, `Period`, which a
 requirement states and a discovered source reports, and `EvidenceIssue`, the
 finding a workflow carries about a requirement it was approved against.
@@ -88,7 +88,7 @@ SpecId = Annotated[str, Field(pattern=r"^spec_[0-9a-f]{32}$")]
 
 # Whether one of a Search part's scope choice options can be served
 # (`harness.plan.search.scope_choices`). A plan's scope decision states it too
-# (`harness.plan.model.plan.DecisionScope`), beside the choice's axis
+# (`harness.plan.model.decisions.DecisionScope`), beside the choice's axis
 # (`data_mcp.search.scope.ScopeAxis`).
 OptionStatus = Literal["available", "partial", "unavailable"]
 
@@ -98,7 +98,7 @@ class StrictModel(BaseModel):
 
     Every part of a plan is one, so that a plan's own JSON schema is the whole
     of what a model reads to write one, and carries nothing the model cannot
-    act on. A revision is a value that `planner.plan.plan_revision` hashes, so
+    act on. A revision is a value that `harness.plan.model.plan.plan_revision` hashes, so
     nothing may change in place and nothing may ride along unnamed.
     """
 
@@ -204,8 +204,8 @@ class TitlelessEnum(StrEnum):
 
     `GenerateJsonSchema.enum_schema` opens an enum's schema with the class name
     as a `title`, which a model's `json_schema_extra` cannot reach. Every enum the
-    planner's schema reaches inherits this, in this module, `planner.plan` and
-    `planner.workflow`, so the key naming the enum in `$defs` is the only place
+    planner's schema reaches inherits this, in this module, `harness.plan.model.plan` and
+    `harness.plan.terms.workflow`, so the key naming the enum in `$defs` is the only place
     its name appears.
     """
 
@@ -374,7 +374,7 @@ class RollingPlanError(ValueError):
 
     `issue` names the rule, `requirement_ids` the requirements to change, and
     `fault` the part of `RollingIssue.NEEDS_OPEN_PERIOD` that holds, so
-    `propose_plan` (`planner.tools.propose`) answers with a code a caller can
+    `propose_plan` (`harness.agents.planner.tools.propose`) answers with a code a caller can
     branch on.
     `spec_id` is the pinned dataset whose first year is missing, under
     `OpenPeriodFault.FIRST_YEAR_UNKNOWN` and `FIRST_YEAR_READ_FAILED`.
@@ -448,7 +448,7 @@ def check_rolling_window(
 
     The newest year each relative bound stands for is checked across the
     plan, every rolling year a run reads together against one newest year
-    (`planner.plan._check_rolling_years_agree`).
+    (`harness.plan.model.requirements.check_rolling_years_agree`).
     """
     if rolling is not None and (window_start is None or window_end is None):
         raise error("its `rolling` names a bound of a window it does not state")
@@ -492,7 +492,7 @@ class PeriodThreshold(TaggedModel):
         """Refuse `gt` at offset 0, which keeps only the years after the newest.
 
         The run's newest year is the newest at least half the series hold
-        (`executor.run`), so the years after it belong to the fewer series
+        (`harness.pipeline.execution.run`), so the years after it belong to the fewer series
         reporting past it, and to none when every series ends on it.
         Offsets are 0 or less, so no other rolling bound sets a first
         year after the newest.
@@ -654,7 +654,7 @@ class EvidenceIssueCode(TitlelessEnum):
     SOURCE_DRIFT = "source_drift"
     STAT_VAR_MEMBERSHIP_DRIFT = "stat_var_membership_drift"
     # The family's digest moved between approval and the mint
-    # (`harness.pipeline.evidence.check._digest_issues`). A later Search answer states the
+    # (`harness.pipeline.evidence.source_checks._digest_issues`). A later Search answer states the
     # family as it stands then, so a replan approves the moved digest again.
     # A rebound binding (`STAT_VAR_MEMBERSHIP_DRIFT`) fails the same way for
     # every search.

@@ -132,7 +132,7 @@ def anchored_over(
     A node counts from the newest year of the one group of `rolling` it
     reaches (`rolling_groups`), and the run resolves that year over the
     retrievals the group's members reach, whatever reads them beside or
-    above (`compiler.rolling.anchor_groups`). A node reaching no rolling
+    above (`harness.pipeline.compilation.rolling.anchor_groups`). A node reaching no rolling
     node maps to an empty set.
     """
     found = dict.fromkeys(reads, frozenset[str]())
@@ -164,8 +164,8 @@ def authored_text(
     two apart.
     Outward text built on the split plan reads through it: the refusals its
     rules raise (`Plan`'s validation), the referrals the translator hands
-    back (`translator.tool.authored_answer`), and the prose of what a run
-    reports (`harness.graph.plan_done.authored_report`).
+    back (`harness.agents.planner.translate.tool.authored_answer`), and the prose of what a run
+    reports (`harness.graph.nodes.plan_done.authored_report`).
     """
     if not origins:
         return text
@@ -391,8 +391,8 @@ def save_searched_sources(
     search for the draft is on record yet would otherwise decide which rows it
     holds. Every other held block is replaced, a search's or one stored before
     blocks were marked: its rows are a search's, which the discovery log holds
-    (`translator.discovery.DiscoveryLog`), and admission reads the block's rows
-    for the words the user last used.
+    (`harness.pipeline.translation.discovery.log.DiscoveryLog`), and admission reads the block's
+    rows for the words the user last used.
     """
     held = found_sources(state)
     written: dict[str, Mapping[str, Any]] = {}

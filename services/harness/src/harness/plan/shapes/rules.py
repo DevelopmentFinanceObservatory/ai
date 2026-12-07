@@ -142,12 +142,12 @@ class EndDrift(StrEnum):
     `FIXED` is a fixed year: a fixed bound, or the end a retrieval states.
     `ANCHOR` is a bound that follows the newest data. At run time it is the
     anchor, the newest year at least half the series hold
-    (`executor.run`, analysis-mcp's `resolve_anchor`), moved by the bound's
+    (`harness.pipeline.execution.run`, analysis-mcp's `resolve_anchor`), moved by the bound's
     offset; the run resolves one anchor per group of rolling years
-    (`planner.plan.rolling_groups`), and every step of one group counts
+    (`harness.plan.model.requirements.rolling_groups`), and every step of one group counts
     from it. That anchor is the plan's stated newest year or later.
     Translation states the rolling years from the anchor it reads, and the
-    run refuses an earlier one (`executor.run._Run._check_anchor_held`). `DATA`
+    run refuses an earlier one (`harness.pipeline.execution.run.Run._check_anchor_held`). `DATA`
     is each series' own newest year, which a retrieval stating no end year
     holds, so a series reporting past the anchor holds years after it.
     """
@@ -193,7 +193,7 @@ class PeriodDrift:
     (`years_run_out`). `excluded` is every fixed year a filter's `ne` removed
     upstream, which the frame does not hold, so a later bound that
     makes one of them its first or last year keeps the year beyond it
-    (`_Years.held`). `decided_by_data` says which of these years the rows
+    (`Years.held`). `decided_by_data` says which of these years the rows
     hold, first to last, only the data decides: a `ValueThreshold` upstream
     kept the rows whose values pass, over rows labelled with their own
     years, so the years left lie anywhere inside these. A span written over
@@ -244,7 +244,7 @@ class FrameShape:
     carries one, so the single-measure rule refuses only a count it knows to
     be several; a `join` carries two. The executor bounds each
     step's declared StatVar count by the frames it reads
-    (`compiler.frame_columns.bound_stat_var_count`). `value` and `time`
+    (`harness.pipeline.surface.frame_columns.bound_stat_var_count`). `value` and `time`
     state what kind of number and what kind of period label the frame's own
     columns carry. `period` is the years the
     frame can carry today, `None` only when no dataset requirement bounds
@@ -267,7 +267,7 @@ class FrameShape:
     say whether summing the family would give it one measure.
     `sum_unstated` is whether that family's source states nothing apis may
     sum it over, no open axis and no declared sum of its components
-    (`compiler.shapes.sum_unstated`), so no reading gives it one measure.
+    (`harness.pipeline.compilation.shapes.sum_unstated`), so no reading gives it one measure.
 
     `mixed_levels` is whether the frame holds places at more than one level:
     a retrieval that names no place holds every place with data, the world,
@@ -395,7 +395,7 @@ def _join_name(role: SideRole) -> str | None:
     `across` of "countries" a place, while the compiler, which knows the
     axis it covers, keeps a flow axis's party unmarked under the same word.
     A flow party is named by its side of the flow
-    (`planner.parties.flow_side`), since "donor" and "creditor" both sit in
+    (`harness.plan.terms.parties.flow_side`), since "donor" and "creditor" both sit in
     the giving column (`origin`). Any other dimension, a breakdown's above
     all, is named by its role.
     """
@@ -423,9 +423,9 @@ def join_key_pairs[R: SideRole](left: Sequence[R], right: Sequence[R]) -> tuple[
     against CRS's `destination`, matched by value. A side keeping both
     parties of a flow leaves no such pair, since only the question says
     which party the other side's place stands for. An entity dimension is
-    any but a breakdown's. `planner.plan` and `compiler.shapes` refuse a
-    join with no pair (`rejects`), and `compiler.compile` writes each pair's
-    columns as the join's keys.
+    any but a breakdown's. `harness.plan.model.plan` and `harness.pipeline.compilation.shapes`
+    refuse a join with no pair (`rejects`), and `harness.pipeline.compilation.compile` writes each
+    pair's columns as the join's keys.
     """
     left_names = [_join_name(role) for role in left]
     right_names = [_join_name(role) for role in right]
@@ -443,7 +443,7 @@ def roles_named[R: NamedRole](roles: Sequence[R], phrase: str) -> tuple[R, ...]:
     """Every dimension of `roles` that `phrase` names.
 
     A phrase names the dimension whose role it equals, and a place word
-    (`planner.parties.across_party`: "country", "countries", "place") names
+    (`harness.plan.terms.parties.across_party`: "country", "countries", "place") names
     a side's place dimension, which states no role for a phrase to equal.
     One result is a selection. None, or several, is a refusal each caller
     words for its own side (`_names_no_role`).
@@ -503,7 +503,7 @@ def _intersection(left: Period | None, right: Period | None) -> Period | None:
 
     `None` when either is unbounded, or when they share no year: `Period`
     cannot represent an empty range, and a disjoint pair is exactly what
-    `compiler.compile`'s own `PERIODS_DISJOINT` reports from the
+    `harness.pipeline.compilation.compile`'s own `PERIODS_DISJOINT` reports from the
     requirements themselves, not from this shape -- this only has to avoid
     raising while that check runs.
     """
@@ -535,7 +535,7 @@ class Years:
 
         A year a filter removed (`PeriodDrift.excluded`) is skipped as a
         first or last year held. Such a year is fixed, removed from fixed years
-        (`planner.plan._check_exclusions_fixed`), so only the other side of
+        (`harness.plan.model.requirements.check_exclusions_fixed`), so only the other side of
         a two-sided verb moves an end past it, and only as far as the fixed
         `until` that side's years set: `until` moves back past removed years
         too, and an end with no later year left to reach is fixed.
@@ -680,12 +680,12 @@ class MovingYear:
     a bound on the anchor sits until the anchor has moved far enough to
     pass it (`StartDrift.TRAILS`). `offset` is the offset on the anchor of
     a year on it, or of the bound a trailing year trails. Every year on the
-    anchor or trailing that `_stays` compares after a first year carries
+    anchor or trailing that `stays` compares after a first year carries
     one.
     `until` is the fixed year a moving last year stops at. `today` is the
-    year today, where the caller states it: a bound's, which `_stays`
+    year today, where the caller states it: a bound's, which `stays`
     compares a stopped year's `until` against, and both years', whose
-    order today `_stays` then checks too.
+    order today `stays` then checks too.
     """
 
     moves: EndDrift = EndDrift.FIXED
@@ -722,11 +722,11 @@ def stays(year: MovingYear, bound: MovingYear, *, after: bool, same_series: bool
     `_picked_year_leaves`. Where both years state `today`, `year` has to
     stand there today too. Every other reader has checked that already. A
     year moves only later, since translation states a plan's rolling years
-    from the newest year its run will read (`translator.tool`) and the run
+    from the newest year its run will read (`harness.agents.planner.translate.tool`) and the run
     refuses a newest year before the stated one
-    (`executor.run._Run._check_anchor_held`). Every rolling year of one
-    group counts from one newest year (`planner.plan._check_rolling_years_agree`), and the
-    years compared here always fall in one group, since a step reading both
+    (`harness.pipeline.execution.run.Run._check_anchor_held`). Every rolling year of one
+    group counts from one newest year (`harness.plan.model.requirements.check_rolling_years_agree`),
+    and the years compared here always fall in one group, since a step reading both
     merges their groups. So the years held today order two years that both
     follow it as long as both do.
 
@@ -1125,7 +1125,7 @@ def span_end_leaves(
     data moves it.
 
     The span's first year has to stay at or after the window's, and its
-    last year at or before the window's (`_stays`). The last years of a
+    last year at or before the window's (`stays`). The last years of a
     span and a window that both end on each series' own newest stay in step
     only over the same series (`same_series`), since the years a picked
     frame's row may carry are its own series' years. A span read from its dataset's
@@ -1134,8 +1134,8 @@ def span_end_leaves(
     A rank window over a span
     (`_rejects_rank_window`), two spans a two-sided step matches on their
     labels (`_rejects_paired_spans`), and a series a picked side matches on
-    each entity's year (`_rejects_paired_picked`) read it, in `planner.plan`
-    and `compiler.shapes` alike.
+    each entity's year (`_rejects_paired_picked`) read it, in `harness.plan.model.plan`
+    and `harness.pipeline.compilation.shapes` alike.
     """
     drift = span.drift
     if not stays(first_year(drift), first_year(moves), after=True):
@@ -1306,7 +1306,7 @@ def _picked_year_leaves(shape: FrameShape, years: YearFilter) -> Literal["first"
     last year they keep stays after every row only while the last year of
     `shape` sits at or before it today and stays there, unless the years of
     `shape` do not move at all. Both compare the years today and as they
-    move (`_stays`). A filter with no year threshold keeps every entity it
+    move (`stays`). A filter with no year threshold keeps every entity it
     keeps today.
     """
     assert shape.period is not None, shape
@@ -1330,7 +1330,7 @@ def _rejects_paired_periods(verb: str, shape: FrameShape, other: FrameShape | No
     `comparison_periods_disjoint`) or, for a join, matches no row. A span whose years are unknown here (`period` is
     `None`) is known to match no span. A `PICKED` side is read by
     `_rejects_paired_picked`. Two bounded sides that share no year, or
-    share only years a filter removed from either (`_paired_years`), match
+    share only years a filter removed from either (`paired_years`), match
     no period today, so analysis-mcp writes no row, and a step reading the
     result has no years to be checked against.
     """
@@ -1898,8 +1898,8 @@ _REJECT_RULES: dict[ShapeVerb, Callable[..., str | None]] = {
 def rejects(verb: ShapeVerb, shape: FrameShape, **options: object) -> str | None:
     """Return why `verb` may not read `shape`, or `None` when it may.
 
-    The single place every verb's *in* rule is written, so `planner.plan`
-    and `compiler.shapes` share one answer to "may this step read that
+    The single place every verb's *in* rule is written, so `harness.plan.model.plan`
+    and `harness.pipeline.compilation.shapes` share one answer to "may this step read that
     shape". A two-sided verb (`share_of`, `quotient_of`, `compare`, `sum_of`,
     `join`) is called once per side, with that side as `shape`; its
     cross-side checks take the counterpart as the `other` keyword. The

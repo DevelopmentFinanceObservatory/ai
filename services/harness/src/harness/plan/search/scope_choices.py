@@ -5,9 +5,9 @@ record dfo-apis writes for each part (`search.models.scope` there): one
 `ScopeChoice` per axis a declared rule or the request settled (sector,
 region, measure basis, provider scope), each with its options and their
 availability, the explicit and carried entries applied
-(`data_mcp.search.scope.ScopeEntry`), and the identity they compile to. `harness.turn_records.SearchReading.scope` stores it.
-Identities stay the JSON documents Search wrote, since a later resubmit
-posts them back byte for byte.
+(`data_mcp.search.scope.ScopeEntry`), and the identity they compile to.
+`harness.cards.records.text.SearchReading.scope` stores it. Identities stay the JSON documents
+Search wrote, since a later resubmit posts them back byte for byte.
 
 `carried_entries` turns the choices a conversation settled into the
 entries a later search posts as `carried_entries`. Search attaches each to
@@ -21,7 +21,7 @@ moved with it.
 
 `ServedScope` is how the figures a retrieval served were counted, read from
 its `get_data` manifest (`served_facts`): the entities bound on each role,
-the measure basis and the components. `harness.turn_records.basis_line`
+the measure basis and the components. `harness.cards.records.chips.basis_line`
 states the turn's choices in their options' labels, correcting each from
 it where the served figures hold another option. `REASON_COPY` holds that
 line's words for reason codes, the ones the search digest uses
@@ -561,8 +561,8 @@ class PartScope(StrictModel):
 # with the planner's words and no message of the user's
 # (`harness.agents.planner.reads.source_reads.pin_by_search`). The block is the one source of truth.
 # `harness.pipeline.contracts.reading_facts` copies it to the stored reading
-# (`harness.cards.records.plan.SearchReading.planner_axes`), which
-# `carried_entries`' callers read; `harness.agents.planner.submit.chain._input_bases` and
+# (`harness.plan.search.scope_choices.planner_axes`), which
+# `carried_entries`' callers read; `harness.agents.planner.submit.alignment.bases.input_bases` and
 # `harness.agents.planner.submit.chain.scope_choice_decisions` read it off the pin's block. A
 # block Search answers afresh carries none, so a switch on the plan card
 # drops the switched axis from it and keeps the others (`harness.graph.nodes.switch`).
@@ -575,7 +575,7 @@ def planner_axes(block: Mapping[str, Any] | None) -> frozenset[str]:
 
 
 def mark_planner_axes(digest: dict[str, Any], axes: Iterable[str]) -> None:
-    """Mark each spec block of `digest`, a `harness.tool_contracts.resolver_digest`,
+    """Mark each spec block of `digest`, a `harness.pipeline.contracts.resolver_digest`,
     as settled by the planner on `axes` (`PLANNER_AXES_BLOCK_KEY`); no axes marks nothing."""
     marked = sorted(set(axes))
     if not marked:
@@ -605,9 +605,10 @@ def mark_searched_axes(digest: dict[str, Any], *, spec_id: str) -> None:
     """Mark each axis the scope choices of `digest`'s spec block (`spec_id`) settled
     other than by default as the planner's (`mark_planner_axes`).
 
-    For a search made in the planner's own words, as `planner.source_reads.pin_by_search`
-    makes and `translator.discovery.found_blocks` reads from discovery's. A block
-    whose scope choices this release cannot read (`part_scope`) marks none.
+    For a search made in the planner's own words, as
+    `harness.agents.planner.reads.source_reads.pin_by_search` makes and
+    `harness.pipeline.translation.discovery.discover_source.found_blocks` reads from discovery's. A
+    block whose scope choices this release cannot read (`part_scope`) marks none.
     """
     scope = part_scope(spec_id, digest["spec_block"])
     mark_planner_axes(

@@ -6,17 +6,17 @@ World Bank IDS years after the newest actual one. A read serves them only when i
 window opts in with `include` (`"partial"`, `"projected"`), and it may opt in only
 where the user's words license it. The licence (`Licence`) is the years the words
 name and whether they ask about the future, held for the conversation in
-`planner.stated_scope.LICENCE_STATE_KEY` (`planner.stated_scope.turn_licence`).
+`harness.pipeline.stated_scope.LICENCE_STATE_KEY` (`harness.pipeline.stated_scope.turn_licence`).
 
 Search and get_data state every run a series' sources hold, whatever the read's
 window (`resolved.coverage.held_back`), so a read's `include` is one function of
 its years, the licence and those runs (`include_for`). It is written at three
-sites: the windows a plan's retrievals pin (`planner.plan.licensed_include`, read
-by `submission.service._window_pins` and `translator.discovery`), the window of a
-source the translator found for a requirement with no pin
-(`translator.discovery._licensed_outcome`), and the orchestrator's `fetch`
-(`harness.orchestrator_tools._licensed_window`). Admission
-(`submission.service._held_back_years_read`) refuses a read of a run the licence
+sites: the windows a plan's retrievals pin (`harness.plan.model.plan.licensed_include`, read
+by `harness.agents.planner.submit.chain._window_pins` and `harness.pipeline.translation.discovery`),
+the window of a source the translator found for a requirement with no pin
+(`harness.pipeline.translation.discovery.discover_source._licensed_outcome`), and the orchestrator's
+`fetch` (`harness.tools.budgets.licensed_window`). Admission
+(`harness.agents.planner.submit.pins._held_back_years_read`) refuses a read of a run the licence
 does not grant (`unlicensed_year`, `endpoint_licensed`).
 
 - A partly reported year is licensed for a read when it lies between the first and
