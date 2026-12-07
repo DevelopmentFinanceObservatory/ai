@@ -1,9 +1,6 @@
-"""The `ToolResult` of a refusal, built for data-mcp, analysis-mcp, presentation-mcp
-and the harness's combined server.
-
-It lives apart from `common.mcp.refusal` because it imports fastmcp, and `common.mcp.refusal`
-is imported by modules that must not (`harness.wire`, `harness.tool_contracts`).
-"""
+"""The `ToolResult` of a refusal, for data-mcp, analysis-mcp, presentation-mcp and the
+harness's combined server. It lives apart from `common.mcp.refusal` because it imports
+fastmcp, which `harness.wire` and `harness.pipeline.contracts` must not."""
 
 from __future__ import annotations
 

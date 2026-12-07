@@ -2,36 +2,32 @@
 frames through and every analysis-mcp verb reads them back from (and writes
 its own results back through, keyed by its own `ops_`/`ocv_` pair).
 
-`MaterialisationStore` is a `typing.Protocol`, not a base class -- there is
-no shared implementation here, only the shape. Two implementations ship:
-`InMemoryMaterialisationStore` and the bucket-backed `GcsMaterialisationStore`,
-chosen by `build_store`. Writers and readers see only the holder
-(`set_store`/`get_store`/`aclose_store`, built in each service's own FastMCP
-`lifespan`), so the choice is invisible to them.
+`MaterialisationStore` is a `typing.Protocol`: the shape, with no shared
+implementation. `InMemoryMaterialisationStore` and the bucket-backed
+`GcsMaterialisationStore` ship, chosen by `build_store`. Writers and readers see only
+the holder (`set_store`/`get_store`/`aclose_store`, built in each service's FastMCP
+`lifespan`).
 
-`put`/`get`/`open` are keyed by `FrameRef` -- content-addressed, not
-session-scoped: a pair names the exact frame it names regardless of who
-registered it or who is asking, so this protocol's job is "give back whatever
-frame this pair names," with no ownership check gating the read.
+`put`/`get`/`open` are keyed by `FrameRef` and content-addressed, not
+session-scoped: a pair names the exact frame it names whoever registered it or asks,
+so there is no ownership check on a read.
 
 `open` returns a `HeldFrame`: the pair found, with its row count when the store
-recorded one, before any of its bytes are read. A caller claims rows from the
-process's frame row budget (`common.service.row_budget`) before it calls `HeldFrame.read`,
-the recorded count or, without one, its own row ceiling, and passes the claim as
-`read`'s `max_rows`, so the download, the checks and the decode all run under a
-claim no decode exceeds. `get` is `open` followed by `read` up to the store's own
-row ceiling, for a caller that claims nothing. `get_trace` returns a held pair's
-trace and decodes none of its rows, for a caller walking a frame's lineage.
+recorded one, before any bytes are read. A caller claims rows from the process's frame
+row budget (`common.service.row_budget`) before `HeldFrame.read`, the recorded count
+or, without one, its own row ceiling, and passes the claim as `read`'s `max_rows`, so
+the download, the checks and the decode run under a claim no decode exceeds. `get` is
+`open` then `read` up to the store's own row ceiling, for a caller that claims
+nothing. `get_trace` returns a held pair's trace and decodes none of its rows.
 
-A root frame's mint record (`common.materialisation.records.mint_record`) is a second kind
-of object under the same pair, written by `put_mint_record` and read by
-`get_mint_record`. It is held apart from the frame: a record can be written for a
-frame the store already holds, and it outlives an in-memory frame's eviction.
+A root frame's mint record (`common.materialisation.records.mint_record`) is a second
+object under the same pair, written by `put_mint_record` and read by
+`get_mint_record`. It is held apart from the frame: it can be written for a frame the
+store already holds, and it outlives an in-memory frame's eviction.
 
 An anchor record (`common.materialisation.records.anchor_record`) is a third kind of
-object, one resolution of a recipe's latest period, keyed by its own
-`anchor_key` and no frame's pair. `put_anchor_record` writes it and
-`get_anchor_record` reads it.
+object, one resolution of a recipe's latest period, keyed by its own `anchor_key`
+(`put_anchor_record`, `get_anchor_record`).
 
 `list_frames` names every frame held with the time its object was first written,
 oldest first, for a job that walks the whole store. It reads no frame.
@@ -54,17 +50,12 @@ if TYPE_CHECKING:
 
 
 class FrameIntegrityError(Exception):
-    """A `get` reached a stored object that fails an integrity check: the
-    recorded sha256 of its own bytes doesn't match what was actually read
-    back, its own envelope names a different reference than the one
-    requested, or (when a store checks it) a recomputed `content_version`
-    doesn't match the value the check compares against. Every cause means
-    the object itself is wrong, not merely large, so a caller sees this as
-    a `do_not_retry` refusal naming the reference -- retrying the identical
-    reference reaches the identical wrong object. Distinct from
-    `FrameTooLarge`: that names bytes that are exactly what `put` wrote,
-    just over a size-shaped ceiling this store enforces before decoding.
-    The identical pair fails again, so it is in `PERMANENT_STORE_ERRORS`."""
+    """A `get` reached a stored object that fails an integrity check: its recorded
+    sha256 does not match its bytes, its envelope names another reference than the
+    one requested, or (when a store checks it) a recomputed `content_version` does not
+    match. The object itself is wrong, so a caller sees a `do_not_retry` refusal
+    naming the reference, and the pair is in `PERMANENT_STORE_ERRORS`. Distinct from
+    `FrameTooLarge`, whose bytes are exactly what `put` wrote."""
 
     def __init__(self, ref: FrameRef, *, reason: str) -> None:
         self.ref = ref
@@ -153,9 +144,8 @@ class MaterialisationStore(Protocol):
         the identity of the first `put` to land for `ref` (the MCP caller,
         `common.service.caller.current_writer`, or any stable string); a later
         `put` under the same `ref`, from any other writer, does not change
-        what's recorded. Nothing in this codebase reads it back today --
-        it's kept on the signature for a later retrieval-route entitlement
-        check."""
+        what's recorded. The GCS store writes it into the object's metadata; the
+        in-memory store ignores it. No read path returns it."""
         ...
 
     async def get(self, ref: FrameRef) -> tuple[Frame, StoredFrameTrace] | None:

@@ -1,11 +1,8 @@
-"""A composite frame's components, as a `get_data` manifest's trace lists them, and the
-years they serve.
+"""A composite frame's components, as a `get_data` manifest's trace lists them.
 
-dfo-apis mints a composite definition, such as bilateral plus imputed multilateral aid,
+dfo-apis mints a composite definition (bilateral plus imputed multilateral aid, say)
 as one frame whose rows each belong to one component, and lists the components under
-the manifest's `trace.components` (apis' `materialise.composite.ComponentSummary`).
-data-mcp's `get_data` digest, the harness's served scope and analysis-mcp's refusals
-of a composite's StatVars all read them through `manifest_components`, and state the
+the manifest's `trace.components`. Readers use `manifest_components`, and state the
 years a component serves through `year_spans` and `years_of`.
 """
 
@@ -15,24 +12,19 @@ from collections.abc import Iterable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-# The trace member apis lists a composite frame's components under, absent on a frame of
-# one table.
+# The trace member a composite frame's components sit under; absent for one table.
 COMPONENTS_KEY = "components"
 
 
 class ManifestComponent(BaseModel):
-    """One component of a composite frame: one entry of the manifest's `trace.components`.
+    """One entry of the manifest's `trace.components`.
 
-    A composite definition binds a declared composite provenance, which no graph node
-    holds, and apis mints it from the tables its components name: stacked components
-    (bilateral plus imputed multilateral aid) share years and each row is one
-    component's, and spliced ones (net flows to 2017, grant equivalents from 2018) serve
-    disjoint years. `role` names what the component holds, `provenance` the table it was
-    read from, `periods` the years it serves as closed spans, `dropped_years` the years
-    left out of it, outside the years the composite serves, `stat_vars` its members,
-    `rows` its rows in the frame and `zero_rows` how many of them are zeros written where
-    a table that reads absence as zero holds nothing. A field apis adds later is dropped,
-    so a reader keeps working across an upstream schema change.
+    Stacked components share years and each row is one component's; spliced ones
+    serve disjoint years. `role` names what the component holds, `provenance` the
+    table it was read from, `periods` the years it serves as closed spans,
+    `dropped_years` the years left out of it, `stat_vars` its members, `rows` its rows
+    in the frame and `zero_rows` how many are zeros written where a table reads
+    absence as zero. A field apis adds later is dropped.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -51,8 +43,8 @@ _COMPONENTS = TypeAdapter(list[ManifestComponent])
 
 
 def manifest_components(trace: Mapping[str, object]) -> list[ManifestComponent]:
-    """The components a manifest's `trace` says its composite frame was minted from, in
-    apis' order, and none for a frame of one table.
+    """The components a manifest's `trace` says its frame was minted from, in apis'
+    order; none for a frame of one table.
 
     Raises:
         pydantic.ValidationError: When the trace lists them in another shape.

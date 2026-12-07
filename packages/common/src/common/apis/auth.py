@@ -1,29 +1,20 @@
 """Cloud Run ID tokens for calls from this service to dfo-apis.
 
-dfo-apis runs on Cloud Run, and its only identity boundary is Cloud Run IAM:
-a caller must present a Google ID token whose audience is the apis service
-URL, minted for an identity that holds `roles/run.invoker` on the service.
+dfo-apis's only identity boundary is Cloud Run IAM: a caller presents a Google ID
+token whose audience is the apis URL, for an identity with `roles/run.invoker`.
 
-`apis_auth_provider` is the entry point. On Cloud Run, in a service
-(`K_SERVICE` set) or a job (`CLOUD_RUN_JOB` set), it returns an
-`IdTokenProvider`, which asks the metadata server for a token for the runtime
-service account and caches it until `REFRESH_MARGIN_S` before it expires.
-Anywhere else it returns a provider that sends no token. Local development
-reaches dfo-apis through `gcloud run services proxy`, which authenticates on
-the developer's behalf.
+`apis_auth_provider` returns an `IdTokenProvider` on Cloud Run (`K_SERVICE` or
+`CLOUD_RUN_JOB` set), which asks the metadata server for the runtime service
+account's token and caches it until `REFRESH_MARGIN_S` before expiry. Elsewhere it
+returns a provider that sends no token (local development goes through
+`gcloud run services proxy`). The token travels in `X-Serverless-Authorization`,
+which Cloud Run checks before `Authorization` and strips, so it never collides with
+an application credential.
 
-The token travels in `X-Serverless-Authorization`. Cloud Run checks that
-header in preference to `Authorization` and strips its signature before the
-request reaches the container, so it never collides with an application
-credential in `Authorization`.
-
-On Cloud Run, a refresh that fails while the held token is still before its
-`exp` logs a warning and sends the held token, and the provider waits
-`REFRESH_BACKOFF_S` (cut to that `exp`) before asking the metadata server
-again, so callers queued behind the failed refresh share its outcome. A
-failure with no unexpired token held raises `ApisAuthError`. It never degrades
-to an anonymous request, which would fail at the IAM boundary with a 403 that
-hides the cause.
+A refresh that fails while the held token is before its `exp` logs a warning and
+sends the held token, and the provider waits `REFRESH_BACKOFF_S` (cut to that `exp`)
+before asking again. A failure with no unexpired token raises `ApisAuthError`; it
+never degrades to an anonymous request, whose 403 would hide the cause.
 """
 
 from __future__ import annotations
@@ -41,8 +32,8 @@ import httpx2
 
 logger = logging.getLogger(__name__)
 
-# The async credential hook every dfo-apis client takes as `auth=`: called once
-# per call, returning the headers to add to it.
+# The async credential hook every dfo-apis client takes as `auth=`: called once per
+# call, returning the headers to add.
 type AuthProvider = Callable[[], Awaitable[Mapping[str, str]]]
 
 TOKEN_HEADER = "X-Serverless-Authorization"
@@ -51,12 +42,11 @@ METADATA_IDENTITY_URL = (
     "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 )
 
-# Metadata-server tokens live an hour. Refreshing five minutes early keeps a
-# token that is about to expire off a request that may queue or retry.
+# Metadata-server tokens live an hour; refreshing early keeps an expiring token off
+# a request that may queue or retry.
 REFRESH_MARGIN_S = 300.0
 
-# After a failed refresh with an unexpired token held, how long the held token
-# is sent before the metadata server is asked again.
+# How long a held token is sent after a failed refresh before asking again.
 REFRESH_BACKOFF_S = 15.0
 
 _METADATA_TIMEOUT_S = 5.0
@@ -68,11 +58,9 @@ class ApisAuthError(RuntimeError):
 
 
 class IdTokenProvider:
-    """Mints and caches the runtime service account's ID token for one audience.
-
-    Callable as an `AuthProvider`. Concurrent calls that find the cache stale
-    share one metadata request.
-    """
+    """Mints and caches the runtime service account's ID token for one audience; a
+    callable `AuthProvider`. Concurrent calls that find the cache stale share one
+    metadata request."""
 
     def __init__(
         self,
@@ -81,14 +69,9 @@ class IdTokenProvider:
         transport: httpx2.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """Build a provider for `audience`.
-
-        Args:
-            audience: The dfo-apis origin, e.g. `https://dfo-dev-apis-xyz.a.run.app`.
-            transport: `httpx2` transport for the metadata request,
-                `httpx2.MockTransport` in tests.
-            clock: Wall-clock seconds, compared with the token's `exp`.
-        """
+        """`audience` is the dfo-apis origin; `transport` the `httpx2` transport for the
+        metadata request (a mock in tests); `clock` wall-clock seconds compared with
+        the token's `exp`."""
         self.audience = audience
         self._transport = transport
         self._clock = clock
@@ -98,14 +81,12 @@ class IdTokenProvider:
         self._lock = asyncio.Lock()
 
     async def __call__(self) -> Mapping[str, str]:
-        """The token header for one call, minting a fresh token when the cached one is stale.
-
-        A failed refresh falls back to the held token while it is before its `exp`,
-        and the next `REFRESH_BACKOFF_S` of calls send it without asking again.
+        """The token header for one call, minting a fresh token when the cache is stale.
+        A failed refresh falls back to the held token while it is before its `exp`.
 
         Raises:
-            ApisAuthError: the metadata server failed or answered something
-                other than a JWT with an `exp`, and no unexpired token is held.
+            ApisAuthError: The metadata server failed or answered something other than
+                a JWT with an `exp`, and no unexpired token is held.
         """
         if not self._usable():
             async with self._lock:
@@ -114,11 +95,8 @@ class IdTokenProvider:
         return {TOKEN_HEADER: f"Bearer {self._token}"}
 
     def _usable(self) -> bool:
-        """Whether the held token can be sent without asking the metadata server.
-
-        True before the refresh margin, and inside the back-off after a failed
-        refresh, which never runs past the token's `exp`.
-        """
+        """Whether the held token can be sent without asking the metadata server:
+        before the refresh margin, or inside the back-off after a failed refresh."""
         if self._token is None:
             return False
         now = self._clock()
@@ -192,12 +170,8 @@ async def _no_token() -> Mapping[str, str]:
 
 
 def apis_auth_provider(*, base_url: str) -> AuthProvider:
-    """The credential hook for a client calling dfo-apis at `base_url`.
-
-    An `IdTokenProvider` whose audience is `base_url`'s origin on Cloud Run,
-    in a service (`K_SERVICE`) or a job (`CLOUD_RUN_JOB`), and a provider that
-    adds no header anywhere else.
-    """
+    """The credential hook for a client calling dfo-apis at `base_url`: an
+    `IdTokenProvider` for its origin on Cloud Run, else a provider adding no header."""
     if not (os.environ.get("K_SERVICE") or os.environ.get("CLOUD_RUN_JOB")):
         return _no_token
     parts = urlsplit(base_url)

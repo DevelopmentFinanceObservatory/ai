@@ -1,27 +1,20 @@
 """The move facts dfo-apis states over a frame, as far as dfo-ai reads them.
 
-dfo-apis states `move_facts` (`dfo_analysis_engine.engine.move_facts.MoveFacts`) on a
-mint manifest and on an analysis verb summary. Version 2 (`MOVE_FACTS_VERSION`) states
-`calls`: the `rank` and `growth` calls the engine checked over the frame, each with every
-argument but its frame and the refusal code that exact call gives, `None` when it runs.
-Every stated call's window ends at `periods.complete_through`, and the engine states none
-when that is no calendar year. The other facts describe the frame's measure, periods and
-roles, with the refusal code of each `aggregate` sum (`sum_all`, `MoveRole.sum_over`).
+dfo-apis states `move_facts` on a mint manifest and an analysis verb summary. Version 2
+(`MOVE_FACTS_VERSION`) states `calls`: the `rank` and `growth` calls the engine checked,
+each with every argument but its frame and the refusal code that call gives (`None`
+when it runs). Every stated call's window ends at `periods.complete_through`, and the
+engine states none when that is no calendar year. The other facts describe the
+frame's measure, periods and roles, with the refusal code of each `aggregate` sum.
 `common.moves.rules.valid_moves` copies the stated calls and names the other verbs from
-the rest. On `/mcp`, `harness.public_mcp.stated` reads them for the `run_steps` macros
-(`harness.public_mcp.macros`) and `chart` (`harness.public_mcp.chart`).
+the rest.
 
 A value outside the contract reads as unknown with one warning (`LineOnly`), as if
-dfo-apis had not stated it. A refusal code outside the contract reads as `UNREAD_CODE`,
-so the sum it guards reads as refused, and a `calls` entry outside the contract is
-dropped on its own. Facts that state no `version` are the
-earlier form and state no calls.
-
-Facts of a frame past the engine's cell cap, or whose checks passed their time budget,
-state `checked: false`: the facts its columns give, with no `calls` and every sum code
-null and unchecked. `checked` is absent when the engine ran its checks. Unchecked facts
-state no calls (`MoveFacts.stated_calls`), and their null sum codes say nothing of
-whether a sum refuses. Every model ignores fields it does not read.
+dfo-apis had not stated it; a refusal code outside it reads as `UNREAD_CODE`, so the sum
+it guards reads as refused; a `calls` entry outside it is dropped alone. Facts with no
+`version` state no calls. Facts of a frame past the engine's cell cap, or whose checks
+passed their time budget, state `checked: false`: no `calls` and every sum code null,
+which says nothing of whether a sum refuses. Models ignore fields they do not read.
 """
 
 from __future__ import annotations
@@ -42,16 +35,15 @@ from pydantic import (
 
 logger = logging.getLogger(__name__)
 
-# The facts shape that states `calls`.
 MOVE_FACTS_VERSION = 2
-# The code a refusal code outside the contract, or left unstated, reads as: only a stated
-# `None` says a sum runs.
+# Read for a refusal code outside the contract or left unstated: only a stated `None`
+# says a sum runs.
 UNREAD_CODE = "move_facts_unread"
 
 
 def _line_only(absent: object) -> WrapValidator:
-    """A validator that reads a field as it is stated, or as `absent` with one warning
-    when it is outside the contract."""
+    """A validator that reads a field as stated, or as `absent` with one warning when
+    outside the contract."""
 
     def read(value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
         try:
@@ -65,18 +57,14 @@ def _line_only(absent: object) -> WrapValidator:
     return WrapValidator(read)
 
 
-# A fact read as unknown when malformed, so the call answers as it would had dfo-apis not
-# stated it.
 LineOnly = _line_only(None)
-# A refusal code read as `UNREAD_CODE` when malformed.
 _LineOnlyCode = _line_only(UNREAD_CODE)
 
 
 class MovePeriods(BaseModel):
     """The periods a frame holds: `count` distinct periods from `first` to `last`, and
     `complete_through`, the last period before the first one served partly reported or
-    projected. `None` where unknown, and `complete_through` is `None` also when no period
-    is complete."""
+    projected. `None` where unknown or when no period is complete."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -98,7 +86,6 @@ class MoveRole(BaseModel):
     sum_over: Annotated[str | None, _LineOnlyCode] = UNREAD_CODE
 
 
-# The verbs of a stated call that the `Next:` line reads.
 _READ_VERBS = ("rank", "growth")
 
 
@@ -130,9 +117,8 @@ def _each_call(
     value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
 ) -> object:
     """`calls` read one entry at a time: an entry outside the contract is dropped with one
-    warning and the rest are kept, except an entry whose verb the line does not read
-    (`StatedCall.verb`), which is skipped without one. A value that is no list reads as
-    no calls."""
+    warning, except one whose verb the line does not read (`StatedCall.verb`), skipped
+    silently. A value that is no list reads as no calls."""
     if not isinstance(value, list | tuple):
         logger.warning("dfo-apis stated %s outside the contract; read as absent", info.field_name)
         return ()

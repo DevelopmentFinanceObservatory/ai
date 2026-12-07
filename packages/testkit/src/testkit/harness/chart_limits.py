@@ -2,8 +2,8 @@
 release that carries them.
 
 The autouse `_admitted_release` fixture in `testkit.harness.guards` holds `RELEASE` for
-every test, so `harness.model_facing_limits.limits()` returns `LIMITS`, the
-table dfo-apis states today (8 series on a line chart, 24 in one component,
+every test, so `harness.cards.charts.limits.limits()` returns `LIMITS`, the
+table dfo-apis states (8 series on a line chart, 24 in one component,
 2,000 table rows, 500 points per series). A test that needs another table
 holds it with `admit`."""
 

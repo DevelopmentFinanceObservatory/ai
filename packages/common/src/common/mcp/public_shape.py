@@ -1,22 +1,17 @@
-"""How the combined MCP server lists and calls a tool whose public form differs
-from the form its child server declares.
+"""How the combined MCP server lists and calls a tool whose public form differs from
+the form its child server declares.
 
-A child server module exports `PUBLIC_SHAPES`, mapping a tool's name to its
-`PublicShape`, and `harness.public_parent.public_tool` applies every shape the same way:
+A child server module exports `PUBLIC_SHAPES`, mapping a tool name to its
+`PublicShape`, and `harness.public_mcp.server.middleware.public_tool` applies each the same way:
+`paragraphs` are appended to the child's description, every property named in `hidden`
+is left out of `properties` and `required`, and `forced` is written over the caller's
+arguments on every call. Text about a hidden argument belongs in that argument's own
+description, so hiding it takes the text with it.
 
-- `paragraphs` are appended to the child's description, so the public text is
-  the child's text plus what holds only for public calls;
-- every property named in `hidden` is left out, wherever the schema's
-  `properties` hold one, and from `required` beside it;
-- `forced` is written over the caller's arguments on every call.
-
-A text about a hidden argument belongs in that argument's own description, so
-hiding the argument takes the text with it.
-
-`on_public_surface` marks the work a public parent does for a request, such as a
-resource read, so a child serving the same resource to Studio can tell the two
-apart (`is_public_surface`): presentation-mcp's view page names the tool its view
-calls, which the two surfaces list under different names.
+`on_public_surface` marks work a public parent does for a request, so a child serving
+the same resource to Studio can tell the two apart (`is_public_surface`):
+presentation-mcp's view page names the tool its view calls, which the two surfaces list
+under different names.
 """
 
 from __future__ import annotations
@@ -27,7 +22,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
-# Whether the request running now came through a public parent.
 _PUBLIC_SURFACE: ContextVar[bool] = ContextVar("public_surface", default=False)
 
 

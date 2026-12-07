@@ -1,5 +1,5 @@
 """A segment's translation for a test that drives the segment itself: its
-events marked and queued as `harness.studio._SegmentWork` queues them, and
+events marked and queued as `harness.studio.runner.SegmentWork` queues them, and
 translated as the stream's owner translates them."""
 
 from __future__ import annotations

@@ -1,26 +1,19 @@
 """The sentence that says what a one-year frame's year holds beside nearby years.
 
-A mint manifest's `coverage` states the year served (`window`), the members
-the frame holds of each role (`dimensions`, each entry with the `noun` apis
-calls that role's members by, where it states one), and, when apis sends them,
-the members other years hold: `recent_years`, three calendar years newest
-first, and `fullest_year`, the fullest of the last ten, each an entry of
-`year`, `series` and `role_counts`, with `elected_year`, the year its
-election chooses among the three. data-mcp's `get_data` digest and the
-harness's tool results both state the sentence built here, so a model reads
-one wording from either.
-"""
+A mint manifest's `coverage` states the year served (`window`), the members the frame
+holds of each role (`dimensions`, each with the `noun` apis calls the role's members
+by), and, when apis sends them, `recent_years` (three calendar years, newest first) and
+`fullest_year` (the fullest of the last ten), each an entry of `year`, `series` and
+`role_counts`, with `elected_year`, the year its election chooses among the three.
+data-mcp's digest and the harness's tool results both state the sentence built here."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-# How many calendar years `recent_years` spans. The year served is one of them.
 _RECENT_SPAN = 3
 
-# The singular and plural a dimension's members are counted by when its
-# `dimensions` entry states no `noun`.
 _MEMBER_NOUNS = ("member", "members")
 
 
@@ -30,8 +23,8 @@ class _YearCount(NamedTuple):
 
 
 class _Counted(NamedTuple):
-    """The dimension the note counts: its `role_counts` key, the members of
-    it the frame holds, and the singular and plural they are called by."""
+    """The dimension the note counts: its `role_counts` key, the members the frame holds,
+    and the singular and plural they are called by."""
 
     role: str
     held: int
@@ -117,7 +110,6 @@ def _listed(clauses: list[str]) -> str:
 
 
 def _year_counts(entries: object) -> list[_YearCount]:
-    """The readable entries of a `recent_years` list, in its order."""
     counts: list[_YearCount] = []
     for entry in entries if isinstance(entries, list) else ():
         if not isinstance(entry, Mapping) or not isinstance(year := entry.get("year"), int):
@@ -139,8 +131,7 @@ def _year_counts(entries: object) -> list[_YearCount]:
 
 
 def _counted_dimension(dimensions: object, listed: list[_YearCount]) -> _Counted | None:
-    """The dimension the note counts, matched to a `role_counts` key by its
-    label, with the nouns its entry states (`_nouns`)."""
+    """The dimension the note counts, matched to a `role_counts` key by its label."""
     roles = {role for entry in listed for role in entry.role_counts}
     for dimension in dimensions if isinstance(dimensions, list) else ():
         if not isinstance(dimension, Mapping):
@@ -154,8 +145,7 @@ def _counted_dimension(dimensions: object, listed: list[_YearCount]) -> _Counted
 
 
 def _nouns(noun: object) -> tuple[str, str]:
-    """The singular and plural a `dimensions` entry's `noun` states, or
-    `_MEMBER_NOUNS` unless it holds both as non-empty strings."""
+    """The singular and plural a `dimensions` entry's `noun` states, else `_MEMBER_NOUNS`."""
     if not isinstance(noun, Mapping):
         return _MEMBER_NOUNS
     singular, plural = noun.get("singular"), noun.get("plural")

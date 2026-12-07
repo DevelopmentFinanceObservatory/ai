@@ -66,13 +66,13 @@ to 4 with `max_rows` as the claim, and decodes it. `get` is `open` then
 
 Every object this store keeps sits under the layout version `_LAYOUT`
 (`v5`): frames under `frames/v5/`, mint records under `mints/v5/` and anchor
-records under `anchors/v5/`. A pair can name other bytes from one layout to
-the next (from `v4` an apis service pair holds that version's canonical frame,
-where it held a rendering before), and a mint or anchor record describes the
-frames of the pairs it names, so the records move with the frames. Under `v5` a
-converted unit keeps its `recipe` and `deflation_basis`. A `v4` frame decoded from
-apis' text `unit` column dropped both, so donor- and recipient-deflated units read
-as one unit, and no read can restore them; the frame is fetched again instead.
+records under `anchors/v5/`. A layout version fixes which bytes a pair names (an
+apis service pair holds that version's canonical frame, not a rendering), and a mint
+or anchor record describes the frames of the pairs it names, so the records share the
+frames' version. Under `v5` a converted unit keeps its `recipe` and `deflation_basis`.
+A `v4` frame, decoded from apis' text `unit` column, holds neither, so donor- and
+recipient-deflated units read as one unit and no read can restore them; the frame is
+fetched again.
 
 `frames/v5/` (`_FRAMES_PREFIX`) is the one frame prefix this store writes and
 reads. It holds `frame_to_parquet_bytes`'s canonical Arrow layout, whose
@@ -81,21 +81,21 @@ unit's JCS text. `frame_from_verified_parquet_bytes` reads it with
 `pq.read_table` and wraps the table with `Frame.from_table`, which checks
 the schema against the canonical frame schema and trusts the cells.
 
-A flow table minted before apis renamed its party-kind column holds
-`{role}_kind` where a current mint holds `{role}_party_kind`. The bucket keeps
-such a frame with no age rule, and every reader looks the column up by its
-current name, so a read renames the legacy column once, after the
-content-version check (`_with_party_kind_columns`).
+A flow table minted before apis named its party-kind column `{role}_party_kind`
+holds `{role}_kind`. The bucket keeps such a frame with no age rule, and every
+reader looks the column up by its `{role}_party_kind` name, so a read renames the
+legacy column once, after the content-version check (`_with_party_kind_columns`).
 
 An object that passes all four checks and still has another schema raises
 `FrameIntegrityError`.
 
-An object under an older prefix (`frames/v5/`, `frames/v3/`, `frames/v2/`,
-`frames/v1/`, `mints/v5/`, `mints/v1/`, `anchors/v5/`, `anchors/v1/`) is a plain miss for `open`, `get`, `get_trace`,
+An object under another layout version's `frames/`, `mints/` or `anchors/`
+prefix is a plain miss for `open`, `get`, `get_trace`,
 `get_mint_record` and `get_anchor_record`, and `list_frames` leaves it out, as
 it would an object the lifecycle rule has deleted; the bucket's lifecycle rule
 deletes it on the schedule it deletes any object. A root whose mint record is
-held only under an older `mints/` prefix therefore has none, as one whose record was lost. A
+held only under another version's `mints/` prefix therefore has none, as one whose record was lost.
+A
 deployment reads only its own prefix, so during a rollout a pair one
 deployment stores is a miss for a deployment on another prefix, never
 bytes it would decode with the wrong layout, and the caller re-runs the

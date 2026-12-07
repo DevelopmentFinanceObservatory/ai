@@ -1,16 +1,14 @@
 """The sentences that say a read drew, or stopped short of, partial or projected years.
 
-A source's partly reported years (CRS 2025) and the projected years continuing
-a reported series (IDS 2026 to 2030) are left out of a read unless its window
-opts in. A get_data manifest states every such run its source holds on
-`coverage.held_back` (`common.apis.held_back.HeldBack`), one per kind and source,
-each marked `served` where the read drew it; Search states the same runs on
-`resolved.coverage`. Every sentence and line here is built from those runs
-alone, so one run gives one fact. The closing line of a Studio reply and a
-card's label state the sentences (`held_back_note`, `served_note`). What a
-model reads, data-mcp's digests and the harness's answer notes, states each
-run as a terse data line (`held_fact_line`) that a reply cannot lift whole,
-so the reply says the run once, in the code's closing line.
+A source's partly reported years and the projected years continuing a reported series
+are left out of a read unless its window opts in. A get_data manifest states every such
+run on `coverage.held_back` (`common.apis.held_back.HeldBack`), one per kind and source,
+marked `served` where the read drew it; Search states the same on `resolved.coverage`.
+Every sentence and line here is built from those runs alone. A Studio reply's closing
+line and a card's label state the sentences (`held_back_note`, `served_note`); what a
+model reads (data-mcp's digests, the harness's answer notes) states each run as a terse
+data line (`held_fact_line`) that a reply cannot lift whole, so the reply says the run
+once, in the code's closing line.
 """
 
 from __future__ import annotations
@@ -29,11 +27,8 @@ from common.apis.held_back import (
 )
 from common.reading.periods import period_year
 
-# What a sentence calls a source whose display name is not stated.
 _UNNAMED_SOURCE = "the source"
 
-# The closing sentence of a reply whose turn asked about the future and whose
-# cards hold no projections.
 NO_PROJECTIONS_NOTE = "The data holds no projections."
 
 
@@ -105,16 +100,12 @@ def held_fact_line(run: HeldBack) -> str:
 
 
 class HeldFact(BaseModel):
-    """One partial or projected run of years a read drew (`served`) or left out,
-    with the sentence that says so (`note`) and the data line a model reads
-    of it (`line`, `held_fact_line`).
-
-    `start` and `end` are the run's first and last years as period labels;
-    `source` is the provenance of the source that marks or continues the run,
-    and `source_name` its catalogue name, where stated. `share`, `basis` and
-    `against` are a partial run's `ReportedShare`, where known. A run is one
-    per kind and source (`merge_held`).
-    """
+    """One partial or projected run of years a read drew (`served`) or left out, with
+    its sentence (`note`) and the data line a model reads (`line`). `start` and `end`
+    are period labels; `source` is the provenance of the source that marks or continues
+    the run and `source_name` its catalogue name, where stated; `share`, `basis` and
+    `against` are a partial run's `ReportedShare`. A run is one per kind and source
+    (`merge_held`)."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["partial", "projected"]
@@ -133,8 +124,8 @@ class HeldFact(BaseModel):
 
 
 def held_back_fact(run: HeldBack) -> HeldFact:
-    """The fact a stated `run` gives: drawn (`served_note`) when the read's
-    `include` served it, else left out (`held_back_note`)."""
+    """The fact a stated `run` gives: drawn (`served_note`) when served, else left out
+    (`held_back_note`)."""
     share = run.reported_share
     return HeldFact(
         kind=run.kind,
@@ -152,17 +143,14 @@ def held_back_fact(run: HeldBack) -> HeldFact:
 
 
 def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[HeldFact]:
-    """One fact per run of a get_data `manifest`'s `coverage.held_back` that
-    its window reaches (`reached_held_back`, `held_back_fact`). With
-    `every_run`, each run whatever the window, for a card that decides reach
-    against the window it draws (`reaches`). dfo-apis states one run per kind
-    and source, so each run is one fact.
+    """One fact per run of a get_data `manifest`'s `coverage.held_back` that its window
+    reaches (`reached_held_back`, `held_back_fact`); with `every_run`, each run whatever
+    the window, for a card that decides reach against the window it draws (`reaches`).
 
-    dfo-apis states a run whole whatever the window, so a served run ends at
-    the window's `end_year`, the last year the read holds, where the window
-    ends inside it (`_read_end`). A read of 2020 to 2027 serving IDS's 2026
-    to 2030 projections holds 2026 to 2027. Its first year stays whole, since
-    the year before it is the latest reported one."""
+    A served run ends at the window's `end_year` where the window ends inside it
+    (`_read_end`): a read of 2020 to 2027 serving IDS's 2026 to 2030 projections holds
+    2026 to 2027. Its first year stays whole, since the year before is the latest
+    reported one."""
     coverage = manifest.get("coverage")
     coverage = coverage if isinstance(coverage, Mapping) else {}
     definition = manifest.get("definition")
@@ -177,9 +165,8 @@ def held_facts(manifest: Mapping[str, Any], *, every_run: bool = False) -> list[
 
 
 def reached_runs(coverage: Mapping[str, Any]) -> tuple[HeldBack, ...]:
-    """The runs of a Search part's or a read's `coverage` its window reaches
-    (`reached_held_back`), each served run ending where the window ends inside
-    it (`_read_end`), as `held_facts` words them."""
+    """The runs of a Search part's or a read's `coverage` its window reaches, each served
+    run ending where the window ends inside it, as `held_facts` words them."""
     window = coverage.get("window")
     end = window.get("end_year") if isinstance(window, Mapping) else None
     end = end if isinstance(end, int) else None
@@ -187,19 +174,17 @@ def reached_runs(coverage: Mapping[str, Any]) -> tuple[HeldBack, ...]:
 
 
 def _read_end(run: HeldBack, *, end: int | None) -> HeldBack:
-    """`run` with a served run's last year cut to `end`, the last year its
-    read holds, where `end` falls inside it."""
+    """`run` with a served run's last year cut to `end` where `end` falls inside it."""
     if not run.served or end is None or not run.start_year <= end < run.end_year:
         return run
     return run.model_copy(update={"end_year": end})
 
 
 def merge_held(facts: Iterable[HeldFact]) -> list[HeldFact]:
-    """The runs of several reads' `facts`, one per kind and source: drawn
-    (`served`) where any fact of it is drawn, since a frame holds it, from
-    the earliest first year to the newest last year of those facts, with
-    the share and name of the one ending newest. Drawn runs come first, each
-    in order of its first fact."""
+    """The runs of several reads' `facts`, one per kind and source: drawn where any
+    fact of it is, from the earliest first year to the newest last year, with the share
+    and name of the one ending newest. Drawn runs come first, each in order of its first
+    fact."""
     groups: dict[tuple[str, str], list[HeldFact]] = {}
     for fact in facts:
         groups.setdefault((fact.kind, fact.source), []).append(fact)
@@ -226,11 +211,9 @@ def merge_held(facts: Iterable[HeldFact]) -> list[HeldFact]:
 
 
 def held_runs(manifests: Iterable[Mapping[str, Any]]) -> list[HeldFact]:
-    """Every partial or projected run the get_data `manifests` state, each
-    once (`held_facts` with `every_run`, `merge_held`). A run keeps its own
-    first year whatever window a card draws from it, a served run ends where
-    its read ends, and a card decides which it reaches (`reaches`,
-    `drawn_window`)."""
+    """Every partial or projected run the get_data `manifests` state, each once. A run
+    keeps its own first year whatever window a card draws, a served run ends where its
+    read ends, and a card decides which it reaches (`reaches`, `drawn_window`)."""
     return merge_held(
         fact for manifest in manifests for fact in held_facts(manifest, every_run=True)
     )
@@ -239,9 +222,8 @@ def held_runs(manifests: Iterable[Mapping[str, Any]]) -> list[HeldFact]:
 def drawn_window(
     drawn: Mapping[str, Any], manifests: Iterable[Mapping[str, Any]]
 ) -> Mapping[str, Any]:
-    """The `{start, end}` window a card reaches runs against (`reaches`):
-    `drawn`, the window the card states, where it states an end, else the
-    span of the `coverage.window` of the `manifests` it is drawn from, so a
+    """The `{start, end}` window a card reaches runs against: `drawn` where it states an
+    end, else the span of the `coverage.window` of the `manifests` it draws from, so a
     table stating no window reaches only the runs its reads reach."""
     if period_year(drawn.get("end")) is not None:
         return drawn
@@ -262,7 +244,7 @@ def drawn_window(
 
 
 def held_period(fact: HeldFact) -> dict[str, Any]:
-    """`fact` as a wire `HeldPeriod` dict (`harness.wire.Freshness.held`)."""
+    """`fact` as a wire `HeldPeriod` dict (`harness.wire.base.Freshness.held`)."""
     return {
         "status": fact.kind,
         "start": fact.start,
@@ -276,14 +258,10 @@ def held_period(fact: HeldFact) -> dict[str, Any]:
 
 
 def reaches(period: Mapping[str, Any], *, drawn: Mapping[str, Any]) -> bool:
-    """Whether a card drawing `drawn`, a `{start, end}` window of period
-    labels, reaches the run `period` (a wire `HeldPeriod` dict).
-
-    A drawn (`served`) run is reached where it overlaps `drawn`. A run left
-    out is reached where `drawn` ends at or after the year before it starts,
-    so the figures would run on into it. A card stating no window end, or a
-    run naming no year, reaches it.
-    """
+    """Whether a card drawing `drawn`, a `{start, end}` window of period labels, reaches
+    the run `period` (a wire `HeldPeriod` dict): a drawn run where it overlaps `drawn`,
+    a left-out run where `drawn` ends at or after the year before it starts. A card
+    stating no window end, or a run naming no year, reaches it."""
     first, last = period_year(drawn.get("start")), period_year(drawn.get("end"))
     start, end = period_year(period.get("start")), period_year(period.get("end"))
     if start is None or end is None or last is None:
@@ -301,13 +279,10 @@ def held_period_notes(runs: Iterable[Mapping[str, Any]]) -> list[str]:
 
 
 def held_period_facts(runs: Iterable[Mapping[str, Any]]) -> list[HeldFact]:
-    """The partial and projected runs of cards, each once (`merge_held`).
-    `runs` are the wire `HeldPeriod` entries a turn card records with the
-    `source` of each (`harness.studio_state.card_runs`). The runs a card drew
-    come first. A run left out is dropped where a card drew the same run,
-    since a figure on the canvas holds it. An entry whose `start` names no
-    year is skipped.
-    """
+    """The partial and projected runs of cards, each once (`merge_held`). `runs` are the
+    wire `HeldPeriod` entries a turn card records with the `source` of each
+    (`harness.turn.conversation.digest.card_runs`). Drawn runs come first; a left-out run is dropped
+    where a card drew the same run. An entry whose `start` names no year is skipped."""
     facts: list[HeldFact] = []
     for run in runs:
         kind = run.get("status")
@@ -341,16 +316,14 @@ def _period_share(period: Mapping[str, Any]) -> ReportedShare | None:
 
 
 def held_lines(manifests: Iterable[Mapping[str, Any]]) -> list[str]:
-    """One data line (`held_fact_line`) per run the get_data `manifests`
-    state that their windows reach (`held_facts`), each run once across them
-    (`merge_held`)."""
+    """One data line (`held_fact_line`) per run the `manifests` state that their windows
+    reach, each run once across them."""
     facts = merge_held(fact for manifest in manifests for fact in held_facts(manifest))
     return list(dict.fromkeys(fact.line for fact in facts))
 
 
 def holds_projections(manifest: Mapping[str, Any]) -> bool:
-    """Whether a get_data `manifest` states a projected run, served or left
-    out (`coverage.held_back`)."""
+    """Whether a get_data `manifest` states a projected run, served or left out."""
     coverage = manifest.get("coverage")
     return isinstance(coverage, Mapping) and any(
         run.kind == "projected" for run in held_back_of(coverage)

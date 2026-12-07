@@ -1,28 +1,18 @@
-"""`Frame` <-> Parquet bytes: the on-disk shape a durable store persists the
-`Frame` half of a stored `(Frame, StoredFrameTrace)` pair as, and the layout
-apis writes a version's canonical frame in.
+"""`Frame` <-> Parquet bytes: the shape a durable store persists the `Frame` half of a
+stored pair as, and the layout apis writes a version's canonical frame in.
 
 `frame_to_parquet_bytes` writes `frame.table` as it stands: every column of
-`frame.columns` in order, with exactly `canonical_frame_schema(frame.columns)`
--- `value` a double, `unit` the grammar's `{ref, request, composed}` struct
-with `composed` a composed unit's JCS text, `status` Arrow's null type, every
-other column a string. Parquet keeps the Arrow schema in its footer, so
-`pq.read_table` returns that same schema.
+`frame.columns` in order, with exactly `canonical_frame_schema(frame.columns)` (`value`
+a double, `unit` the `{ref, request, composed}` struct with `composed` a composed unit's
+JCS text, `status` Arrow's null type, every other column a string). Parquet keeps the
+Arrow schema in its footer. Its `metadata` parameter becomes the file's key-value
+metadata; Parquet accepts it only at write time, so a store's envelope rides in the
+object through it, and the decoder drops it from the table.
 
-`frame_from_verified_parquet_bytes` reads it back for a caller that has
-verified the bytes: a durable store after its checksum and envelope checks, or
-data-mcp, which checks the frame against the `content_version` that names it.
+`frame_from_verified_parquet_bytes` reads it back for a caller that verified the bytes.
 It wraps the table with `Frame.from_table`, which refuses any schema other than
-`canonical_frame_schema(columns)` or a `unit` layout a release stored (it widens
-the two-member `struct<ref, request>`), and trusts the cells.
-
-`frame_to_parquet_bytes`'s own `metadata` parameter, when given, becomes
-the written file's file-level key-value metadata. Parquet only accepts
-this at write time -- `Table.replace_schema_metadata` has to run before
-`pq.write_table`, not after -- so a caller that wants its own metadata (a
-durable store's own envelope, say) riding inside the object it writes
-passes it here rather than layering it on in a second pass. The decoder
-drops it from the frame's table.
+`canonical_frame_schema(columns)` or a `unit` layout a release stored (it widens the
+two-member `struct<ref, request>`), and trusts the cells.
 """
 
 from __future__ import annotations
@@ -35,9 +25,7 @@ from dfo_frame_grammar import Frame
 
 
 def frame_to_parquet_bytes(frame: Frame, *, metadata: Mapping[str, bytes] | None = None) -> bytes:
-    """`frame` as a whole Parquet file's bytes. See this module's own
-    docstring for the column layout and for `metadata`.
-    """
+    """`frame` as a whole Parquet file's bytes."""
     table = frame.table
     if metadata:
         table = table.replace_schema_metadata(metadata)
@@ -47,13 +35,11 @@ def frame_to_parquet_bytes(frame: Frame, *, metadata: Mapping[str, bytes] | None
 
 
 def frame_from_verified_parquet_bytes(data: bytes) -> Frame:
-    """The inverse of `frame_to_parquet_bytes`, for bytes the caller has
-    verified.
+    """The inverse of `frame_to_parquet_bytes`, for verified bytes.
 
     Raises:
-        FrameError: `schema_violation` when the table's columns are not a
-            derived frame column order or its schema is not
-            `canonical_frame_schema` of them.
+        FrameError: `schema_violation` when the columns are not a derived frame column
+            order or the schema is not `canonical_frame_schema` of them.
     """
     table = pq.read_table(io.BytesIO(data)).replace_schema_metadata(None)
     return Frame.from_table(columns=tuple(table.schema.names), table=table)

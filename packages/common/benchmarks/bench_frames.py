@@ -35,9 +35,9 @@ cannot pass. Otherwise it prints the worst bytes a claimed row, the largest `del
 `frame_rows_in_flight_max` exceeds it, in which case it exits 1. Rerun it whenever
 `max_frame_rows`, `frame_rows_in_flight_max` or the instance's memory changes.
 
-    uv run python scripts/bench_frames.py --out bench.json
-    uv run python scripts/bench_frames.py --rows 50000 --steps decode,get_data --out bench.json
-    uv run python scripts/bench_frames.py --rows 250000 --memory-mib 2048
+    uv run python packages/common/benchmarks/bench_frames.py --out bench.json
+    uv run python packages/common/benchmarks/bench_frames.py --rows 50000 --steps decode,get_data
+    uv run python packages/common/benchmarks/bench_frames.py --rows 250000 --memory-mib 2048
 """
 
 from __future__ import annotations

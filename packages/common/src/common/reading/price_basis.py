@@ -1,14 +1,8 @@
-"""The plain-language price basis of a currency unit, such as "current prices,
-US dollars" or "constant 2020 prices, euros".
-
-data-mcp's `get_data` digest reads a recognised unit code this way, and
-analysis-mcp's unit refusals label a converted unit the same way, so a model
-meets one vocabulary for units across both services.
-"""
+"""The plain-language price basis of a currency unit, such as "current prices, US
+dollars". data-mcp's digest and analysis-mcp's unit refusals share one vocabulary."""
 
 from __future__ import annotations
 
-# Currencies named in words. Any other currency is named by its code.
 _CURRENCY_NAMES = {"USD": "US dollars", "EUR": "euros", "GBP": "pounds sterling"}
 
 

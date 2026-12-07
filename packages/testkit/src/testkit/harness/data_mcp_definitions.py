@@ -1,7 +1,7 @@
 """data-mcp's `resolve_definition`, called in process, over a definition store and a Search API a test chooses.
 
 `harness.graph`'s `seed` node resolves each seed's identity again through
-data-mcp's `resolve_definition`, and `translator.discovery` resolves a seed's
+data-mcp's `resolve_definition`, and `harness.pipeline.translation.discovery` resolves a seed's
 copy over a plan's years the same way, on the data-mcp `get_data` reaches.
 `SearchStub` stands in for the Search API's resolve route that
 `resolve_definition` posts to. A test that gives data-mcp a store of its
@@ -33,7 +33,8 @@ from pydantic import ValidationError
 
 
 def served_block(seed_or_block: Mapping[str, Any]) -> dict[str, Any]:
-    """The Spec block of a `harness.wire.Seed` as the browser posts it, or a Spec block itself."""
+    """The Spec block of a `harness.wire.seed.Seed` as the browser posts it, or a Spec block
+    itself."""
     return dict(seed_or_block.get("spec", seed_or_block))
 
 

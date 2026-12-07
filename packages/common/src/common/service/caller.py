@@ -103,13 +103,13 @@ USER_AGENT_HEADER = "x-dfo-user-agent"
 MCP_CLIENT_HEADER = "x-dfo-mcp-client"
 
 # The longest client-supplied name a combined MCP log line carries, and the
-# longest `MCP_CLIENT_NAME` keeps (`harness.public_mcp.server.parent._CLIENT_TEXT_LIMIT`).
+# longest `MCP_CLIENT_NAME` keeps (`harness.public_mcp.server.request_log`).
 MCP_CLIENT_NAME_LIMIT = 128
 
 # The `clientInfo` names `current_mcp_client` keeps: printable ASCII with no
 # quote or backslash, at most `MCP_CLIENT_NAME_LIMIT` characters. The same rule
 # as dfo-apis's `dfo_platform.caller._MCP_CLIENT_NAME`. It keeps every client
-# name in the combined log since 2026-10-24, such as `openai-mcp (Codex)`.
+# name the combined log carries, such as `openai-mcp (Codex)`.
 MCP_CLIENT_NAME = re.compile(rf"[ !#-\[\]-~]{{1,{MCP_CLIENT_NAME_LIMIT}}}")
 
 # What `current_mcp_client` returns for a name that fails `MCP_CLIENT_NAME`, so

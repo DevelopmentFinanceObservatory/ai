@@ -1,8 +1,8 @@
 """The orchestrator's tools over a scripted surface, and the model calls that use them.
 
 `scripted_orchestrator` builds the real orchestrator agent
-(`orchestrator.agent.orchestrator_agent`) on the real tools
-(`harness.orchestrator_tools.build_orchestrator_tools`), bound to stand-ins:
+(`harness.agents.orchestrator.agent.orchestrator_agent`) on the real tools
+(`harness.tools.build.build_orchestrator_tools`), bound to stand-ins:
 `CannedSearch` answers `search` from data-mcp envelopes `definite_envelope`
 builds, and `no_resolver` and `no_executor` fail the test on any call they
 receive. Pass `testkit.harness.scripted.ScriptedExecutor()` as the executor for a
@@ -76,7 +76,7 @@ def definite_envelope(
 
 class CannedSearch:
     """A resolver answering each search with the next envelope, digested as
-    `harness.mcp_client.McpResolver` digests it. `calls` records each call's
+    `harness.studio.clients.resolver.McpResolver` digests it. `calls` records each call's
     arguments. A search past the last envelope raises `ResolverError`."""
 
     def __init__(self, *envelopes: Mapping[str, Any]) -> None:

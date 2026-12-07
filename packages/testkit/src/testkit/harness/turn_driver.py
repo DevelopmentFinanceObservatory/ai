@@ -10,7 +10,7 @@ one and answer it on the other.
 
 `ScriptedModels` holds one scripted google-genai client per agent
 (`testkit.harness.scripted_genai.ScriptedGenai`), so each agent runs its real Pydantic
-AI code over `harness.gemini_wire.GeminiStream`: `gemini_model`
+AI code over `harness.agents.models.gemini_wire.GeminiStream`: `gemini_model`
 builds the agents' models on the scripted clients, and each
 client records the requests it was sent. `numbered_call_ids` makes the ids
 given calls the model sent without one stable across runs, and
@@ -86,7 +86,7 @@ def scripted_models(
 
 @contextlib.contextmanager
 def numbered_call_ids() -> Generator[None]:
-    """Number the ids `harness.gemini_wire.client_call_id` gives calls the
+    """Number the ids `harness.agents.models.gemini_wire.client_call_id` gives calls the
     model sent without one, from `adk-1`, so each call carries the same id
     every time a test runs."""
     counter = itertools.count(1)
@@ -153,7 +153,7 @@ class TurnDriver:
     lease and its Stop flag, and `turns` its `TurnStore`. `store_kwargs`
     reach the `StudioStore`, such as a `tests.support.studio.store_clock.StoreClock`'s.
     `observe`, when set, hears each event as the segment emits it, as
-    Studio's segment work does (`harness.studio._SegmentWork.drive`).
+    Studio's segment work does (`harness.studio.runner.SegmentWork.drive`).
     """
 
     def __init__(

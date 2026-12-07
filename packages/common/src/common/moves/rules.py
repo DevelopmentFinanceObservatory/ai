@@ -18,7 +18,8 @@ A service puts the moves in its result's `_meta` under `MOVES_META_KEY`
 `null` for a move offered by name, `facts` the move facts the moves were read from, left
 out when dfo-apis states none, and `digest` the digest Jev reads, left out when Jev reads
 the result's text, and writes no line. The server an outside client calls renders the
-line (`harness.next_line`), offering each move as the operation it serves that runs it
+line (`harness.public_mcp.server.next_line`), offering each move as the operation it serves that
+runs it
 (`Move.name`).
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the

@@ -1,17 +1,13 @@
 """Cut credentials out of the URIs in text before it leaves the process.
 
-A `dfo://artifact` URI is a bearer credential: any holder can read the
-artifact it names. An `http` or `https` URL carries its credential in its
-query: a signed Cloud Storage URL, an AWS presigned URL, an Azure SAS URL or an
-`access_token` parameter each reads the resource until it expires.
-`loggable_uri` is the rule for one URI on a log line: a `ui://` view whole, and
-any other URI cut to its scheme and host.
-
-`UriRedactingExporter` applies `redact_uris` to the text of an exported span,
-since fastmcp puts a read's whole URI on its spans and trace content carries
-ordinary links worth keeping. `redact_uris` finds each URI case-insensitively
-and whatever precedes it, so a URI glued to other text (after a JSON `\\n`
-escape, say) is still found, and cuts it by these rules:
+A `dfo://artifact` URI is a bearer credential, and an `http` or `https` URL carries its
+credential in its query (a signed Cloud Storage URL, an AWS presigned URL, an Azure SAS
+URL, an `access_token` parameter). `loggable_uri` is the rule for one URI on a log line:
+a `ui://` view whole, any other URI cut to its scheme and host. `UriRedactingExporter`
+applies `redact_uris` to the text of an exported span, since fastmcp puts a read's whole
+URI on its spans and trace content carries ordinary links worth keeping.
+`redact_uris` finds each URI case-insensitively and whatever precedes it (a URI glued to
+other text after a JSON `\\n` escape is still found), and cuts it by these rules:
 
 - An `http` or `https` URL, written out (`https://` or `https:\\/\\/`) or
   percent-encoded once (`https%3A` then `%2F`, `/` or `\\/` twice), keeps its
@@ -59,12 +55,10 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Status
 from opentelemetry.util.types import Attributes, AttributeValue
 
-# A written-out URI after its scheme: `://` (or `:\/\/`), the authority, and the rest.
 _SEPARATOR = r"(?P<separator>:(?://|\\/\\/))"
 _AUTHORITY = r"(?P<authority>[^\s'\"\\)\]>/?#]*)"
 _JSON_ESCAPES = r"\\(?:/|u0026|u003[dDfF]|u0023)"
 _REST = rf"(?P<rest>(?:[^\s'\"\\)\]>]|{_JSON_ESCAPES})*)"
-# A percent-encoded `dfo` URI after its scheme.
 _ENCODED_SEPARATOR = r"(?P<separator>%3A(?:%2F|/){2})"
 _DFO_URI = re.compile(r"dfo" + _SEPARATOR + _AUTHORITY + _REST, re.IGNORECASE)
 _ENCODED_DFO_URI = re.compile(
@@ -100,9 +94,7 @@ _USERINFO_URI = re.compile(
 # The punctuation that can close the text around a URL: a Markdown link, a
 # bracketed list, an angle-bracketed URI, a quoted string or a sentence.
 _URL_CLOSING = ")]>'.,;"
-# Where userinfo ends in an authority, written out or percent-encoded.
 _USERINFO_END = re.compile(r"@|%40")
-# Where a URI's authority ends (RFC 3986).
 _AUTHORITY_END = re.compile(r"[/?#]")
 
 
@@ -160,13 +152,10 @@ def _to_path(match: re.Match[str]) -> str:
 
 
 class UriRedactingExporter(SpanExporter):
-    """Hands `exporter` each span with every credential URI in its name,
-    status description, attributes and event attributes cut by `redact_uris`.
-
-    Redacts at export because fastmcp adds a read's URI to its request span
-    after the span starts, which a span processor's `on_start` never sees, and
-    an ended span is read-only.
-    """
+    """Hands `exporter` each span with every credential URI in its name, status
+    description, attributes and event attributes cut by `redact_uris`. It redacts at
+    export because fastmcp adds a read's URI to its request span after the span starts,
+    which `on_start` never sees, and an ended span is read-only."""
 
     def __init__(self, exporter: SpanExporter) -> None:
         self._exporter = exporter
