@@ -1268,6 +1268,18 @@ def test_each_question_form_is_answered_in_the_kind_it_takes(
     assert run._elicitation_reply(pause, scripted) == ({"q1": sent}, None)
 
 
+@pytest.mark.parametrize("ticks", [[3], [0], [1, 3], []])
+def test_ticks_that_cannot_be_fulfilled_are_a_scripted_miss_not_the_single_pick(
+    ticks: list[int],
+) -> None:
+    pause = {"questions": [_MULTI_SELECT_QUESTION]}
+
+    reply, miss = run._elicitation_reply(pause, [{"options": ticks, "option": 1}])
+
+    assert reply == {}
+    assert miss is not None
+
+
 def test_a_figure_in_a_later_question_grounds_the_answer() -> None:
     pause = {
         "event": "elicitation.request",
