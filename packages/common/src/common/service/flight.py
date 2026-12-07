@@ -26,8 +26,8 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     caller's wait is shielded; the work leaves the map in the step that ends it; its
     failure is read as it ends and passed to `on_failure` when one is given.
 
-    Read as a mapping from key to the task running the work. Only `start`, `join` and
-    `cancel_all` change it.
+    Read as a mapping from key to the task running the work. Only `start`, `join`,
+    `cancel_all` and `aclose` change it.
     """
 
     def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:
@@ -87,6 +87,14 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         for task in self._tasks.values():
             task.cancel()
         self._tasks.clear()
+
+    async def aclose(self) -> None:
+        """Cancel every task running, forget it, and wait for each to end, so no work
+        still uses what its owner closes next. A caller waiting on the work gets
+        `CancelledError`."""
+        tasks = list(self._tasks.values())
+        self.cancel_all()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run(self, key: K, coro: Coroutine[Any, Any, T]) -> T:
         try:

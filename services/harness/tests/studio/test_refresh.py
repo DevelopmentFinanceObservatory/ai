@@ -1337,6 +1337,31 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
     assert service._runs == {}
 
 
+async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
+    apis: RecordedApis,
+) -> None:
+    """A run no request waits on any longer still runs at shutdown. `aclose` ends it
+    before its closers release the clients the run calls through."""
+    replayer = Replayer(apis)
+    replayer.gate = asyncio.Event()
+    run_ended_at_close: list[bool] = []
+
+    async def close() -> None:
+        run_ended_at_close.append(run.done())
+
+    service = service_over(apis, replayer, closers=[close])
+    caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    run = service._runs[(CARD, 1)]
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+    await service.aclose()
+
+    assert run_ended_at_close == [True]
+
+
 async def test_a_run_that_fails_after_its_callers_left_logs_one_error(
     apis: RecordedApis, caplog: pytest.LogCaptureFixture
 ) -> None:

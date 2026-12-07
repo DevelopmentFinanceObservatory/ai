@@ -564,7 +564,9 @@ class LiveRefresh:
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
-        """Release the dependencies' connections."""
+        """End every run still going, which calls through the dependencies, then
+        release the dependencies' connections."""
+        await self._runs.aclose()
         for close in self._closers:
             await close()
 

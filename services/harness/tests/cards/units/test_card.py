@@ -589,20 +589,30 @@ class _Client:
         self.asked = 0
         # Set, a read waits for it before it answers.
         self.held: asyncio.Event | None = None
+        # The reads running now, and how many were running at each close.
+        self.reading = 0
+        self.reading_at_close: list[int] = []
 
     async def read_entity_options(
         self, *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
         del identity, role
         self.asked += 1
-        if self.held is not None:
-            await self.held.wait()
+        self.reading += 1
+        try:
+            if self.held is not None:
+                await self.held.wait()
+        finally:
+            self.reading -= 1
         if self.fails is not None:
             raise self.fails
         return (("country/UGA", "Uganda"),), False
 
     async def read_search_doors(self) -> frozenset[str]:
         return self.doors
+
+    async def aclose(self) -> None:
+        self.reading_at_close.append(self.reading)
 
 
 _NOT_FOUND = LiveApisError(status=404, code="not_found", retryable=False)
@@ -618,6 +628,23 @@ def _reader(client: _Client, now: list[float]) -> place_options.ApisPlaceOptions
 
 async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination") -> object:
     return await place_options.read_role_places(reader, identity=_BASE_IDENTITY, role=role)
+
+
+async def test_closing_the_place_reader_ends_its_lookups_before_its_client_closes() -> None:
+    """A lookup no read waits on any longer still runs at shutdown. `aclose` ends it
+    before it closes the client the lookup reads through."""
+    client = _Client()
+    client.held = asyncio.Event()
+    reader = _reader(client, [0.0])
+    read = asyncio.create_task(_read(reader))
+    while client.asked == 0:
+        await asyncio.sleep(0)
+    read.cancel()
+    await asyncio.gather(read, return_exceptions=True)
+
+    await reader.aclose()
+
+    assert client.reading_at_close == [0]
 
 
 async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:

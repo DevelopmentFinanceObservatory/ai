@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections import Counter
@@ -24,6 +25,7 @@ from common.moves import jev
 from data_mcp import server
 from data_mcp.definitions.caching import CachingDefinitionStore
 from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.frames import series_statistics
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
@@ -159,6 +161,33 @@ async def test_lifespan_still_closes_client_and_store_when_the_body_raises(
             raise RuntimeError("boom")
 
     assert closed == ["client", "store", "frame_store"]
+
+
+async def test_the_lifespan_ends_statistics_fetches_before_the_client_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A series-statistics fetch streams through the upstream client and may still
+    run at shutdown, with no caller waiting on it. The lifespan ends it before it
+    closes the client."""
+    fetch_ended_at_client_close: list[bool] = []
+
+    async def fetch() -> Any:
+        await asyncio.Event().wait()
+
+    key = series_statistics._FlightKey(
+        series_statistics._TableKey("digest", None, None), "spec", "ocv", None, None
+    )
+
+    async def fake_aclose_client() -> None:
+        fetch_ended_at_client_close.append(flight.done())
+
+    monkeypatch.setattr(server, "aclose_client", fake_aclose_client)
+
+    async with server._lifespan(mcp):
+        flight = series_statistics._TABLES.flight(key, fetch)
+        await asyncio.sleep(0)
+
+    assert fetch_ended_at_client_close == [True]
 
 
 async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(

@@ -262,6 +262,12 @@ class _VerifiedTables:
 _TABLES = _VerifiedTables(_TABLES_MAX_BYTES)
 
 
+async def aclose_statistics_fetches() -> None:
+    """End every statistics fetch in flight, at shutdown, before the upstream client
+    the fetches stream through closes (`data_mcp.server`)."""
+    await _TABLES._flights.aclose()
+
+
 def clear_series_statistics_cache() -> None:
     """Forget every verified table and cancel every fetch in flight, so the next
     read of each goes to the network."""
