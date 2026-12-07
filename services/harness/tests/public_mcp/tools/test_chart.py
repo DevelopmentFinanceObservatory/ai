@@ -128,7 +128,6 @@ from harness.public_mcp.tools.chart import revise as revise_
 from harness.public_mcp.tools.chart import run as chart
 from harness.public_mcp.tools.chart.reply import (
     NO_SHOW_CLAUSE,
-    ROWS_ELSEWHERE_CLAUSE,
     ROWS_FROM_EXPORT_CLAUSE,
     STEP_NO_VIEW,
     STEP_NO_VIEW_ROWS,
@@ -7294,12 +7293,13 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
             VALUES_HERE_CLAUSE,
             id="summarised",
         ),
-        # A table's summary prints its size and the frame export_data takes, no value.
+        # A table's summary prints its size and its own pointer to export_data with
+        # its frame, so the lead adds no clause.
         pytest.param(
             resolved_revision("table", revision=2),
             "create",
             (),
-            ROWS_ELSEWHERE_CLAUSE,
+            "",
             id="table",
         ),
         pytest.param(
@@ -7345,9 +7345,15 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
         changed=changed,
     )
 
-    lead, *rest = text.splitlines()
-    assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}"), lead
+    lines = text.splitlines()
+    lead, *rest = lines
+    assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}".rstrip()), lead
     assert bool(rest) is (values != VALUES_FROM_DESCRIBE_CLAUSE)
+    # A table's answer points to export_data once and names each frame once, whether
+    # its summary or its lead carries them.
+    if envelope is not None and envelope["component"]["type"] == "table":
+        assert len([line for line in lines if line.startswith("Frame: ")]) == 1
+        assert text.count("export_data") == 1
     assert (VALUES_HERE_CLAUSE in text) is (values == VALUES_HERE_CLAUSE)
     if values == ROWS_FROM_EXPORT_CLAUSE:
         assert envelope is not None

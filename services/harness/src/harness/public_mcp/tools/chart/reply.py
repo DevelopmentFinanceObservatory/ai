@@ -80,10 +80,10 @@ NO_SHOW_CLAUSE = (
 )
 VALUES_HERE_CLAUSE = "State its values from this answer."
 VALUES_FROM_DESCRIBE_CLAUSE = "Pass its component_id to describe for its values."
-# A table's: its summary prints its size and the frame export_data takes for its rows
-# (`presentation_mcp.projection.projection.summary_lines`). With no summary, the clause
-# names the call and the frame lines follow it.
-ROWS_ELSEWHERE_CLAUSE = "Its rows are not in this answer."
+# A table with no summary: the call for its rows, followed by the frame lines. A table's
+# summary prints its own pointer to export_data and its frames
+# (`presentation_mcp.projection.projection.summary_lines`), so a summarised table adds
+# no clause.
 ROWS_FROM_EXPORT_CLAUSE = (
     "Its rows are not in this answer: call export_data with this frame as frame_ref."
 )
@@ -155,7 +155,7 @@ def reply_text(
         lead = f"{kind} {verb}{ids}: {delta_text(changed)}."
         clause, frames = _values_clause(envelope, summarised=False)
         if unseen:
-            lead = f"{lead} {NO_SHOW_CLAUSE} {clause}"
+            lead = " ".join(part for part in (lead, NO_SHOW_CLAUSE, clause) if part)
         return "\n".join([lead, *(frames if unseen else []), *noted, *notes])
     try:
         lead = f"{kind} {verb}{ids}, showing {drawn_text(envelope)}."
@@ -170,22 +170,22 @@ def reply_text(
     frames: list[str] = []
     if unseen:
         clause, frames = _values_clause(envelope, summarised=bool(summary))
-        lead = f"{lead} {NO_SHOW_CLAUSE} {clause}"
+        lead = " ".join(part for part in (lead, NO_SHOW_CLAUSE, clause) if part)
     return "\n".join([lead, *frames, *noted, *(note for note in notes if note), *summary])
 
 
 def _values_clause(envelope: Mapping[str, Any], *, summarised: bool) -> tuple[str, list[str]]:
     """Where an unseen chart's values are, and the frame lines that clause names: in
     the answer for a type whose summary prints them (`_VALUED_TYPES`) when it was
-    `summarised`; for a table, through export_data, whose frame its summary names, or
-    with no summary the frames its provenance names (`_input_frames`); else from
-    describe."""
+    `summarised`; for a table, nothing where its summary already points to export_data
+    with its frames, else export_data with the frames its provenance names
+    (`_input_frames`); else from describe."""
     type_ = (envelope.get("component") or {}).get("type")
     if type_ in _VALUED_TYPES and summarised:
         return VALUES_HERE_CLAUSE, []
     if type_ == _TABLE:
         if summarised:
-            return ROWS_ELSEWHERE_CLAUSE, []
+            return "", []
         if frames := _input_frames(envelope):
             return ROWS_FROM_EXPORT_CLAUSE, frames
     return VALUES_FROM_DESCRIBE_CLAUSE, []
