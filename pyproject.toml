@@ -211,6 +211,72 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "harness imports only the listed service modules"
+type = "forbidden"
+source_modules = ["harness"]
+forbidden_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+allow_indirect_imports = true
+ignore_imports = [
+    # The service modules harness may import. A new one is a reviewed line here.
+    "harness.** -> analysis_mcp.digest.shared",
+    "harness.** -> analysis_mcp.frames.resolution",
+    "harness.** -> analysis_mcp.opspec.identity",
+    "harness.** -> analysis_mcp.opspec.models",
+    "harness.** -> analysis_mcp.opspec.types",
+    "harness.** -> analysis_mcp.opspec.units",
+    "harness.** -> analysis_mcp.runner.derived",
+    "harness.** -> analysis_mcp.runner.verbs",
+    "harness.** -> analysis_mcp.server",
+    "harness.** -> analysis_mcp.summary.result",
+    "harness.** -> data_mcp.definitions.holder",
+    "harness.** -> data_mcp.definitions.identity",
+    "harness.** -> data_mcp.definitions.protocol",
+    "harness.** -> data_mcp.definitions.registration",
+    "harness.** -> data_mcp.definitions.writes",
+    "harness.** -> data_mcp.export.artifact_resource",
+    "harness.** -> data_mcp.frames.parse",
+    "harness.** -> data_mcp.frames.register",
+    "harness.** -> data_mcp.frames.series_statistics",
+    "harness.** -> data_mcp.frames.stat_var_list",
+    "harness.** -> data_mcp.get_data.admission",
+    "harness.** -> data_mcp.get_data.digest",
+    "harness.** -> data_mcp.get_data.manifest",
+    "harness.** -> data_mcp.get_data.mint",
+    "harness.** -> data_mcp.get_data.models",
+    "harness.** -> data_mcp.refusals.codes",
+    "harness.** -> data_mcp.refusals.refusal",
+    "harness.** -> data_mcp.search.answer",
+    "harness.** -> data_mcp.search.digest",
+    "harness.** -> data_mcp.search.result",
+    "harness.** -> data_mcp.search.scope",
+    "harness.** -> data_mcp.search.tool",
+    "harness.** -> data_mcp.server",
+    "harness.** -> data_mcp.settings",
+    "harness.** -> data_mcp.skills.client",
+    "harness.** -> data_mcp.skills.extension",
+    "harness.** -> data_mcp.skills.read_log",
+    "harness.** -> data_mcp.skills.resources",
+    "harness.** -> data_mcp.skills.tool",
+    "harness.** -> data_mcp.sources.render",
+    "harness.** -> data_mcp.upstream.catalogue_counts",
+    "harness.** -> data_mcp.upstream.deadline",
+    "harness.** -> data_mcp.upstream.errors",
+    "harness.** -> data_mcp.upstream.graph_wire",
+    "harness.** -> data_mcp.upstream.holder",
+    "harness.** -> data_mcp.upstream.nodes",
+    "harness.** -> data_mcp.upstream.operations",
+    "harness.** -> data_mcp.upstream.resolution",
+    "harness.** -> presentation_mcp.assembler.contract",
+    "harness.** -> presentation_mcp.assembler.holder",
+    "harness.** -> presentation_mcp.assembler.refusals",
+    "harness.** -> presentation_mcp.projection.card_facts",
+    "harness.** -> presentation_mcp.projection.projection",
+    "harness.** -> presentation_mcp.server",
+    "harness.** -> presentation_mcp.settings",
+    "harness.** -> presentation_mcp.tools",
+]
+
+[[tool.importlinter.contracts]]
 name = "studio interior"
 type = "layers"
 containers = ["harness.studio"]
