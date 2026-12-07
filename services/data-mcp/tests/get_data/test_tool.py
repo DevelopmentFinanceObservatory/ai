@@ -400,7 +400,10 @@ async def test_mint_request_body_matches_exactly_with_a_scope_override(
     ]
 
 
-async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
+async def test_mint_call_uses_retry_false_and_a_125s_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", FakeClock())
     stored = _stored_definition()
     timeouts: list[float] = []
 
@@ -412,9 +415,10 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
 
     await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
-    # The read timeout is the POST's 125 s bound less the time since its deadline
-    # started, a few milliseconds on a loaded worker.
-    assert timeouts == [pytest.approx(125.0, abs=1.0)]
+    # The deadline's clock stands still, so the read timeout is the POST's 125 s bound
+    # less only the microseconds the client's own retry budget, on the real clock,
+    # spends between its start and the attempt.
+    assert timeouts == [pytest.approx(125.0, abs=0.01)]
 
 
 @pytest.mark.parametrize(
