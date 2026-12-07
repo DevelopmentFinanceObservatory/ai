@@ -99,13 +99,13 @@ from harness.pipeline.stated_scope import (
 from harness.pipeline.surface.context import current_conversation_id, current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurfaceUnavailableError
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS, DatasetRequirement
 from harness.plan.model.text import MAX_ASK_CHARS
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import served_facts
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
-    AskBreakdown,
     current_earlier_blocks,
     current_recorded_identity,
 )

@@ -138,6 +138,7 @@ from harness.pipeline.translation.referral import (
     save_referral,
 )
 from harness.plan.checks.references import AnswerMode, WholeSum
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_RATIONALE_CHARS,
@@ -214,7 +215,6 @@ from harness.plan.state.plan_slots import (
     SPEC_SEARCHED_STATE_KEY,
     WINDOWED_PINS_STATE_KEY,
     AlignedPin,
-    AskBreakdown,
     FullHistory,
     PinSource,
     RefusedSpec,

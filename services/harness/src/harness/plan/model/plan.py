@@ -55,6 +55,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     MAX_REQUIREMENT_CAVEATS,
     Decision,
@@ -188,7 +189,6 @@ from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
     FOUND_SOURCES_STATE_KEY,
     PLAN_STATE_KEY,
-    AskBreakdown,
     SessionState,
     WindowedPin,
     found_sources,

@@ -11,7 +11,8 @@ from pydantic import BaseModel, BeforeValidator, Field
 from harness.cards.records.prices import PricesForm
 from harness.cards.units.offer import unit_offer
 from harness.pipeline.prices import measure_key
-from harness.plan.state.plan_slots import AskBreakdown, SessionState
+from harness.plan.model.asks import AskBreakdown
+from harness.plan.state.plan_slots import SessionState
 from harness.settings import StudioHistory
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
 from harness.turn.slots.units import open_parts, prices_forms

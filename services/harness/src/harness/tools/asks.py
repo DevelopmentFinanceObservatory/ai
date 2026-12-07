@@ -13,9 +13,9 @@ from harness.cards.records.search import SETTLED_STATUSES
 from harness.cards.records.text import SearchReading
 from harness.pipeline.contracts import HarnessCode, measure_choice
 from harness.pipeline.prices import measure_key
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import MAX_PLAN_ASKS
 from harness.plan.model.text import MAX_ASK_CHARS
-from harness.plan.state.plan_slots import AskBreakdown
 from harness.plan.terms.parties import (
     PartyRole,
     column_party_roles,

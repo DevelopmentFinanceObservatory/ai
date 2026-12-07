@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.plan.checks.references import AnswerMode
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
@@ -28,7 +29,6 @@ from harness.plan.model.requirements import (
     RankRequirement,
 )
 from harness.plan.search.envelope import outcome_from_envelope
-from harness.plan.state.plan_slots import AskBreakdown
 from harness.plan.terms.records import (
     EntityIn,
     Period,

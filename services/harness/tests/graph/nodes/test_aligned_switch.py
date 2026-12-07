@@ -32,6 +32,7 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.plan.checks.references import AnswerMode
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.plan import Plan, load_plan
 from harness.plan.model.requirements import (
@@ -49,7 +50,6 @@ from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_STATE_KEY,
     PIN_VERDICTS_STATE_KEY,
-    AskBreakdown,
     PinSource,
     RecordedDefinition,
     aligned_pins,
