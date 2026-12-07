@@ -22,9 +22,9 @@ from harness.turn.conversation.pending import (
     PendingOption,
     PendingQuestion,
 )
-from harness.turn.conversation.segment import Segment
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.segment import Segment
 from harness.wire.cards import CompositionManifest
 from harness.wire.frames import STUDIO_FRAME_ADAPTER, ElicitationInput, PlanProposed
 from harness.wire.requests import declared_features

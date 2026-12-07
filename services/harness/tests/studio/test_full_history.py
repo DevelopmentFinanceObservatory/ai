@@ -36,7 +36,6 @@ from harness.studio.edit.generative import GeminiEdit
 from harness.studio.store.standing import Renewal, SegmentClose
 from harness.studio.store.store import StudioStore
 from harness.studio.store.writes import record_closed_turn
-from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.conversation.state import (
     CARRIED_HISTORY_TOKEN_CAP,
     ConversationState,
@@ -44,6 +43,7 @@ from harness.turn.conversation.state import (
 )
 from harness.turn.conversation.usage import TurnUsage, history_arm
 from harness.turn.node import TurnKey
+from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.asks import CarriedRef
 from harness.turn.slots.keys import ORCHESTRATOR_CARRIES_KEY, ORCHESTRATOR_CHAIN_RESET_KEY
 from harness.turn.store import Cursor, TurnStatus

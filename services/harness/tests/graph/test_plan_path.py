@@ -55,11 +55,11 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
 from harness.plan.state.plan_slots import AskBreakdown, load_asks
-from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Outcome, run_segment
+from harness.turn.segment import SegmentLost
 from harness.turn.slots.keys import (
     ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_CALLS_KEY,

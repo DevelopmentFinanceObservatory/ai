@@ -158,13 +158,13 @@ from harness.studio.translate.recording import (
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
 from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
 )
 from harness.turn.conversation.usage import SET_ASIDE_REPLY
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
+from harness.turn.segment import wire_id
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,

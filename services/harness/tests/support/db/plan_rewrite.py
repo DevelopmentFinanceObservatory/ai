@@ -33,8 +33,8 @@ from harness.studio.store.store import StudioStore
 from harness.turn import transcript
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
 from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.ledger import admit_on, store_plan_on
+from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RAN_STATUS
 from harness.turn.store import SPECS_KEY, TurnStore

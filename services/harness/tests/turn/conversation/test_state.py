@@ -67,13 +67,12 @@ from harness.studio.store.standing import (
     TurnMoved,
 )
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
+from harness.turn import segment
 from harness.turn.conversation import digest as digest_
-from harness.turn.conversation import segment
 from harness.turn.conversation import state as studio_state
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
 from harness.turn.conversation.digest import CONVERSATION_DIGEST_MAX_BYTES, digest_entry
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
-from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.conversation.state import (
     CANVAS_LISTING_MAX_BYTES,
     CANVAS_SUMMARY_MAX_BYTES,
@@ -84,6 +83,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.slots.budgets import BUDGETS
 from harness.turn.slots.keys import ORCHESTRATOR_PLAN_RECORDS_KEY, ORCHESTRATOR_SEARCHES_KEY
 from harness.turn.store import TurnStatus, TurnStore

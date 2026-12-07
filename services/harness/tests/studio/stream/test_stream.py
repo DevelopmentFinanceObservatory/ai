@@ -66,9 +66,9 @@ from harness.studio.stream.stream import (
 from harness.studio.translate.fatal import recorded_fatal
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import ConversationState, land_component, remove_cards
 from harness.turn.loop import Outcome, Segment
+from harness.turn.segment import SegmentLost
 from harness.turn.store import Cursor, TurnStatus
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import (

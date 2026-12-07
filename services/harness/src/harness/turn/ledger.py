@@ -72,8 +72,8 @@ from harness.pipeline.execution.ledger import (
     stored_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import renew_lease_now
+from harness.turn.segment import SegmentLost
 
 if TYPE_CHECKING:
     from harness.studio.store.store import StudioStore

@@ -41,7 +41,6 @@ from harness.studio.translate.recording import (
 from harness.studio.translate.translator import _RECOVERED, Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -49,6 +48,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.events import NodeDone, Paused
+from harness.turn.segment import wire_id
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,

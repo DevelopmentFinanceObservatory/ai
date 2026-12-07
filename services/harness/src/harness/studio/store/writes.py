@@ -61,8 +61,8 @@ from harness.studio.store.serialize import (
     serialize_segment,
 )
 from harness.studio.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
-from harness.turn.conversation.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
+from harness.turn.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.slots.keys import (
     NEW_QUESTION_KEY,
     ORCHESTRATOR_APPLIED_KEY,

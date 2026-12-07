@@ -140,7 +140,6 @@ from harness.turn.budget import start_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
 from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.segment import SegmentBusy, SegmentLost, wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     UnstreamedStatus,
@@ -154,6 +153,7 @@ from harness.turn.conversation.state import (
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import ApprovedRun
 from harness.turn.loop import Answer, abandon_on, reject, stop_turn_on
+from harness.turn.segment import SegmentBusy, SegmentLost, wire_id
 from harness.turn.store import (
     Cursor,
     CursorStale,
