@@ -1,0 +1,205 @@
+"""Tests for `common.service.flight`: `SingleFlight`'s map, sharing, forgetting and
+failure reading, and `wait_within`'s bound."""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import warnings
+from collections.abc import AsyncIterator, Callable, Coroutine
+from typing import Any
+
+import pytest
+from common.service.flight import SingleFlight, wait_within
+
+
+@pytest.fixture
+async def unretrieved() -> AsyncIterator[list[dict[str, Any]]]:
+    """What the loop reports as never retrieved, checked after a `gc.collect()`."""
+    reported: list[dict[str, Any]] = []
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(lambda _loop, context: reported.append(context))
+    try:
+        yield reported
+    finally:
+        loop.set_exception_handler(None)
+
+
+async def _ended(task: asyncio.Future[Any]) -> None:
+    await asyncio.wait({task})
+
+
+@pytest.mark.parametrize(
+    "ending", ["returns", "raises", "cancelled_while_running", "cancelled_before_it_ran"]
+)
+async def test_work_leaves_the_map_as_it_ends(ending: str) -> None:
+    """However the work ends, its key is free for the next caller, and a work cancelled
+    before it ran leaves no coroutine unawaited."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    started = asyncio.Event()
+
+    async def work() -> str:
+        started.set()
+        if ending == "raises":
+            raise RuntimeError("failed")
+        if ending == "cancelled_while_running":
+            await asyncio.Event().wait()
+        return "done"
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        task = flight.start("k", work)
+        assert dict(flight) == {"k": task}
+        if ending == "cancelled_before_it_ran":
+            task.cancel()
+        elif ending == "cancelled_while_running":
+            await started.wait()
+            task.cancel()
+        await _ended(task)
+        del task
+        gc.collect()
+
+    assert "k" not in flight
+    assert len(flight) == 0
+    assert [str(w.message) for w in caught] == []
+
+
+@pytest.mark.parametrize("dropped", ["before_it_ran", "while_running"])
+async def test_work_cancel_all_dropped_leaves_the_next_work_under_its_key(dropped: str) -> None:
+    """`cancel_all` forgets every work at once, so a work started under the same key
+    before the dropped one ends stays in the map when the dropped one ends."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    release = asyncio.Event()
+
+    async def work() -> str:
+        await release.wait()
+        return "done"
+
+    old = flight.start("k", work)
+    if dropped == "while_running":
+        await asyncio.sleep(0)
+    flight.cancel_all()
+    new = flight.start("k", work)
+    await _ended(old)
+
+    assert old.cancelled()
+    assert flight["k"] is new
+    release.set()
+    assert await new == "done"
+    assert "k" not in flight
+
+
+@pytest.mark.parametrize("given", [False, True])
+async def test_a_failure_no_caller_waits_for_is_read_as_it_ends(
+    given: bool, unretrieved: list[dict[str, Any]]
+) -> None:
+    """A work that fails with nobody waiting is read as it ends, so the loop reports
+    no exception left unretrieved, and its failure reaches `on_failure` when one is
+    given, once."""
+    failures: list[tuple[str, BaseException]] = []
+    flight: SingleFlight[str, str] = SingleFlight(
+        on_failure=(lambda key, exc: failures.append((key, exc))) if given else None
+    )
+
+    async def work() -> str:
+        raise RuntimeError("failed")
+
+    task = flight.start("k", work)
+    await _ended(task)
+    del task
+    gc.collect()
+
+    assert unretrieved == []
+    assert [(key, str(exc)) for key, exc in failures] == ([("k", "failed")] if given else [])
+
+
+async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
+    """A caller that finds the key running joins it: its `work` is never called."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    release = asyncio.Event()
+    built: list[str] = []
+
+    async def run(name: str) -> str:
+        await release.wait()
+        return name
+
+    def work(name: str) -> Callable[[], Coroutine[Any, Any, str]]:
+        def build() -> Coroutine[Any, Any, str]:
+            built.append(name)
+            return run(name)
+
+        return build
+
+    first = asyncio.ensure_future(flight.join("k", work("first")))
+    second = asyncio.ensure_future(flight.join("k", work("second")))
+    await asyncio.sleep(0)
+    release.set()
+
+    assert await asyncio.gather(first, second) == ["first", "first"]
+    assert built == ["first"]
+
+
+async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
+    """Each caller waits through `asyncio.shield`, so cancelling one cancels only its
+    wait."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    release = asyncio.Event()
+
+    async def work() -> str:
+        await release.wait()
+        return "done"
+
+    leaving = asyncio.ensure_future(flight.join("k", work))
+    staying = asyncio.ensure_future(flight.join("k", work))
+    await asyncio.sleep(0)
+    leaving.cancel()
+    await asyncio.gather(leaving, return_exceptions=True)
+    release.set()
+
+    assert leaving.cancelled()
+    assert await staying == "done"
+
+
+async def test_aclose_ends_every_work_before_it_returns() -> None:
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+
+    async def work() -> str:
+        await asyncio.Event().wait()
+        return "never"
+
+    tasks = [flight.start(key, work) for key in ("a", "b")]
+    await asyncio.sleep(0)
+    await flight.aclose()
+
+    assert all(task.cancelled() for task in tasks)
+    assert len(flight) == 0
+
+
+@pytest.mark.parametrize("ending", ["in_time", "past_the_bound", "caller_cancelled"])
+async def test_wait_within_leaves_the_task_running_past_the_wait(ending: str) -> None:
+    """The task's result within the bound; past it `TimeoutError`, or the caller's own
+    cancellation, with the task still running either way."""
+    release = asyncio.Event()
+
+    async def work() -> str:
+        await release.wait()
+        return "done"
+
+    task = asyncio.ensure_future(work())
+    waiter = asyncio.ensure_future(wait_within(task, 5.0 if ending != "past_the_bound" else 0.01))
+    await asyncio.sleep(0)
+    if ending == "in_time":
+        release.set()
+        assert await waiter == "done"
+        return
+    if ending == "past_the_bound":
+        with pytest.raises(TimeoutError):
+            await waiter
+    else:
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+
+    assert not task.done()
+    release.set()
+    assert await task == "done"
