@@ -52,7 +52,12 @@ from harness.plan.search.scope_choices import (
     measure_changing_drops,
     part_scope,
 )
-from harness.plan.state.slot import SessionState, Slot, tuple_of, view_of
+from harness.plan.state.slot import (
+    SessionState,
+    Slot,
+    tuple_of_list,
+    view_of_dict,
+)
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left
@@ -71,11 +76,11 @@ STATED_DROP_STATE_KEY = "planner:stated_drop"
 STATED_DROP_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(STATED_DROP_STATE_KEY)
 # The drops each question put to the user named, by the ask's call id.
 ASKED_DROPS_STATE_KEY = "planner:stated_drops_asked"
-ASKED_DROPS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ASKED_DROPS_STATE_KEY, load=view_of)
+ASKED_DROPS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ASKED_DROPS_STATE_KEY, load=view_of_dict)
 # The drops the user accepted this turn, each `[axis, requested, served]`.
 ACCEPTED_DROPS_STATE_KEY = "planner:stated_drops_accepted"
 ACCEPTED_DROPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    ACCEPTED_DROPS_STATE_KEY, load=tuple_of
+    ACCEPTED_DROPS_STATE_KEY, load=tuple_of_list
 )
 
 # A drop as the turn keeps it: its axis, the option stated and the option served.

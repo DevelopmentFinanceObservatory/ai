@@ -76,6 +76,34 @@ def tuple_of(raw: Any) -> tuple[Any, ...]:
     return tuple(raw or ())
 
 
+# An empty view, shared, since a view cannot be changed.
+_EMPTY_VIEW: Mapping[str, Any] = MappingProxyType({})
+
+
+def view_of_dict(raw: Any) -> Mapping[str, Any]:
+    """The dict stored as `raw` as a read-only view (`view_of`), empty when
+    the key is unset or holds a falsy value. Any other value is returned as
+    stored, as `raw or {}` returns it, where `view_of` raises or wraps it.
+
+    For the keys whose every reader read `state.get(key) or {}`, so a stored
+    value of another type meets each reader as it did."""
+    if isinstance(raw, dict):
+        return MappingProxyType(raw)
+    return raw or _EMPTY_VIEW
+
+
+def tuple_of_list(raw: Any) -> tuple[Any, ...]:
+    """The list stored as `raw` as a tuple (`tuple_of`), empty when the key
+    is unset or holds a falsy value. Any other value is returned as stored,
+    as `raw or ()` returns it, where `tuple_of` raises or splits it.
+
+    For the keys whose every reader read `state.get(key) or ()`, so a stored
+    value of another type meets each reader as it did."""
+    if isinstance(raw, list):
+        return tuple(raw)
+    return raw or ()
+
+
 def valid_entries[M: BaseModel](
     raw: Any, model: type[M], *, logger: logging.Logger, state_key: str
 ) -> list[M]:

@@ -26,7 +26,7 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import default_reading, is_family
 from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
-from harness.plan.state.slot import Slot, view_of
+from harness.plan.state.slot import Slot, view_of_dict
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 # summary and the ids of its frames, every one described, or the refusal of a
 # fetch that served no observations.
 _FETCHES_KEY = "orchestrator:fetches"
-_FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of)
+_FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of_dict)
 
 
 # The identity member each `get_data` scope member replaces.

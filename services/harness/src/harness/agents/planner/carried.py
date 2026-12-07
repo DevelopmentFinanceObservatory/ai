@@ -253,12 +253,14 @@ def lowered_draft(
     return found, server_set + settled, draft
 
 
-def warned_steps(state: Mapping[str, Any], slot: Slot[tuple[str, ...], Sequence[str]]) -> list[str]:
+def warned_steps(
+    state: Mapping[str, Any], slot: Slot[Sequence[str] | None, Sequence[str]]
+) -> list[str]:
     """The ids of the picked steps a dropped-pick problem (`picked_step_dropped`) has
     named to the model on the entry for the reason `slot` holds: left out
     (`PICKS_WARNED_SLOT`) or made a share of one total
     (`PICKS_WARNED_ONE_TOTAL_SLOT`) (`_Run.warn`)."""
-    return [str(step_id) for step_id in slot.read(state)]
+    return [str(step_id) for step_id in slot.read(state) or ()]
 
 
 def carried_picks(

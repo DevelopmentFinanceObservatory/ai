@@ -627,7 +627,7 @@ class _Run:
     # The picked steps the answers of the response being answered name as dropped,
     # by the state key of the reason (a step left out, a share of one total), warned
     # of once the model reads those answers (`warn`).
-    warning: dict[Slot[tuple[str, ...], Sequence[str]], set[str]] = field(default_factory=dict)
+    warning: dict[Slot[Sequence[str] | None, Sequence[str]], set[str]] = field(default_factory=dict)
     # Whether one of the calls of the response being answered was `plan` or `ask_user`.
     planned: bool = False
     asked: bool = False

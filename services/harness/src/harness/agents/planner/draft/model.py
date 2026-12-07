@@ -65,7 +65,7 @@ from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     windowed_origins,
 )
-from harness.plan.state.slot import Slot, tuple_of
+from harness.plan.state.slot import Slot, tuple_of_list
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -355,7 +355,7 @@ class ProviderChoice:
 # (`harness.agents.planner.call.Step`).
 SESSION_STEPS_KEY = "planner:draft_session_steps"
 SESSION_STEPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    SESSION_STEPS_KEY, load=tuple_of
+    SESSION_STEPS_KEY, load=tuple_of_list
 )
 
 

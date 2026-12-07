@@ -62,7 +62,7 @@ from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.state.slot import SessionState, Slot, tuple_of
+from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.records import StrictModel
 
@@ -85,7 +85,7 @@ UNREAD_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(UNREAD_STATE_K
 # `[spec_id, option_id, cause]` (`stated_uncompiled`).
 UNCOMPILED_STATE_KEY = "planner:stated_scope_uncompiled"
 UNCOMPILED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    UNCOMPILED_STATE_KEY, load=tuple_of
+    UNCOMPILED_STATE_KEY, load=tuple_of_list
 )
 
 # The session-state slot holding each compile moving a declared provider option and a
@@ -93,7 +93,7 @@ UNCOMPILED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
 # `[spec_id, option_ids, code, reason, unanswered]` (`combined_refused`).
 COMBINED_REFUSED_STATE_KEY = "planner:stated_scope_combined_refusals"
 COMBINED_REFUSED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    COMBINED_REFUSED_STATE_KEY, load=tuple_of
+    COMBINED_REFUSED_STATE_KEY, load=tuple_of_list
 )
 
 # The most characters of the turn's words one read sends. The route takes at most its

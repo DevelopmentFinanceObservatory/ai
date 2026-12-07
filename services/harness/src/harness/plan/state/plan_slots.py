@@ -20,7 +20,14 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.search.envelope import source_from_spec_block, warning_code
-from harness.plan.state.slot import SessionState, Slot, tuple_of, valid_entries, view_of
+from harness.plan.state.slot import (
+    SessionState,
+    Slot,
+    tuple_of,
+    tuple_of_list,
+    valid_entries,
+    view_of_dict,
+)
 from harness.plan.terms.records import (
     Period,
     ResolvedSourceMention,
@@ -79,17 +86,15 @@ AMENDMENT_ENTRY_SLOT: Final[Slot[bool]] = Slot(AMENDMENT_ENTRY_STATE_KEY, load=b
 # (`harness.agents.planner.carried.carried_picks`); an entry that opens clears it
 # (`harness.agents.host.answers.open_entry`).
 PICKS_WARNED_STATE_KEY = "planner:picks_warned"
-PICKS_WARNED_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
-    PICKS_WARNED_STATE_KEY, load=tuple_of
-)
+PICKS_WARNED_SLOT: Final[Slot[Sequence[str] | None, Sequence[str]]] = Slot(PICKS_WARNED_STATE_KEY)
 # The steps holding a user's picked share denominator that a draft of the current
 # entry made a share of one total, each named once in a problem on an amendment
 # (`harness.agents.planner.carried.carried_picks`). An entry that opens clears it, and so does
 # a run resumed on the user's answer, whose model never read those problems
 # (`harness.agents.host.adapter.PlannerAdapter._run_planner`).
 PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
-PICKS_WARNED_ONE_TOTAL_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY, load=tuple_of
+PICKS_WARNED_ONE_TOTAL_SLOT: Final[Slot[Sequence[str] | None, Sequence[str]]] = Slot(
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY
 )
 
 # The session-state slot holding the option the user picked for a planner
@@ -135,14 +140,16 @@ REDUCTION_REFUSED_ASKS_SLOT: Final[Slot[frozenset[int], Iterable[int]]] = Slot(
 # `harness.agents.planner.submit.chain.admit`).
 REFUSED_SPECS_STATE_KEY = "planner:refused_spec_ids"
 REFUSED_SPECS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
-    REFUSED_SPECS_STATE_KEY, load=tuple_of
+    REFUSED_SPECS_STATE_KEY, load=tuple_of_list
 )
 # Each refused spec_id's `RefusedSpec`, its code and time, by spec_id. Kept
 # under a key of its own so `REFUSED_SPECS_STATE_KEY` keeps the shape a build
 # that reads only the ids expects; a spec_id with no entry here reads as
 # refused with no code or time (`load_refused_specs`).
 REFUSAL_DETAILS_STATE_KEY = "planner:refused_spec_details"
-REFUSAL_DETAILS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(REFUSAL_DETAILS_STATE_KEY, load=view_of)
+REFUSAL_DETAILS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    REFUSAL_DETAILS_STATE_KEY, load=view_of_dict
+)
 # The time of the latest Search call made that settled on each spec_id, by
 # spec_id: the search for an input the planner pinned no dataset for
 # (`harness.agents.planner.reads.source_reads.pin_by_search`) and each compile
@@ -234,7 +241,7 @@ SCOPE_UNREAD_BLOCK_KEY = "_scope_unread"
 # compile with no entry was held before the slot existed.
 ALIGNED_PIN_WARNINGS_STATE_KEY = "planner:aligned_pin_warnings"
 ALIGNED_PIN_WARNINGS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    ALIGNED_PIN_WARNINGS_STATE_KEY, load=tuple_of
+    ALIGNED_PIN_WARNINGS_STATE_KEY, load=tuple_of_list
 )
 
 # The session-state slot holding an `AlignedInput` for every dataset

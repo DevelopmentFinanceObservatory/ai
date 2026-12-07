@@ -73,14 +73,13 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CHAIN_RESET_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
-    ORCHESTRATOR_PRICE_DECISIONS_SLOT,
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_SPECS_SLOT,
-    ORCHESTRATOR_UNIT_DEFAULTS_SLOT,
+    ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
 from harness.turn.store import Cursor, TurnStatus
 
@@ -455,15 +454,18 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn.readings = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
     if ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY in state:
         conversation.turn.skills = dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state))
+    # The spec blocks, price decisions and defaulted series are read as stored,
+    # with `or {}`: their slots load with `view_of`, which raises on or wraps a
+    # stored value of another type that `or {}` hands on.
     if ORCHESTRATOR_SPECS_KEY in state:
-        conversation.turn.specs = dict(ORCHESTRATOR_SPECS_SLOT.read(state))
+        conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
     # A card's unit change may have added to them this turn.
     conversation.turn.price_decisions = merged_decisions(
         conversation.turn.price_decisions,
-        lasting(ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)),
+        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
     )
     conversation.turn.unit_defaults = merged_links(
-        conversation.turn.unit_defaults, ORCHESTRATOR_UNIT_DEFAULTS_SLOT.read(state)
+        conversation.turn.unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
     )
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn.applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))

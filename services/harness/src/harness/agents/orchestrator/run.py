@@ -95,7 +95,7 @@ from harness.agents.orchestrator.agent import Orchestrator, OrchestratorDeps
 from harness.agents.orchestrator.instructions import INSTRUCTION
 from harness.tools.asks import removal_reply
 from harness.tools.charts import drawn_cards
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, ORCHESTRATOR_SPECS_SLOT
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -390,8 +390,10 @@ async def run_orchestrator(
             conversation_id=conversation_id,
         ) as run:
             # The spec blocks before the current response, which its calls
-            # may replace (`_written_state`).
-            held = dict(ORCHESTRATOR_SPECS_SLOT.read(deps.state))
+            # may replace (`_written_state`), read as stored with `or {}`:
+            # `ORCHESTRATOR_SPECS_SLOT` loads with `view_of`, which raises on or
+            # wraps a stored value of another type that `or {}` hands on.
+            held = dict(deps.state.get(ORCHESTRATOR_SPECS_KEY) or {})
             # Whether the response at hand is the turn's first and makes
             # one `remove_cards` call alone (`_lone_removal`).
             lone_removal = False
@@ -409,7 +411,7 @@ async def run_orchestrator(
             async for node in run:
                 if Agent.is_model_request_node(node):
                     deps.view = RecordingState(deps.state)
-                    held = dict(ORCHESTRATOR_SPECS_SLOT.read(deps.state))
+                    held = dict(deps.state.get(ORCHESTRATOR_SPECS_KEY) or {})
                     async with node.stream(run.ctx) as stream:
                         async for event in stream:
                             if (text := _text(event)) is not None:
