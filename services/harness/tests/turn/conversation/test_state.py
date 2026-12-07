@@ -68,12 +68,13 @@ from harness.turn.conversation.state import (
     CANVAS_SUMMARY_MAX_BYTES,
     ConversationState,
     land_component,
-    make_recall_part,
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store import live as live_
 from harness.turn.conversation.store import serialize, turn_lines, writes
 from harness.turn.conversation.store import store as studio_store
+from harness.turn.conversation.store.live import make_recall_part
 from harness.turn.conversation.store.standing import (
     ConversationStale,
     Renewal,
@@ -3880,7 +3881,7 @@ async def test_a_card_write_commits_only_the_fields_its_change_made(new_store) -
     await store.save("principal", CONVERSATION)
     await store.change_canvas("principal", CONVERSATION, lambda work: land_component(work, _CARD))
     state.pending["int_1"] = _pending()
-    remove = studio_state.make_remove_cards(store)
+    remove = live_.make_remove_cards(store)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         assert (await remove(component_ids=["cmp_two"], all_cards=False))[:3] == (
@@ -4275,7 +4276,7 @@ async def test_a_removal_whose_commit_lost_its_acknowledgement_reports_the_cards
     await store.save("principal", CONVERSATION)
     await store.change_canvas("principal", CONVERSATION, lambda work: land_component(work, _CARD))
     faults = _dropping_connection(store, acknowledged=True)
-    remove = studio_state.make_remove_cards(store)
+    remove = live_.make_remove_cards(store)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         result = await remove(component_ids=["cmp_two"], all_cards=False)
@@ -4316,7 +4317,7 @@ async def _canvas_writes(engine: AsyncEngine) -> list[str]:
 
 
 async def _remove_all(store: StudioStore) -> tuple[list[str], list[str]]:
-    remove = studio_state.make_remove_cards(store)
+    remove = live_.make_remove_cards(store)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         return await remove(component_ids=[], all_cards=True)
@@ -4342,7 +4343,7 @@ async def test_a_retried_removal_of_every_card_keeps_a_card_the_user_added_meanw
             CONVERSATION,
             lambda work, card=card: land_component(work, _component(card)),
         )
-    remove = studio_state.make_remove_cards(store_a)
+    remove = live_.make_remove_cards(store_a)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         await remove(component_ids=["cmp_one"], all_cards=False)
@@ -4665,7 +4666,7 @@ async def test_a_removal_that_cannot_reach_the_database_ends_the_stream_as_lost(
 
     store._write_composition = dropped
     state.renew_now = asyncio.Event()
-    remove = studio_state.make_remove_cards(store)
+    remove = live_.make_remove_cards(store)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         with pytest.raises(DatabaseUnavailable):
@@ -4692,7 +4693,7 @@ async def test_a_removal_fenced_out_by_a_takeover_ends_the_stream(new_store, clo
     store_b.claim_segment("principal", CONVERSATION)
     await store_b.save("principal", CONVERSATION)
     state_a.renew_now = asyncio.Event()
-    remove = studio_state.make_remove_cards(store_a)
+    remove = live_.make_remove_cards(store_a)
     token = current_conversation_key.set(("principal", CONVERSATION))
     try:
         with pytest.raises(SegmentLost):

@@ -34,7 +34,7 @@ from harness.studio.routes import create_studio_router
 from harness.studio.runner import HEARTBEAT_INTERVAL_S, StudioRunner
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget
-from harness.turn.conversation.state import (
+from harness.turn.conversation.store.live import (
     make_carried_history,
     make_recall_part,
     make_remove_cards,
