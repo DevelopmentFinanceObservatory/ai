@@ -56,6 +56,7 @@ from data_mcp.settings import Settings as DataMcpSettings
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import to_jsonable_python
 
+from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.submit.alignment.bases import (
     Admission,
     InputBasis,
@@ -100,7 +101,6 @@ from harness.agents.planner.submit.pins import (
     unwindowed_pins,
     unwindowed_slots,
 )
-from harness.agents.planner.translate.tool import authored_answer
 from harness.cards.plan_card.display import plan_words
 from harness.cards.plan_card.sentence_tables import PlanWords
 from harness.cards.records.search import refusals_in_force, settled_by_readings

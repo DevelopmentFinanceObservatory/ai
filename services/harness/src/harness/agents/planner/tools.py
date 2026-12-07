@@ -33,6 +33,7 @@ from collections.abc import (
 )
 from typing import Any, NamedTuple
 
+from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.call import (
     CallSession,
     PlannerCall,
@@ -43,7 +44,7 @@ from harness.agents.planner.reads.source_reads import with_source_reads
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
 from harness.agents.planner.submit.chain import Proposal, submit
 from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
-from harness.agents.planner.translate.tool import Translate, authored_answer
+from harness.agents.planner.translate.tool import Translate
 from harness.pipeline.prices import PRICES_OPTIONS
 from harness.pipeline.results import Action, Outcome, ProblemCode, ok, problem
 from harness.pipeline.stated_scope import StatedScopeReader, read_stated_scope

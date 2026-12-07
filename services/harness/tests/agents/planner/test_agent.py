@@ -40,6 +40,7 @@ from data_mcp.server import mcp as data_mcp
 from harness.agents.host.answers import RevisionSession
 from harness.agents.host.switch_outcome import as_authored
 from harness.agents.planner import tools as planner_tool_functions
+from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.call import CallSession, elected_spec_ids, prices_chosen
 from harness.agents.planner.reads import source_reads as planner_source_reads
 from harness.agents.planner.reads.reading_pins import _pin_sources
@@ -78,7 +79,6 @@ from harness.agents.planner.tools import (
     load_pending_ask,
     ready_and_end,
 )
-from harness.agents.planner.translate.tool import authored_answer
 from harness.cards.plan_card import populations as populations_
 from harness.cards.plan_card.display import (
     card_questions,
