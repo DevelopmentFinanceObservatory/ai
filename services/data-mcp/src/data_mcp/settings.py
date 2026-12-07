@@ -62,8 +62,7 @@ class Settings(FrameServiceSettings):
     per-attempt timeout.
 
     `definition_store_bucket` unset means `server.py`'s lifespan builds an
-    in-memory definition store, mirroring `harness.settings.database_url`'s
-    unset-means-in-memory default. Set it to back the store with GCS instead.
+    in-memory definition store; set it to back the store with GCS.
     `definition_store_cache_max_entries` bounds the read cache `server.py`
     wraps either store in; the class default matches
     `data_mcp.definitions.caching.DEFAULT_MAX_ENTRIES`.
@@ -110,7 +109,7 @@ class Settings(FrameServiceSettings):
     out becomes a typed refusal or a degraded digest. The local work between those
     waits (hashing, Parquet parsing, rendering) is unbounded and runs in the reserves
     the waits leave. The default, 165s, sits 15s under the harness's 180s
-    `call_timeout_s` for `get_data` (`services/harness/src/compiler/capabilities.py`).
+    `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`).
     `operation_poll_interval_s` is the fallback wait between poll attempts: apis'
     own poll route names a pacing interval (`retry_after_ms`) only on the initial 202
     response, never on a later `pending`/`running` poll (`OperationEnvelope
@@ -124,7 +123,7 @@ class Settings(FrameServiceSettings):
     against apis' own poll door. `get_data_deadline_s` must exceed the direct
     budget's `pre_mint_reserve_s` (50s), which pre-mint work leaves for the mint and
     what follows it, and caps at 170s, 10s under the harness's own 180s
-    `call_timeout_s` for `get_data` (`services/harness/src/compiler/capabilities.py`),
+    `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`),
     so the deadline this service enforces always fires before the harness's own call
     timeout would.
     `upstream_backoff_base_s` is not itself a wait bound but a multiplier

@@ -81,10 +81,10 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     `status`, the ids of the skills the digest lists (under its cap), and
     its diagnostics warnings sit beside `parts`. A spec is its
     `spec_id`, its rendered sentence as `label`, and the facts the digest's
-    measure line states (`_measure`); a definite part's spec adds the
-    elected measure and its siblings (`_measure_choice`), each scope
-    choice Search settled (`_scope_choices`) and each scope entry it left
-    out (`_dropped_scope_entries`). A `no_data` part's flagged
+    measure line states (`measure`); a definite part's spec adds the
+    elected measure and its siblings (`measure_choice`), each scope
+    choice Search settled (`scope_choices`) and each scope entry it left
+    out (`dropped_scope_entries`). A `no_data` part's flagged
     match is left out, since the digest names it as a reason for the refusal
     and it is no spec to retrieve.
     """

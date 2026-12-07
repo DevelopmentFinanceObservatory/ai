@@ -2,7 +2,8 @@
 
 On a call with no unheld dcid, this digest is the entire model-facing
 surface. The harness reads `structuredContent` in code, so a model only
-ever sees this digest. `translator.discovery.fetch_definitions` reads a
+ever sees this digest. `harness.pipeline.translation.discovery.definitions.fetch_definitions` reads
+a
 `describe` answer's `nodes` for one line per variable
 (`data_mcp.upstream.nodes.variable_text`). On a call with at least one unheld
 dcid, the tool renders this same digest as a preamble ahead of the refusal

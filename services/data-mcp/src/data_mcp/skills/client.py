@@ -44,7 +44,7 @@ _SKILL_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _RESERVED_SKILL_IDS = frozenset({"healthz"})
 
 # A bundle-relative path: `SKILL.md`, or kebab-case segments whose last ends
-# in one extension, such as `references/core-oda.md`. A path with `..`, a
+# in one extension, as a folder followed by a file name does. A path with `..`, a
 # leading slash or a backslash falls outside it.
 SKILL_MAIN_FILE = "SKILL.md"
 PATH_MAX_CHARS = 512

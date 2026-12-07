@@ -19,8 +19,7 @@ writes them, and the bucket's lifecycle rule clears them like any other
 object.
 
 `asyncio.to_thread` crosses the synchronous `google-cloud-storage` client
-into this async protocol, matching the discipline in
-`apis/src/artifact_store/inventory.py`. Retention is the bucket's own
+into this async protocol, as the apis artifact store's inventory does. Retention is the bucket's own
 lifecycle rule alone: no sweep and no read-side window filter live here.
 """
 

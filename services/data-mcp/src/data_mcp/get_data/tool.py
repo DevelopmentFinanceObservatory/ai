@@ -186,7 +186,8 @@ async def _resolve_scope_entities(
 ) -> tuple[dict[str, list[str]], dict[str, str]] | ToolResult:
     """Resolve every name in `entities` into dcids for the mint request.
 
-    A value `_entity_dcid` reads as a dcid is sent as that dcid and never reaches the resolve
+    A value `data_mcp.get_data.models.entity_dcid` reads as a dcid is sent as that dcid and never
+    reaches the resolve
     door: one behind the `dcid:` marker, as this tool's own `entity_ambiguous` refusal names its
     candidates, or an unmarked namespaced dcid copied from another tool's output. Everything
     else is resolved by name.

@@ -15,7 +15,7 @@ open in a task of its own until apis answers, since apis runs the mint on CPU
 that Cloud Run allocates only while the request is open. It never polls and
 reads no frame. Its tool-call span carries `BACKGROUND_MINT_SPAN_ATTRIBUTE`.
 The harness sends it for a card's mints before the user approves the card
-(`harness.early_mint`).
+(`harness.pipeline.early_mint`).
 
 A background call answers before its mint ends and leaves the POST open in a
 task that outlives the request, so only the harness may ask for one: a call

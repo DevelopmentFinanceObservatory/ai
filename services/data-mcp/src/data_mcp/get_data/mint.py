@@ -808,7 +808,7 @@ def _narrowed_to_rendering(manifest: Manifest, *, options: Mapping[str, Any]) ->
     apis answers a mint with one data rendering, the one it resolved for the request,
     beside the statistics, so the narrowed list holds the same artifacts unless the
     rendering apis resolved differs from `options`. The resource links and the harness's
-    freshness date (`harness.provenance.data_artifact`) read the narrowed list, and so
+    freshness date (`harness.cards.frames.provenance.data_artifact`) read the narrowed list, and so
     does the frame fetch of a mint with columns or a groupby. A manifest without the
     requested rendering keeps only its statistics, and `materialise_and_register`
     refuses such a mint before it reads the store. A default mint's frame is the
@@ -872,7 +872,7 @@ async def _post_mint(
     `mint_joined_unanswered` at once when `settings.external_mint_waiters` calls wait. When that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
-    in the background before the user approves it (`harness.early_mint`), and the run
+    in the background before the user approves it (`harness.pipeline.early_mint`), and the run
     then asks for the same frames in the foreground.
 
     An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),

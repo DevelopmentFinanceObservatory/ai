@@ -5,7 +5,7 @@ Search's `Entry` writes (`search.models.scope` in dfo-apis). The search
 tool carries the entries a conversation settled to Search
 (`data_mcp.search.tool.SearchContext`), and the harness reads them off a
 part's `resolved.scope_choices` and posts them back
-(`harness.scope_choices`), so both read and write them through
+(`harness.plan.search.scope_choices`), so both read and write them through
 `ScopeEntry` and its door limits.
 
 `REASON_COPY` words each reason code Search gives an option's
