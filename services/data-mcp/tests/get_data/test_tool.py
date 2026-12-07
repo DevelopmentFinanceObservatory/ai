@@ -1302,6 +1302,31 @@ async def test_a_call_after_the_drain_posts_nothing_until_the_lifespan_starts_ag
     assert apis.posts == 1
 
 
+async def test_a_background_call_whose_mint_the_drain_closes_unwritten_refuses_not_sent() -> None:
+    """`aclose_mints` cancels a background mint whose POST was not yet written out, while
+    its caller waits in `posted_in_background` and nothing cancels the caller. The
+    caller refuses `mint_not_sent`, retryable, as a call that reaches `_post_mint` after
+    the drain does."""
+    mint_started = asyncio.Event()
+
+    async def unwritten(on_sent: Callable[[], None]) -> ToolResult:
+        del on_sent
+        mint_started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("the drain cancels the mint before it answers")
+
+    caller = asyncio.create_task(get_data_mint.posted_in_background(unwritten, spec_id="spec"))
+    await mint_started.wait()
+    await get_data_mint.aclose_mints()
+    (ended,) = await asyncio.gather(caller, return_exceptions=True)
+
+    assert isinstance(ended, ToolResult), ended
+    refusal = ended.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_mode"] == "retry_after_delay"
+    assert "elapsed_s" not in refusal["fix"]
+
+
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
 async def test_a_post_no_call_waits_on_is_closed_when_its_sender_stops_waiting(how: str) -> None:
     """A POST outlives its sender only while another call waits on it. Alone, it is
