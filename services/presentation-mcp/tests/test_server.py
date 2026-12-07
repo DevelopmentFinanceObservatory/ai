@@ -8,7 +8,8 @@ session opens (`fastmcp.client.transports.memory._enter_server_lifespan`),
 so mount/degrade behaviour is exercised exactly as it runs in production,
 not simulated around it.
 
-`server.PlatformAssembler` is the one class substituted per test: either the
+`presentation_mcp.assembler.client.PlatformAssembler` is the one class substituted per test: either
+the
 real class wired to an `httpx2.MockTransport`, or a small fake standing in
 for an unreachable or misbehaving platform. Tool *behaviour* once mounted
 (safety net, refusal passthrough) runs against a `StubAssembler` substituted
@@ -141,7 +142,8 @@ def _release_only_transport(release: dict[str, Any]) -> httpx2.MockTransport:
 
 
 def _mock_platform_assembler(release: dict[str, Any]) -> Any:
-    """A factory dropped in for `server.PlatformAssembler`, backed by a `MockTransport`.
+    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
+    `MockTransport`.
 
     Matches `PlatformAssembler(settings=settings, auth=auth)`'s call shape; the
     real class does the rest, so this exercises the real HTTP/retry/refusal path
@@ -157,7 +159,8 @@ def _mock_platform_assembler(release: dict[str, Any]) -> Any:
 
 
 def _stub_platform_assembler(stub: StubAssembler) -> Any:
-    """A factory dropped in for `server.PlatformAssembler`, backed by a `StubAssembler`.
+    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
+    `StubAssembler`.
 
     `StubAssembler` already implements the `Assembler` Protocol -- including
     `release()` and `aclose()` -- so it is a drop-in substitute for the real
@@ -481,7 +484,8 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 
 
 def _assembler_that_fails(where: str) -> Any:
-    """A factory for `server.PlatformAssembler` that raises when built (`where` is
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` that raises when built
+    (`where` is
     `build`) or when closed (`close`)."""
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
@@ -1979,7 +1983,7 @@ async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
 
 
 def _write_refusing_platform_assembler() -> Any:
-    """A factory for `server.PlatformAssembler` whose platform serves the
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
     release and answers every revise with the apis service's write_refused body,
     whose detail names the write-token header and REST routes."""
     problem = {
@@ -2102,7 +2106,7 @@ _FRAME_REF = {"spec_id": "spec_1", "content_version": "cv_1"}
 
 # One call per refusal path in `server.py`: a create and a revise through
 # `_component_reply`, describe_component through it too, and describe_frame
-# through `_reply`.
+# through the reply helper of `presentation_mcp.tools`.
 _REFUSED_CALLS = {
     "create": ("write_component", {"intent": RELEASE["minimal_intents"]["line_chart"]}),
     "revise": (
@@ -2256,7 +2260,7 @@ _LOST = {
 def _frame_platform_assembler(
     frame_requests: list[httpx2.Request], *frame_replies: httpx2.Response
 ) -> Any:
-    """A factory for `server.PlatformAssembler` whose platform serves the
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
     release and answers each other request, recorded in `frame_requests`, with
     the next of `frame_replies`."""
     replies = iter(frame_replies)

@@ -1558,7 +1558,7 @@ def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_ce
 _CRS = "dcid:OECD_CRS"
 _DAC2A = "dcid:OECD_DAC2a"
 # The engine's warnings that a share's and a quotient's sides were read from different
-# sources (`share_of._differing_facet_warning`, `common.agreed_facets` in dfo-apis).
+# sources (`share_of._differing_facet_warning` in dfo-apis).
 _SOURCES_WARNING = {
     "share_of": "facet 'provenance' differs: numerator {n!r}, denominator {d!r}; two "
     "stat_vars, each keeps its own",

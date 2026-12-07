@@ -997,7 +997,7 @@ async def test_a_platform_refusal_leaves_the_platforms_trace_id_out_of_the_reply
 ) -> None:
     """The platform's `trace_id` stays out of the refusal on the wire and lands
     in a warning with the error code. `asdict` with `None` dropped is the shape
-    `server._reply` puts on the wire."""
+    `harness.agents.host.answers.reply` puts on the wire."""
     body = json.dumps(
         {
             "code": "internal_error",

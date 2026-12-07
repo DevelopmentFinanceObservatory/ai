@@ -76,7 +76,7 @@ def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
 def test_default_get_data_deadline_leaves_headroom_under_the_harness_call_timeout() -> None:
     """`get_data_deadline_s`'s default must clear its own 170s cap, itself under the
     harness's 180s `call_timeout_s` for `get_data`
-    (`services/harness/src/compiler/capabilities.py`)."""
+    (`harness.pipeline.surface.capabilities`)."""
     settings = Settings()
 
     assert 0 < settings.get_data_deadline_s <= 170.0

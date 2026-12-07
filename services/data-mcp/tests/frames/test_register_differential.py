@@ -1,7 +1,7 @@
 """Record-and-replay for the artifact decode step: every table in
 `fixtures/frames/frame_materialisation_differential.jsonl` is written as a Parquet
 artifact shaped like the apis service's `get_data` output, decoded by
-`data_mcp.frames.register.frame_from_parquet_bytes`, and the outcome must equal
+`data_mcp.frames.parse.frame_from_parquet_bytes`, and the outcome must equal
 the recorded one: the frame's `frame_sha256`, a `FrameError` category, or the
 type of any other exception.
 

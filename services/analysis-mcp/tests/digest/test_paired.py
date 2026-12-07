@@ -636,7 +636,7 @@ async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
     on: dict[str, str],
 ) -> None:
     """A stored recipe's op-spec is replayed through its tool with its stored
-    parameters as the arguments (`harness.recipe_replay`), `tool_arguments`
+    parameters as the arguments (`harness.cards.rolling.recipe_replay`), `tool_arguments`
     undoing the turn a `compare` call's `on` takes. Both frames carry both
     columns, so `on` turned the other way pairs them too, and only the tree sent
     shows a swap."""

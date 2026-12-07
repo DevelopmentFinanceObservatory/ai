@@ -342,7 +342,7 @@ async def test_registered_tool_definitions_match_the_snapshot() -> None:
     execution and meta.
 
     This snapshot is the one place a tool's model-facing text is reviewed. The
-    harness's capability pins (`compiler.capabilities`) hash only a schema's
+    harness's capability pins (`harness.pipeline.surface.capabilities`) hash only a schema's
     structure, so a reworded description, docstring `Args:` line, title or
     annotation moves no pin and shows here alone. A change to the functions the
     tools take their signatures from cannot change what a caller reads unseen."""

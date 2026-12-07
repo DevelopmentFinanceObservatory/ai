@@ -1,4 +1,4 @@
-"""CI's share of the planner entry eval (`evals/planner_entry`): its task set holds,
+"""CI's share of the planner entry eval (`evals/src/evals/planner_entry`): its task set holds,
 and its summary scores runs as its README says.
 
 `validate.py` admits and translates each task's plans as the served planner does, over
@@ -687,7 +687,8 @@ _UNKNOWN = (None, None, None, None)
 
 async def _program(task: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """`payload`, the task's reference payload by default, as a program of the served
-    planner (`planner.draft.project`), over the readings the task's entry opens on."""
+    planner (`harness.agents.planner.draft.project.project`), over the readings the task's entry
+    opens on."""
     served = await validate.served_state(task, recordings_.load_recording(task.recording_id))
     proposal = Proposal(**(payload if payload is not None else task.reference_payload))
     return project(proposal, Readings.from_state(served.state)).model_dump(
@@ -1193,7 +1194,7 @@ async def test_a_request_sends_the_instruction_as_a_string_and_every_declaration
 ):
     """The planner's request reaches the eval's probe with the instruction as a
     string and every declaration in one `Tool`
-    (`harness.gemini_wire.in_canonical_form`), so `ModelRequest` reads the
+    (`harness.agents.models.gemini_wire.in_canonical_form`), so `ModelRequest` reads the
     instruction and every declaration from it."""
     entry.quiet_logs()
     task = _task(_PLAIN)
