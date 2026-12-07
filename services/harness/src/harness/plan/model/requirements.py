@@ -819,7 +819,7 @@ class QuotientRequirement(_ProviderAligned):
 
 
 # analysis-mcp inner-joins on `time_period` and the keys the compiler writes,
-# the role pairs `harness.plan.shapes.rules.join_key_pairs` finds. `_join_shape` refuses
+# the role pairs `harness.plan.shapes.rules.join_key_pairs` finds. `join_shape` refuses
 # a join with none.
 class JoinRequirement(TaggedModel):
     """Join two requirements' results into one frame.
@@ -2666,7 +2666,8 @@ def same(first: Any, second: Any) -> bool:
 
 # The `DecisionFixes` field no requirement is held to. Code writes
 # `source_spec_id` on the decisions a pin states and moves it with the pin
-# (`harness.agents.planner.submit.chain._measure_decisions`, `_scope_decisions`, `_repinned`);
+# (`harness.agents.planner.submit.chain._measure_decisions` and `_scope_decisions`,
+# `harness.agents.planner.submit.pins.repinned_decisions`);
 # a draft cannot name it.
 UNCHECKED_FIXES = frozenset({"source_spec_id"})
 

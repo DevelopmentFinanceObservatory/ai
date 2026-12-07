@@ -294,7 +294,7 @@ current_spec_uses: ContextVar[Callable[[SpecUse, str], None] | None] = ContextVa
     "current_spec_uses", default=None
 )
 
-# The running step's budget (`harness.pipeline.execution.run.Run._run_step`), which `_Run._call`
+# The running step's budget (`harness.pipeline.execution.run.Run._run_step`), which `Run._call`
 # stops while it records an attempt, so the budget covers the step's tool calls
 # and the waits between them and a slow ledger write is never read as a call
 # that ran past its time. `failure_outcome` reads it to tell a call the budget

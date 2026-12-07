@@ -760,7 +760,7 @@ def _label_dataset(requirement: DatasetRequirement, plan: Plan) -> str:
 def side_groups(source: SelectedSource | None) -> list[tuple[str, str]]:
     """Each named set `source` binds on a side of the flow (`SelectedSource.groups`),
     as that side and the set's label, in the source's order; empty without a
-    source. The plan card names a side its parties leave empty by it (`_who`,
+    source. The plan card names a side its parties leave empty by it (`who`,
     `parties`)."""
     return [
         (side, group.label)

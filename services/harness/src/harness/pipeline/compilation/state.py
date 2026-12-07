@@ -347,7 +347,7 @@ class BuildBase:
 
 
 # The entity names a two-sided step's side keeps, per column the
-# requirement's entities resolve on, sorted by column (`_Build._kept_names`).
+# requirement's entities resolve on, sorted by column (`Build._kept_names`).
 type SideNames = tuple[tuple[str, tuple[str, ...]], ...]
 
 

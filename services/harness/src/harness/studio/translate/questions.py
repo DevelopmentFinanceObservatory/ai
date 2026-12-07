@@ -22,7 +22,7 @@ def plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
     off the payload itself: `refusal_note` is shown before the card,
     `restarted` and `new_plan` start a new line of plan version ids, `moved`
     lists the other scope choices a switch moved, and `switch_failed` names a
-    switch that did not apply (`_switch_failed`).
+    switch that did not apply (`switch_failed`).
     """
     fields = {key: value for key, value in payload.items() if key not in PLAN_CARD_KEYS}
     return PlannerPlan.model_validate(fields)

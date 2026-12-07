@@ -481,7 +481,7 @@ def create_app(
             "bearer token is accepted. Set it before exposing this server."
         )
     # Shared with `StudioRunner` below (`provenance=provenance`), so the
-    # approved-plan path's `get_data` writer (`_RecordingSurface`) and
+    # approved-plan path's `get_data` writer (`RecordingSurface`) and
     # `McpExecutor`'s own direct-fetch writer land in the same store
     # component assembly reads from (`harness.cards.frames.provenance`).
     provenance = ProvenanceStore()
@@ -583,7 +583,7 @@ def create_app(
             # The recorded wrapper, not the bare `tool_surface` above: the
             # `execute` node must run against the recorder that writes each
             # retrieval's manifest into provenance and links each answer
-            # frame's lineage (`_RecordingSurface`), and a call made through
+            # frame's lineage (`RecordingSurface`), and a call made through
             # it outside a plan shows as a line of its own. The bare
             # surface is the one `build_planner` compiles schemas against and
             # the planner reads skills through; neither is a plan step. The

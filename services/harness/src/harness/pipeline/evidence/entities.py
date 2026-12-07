@@ -41,7 +41,7 @@ class StatedUnit(Unit):
     does not compare, so those are ignored. `deflation_basis` is any string;
     an empty one, or a value that is not a string, reads as none. A basis
     the frame grammar does not name is left out of the wording
-    (`_describe_unit`), and series stating different known ones merge into a unit that names
+    (`describe_unit`), and series stating different known ones merge into a unit that names
     none (`_collapse_bases`).
     `currency`, `prices` and `base_year` are validated strictly."""
 
@@ -65,7 +65,7 @@ class RetrievalEvidence(StrictModel):
     its rows, so only discovery leaves `has_data` unknown.
 
     `stat_vars` is coverage: the dcids of the series the fetched statistics
-    actually carried observations for, used only by `_series_issues`. `resolved_stat_vars`
+    actually carried observations for, used only by `series_issues`. `resolved_stat_vars`
     is the definition's binding at execution -- every stat_var the manifest's
     `trace` says the spec resolved to, whether or not that stat_var's series
     holds any observations -- and is what `STAT_VAR_MEMBERSHIP_DRIFT` compares

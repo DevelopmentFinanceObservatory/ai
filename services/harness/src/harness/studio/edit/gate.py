@@ -153,7 +153,7 @@ async def gated_fetch(
     )
     if gated.refusal is not None:
         # The user reads the sentence for the refusal's code; its message,
-        # written for a model, goes to the log, as `_refused` does.
+        # written for a model, goes to the log, as `refused` does.
         logger.info(
             "card change refused (%s): %s", gated.refusal.get("code"), gated.refusal.get("refusal")
         )

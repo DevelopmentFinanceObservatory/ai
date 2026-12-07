@@ -662,7 +662,7 @@ def _the_hand_back(request: Any, name: str) -> dict[str, Any]:
 async def test_a_trailing_hand_back_is_the_one_result_of_its_plan_call(pg_engine: AsyncEngine):
     """The model's request right after a plan ran ends on the plan's
     hand-back. The request holds every response to the call there, the later
-    replacing the earlier, so the call shows the hand-back and not `_pend`'s
+    replacing the earlier, so the call shows the hand-back and not `pend`'s
     record of the hand-off."""
     runner, model = orchestrator_runner(
         pg_engine,

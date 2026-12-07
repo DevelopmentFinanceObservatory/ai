@@ -3460,7 +3460,7 @@ def test_a_manifest_missing_statistics_but_with_an_intact_binding_reports_no_mem
     requirement: RequirementFactory, source: SourceFactory
 ) -> None:
     # Missing statistics is a coverage gap (`STATISTICS_UNAVAILABLE`,
-    # `_series_issues`'s own concern) and says nothing about the binding,
+    # `series_issues`'s own concern) and says nothing about the binding,
     # which `trace.resolved_stat_vars` -- `_manifest`'s default -- still
     # states intact here. `series_stats` defaults to `None`, matching a
     # manifest whose `series_count` is itself `None` or whose fetch failed.

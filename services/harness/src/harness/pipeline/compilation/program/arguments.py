@@ -212,7 +212,8 @@ class ArgumentWriter(BuildBase):
         return args, bindings
 
     def _unit_pins(self: Build, sides: Sequence[tuple[str, Side]]) -> dict[str, JsonValue]:
-        """Each side's unit parameter, pinned to the unit ref its fetched frame declares (`_frame_unit`).
+        """Each side's unit parameter, pinned to the unit ref its fetched frame declares
+        (`frame_unit`).
 
         A pin narrows a side to the rows in that unit, so a frame holding
         several units is read in the one its source resolved, and only a unit

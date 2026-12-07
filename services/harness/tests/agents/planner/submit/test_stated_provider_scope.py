@@ -4,7 +4,7 @@ The planner declares the option the user's words ask a figure to count
 (`DatasetRequirement.scope_options`). Admission counts the pin on it
 (`harness.agents.planner.submit.alignment.bases.declared_claims`), refuses a pin that cannot
 count it, refuses a share, quotient or comparison only some of whose inputs declare one
-(`_half_declared`), refuses a sum adding such a requirement to imputed multilateral
+(`half_declared`), refuses a sum adding such a requirement to imputed multilateral
 aid (`_stated_summed`), and writes a line on the plan card's provider row where the
 figure and the user's words part (`_provider_line`). Search's reader reads the turn's
 words once (`harness.pipeline.stated_scope`).
@@ -2075,7 +2075,7 @@ async def test_a_stored_plan_carrying_accept_provider_difference_still_loads() -
 def test_every_provider_option_the_harness_reads_can_be_declared() -> None:
     """A provider choice the harness reads holds options of its provider scopes alone
     (`harness.plan.search.scope_choices.ProviderScope`), so `scope_options` admits exactly one id
-    per scope and every option `_half_declared`'s repair names is declarable."""
+    per scope and every option `half_declared`'s repair names is declarable."""
     assert set(get_args(ProviderOptionId)) == {
         f"provider:{scope}" for scope in get_args(ProviderScope)
     }

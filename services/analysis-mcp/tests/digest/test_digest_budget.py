@@ -234,7 +234,7 @@ def test_content_past_the_group_cap_grows_by_a_bounded_amount() -> None:
     25 to 1000 to 100000, the top-20-by-magnitude entries `_capped` picks
     carry more digits each time (5..24, then 980..999, then 99980..99999),
     so the rendered digest is NOT the same size at every count the way the
-    previous test's held-constant-width pair is. `_truncation_note`'s own
+    previous test's held-constant-width pair is. `truncation_note`'s own
     fixed text costs nothing extra regardless of count -- this growth comes
     from which entries survive the cap and how wide they are, not from the
     note. The real guarantee is a *bounded* cost, not an *exactly zero*

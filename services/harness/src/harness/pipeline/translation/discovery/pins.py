@@ -162,7 +162,7 @@ def narrowed_pin(
 
     Admission moves no such pin to a copy over the requirement's period
     (`harness.agents.planner.submit.chain._window_pins`), and the translator honours none
-    (`_pin_source`), so the two read one rule over the same record.
+    (`pin_source`), so the two read one rule over the same record.
     """
     return answers_narrower(
         pin_warnings(pin, entry=entry, shown=shown, compiled=compiled, recorded=recorded)

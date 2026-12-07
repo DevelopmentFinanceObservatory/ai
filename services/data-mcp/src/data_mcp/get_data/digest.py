@@ -4,7 +4,7 @@ On a successful call, this digest is the entire model-facing surface. The
 harness reads `structuredContent` in code, so a model only ever sees this
 digest. `harness.studio.clients.executor.McpExecutor._get_data` takes the mint manifest
 for the provenance store and the frame reference, then answers the graph
-with `_manifest_summary`'s one line, and `harness.pipeline.execution.run` records this digest
+with `manifest_summary`'s one line, and `harness.pipeline.execution.run` records this digest
 text as its step's `StepRecord.digest` for `narrate` to read. So whatever
 this module doesn't render into the digest text, a successful `get_data`
 call never puts in front of the model at all.

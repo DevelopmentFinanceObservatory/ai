@@ -448,7 +448,7 @@ def check_population_claims_are_cited(
     A keyed share_of stating `denominator_scope='pooled'` divides by a total
     over entities nobody named, so it needs a cited `Decision` whose own
     `fixes` states 'pooled'. A rank's `among` needs none: its input admits
-    one value (`_admitted_among`), and the rank's step states the population
+    one value (`admitted_among`), and the rank's step states the population
     it ranks. Every slot in `decision_ids` is already known to name a
     decision the plan makes.
     """

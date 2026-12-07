@@ -20,10 +20,10 @@ def period_issues(
     period = requirement.period
     if evidence.series is not None and evidence.series.num_rows:
         # Non-empty per-series statistics: each series is checked against the
-        # period on its own, in `_series_issues`, since the union of their
+        # period on its own, in `series_issues`, since the union of their
         # windows can hide one entity's shortfall behind another's reach. A
         # manifest whose statistics are `None` or `[]` falls through instead
-        # -- `_series_issues` reports that as `STATISTICS_UNAVAILABLE`, and
+        # -- `series_issues` reports that as `STATISTICS_UNAVAILABLE`, and
         # this still checks whatever coverage window the evidence states.
         return []
     if evidence.window is None:
@@ -54,7 +54,7 @@ def period_issues(
 
 
 def held_period(requirement: DatasetRequirement, evidence: RetrievalEvidence) -> Period:
-    """The years `_series_issues` holds each series to: `requirement.period`,
+    """The years `series_issues` holds each series to: `requirement.period`,
     running on, where its end is open (`period_end_open`), to the newest year
     the retrieval holds (`RetrievalEvidence.window`), so a series the rest
     outlast is recorded however the run's newest year falls."""

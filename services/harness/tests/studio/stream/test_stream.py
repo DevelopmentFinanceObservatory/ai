@@ -477,7 +477,7 @@ class FakeWork:
 
     def _card(self) -> AsyncMake:
         """A card: its translation awaits the card's write, fenced on the
-        lease, as `_Translator._land` does."""
+        lease, as `Translator._land` does."""
 
         async def land() -> list[BaseModel]:
             run = self._run

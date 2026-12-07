@@ -28,7 +28,7 @@ from harness.plan.terms.records import GroupBy, RankAmong, Reduction
 from harness.plan.terms.workflow import SelectedSource, ToolId
 
 # What a `population` rank does with the parties a column folds into each entity it
-# ranks, by its reduction (`_Build._check_source_width`).
+# ranks, by its reduction (`Build._check_source_width`).
 _RANK_FOLDS: Mapping[Reduction, str] = {
     Reduction.SUM: "sums them into",
     Reduction.MEAN: "averages them into",
@@ -329,7 +329,7 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     a join keep the rows: each leaves one row per entity, so a surplus entity
     stays visible to the reader and none of them is listed. A pooled total
     hides it behind a figure presented as the asked entity's. A rank keeps
-    only its axis, and `_Build._check_source_width` reports it on its own.
+    only its axis, and `Build._check_source_width` reports it on its own.
     """
     if isinstance(operation, AggregateOperation):
         return ((operation.input, None),) if GroupBy.ENTITY not in operation.group_by else ()

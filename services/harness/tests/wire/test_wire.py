@@ -718,7 +718,7 @@ def test_studio_frame_adapter_still_discriminates_plan_proposed() -> None:
 
 
 def test_a_plan_proposed_carrying_an_unknown_field_is_refused() -> None:
-    """`extra="forbid"` on `_WireModel` is what makes "additive" mean
+    """`extra="forbid"` on `WireModel` is what makes "additive" mean
     something: a field the contract doesn't name still fails loudly."""
     raw = _load("event-03-plan-proposed.json")
     raw["surprise"] = True

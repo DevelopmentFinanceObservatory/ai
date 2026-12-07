@@ -282,7 +282,7 @@ def _redrawn_edit(
     drawn_at: int | None = None,
 ) -> Edit:
     """The `harness.cards.charts.revise.Edit` a card's change `move` names of the `stored`
-    intent, redrawn from `draft` (`_redrawn_intent`) on a new frame, which
+    intent, redrawn from `draft` (`redrawn_intent`) on a new frame, which
     `revised_request` reads as a create: it names every field. The select is the
     draft's, `{}` read as every series. The window is the stored one, cleared by a
     change of years, whose new years the fetch bounds, unless the fetch was widened
@@ -918,7 +918,7 @@ async def redrawn(
     drawn_at: int | None = None,
 ) -> EditDecided | dict[str, Any] | str:
     """The card a change `move` redraws of the `stored` intent on `frame_ref`, the new
-    frame, decided as a create of the same request is: `draft` (`_redrawn_intent`) as
+    frame, decided as a create of the same request is: `draft` (`redrawn_intent`) as
     `_redrawn_edit` names it, over the frame's view and its rows, which the store holds
     under `pair` (`_decided_on`); or the result whose refusal ends the change before
     any write, as a frame that cannot be described does.
@@ -1124,7 +1124,7 @@ def revised_card(
     cut: bool | None = None,
 ) -> _RevisedOffers:
     """The offers of `component_id` after a revise in place drew `component`
-    from `intent`, read as `_swapped` reads a new card: the card the old one
+    from `intent`, read as `swapped` reads a new card: the card the old one
     was stored as, encoded again from the revised card, so its offers name
     the places and years the revision draws, and a card cut to its largest
     members stays cut. The card is stored by `kept_card`, as a written or

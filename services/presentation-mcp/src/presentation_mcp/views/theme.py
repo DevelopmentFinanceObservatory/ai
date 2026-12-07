@@ -378,9 +378,10 @@ OWN_REREAD: dict[str, Any] = {
 }
 PUBLIC_REREAD: dict[str, Any] = {"tool": "describe", "id": "ref", "extra": {}}
 
-# How long the view waits for its own re-read before it draws the notice. The public server's `_CallLimit` (`harness.public_mcp.server.parent`)
-# stops every call from an outside client at `EXTERNAL_CALL_LIMIT_S`, 45 s
-# (`common.service.call_limit`), so a reply comes before this or not at all.
+# How long the view waits for its own re-read before it draws the notice. The public server's
+# `CallLimit` (`harness.public_mcp.server.admission`) stops every call from an outside client
+# at `EXTERNAL_CALL_LIMIT_S`, 45 s (`common.service.call_limit`), so a reply comes before this
+# or not at all.
 _REREAD_DEADLINE_MS = 60_000
 
 # What the view draws when the host's result has no view and no re-read can

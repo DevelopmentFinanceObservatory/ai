@@ -295,7 +295,7 @@ class _TimedSurface:
     """Wraps a `ToolSurface`, adding a small delay before each call.
 
     A `FixtureSurface`'s canned answer does no real work, so its elapsed time
-    can round to 0ms; `_RecordingSurface`'s `duration_ms` needs to be
+    can round to 0ms; `RecordingSurface`'s `duration_ms` needs to be
     reliably non-zero for a test to assert on it meaningfully.
     """
 
@@ -2896,7 +2896,7 @@ async def test_a_planners_own_labels_and_decisions_reach_the_plan_card(
     # The planner drafted for the agent's brief.
     assert planner.calls[0]["question"] == "q with forks"
     # Every step of the two-step workflow produced its own activity frame,
-    # each timed by `_RecordingSurface` -- not merely "some frames exist".
+    # each timed by `RecordingSurface` -- not merely "some frames exist".
     steps = [
         f
         for f in second
@@ -6432,7 +6432,7 @@ _PLAN_REF = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
 
 
 def _plan_lineage(provenance: ProvenanceStore) -> None:
-    """The lineage `_RecordingSurface` writes for the plan's frame: two
+    """The lineage `RecordingSurface` writes for the plan's frame: two
     retrievals under a step that declared one StatVar."""
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
     retrievals = [
@@ -6451,7 +6451,7 @@ def _plan_lineage(provenance: ProvenanceStore) -> None:
 
 class _LineageWritingSurface(ScriptedSurface):
     """`ScriptedSurface` whose plan run writes its frame's lineage into
-    `provenance` (`_plan_lineage`) as `_RecordingSurface` does while the
+    `provenance` (`_plan_lineage`) as `RecordingSurface` does while the
     plan's steps run."""
 
     def __init__(self, provenance: ProvenanceStore) -> None:
@@ -12750,7 +12750,7 @@ async def test_first_write_ok_then_second_write_raises_still_announces_what_actu
 async def test_a_plan_paused_on_one_instance_is_approved_and_continued_on_another() -> None:
     """A pauses on the plan. B, a separate `StudioRunner` and `StudioStore`
     that never built this plan, answers `/interrupt` and completes the
-    turn, restoring the plan's step labels into its own `_RecordingSurface`
+    turn, restoring the plan's step labels into its own `RecordingSurface`
     from the ledger's `harness.turn.conversation.pending.PendingInterrupt.step_labels` before
     resuming. A
     stale approve on B first gets back the card A sent, read from the

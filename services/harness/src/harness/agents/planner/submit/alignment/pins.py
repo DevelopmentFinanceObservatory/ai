@@ -98,13 +98,13 @@ class SearchedPin(StrictModel):
     dataset Search settled on and `digest` its answer as a search's digest
     (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
     as a reading of the conversation; both are `None` when Search settled on
-    no one dataset, and `_aligned_bases` then refuses the plan. `status` is
+    no one dataset, and `aligned_bases` then refuses the plan. `status` is
     the status Search answered the part with (`definite`, `ambiguous`,
     `candidates`, `no_data`), `refused` for a refusal that cannot succeed
     later, `unreadable` for an answer holding no one part, or
     `stated_choice_not_applied` for a definite part that left out a choice the
     searched words state (`harness.pipeline.translation.stated_drop.stated_drop_answer`), which keeps
-    its `spec_id` and `digest` and which `_aligned_bases` refuses each time it is
+    its `spec_id` and `digest` and which `aligned_bases` refuses each time it is
     read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
     and held open.
     """

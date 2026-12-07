@@ -42,7 +42,7 @@ def search_part(
     graph node and keeps two entities written alike apart.
 
     `kept` are entities sent after the requirement's own, the parties a
-    pin set aside holds its other sides to (`_kept_scope`).
+    pin set aside holds its other sides to (`kept_scope`).
     """
     entities: list[Mapping[str, object]] = []
     for entity in requirement.entities:

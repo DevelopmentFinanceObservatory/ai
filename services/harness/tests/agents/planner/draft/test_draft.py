@@ -1229,7 +1229,7 @@ _GDP_TOTAL = [
             ["oda"],
             {"of": "oda_total", "per": "oda_total"},
         ),
-        # A side the server totals over its years for each party (`_same_years`), as
+        # A side the server totals over its years for each party (`same_years`), as
         # the other side is one figure per party, still reads every donor.
         (
             _GDP_TOTAL,
