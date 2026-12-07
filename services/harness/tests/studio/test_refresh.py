@@ -1362,6 +1362,21 @@ async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
     assert run_ended_at_close == [True]
 
 
+async def test_a_request_after_the_refresh_closed_starts_no_run(apis: RecordedApis) -> None:
+    """`aclose` closes the refresh at shutdown, before its closers release the clients a
+    run calls through. A request after it starts no run and answers pending, retryable
+    at once on another instance."""
+    replayer = Replayer(apis)
+    service = service_over(apis, replayer)
+    await service.aclose()
+
+    answer = await service.answer(component_id=CARD, revision=1)
+
+    assert replayer.entered == 0
+    assert answer.outcome == "pending:closed"
+    assert (answer.status, answer.body) == (200, {"status": "pending", "retry_after_s": 1.0})
+
+
 @pytest.mark.parametrize("caller", ["waiting", "cancelled"])
 async def test_a_request_whose_run_closes_under_it_answers_pending(
     apis: RecordedApis, caller: str
