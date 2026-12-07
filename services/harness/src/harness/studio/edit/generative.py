@@ -2,7 +2,7 @@
 
 `GeminiEdit` is a single constrained-decoding call on google.genai's async
 client: stored intent, frame view and instruction in, a revise patch or a
-recreate intent out. The model generates; `harness.studio_edit` validates and
+recreate intent out. The model generates; `harness.studio.edit` validates and
 executes what it returns, so a malformed generation fails loudly there.
 
 Where a freeform mapping is needed (an intent's select), the schema asks for
@@ -12,8 +12,8 @@ objects to declare their properties.
 Each call runs at its `thinking_level` (`EDIT_THINKING_LEVEL`) and inside a
 `chat <model>` span that carries the attributes Pydantic AI puts on the
 orchestrator's and the planner's model calls (`gen_ai.*`, under the agent
-name `EDIT_AGENT_NAME`), the model surface (`harness.gemini_wire.surface_attributes`)
-and the usage Langfuse reads from a GenAI span (`harness.gemini_wire.record_usage`).
+name `EDIT_AGENT_NAME`), the model surface (`harness.agents.models.gemini_wire.surface_attributes`)
+and the usage Langfuse reads from a GenAI span (`harness.agents.models.gemini_wire.record_usage`).
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def _record_response(
     span: trace.Span, response: types.GenerateContentResponse, *, model_name: str
 ) -> None:
     """Put on `span` the response model, finish reason and token usage of
-    `response`, under the names Pydantic AI and `harness.gemini_wire` give
+    `response`, under the names Pydantic AI and `harness.agents.models.gemini_wire` give
     them on the orchestrator's and the planner's model calls."""
     if not span.is_recording():
         return

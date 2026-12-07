@@ -1,13 +1,13 @@
 """A Studio stream's owner: one per claimed segment.
 
 The route that claims a segment hands its work to `open_stream` as its last
-step and returns the response that call gives (`harness.studio_relay`).
+step and returns the response that call gives (`harness.studio.stream.relay`).
 From then on three tasks serve the stream. The work's drive (`Work.drive`)
 runs the segment's calls and hands each event it makes to the owner over one
 queue. The owner turns the events into frames and puts them on the channel,
 which the response drains. Beside the queue and the channel they share the
 client-gone flag, which the response sets and the owner reads, and the
-segment's `renew_now` event (`harness.studio_state.renew_lease_now`).
+segment's `renew_now` event (`harness.turn.conversation.state.renew_lease_now`).
 
 The owner (`own_segment`) is a coroutine that never yields and that no
 request cancels. For its segment it alone:
@@ -44,25 +44,25 @@ request cancels. For its segment it alone:
   The span carries no input or output. The turn's close and each of its
   pauses are outcome observations of their own, a `turn` and a `turn.pause`,
   written with the turn's `studio.turn` log line by the write that commits
-  them (`harness.studio_store`, `harness.turn.store.TurnStore.pause`).
+  them (`harness.studio.store`, `harness.turn.store.TurnStore.pause`).
 
 The closing frames are numbered from the conversation's `seq` as the owner
 read it before the closing write, or from the work's ending frame's own
 number when nothing went out after that frame, and that write stores `seq`
 past every number they can take. A later segment numbers from the block its
-claim reserves (`harness.studio_store.SEQ_BLOCK`). After the closing write
+claim reserves (`harness.studio.store.store.SEQ_BLOCK`). After the closing write
 the owner changes no conversation state.
 
 The drive's tool calls meet the conversation in two ways. A tool reads the
-live canvas and digest (`harness.studio_state.make_canvas_cards` and its
+live canvas and digest (`harness.turn.conversation.state.make_canvas_cards` and its
 siblings). The `remove_cards` tool writes the canvas through
 `StudioStore.change_canvas`, since the model reads its result in the same
 model call. The store's write lock orders that write with the owner's, it
 commits only the fields its change made, and those reach the live state
 only once it commits. The recorders the drive's calls write
-(`harness.studio_translate._RecordingExecutor` and `_RecordingSurface`)
+(`harness.studio.translate.recording.RecordingExecutor` and `RecordingSurface`)
 are append-only queues: the drive marks each event with how many records
-they held as it was emitted (`harness.studio_translate._EventRecords`), and
+they held as it was emitted (`harness.studio.translate.translator.EventRecords`), and
 the owner alone takes them, a write token among them.
 
 Past a graceful-shutdown timeout the server stops waiting for responses, and
@@ -407,7 +407,7 @@ class Work[E, R](Protocol):
 
 
 class SegmentStore(Protocol):
-    """The writes an owner makes (`harness.studio_store.StudioStore`)."""
+    """The writes an owner makes (`harness.studio.store.store.StudioStore`)."""
 
     async def close_segment(
         self, principal: str, conversation_id: str, segment_id: str
@@ -489,7 +489,7 @@ class Events[E]:
 
 class LockHold:
     """One request's hold on its conversation's process-local lock
-    (`harness.studio_store.StudioStore.lock_for`), taken by the route and
+    (`harness.studio.store.store.StudioStore.lock_for`), taken by the route and
     handed to the stream's owner with the segment. Whoever holds it lets go
     through `release`, once: a later call does nothing, so a request that
     let go never releases the lock another request took since.
@@ -809,7 +809,7 @@ async def own_segment[E, R](
 
     `settle`, when given, runs once the channel has ended and the span is
     exported. It is a wait that keeps the request open, and so its CPU, for
-    work the segment started (`harness.early_mint.EarlyMints.settle`). When
+    work the segment started (`harness.pipeline.early_mint.EarlyMints.settle`). When
     it returns `True` the spans are exported again.
 
     Raises nothing. No request cancels it.

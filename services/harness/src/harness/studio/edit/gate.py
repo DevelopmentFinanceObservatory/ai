@@ -47,7 +47,7 @@ UNTYPED_CARD = "The card's stored chart names no type it can be drawn again as."
 async def read_change(
     surface: ToolSurface, move: UnitMove | ChangeMove, conversation: ConversationState
 ) -> Read | UnitRefused:
-    """What `move` fetches, each read through the price gate (`_gated_fetch`):
+    """What `move` fetches, each read through the price gate (`gated_fetch`):
     a unit change resubmits the card's spec in the new unit and keeps the
     card's scope; a change of years or places reads the card's spec over its
     new scope."""
@@ -101,7 +101,7 @@ async def gated_fetch(
     facets: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], Read] | str:
     """The `get_data` answer for `move`, a change of `card`, read through the
-    price gate (`harness.price_gate.serve_part`), which follows the decision
+    price gate (`harness.turn.price_gate.serve_part`), which follows the decision
     on the prices of the part the card is drawn on.
 
     A unit change reads the spec Search answered in the unit (`read`), the
@@ -187,7 +187,7 @@ def _decision_unit_facets(
 ) -> dict[str, Any] | None:
     """`facets`, the facets a change reads `part` over, less the unit axis
     when the part holds a `user` or `default` decision in another unit than
-    that axis names (`harness.price_gate.part_unit` over `view`), so
+    that axis names (`harness.turn.price_gate.part_unit` over `view`), so
     the decision picks the unit the gate reads it in. A unit axis in the
     unit decided, or on a part no such decision holds, is kept, so the
     data API elects no other."""
@@ -244,10 +244,10 @@ def redrawn_intent(
     new one, which the new frame holds in its place.
 
     A unit change names the new unit in the title and the meta where they
-    named the old (`harness.card_unit.retitled`, built from the unit offer's
+    named the old (`harness.cards.units.moves.retitled`, built from the unit offer's
     own words). A change of years or places builds the title again from its
-    parts (`_changed_title`) and drops the model's meta words that may name
-    the old years or places (`_changed_meta`). A change of places names the
+    parts (`changed_title`) and drops the model's meta words that may name
+    the old years or places (`changed_meta`). A change of places names the
     new places in the role's own `select` entry where it named the role's old
     ones (`_reselected`); an entry of another role keeps its places, even one
     naming the same place, since the new frame keeps that role's places. The

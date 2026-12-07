@@ -1,10 +1,10 @@
-"""The studio endpoints: the v1 wire contract served over the turn loop.
+"""The studio endpoints: the studio wire contract served over the turn loop.
 
 The routes (`docs/studio-contract-v1.md`):
 
-* `POST /api/studio/turn`: runs one turn and streams v1 frames as SSE.
+* `POST /api/studio/turn`: runs one turn and streams frames as SSE.
 * `POST /api/studio/interrupt`: resumes a paused turn; the response is a
-  NEW SSE stream continuing it (contract delta 1).
+  NEW SSE stream continuing it.
 * `POST /api/studio/resume`: carries on a running turn no segment holds,
   one whose client left; the response is a NEW SSE stream continuing it.
 * `POST /api/studio/cancel`: stops the conversation's turn.
@@ -12,23 +12,23 @@ The routes (`docs/studio-contract-v1.md`):
   new manifest as plain JSON.
 * `GET /api/studio/state`: the conversation as stored, read with no lease.
 * `GET /api/studio/places`: the places one role of a card can change to,
-  read from Search's options door (`harness.place_options`), with no lease.
+  read from Search's options door (`harness.cards.units.place_options`), with no lease.
 
 A turn runs on the turn loop (`harness.turn`) over the graph
 `harness.graph.workflow.studio_graph` builds: `/turn` opens it at the
 graph's start and runs its first segment, and `/interrupt` answers its
 open pause and runs the next. The translator from the segment's events to
-frames is `harness.studio_translate`; per-conversation state and the
-composition rules are `harness.studio_state`; the Edit Card route is
-`harness.studio_edit`. This module owns the routes and the `StudioRunner`
+frames is `harness.studio.translate`; per-conversation state and the
+composition rules are `harness.turn.conversation.state`; the Edit Card route is
+`harness.studio.edit`. This module owns the routes and the `StudioRunner`
 that runs a segment. Every stream (a segment of the turn loop, from `/turn`
 or `/interrupt`; an `/interrupt` that rejects the plan; an Edit Card) runs
-through an owner and a response of its own (`harness.studio_stream`), with
-this module's `_SegmentWork`, `_RejectWork` or `_EditWork` as the work.
+through an owner and a response of its own (`harness.studio.stream.stream`), with
+this module's `SegmentWork`, `RejectWork` or `EditWork` as the work.
 
-Conversation identity (contract delta 5): the client mints
+Conversation identity: the client mints
 `conversation_id`; the bearer token resolves to a principal
-(`harness.auth`); the store and the turn's cursor are keyed on the pair.
+(`harness.studio.auth`); the store and the turn's cursor are keyed on the pair.
 Each `turn.request` opens a FRESH turn whose state starts empty. Turn 2's
 planner drafts from a clean state, with no plan left over from turn 1,
 while the composition manifest and the turn records persist across turns
@@ -40,7 +40,7 @@ demand by the recall function (`make_recall_part`).
 Who asks (`studio_identity`): the website's proxy names a signed-in account in
 `x-dfo-account` and the visitor's address in `x-dfo-caller`. The harness reads
 both only on a request the bearer check admitted with `STUDIO_API_TOKEN` set,
-keeps them on the turn (`harness.studio_state.TurnUsage`), and writes them on
+keeps them on the turn (`harness.turn.conversation.usage.TurnUsage`), and writes them on
 the turn's spans and its `studio.turn` log line.
 """
 
@@ -231,10 +231,10 @@ def _set_turn_sinks(
 ) -> None:
     """Point the sinks a turn's work reports to at the current turn of
     `conversation`, `(principal, conversation_id)`'s: the specs it used
-    (`compiler.surface.current_spec_uses`) and its model calls
-    (`harness.conversation.current_model_usage`). Every request that runs
+    (`harness.pipeline.surface.tool_surface.current_spec_uses`) and its model calls
+    (`harness.pipeline.surface.context.current_model_usage`). Every request that runs
     part of a turn sets them before anything runs. Each model call writes its
-    own line (`harness.studio_store.write_model_call_line`) with the turn's
+    own line (`harness.studio.store.turn_lines.write_model_call_line`) with the turn's
     trace id, number and history arm as the turn began, and reads no store."""
     trace_id = conversation.trace_id
     current_spec_uses.set(_spec_use_sink(store, principal, conversation_id, trace_id))
@@ -258,7 +258,7 @@ def _spec_use_sink(
     store: StudioStore, principal: str, conversation_id: str, trace_id: str
 ) -> Callable[[SpecUse, str], None]:
     """Where the turn `trace_id` of `(principal, conversation_id)` hears each
-    spec it used (`compiler.surface.current_spec_uses`). It goes to the
+    spec it used (`harness.pipeline.surface.tool_surface.current_spec_uses`). It goes to the
     conversation the store holds live when the use is heard, so a state the
     store reloads meanwhile still gets it. A use heard once that conversation
     holds another turn, or once the turn is recorded
@@ -597,7 +597,7 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
     """Turn `turn_index` of `state` as its stored record holds it, with the
     stored card of each card it made (`_stored_card`). The reply is the
     answer the user was shown with the notes and the basis line the stream
-    appended to it (`harness.studio_state._recorded_reply`), as its
+    appended to it (`harness.turn.conversation.state.recorded_reply`), as its
     `message.complete` sent it, and empty for a record whose stream sent none
     (`reply_shown: false`).
     The user's message is the record's display line where it keeps one
@@ -611,7 +611,7 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
     ]
     component_ids = [card["component_id"] for card in listed]
     # The cards this turn swapped into another card's slot
-    # (`harness.studio.edit.change._swapped`).
+    # (`harness.studio.edit.reads.swapped`).
     swapped = {card["component_id"] for card in listed if card.get("action") == "recreated"}
     cards = [
         card
@@ -690,7 +690,7 @@ def _answer_again(
     conversation_id: str, interrupt_id: str, pending: PendingInterrupt
 ) -> InterruptResponse:
     """The `interrupt.response` that recorded `pending`'s answer, rebuilt
-    from what `/interrupt` stored (`_PendingInterrupt.answer`), so a retry
+    from what `/interrupt` stored (`PendingInterrupt.answer`), so a retry
     of it carries the turn on as the client's own retry would. A switch
     names the revision of the plan it switched on, the entry's own."""
     answer = pending.answer or {}
@@ -827,7 +827,7 @@ async def _acquire_or_conflict(
     pass. A lazily-acquired lock let them race past the 409 guard and
     clobber each other's turn state and cancel event. The request lets go
     of the hold on every early-exit path (`_release_claim`), or hands it to
-    the stream's owner (`harness.studio_stream.open_stream`), which lets go
+    the stream's owner (`harness.studio.stream.stream.open_stream`), which lets go
     once the segment ends. Returns the request's hold on the lock, not a
     conversation, since a lock exists (and can be contended) before this
     store has ever loaded or created the conversation it names.
@@ -1144,8 +1144,8 @@ def _set_turn_context(
     by PRINCIPAL as well as conversation, since two principals minting the
     same conversation_id must not share a canvas. The user's words are what
     a search sends. The budget bounds every model call the segment makes
-    (`harness.turn_budget`). The turn's history arm, fixed as it began, names
-    every model span of the segment (`harness.conversation.current_history`)."""
+    (`harness.turn.budget`). The turn's history arm, fixed as it began, names
+    every model span of the segment (`harness.pipeline.surface.context.current_history`)."""
     current_conversation_id.set(ledger_conversation_id(principal, conversation_id))
     current_conversation_key.set((principal, conversation_id))
     current_user_message.set(conversation.turn_user_words)
@@ -1323,7 +1323,7 @@ def _run_segment(
     restored: Sequence[PlanApproved] = (),
 ) -> StudioStream:
     """Start the owner of the claimed segment `segment_id`, which runs the
-    turn loop on `cursor` (`_SegmentWork`), and return its stream
+    turn loop on `cursor` (`SegmentWork`), and return its stream
     (`open_stream`), settling `studio`'s early mints when it has them. The
     owner takes the lease and `hold` from here on."""
     return open_stream(

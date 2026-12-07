@@ -109,11 +109,11 @@ def assign_changed(
     live: ConversationState, work: ConversationState, base: ConversationState
 ) -> None:
     """Assign to `live` each field of `work`, a copy taken from it
-    (`_shallow_copy`), that changed since `base`, the snapshot taken with
+    (`shallow_copy`), that changed since `base`, the snapshot taken with
     the copy. A container counts as changed when it compares unequal, any
     other value when it is not the same object. A field `live` changed
     meanwhile and `work` did not keeps `live`'s value. A `TurnUsage`, which
-    `_shallow_copy` copies, counts as changed when it compares unequal too.
+    `shallow_copy` copies, counts as changed when it compares unequal too.
     Spec uses add. `live` keeps the specs it noted since the copy was
     taken beside `work`'s, since a spec use is noted on the live state while
     a canvas write works on its copy."""
@@ -128,7 +128,7 @@ def assign_changed(
 
 def _with_specs_noted_meanwhile(usage: TurnUsage, live: TurnUsage) -> TurnUsage:
     """`usage` with the spec uses `live` holds added to its own, once each,
-    and `live`'s chain reset (`_keep_chain_reset`), when both are the same
+    and `live`'s chain reset (`keep_chain_reset`), when both are the same
     turn's. Spec uses only grow, so the union is right whichever side noted
     a use first."""
     if not usage.trace_id or usage.trace_id != live.trace_id:
@@ -146,7 +146,7 @@ def _with_specs_noted_meanwhile(usage: TurnUsage, live: TurnUsage) -> TurnUsage:
 def keep_chain_reset(usage: TurnUsage, noted: TurnUsage) -> None:
     """Give `usage` the chain reset `noted`, the same turn's usage, holds
     when `usage` holds none: the reset the turn's orchestrator recorded on
-    the live state as it opened (`harness.studio_state.CarriedHistory.reset`),
+    the live state as it opened (`harness.turn.conversation.state.CarriedHistory.reset`),
     which a copy taken or a row stored before it lacks."""
     if (noted.history_chain or "").startswith("reset:") and not (
         usage.history_chain or ""
@@ -279,7 +279,7 @@ type _Added = dict[str, dict[str, Any]]
 
 
 def _added_apart(frame: dict[str, Any]) -> tuple[dict[str, Any], _Added]:
-    """`frame` with no member `_ADDED_MEMBERS` names for its event, and those
+    """`frame` with no member `ADDED_MEMBERS` names for its event, and those
     members by layer, then by list and by each item's index there, a layer
     left out when the frame holds none of its members."""
     kept = dict(frame)
@@ -322,7 +322,7 @@ def _added_back(frame: dict[str, Any], added: Mapping[str, Any]) -> dict[str, An
 
 
 def _layers(stored: Mapping[str, Any], key: str) -> dict[str, Any]:
-    """The value each layer of `_ADDED_MEMBERS` keeps under `<key>_<layer>`
+    """The value each layer of `ADDED_MEMBERS` keeps under `<key>_<layer>`
     in `stored`, by layer, for each layer `stored` holds."""
     return {
         layer: stored[f"{key}_{layer}"] for layer in ADDED_MEMBERS if f"{key}_{layer}" in stored
@@ -464,7 +464,7 @@ def _stored_question(question: PendingQuestion) -> dict[str, Any]:
     form a client that renders no unit question is asked it: a `single_select` over
     the offer's whole units, with the offer and `native_input` `unit`, so a loader
     whose models know no unit question reads an ordinary pick, and one that knows
-    the fallback answers it as a unit (`harness.studio._native_answer`). `own_input`
+    the fallback answers it as a unit (`harness.studio.answers._native_answer`). `own_input`
     names its own form, which `_loaded_question` restores."""
     stored: dict[str, Any] = {
         "id": question.id,
@@ -492,7 +492,7 @@ def _stored_question(question: PendingQuestion) -> dict[str, Any]:
 def _loaded_question(stored: Mapping[str, Any]) -> PendingQuestion:
     """The question `_stored_question` kept, a unit question in its own form again,
     listing its whole units as options, so a page that was sent it as a pick answers
-    it (`harness.studio._answer_kinds`)."""
+    it (`harness.studio.answers._answer_kinds`)."""
     own = stored.get(_OWN_INPUT) == ElicitationInput.UNIT.value
     return PendingQuestion(
         id=stored["id"],
@@ -722,7 +722,7 @@ def _set_list_item(items: list[Any], index: int, value: Any) -> None:
 
 
 def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
-    """Merge `delta` (a subset of `_serialize_durable`'s keys) onto `state`
+    """Merge `delta` (a subset of `serialize_durable`'s keys) onto `state`
     in place. A key this release does not know (one a later release wrote
     into `turn_state`) is logged and ignored."""
     turn_before = state.turn_index

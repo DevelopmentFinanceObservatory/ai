@@ -1,11 +1,9 @@
 """The studio auth check: one function between the routes and the token.
 
-v1 treats the bearer token as opaque (contract delta 5): presence is
-required on every studio request, and when the `STUDIO_API_TOKEN` setting
-is set the token must equal it (the dev-time shared secret). Full JWT
-validation (the website's Better Auth) plugs in HERE later -- `principal_for`
-is the only place a token is ever read, so swapping the check never touches
-a route.
+The bearer token is opaque: presence is required on every studio request,
+and when the `STUDIO_API_TOKEN` setting is set the token must equal it (the
+dev-time shared secret). `principal_for` is the only place a token is read,
+so a stronger check (JWT validation) replaces it without touching a route.
 
 `POST /api/studio/refresh` is the one studio route that does not go through
 `principal_for`. It takes the live-refresh principal alone

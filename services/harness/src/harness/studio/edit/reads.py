@@ -114,7 +114,7 @@ class Read:
 class DefaultedPart:
     """The part a card's series stood for, `spec_id`, its `unit_served`
     entry as `fetch` gives one, and the facets the part is fetched over,
-    the series' link's (`harness.unit_series.Served.link`), `None` for
+    the series' link's (`harness.cards.units.series.Served.link`), `None` for
     none."""
 
     spec_id: str
@@ -144,7 +144,7 @@ def default_of(
 
 def _defaulted_part(conversation: ConversationState, spec_id: str) -> DefaultedPart | None:
     """The part a card on `spec_id`, a series a fetch served by default,
-    names, served in the series' unit (`_default_of`); `None` for any other."""
+    names, served in the series' unit (`default_of`); `None` for any other."""
     held = default_of(conversation, spec_id)
     if held is None:
         return None
@@ -167,7 +167,7 @@ async def summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
     one it read. Its frame comes back with the sum it is, and its lineage is
     written into `provenance` as the new retrieval's, with the count of
     StatVars the old sum's lineage holds. Otherwise the sentence the change
-    ends on: no figures for a sum with no rows, else `_SUM_UNREAD`, or the
+    ends on: no figures for a sum with no rows, else `SUM_UNREAD`, or the
     sentence for the code `aggregate` refused with."""
     refs = fetched.get("store_refs") or fetched.get("frame_refs") or []
     root = refs[0] if refs and isinstance(refs[0], Mapping) else {}
@@ -237,7 +237,7 @@ def basis_move(
     drawn: str | None,
 ) -> tuple[UnitMove | ChangeMove, int | None]:
     """`move` with its fetch widened to the periods the change of a key number
-    stored as `stored` compares (`harness.card_unit.basis_window`), and the
+    stored as `stored` compares (`harness.cards.units.changes.basis_window`), and the
     year the card draws, which its redraw must still draw; `move` as given and
     `None` for any other move. A key number shows one year, so a change of its
     years or places fetches that year alone, and its change would have no
@@ -248,9 +248,9 @@ def basis_move(
     latest month or day the new year holds, not the one stored. A key number on a
     sum (`UnitCard.total`) does not, since its members can differ from year to
     year and its change would compare unlike totals. The fetch widens only where
-    it binds every facet the card was drawn with (`harness.card_unit.facets_held`),
+    it binds every facet the card was drawn with (`harness.cards.units.changes.facets_held`),
     and, for a series a fetch served by default, where the default's link binds
-    them (`_default_of`), so the data API elects no other over the wider years."""
+    them (`default_of`), so the data API elects no other over the wider years."""
     if not isinstance(move, ChangeMove) or not move.card.single or move.card.total is not None:
         return move, None
     window = move.scope.get("window")
@@ -286,13 +286,13 @@ async def with_years(
     surface: ToolSurface, conversation: ConversationState, card: UnitCard, read: Read
 ) -> UnitCard:
     """`card` with the years its spec holds over the places its scope names,
-    read from Search (`harness.unit_switch.scope_years`) when its scope names
+    read from Search (`harness.cards.units.switch.scope_years`) when its scope names
     other places than the spec's block and the card holds none for them: one
     Search read of the card's spec over those places, with the facets and
-    `include` its fetch binds (`harness.card_unit.years_identity`), made only
+    `include` its fetch binds (`harness.cards.units.changes.years_identity`), made only
     after a change that leaves the card on other places than its block's. A
     read that fails leaves the card with no years, and it offers none
-    (`harness.card_unit.card_changes`)."""
+    (`harness.cards.units.changes.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn_specs, conversation.turns, read.spec_id
     )
@@ -334,7 +334,7 @@ def read_again(move: UnitMove, resubmitted: UnitResubmitted) -> list[dict[str, A
 
 def served_retrieval(lineage: CardLineage | None) -> tuple[str, Mapping[str, Any]] | None:
     """The spec_id the one retrieval a written card's `lineage` reads is
-    served under, and its identity, as `harness.card_unit.unit_card` reads
+    served under, and its identity, as `harness.cards.units.card.unit_card` reads
     them: the member's served spec_id and its manifest's
     `definition.identity`. `None` for a card on more than one retrieval, and
     for a member that states either not at all, since a served spec with no
@@ -382,8 +382,8 @@ async def drawn_readings(
     The block and the readings hold the rows and source constraints of the
     search that served `origin`, the block of the card's own spec, where they
     still name the parties Search answers for `identity`
-    (`translator.discovery.resolve_definition_at`): a change of years keeps
-    them all, and a change of places drops the rows of the side it moves."""
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`): a change of years
+    keeps them all, and a change of places drops the rows of the side it moves."""
     try:
         async with asyncio.timeout(DRAWN_READ_DEADLINE_S):
             part = await resolve_definition(
@@ -480,23 +480,23 @@ def swapped(
     the old card's entry names (`PLAN_LINK_KEY`), in its `created_from` and
     its entry, since it draws that step's result in a new form. A card that
     can change carries its `unit_change` and `card_changes` and keeps its
-    `UnitCard` with its entry (`harness.card_unit`), its Search block read
+    `UnitCard` with its entry (`harness.cards.units.card`), its Search block read
     from `specs` and else from the conversation, places among its offers
     where `places` says Search's places door is on. `card` is the `UnitCard` a
     change fetched the new card as, or the old card's for an Edit Card
     rebuild, which draws the same frame. Without it the card is read off its
     frame (`unit_card`). Its encoding follows `intent`, the new card's
-    written intent (`harness.card_unit.encoded`). A card that a change
+    written intent (`harness.cards.units.card.encoded`). A card that a change
     fetched over a scope names its `get_data` arguments in its entry
     (`FETCHED_KEY`), which the next turn's model reads. `also` makes the
     write's other changes, and `specs` joins the turn's blocks once it
     commits. `rewrite` rewrites the words of the slot's card meta for a
     change of the card in place, and `unit` marks a unit change, which drops
-    the card from a `comparison` hint (`_replace_block`). Given `gone`, the
+    the card from a `comparison` hint (`replace_block`). Given `gone`, the
     swap needs the old card's slot: a canvas that no longer holds it, read
     under the write's lock, takes only the new card's write token, so the
     conversation keeps the card it wrote off the canvas, and the edit ends on
-    `gone`. A `closed` that is shown carries the held line (`_held_line`),
+    `gone`. A `closed` that is shown carries the held line (`held_line`),
     `reframed` saying whether the new card draws another window or frame than
     the old. A swap that does not `closes` leaves the edit open for the
     `ChangeRecorded` that ends it on `closed`, and sets `landed` once its
@@ -504,7 +504,7 @@ def swapped(
     place of its spec over its scope, and `unit_served` the unit it is served
     in where it names the part a default's series stood for
     (`UNIT_SERVED_KEY`). `cut` says whether an edit cut the new card to its
-    largest members, None to keep the card's own (`harness.card_unit.encoded`)."""
+    largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     plan = (conversation.components.get(old_component_id) or {}).get(PLAN_LINK_KEY)
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
@@ -648,8 +648,8 @@ def held_line(
     reframed: bool,
 ) -> str | None:
     """The sentences on the partial and projected years the edited card
-    draws or left out (`harness.turn_records.held_back_line` over its
-    `runs`, `harness.studio_state.card_runs`), as a turn drawing the card
+    draws or left out (`harness.cards.records.text.held_back_line` over its
+    `runs`, `harness.turn.conversation.digest.card_runs`), as a turn drawing the card
     closes. They are said only where the edit changed what the card reads:
     its window or frame (`reframed`), or the runs it states, against the
     latest turn entry of card `component_id`. A title-only edit reads no

@@ -108,7 +108,7 @@ def _canonical_arguments(arguments: dict[str, Any]) -> str:
 class _McpTimeoutError(MCPError):
     """`MCPError` re-raised with which tool hit its pinned deadline, and a
     key identifying the call itself (tool + its own arguments).
-    `harness.studio_translate._stream_fatal` reads `timeout_tool`/
+    `harness.studio.translate.fatal.stream_fatal` reads `timeout_tool`/
     `timeout_key` (duck typed, the same way it reads
     `ResolverError`/`PlanInvalidError`'s `.refusal`) to tell a timeout apart
     from an unclassifiable crash and to remember, per conversation, whether
@@ -125,7 +125,7 @@ class _McpTimeoutError(MCPError):
 def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str, Any]) -> NoReturn:
     """Raise what a call of `tool` with `arguments` raises for `exc`, the MCP
     client's exception for how the call ended
-    (`compiler.parent_surface.ChildCallError.client_error`): `_McpTimeoutError`
+    (`harness.pipeline.surface.parent.ChildCallError.client_error`): `_McpTimeoutError`
     for an `MCPError` with the `REQUEST_TIMEOUT` code, and `exc` itself
     otherwise."""
     if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
@@ -140,7 +140,7 @@ def record_get_data(record: Callable[..., None], *, background: bool) -> None:
     turn's trace (`common.telemetry.tracing.root_if_span_ended`), and no flush of
     that stream is left to export it. The call starts a flush and does not
     wait for it (`start_telemetry_flush`). A mint that ends while its
-    response waits for it (`harness.early_mint.EarlyMints.settle`) then
+    response waits for it (`harness.pipeline.early_mint.EarlyMints.settle`) then
     finishes inside that wait, whose own flush exports it."""
     if not background:
         record()
@@ -162,7 +162,7 @@ def _child_server(name: _ChildName) -> FastMCP:
 
 
 class InProcessCalls:
-    """Calls one child server's tools in process (`compiler.parent_surface.
+    """Calls one child server's tools in process (`harness.pipeline.surface.parent.
     call_child`): each bounded by its tool's deadline
     (`CallDeadlines.call_timeout_s`), named for the current conversation turn
     (`current_caller_turn`), its `_meta` the turn's Langfuse session plus the
@@ -210,7 +210,7 @@ class InProcessCalls:
 
 class McpResolver:
     """data-mcp `search` behind the `search` tool's `Resolver` protocol
-    (`harness.orchestrator_tools`)."""
+    (`harness.tools.search`)."""
 
     def __init__(self, *, settings: Settings) -> None:
         self._calls = InProcessCalls("data-mcp", deadlines=studio_deadlines(settings=settings))

@@ -6,7 +6,7 @@ entry and write token of each component, and approvals. Every durable field of a
 `ConversationState` lives there, which is everything but the identity field `conversation_id`
 and the process-local fields `_PROCESS_LOCAL_FIELDS` names, so any instance can load a
 conversation and continue it. The store keeps only runtime objects and each instance's own live
-`ConversationState` in process, like `harness.provenance.ProvenanceStore`.
+`ConversationState` in process, like `harness.cards.frames.provenance.ProvenanceStore`.
 
 The row's column groups each have their own writer, so writers that touch
 different groups never conflict:
@@ -59,12 +59,12 @@ Each write is one transaction. The writes a live stream makes between its
 renewals (`change_canvas`) retry a transient database fault
 until the lease's deadline (`StudioStore.lease_deadline`), then raise
 `DatabaseUnavailable`. The other writes do not retry. The run ledger
-(`harness.run_ledger`) writes inside `fenced`.
+(`harness.turn.ledger`) writes inside `fenced`.
 
 Each write that commits a turn's close writes the turn's `studio.turn` log
-line (`harness.studio_state.TURN_LOG_EVENT`) and its `turn` outcome
+line (`harness.turn.conversation.usage.TURN_LOG_EVENT`) and its `turn` outcome
 observation (`common.telemetry.tracing.record_turn_outcome`), in the task that
-commits it, once the commit returns (`_committed_lines`): `close_segment`'s
+commits it, once the commit returns (`committed_lines`): `close_segment`'s
 closing write, a `/turn` claim save that closes the turn left open as
 `abandoned`, a `/cancel` save that closes a paused turn `cancelled`, and
 `load`'s record of a turn whose cursor closed. A close is a turn record the
@@ -284,7 +284,7 @@ class StudioStore:
     expression every lease statement reads the time from, epoch seconds,
     `extract(epoch FROM now())` by default. A test passes an expression it
     can move. `clock` is the instance's own `time.time`-shaped clock, which
-    stamps run records (`harness.run_ledger`) and times the lease deadline
+    stamps run records (`harness.turn.ledger`) and times the lease deadline
     (`lease_deadline`) the heartbeat and retried writes stop at, both local
     measurements.
     """
@@ -343,7 +343,7 @@ class StudioStore:
         a segment claimed). `save` given the copy swaps what it changed into
         the live state once the write commits; until then, and on any exit
         that saves nothing (`drop_draft`), the live state stays as loaded.
-        The copy is one level deep (`_shallow_copy`), with each pending
+        The copy is one level deep (`shallow_copy`), with each pending
         interrupt copied too, since an answer is marked on its entry."""
         entry = self._runtime[(principal, conversation_id)]
         assert entry.state is not None
@@ -404,10 +404,10 @@ class StudioStore:
     ) -> Written:
         """Write `delta` to the turn state, the canvas, the lease and the item
         rows, and `seq_reserved` when given, and return the row's new version
-        and lease expiry (`_write_delta`). With `claim`, the segment `delta`
+        and lease expiry (`write_delta`). With `claim`, the segment `delta`
         carries expires `SEGMENT_TTL_S` past the database clock's reading at
         this write, and the canvas write ids recorded under earlier leases
-        (`_CanvasWrite`) are cleared."""
+        (`CanvasWrite`) are cleared."""
         written = await write_delta(conn, pk, delta, lease_clock=self._time_sql if claim else None)
         if claim:
             await conn.execute(
@@ -511,7 +511,7 @@ class StudioStore:
         (`_record_closed_turn`) before it returns. A stream sends its ending
         frame only once its closing write (`close_segment`) commits, so that
         state means the closing write failed, and the client was told what
-        `harness.studio_stream.ending` sends for a failed close, or the
+        `harness.studio.stream.stream.ending` sends for a failed close, or the
         instance died and the client was told nothing. Without the repair
         the next turn would record the turn `abandoned`. While a lease is
         live its holder records the turn.
@@ -617,7 +617,7 @@ class StudioStore:
         on `version` and refused while a lease is live, so a writer that
         moved the row since the read wins and this records nothing. The
         write that stores the record writes the turn's line and `turn`
-        outcome once it commits (`_committed_lines`), a COMMIT that raised
+        outcome once it commits (`committed_lines`), a COMMIT that raised
         and whose transaction committed included (`_committing_lines`).
         Returns the copy and the row's new version, `None` when it recorded
         nothing."""
@@ -772,7 +772,7 @@ class StudioStore:
     ) -> TurnLease:
         """Claim the conversation's lease for a new turn and write the lease
         alone, under the row lock, emptying the canvas write ids recorded
-        under earlier leases (`_CanvasWrite`). The turn state, its version and the frame
+        under earlier leases (`CanvasWrite`). The turn state, its version and the frame
         numbers reserved are left as stored, so a lapsed segment that wrote
         them since this instance's `load` does not refuse the claim, and a
         request that fails after the claim leaves the open turn's
@@ -903,7 +903,7 @@ class StudioStore:
         of the state being saved, the segment excepted, and the save writes
         what it changed. It runs even when no field
         changed. The interrupt route admits an approved plan's run through it
-        (`harness.run_ledger.StudioRunLedger.admit_with_approval`) and names the run on
+        (`harness.turn.ledger.StudioRunLedger.admit_with_approval`) and names the run on
         the pending interrupt.
 
         `seq_reserved`, when given, is the end of the frame numbers the save
@@ -917,7 +917,7 @@ class StudioStore:
         (`lease_deadline`) counts from the save's start.
 
         The write writes the `TURN_LOG_EVENT` line and `turn` outcome of each
-        turn close it commits (`_committed_lines`), the abandoned turn a
+        turn close it commits (`committed_lines`), the abandoned turn a
         `/turn` claim save closes and a turn `/cancel` closes among them, in
         the task that commits it, and starts their export without waiting
         for it (`start_telemetry_flush`), so a claim save adds no export time
@@ -1102,14 +1102,14 @@ class StudioStore:
         field `change` changed commit in one transaction (`_fenced_save`),
         so a stored card always has its digest entry, write token and turn
         line beside it. No other field is written, so a write the turn's
-        drive makes (`harness.studio_state.make_remove_cards`) commits
+        drive makes (`harness.turn.conversation.state.make_remove_cards`) commits
         nothing the stream's owner has changed. `lineage`, the drawn card's
         frame lineage, is serialised before the row lock is taken and commits
         in the same transaction, once per card, when `landed` says from what
         `change` returned that it wrote the card's block: a held card, or a
         revise whose block is gone, stores none. A lineage that cannot be
-        stored leaves the card to land without it (`_card_lineage_row`,
-        `_insert_card_lineage`).
+        stored leaves the card to land without it (`card_lineage_row`,
+        `insert_card_lineage`).
 
         Raises `SegmentLost` and writes nothing when the stored lease is not
         that segment, so a stream another instance took over lands no card.
@@ -1120,7 +1120,7 @@ class StudioStore:
         state only once the write has committed, so a write that fails
         leaves the live state as it was. A transient database fault is
         retried until the lease's deadline (`_retrying`). The call's write id
-        (`_CanvasWrite`), kept across its retries, commits with the write, so
+        (`CanvasWrite`), kept across its retries, commits with the write, so
         a retry after a commit whose acknowledgement was lost applies
         `change` no second time and returns what the attempt that committed
         returned. Returns what `change` returns.
@@ -1154,7 +1154,7 @@ class StudioStore:
         attempt: Callable[[], Awaitable[T]],
     ) -> T:
         """Run `attempt`, a write fenced on the live segment, retrying a
-        transient database fault (`compiler.surface.transient`, the
+        transient database fault (`harness.pipeline.surface.tool_surface.transient`, the
         harness's one fault classifier) with backoff until the lease's
         deadline (`lease_deadline`), then raising `DatabaseUnavailable` from
         the last fault. By then another instance may claim the conversation,
@@ -1224,7 +1224,7 @@ class StudioStore:
         lease's.
 
         The write writes the `TURN_LOG_EVENT` line and `turn` outcome of each
-        turn close it commits (`_committed_lines`), and a write found landed
+        turn close it commits (`committed_lines`), and a write found landed
         by `_resolve_canvas_writes` writes those of its attempt, which never
         reached them. The commit and everything after it run in one task to
         the end (`harness.db.commit.committing`), so a cancel of the caller
@@ -1327,7 +1327,7 @@ class StudioStore:
         live state. A write whose id the row lacks did not commit: it is
         dropped, and its call's retry runs `change` again on a fresh copy.
         Each landed write's attempt raised before it wrote the lines of the
-        turn closes it committed (`_committed_lines`), so they are written
+        turn closes it committed (`committed_lines`), so they are written
         here, once it is known to have landed."""
         landed = [write for write in entry.canvas_pending if write.id in row.canvas_writes]
         flat: dict[str, Any] = {}
@@ -1395,7 +1395,7 @@ class StudioStore:
         `Renewal.stop_id` is the Stop live for the lease's turn
         (`StopState.live`), read after the update locked the row. A set
         `lease_cancel` is recorded as a fresh id naming the row's turn index
-        in the same update (`_STAMP_STOP`). The renewal marks nothing read,
+        in the same update (`STAMP_STOP`). The renewal marks nothing read,
         so later renewals report the same Stop until its turn closes or a
         pause write records it taken (`harness.turn.store.TurnStore.pause`).
         A database error propagates, as does a `TimeoutError` when the renewal
@@ -1469,7 +1469,7 @@ class StudioStore:
         state, it settles the canvas writes whose acknowledgement was lost
         from the locked row (`_resolve_canvas_writes`), as every fenced write
         does, and folds a landed card's turn line into a record the stream
-        built without it (`_refold_turn_cards`).
+        built without it (`refold_turn_cards`).
 
         When a Stop is live for the open turn as the locked row and its
         cursor stand (`StopState.live`, with this segment's own lease
@@ -1771,7 +1771,7 @@ class StudioStore:
         """Clear the stored lease when it is `segment_id` and write nothing
         else. This is one conditional update of the lease columns, which
         leaves the turn state and its version as the claim save stored them
-        and records a Stop set on the lease (`_STAMP_STOP`). It releases a
+        and records a Stop set on the lease (`STAMP_STOP`). It releases a
         claim whose stream never started (a route failing between its claim
         save and its response), so a retry of the same request claims at
         once and finds what the claim save stored, a resuming pending entry
@@ -1832,7 +1832,7 @@ class StudioStore:
 
         With no `turn_index`, it sets `lease_cancel`: the segment's next
         lease write records it under a fresh id naming the row's turn index
-        as it then stands (`_STAMP_STOP`) and reports it, and a segment that
+        as it then stands (`STAMP_STOP`) and reports it, and a segment that
         reads only the flag sees it as well. With `turn_index`, it records
         the Stop itself, a fresh `stop_id` naming that turn in `stop_turn`,
         and only while the row's turn index is `turn_index`. The Stop is then
@@ -1841,16 +1841,16 @@ class StudioStore:
 
         A lease on `turn_index` that went live after the update read the row
         is found by the read that follows it, and the update runs again, up
-        to `_STOP_TURN_ATTEMPTS` times, so a Stop is refused only for a turn
+        to `STOP_TURN_ATTEMPTS` times, so a Stop is refused only for a turn
         other than the one it names.
 
         Returns whether a live segment was found and signalled. `False`
         means the Stop is not recorded: no lease was live, the one on record
         had expired by the database clock, or, given `turn_index`, each of
-        the `_STOP_TURN_ATTEMPTS` updates missed a lease on that turn that
+        the `STOP_TURN_ATTEMPTS` updates missed a lease on that turn that
         went live or lapsed between statements, so one may be live now. The
         caller decides again under the conversation lock, as `/cancel` does
-        (`harness.studio._stop_under_lock`), whose claim loses to a live
+        (`harness.studio.routes._stop_under_lock`), whose claim loses to a live
         lease.
 
         Raises:
@@ -1967,7 +1967,7 @@ class StudioStore:
     ) -> CardLineage | None:
         """The stored lineage of card `component_id`, else of a card drawn from
         `frame`, else of a card whose write named `frame`
-        (`harness.provenance.CardLineages`), read on the conversation this
+        (`harness.cards.frames.provenance.CardLineages`), read on the conversation this
         instance loaded over the lineage engine, in one attempt with no lock
         and no retry: the caller bounds the read and goes on without it. One
         row is read; only when it does not decode, logged with its key, is the

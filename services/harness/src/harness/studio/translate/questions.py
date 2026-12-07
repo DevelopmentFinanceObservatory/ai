@@ -15,10 +15,10 @@ from harness.wire.units import UnitOffer
 
 
 def plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
-    """The plan card `payload` (`harness.plan_card.plan_card`) as a
-    `planner.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`) taken out.
-    The node that offered the card validated its plan, so this only ever
-    sees a plan already known good. `_interrupt_frames` reads the card keys
+    """The plan card `payload` (`harness.plan.card.plan_card`) as a
+    `harness.plan.model.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`)
+    taken out. The node that offered the card validated its plan, so this
+    only ever sees a plan already known good. `_interrupt_frames` reads the card keys
     off the payload itself: `refusal_note` is shown before the card,
     `restarted` and `new_plan` start a new line of plan version ids, `moved`
     lists the other scope choices a switch moved, and `switch_failed` names a
@@ -32,7 +32,7 @@ def asked_question(
     question: Mapping[str, Any], *, skippable: bool, features: frozenset[ClientFeature]
 ) -> ElicitationQuestion:
     """One question of the `ask` node's pause as the frame asks it: a unit
-    question, whose entry carries `unit` (`harness.graph.state.ask_questions`),
+    question, whose entry carries `unit` (`harness.turn.slots.asks.ask_questions`),
     with its offer and no options or free text; any other with its candidates
     as options, and room for the user's own words; a `multi_select` one lets
     the user tick several.
@@ -83,7 +83,7 @@ def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -
     question it was built from (`None` for the planner's ask). A unit question
     keeps its offer, and one sent in another form than its own keeps that form
     as `native_input`, which turns its `option` answer back into a unit or a
-    one-item `options` answer (`harness.studio._resume_answer`)."""
+    one-item `options` answer (`harness.studio.answers.resume_answer`)."""
     offer = entry.get("unit") if entry is not None else None
     if offer:
         native: ElicitationInput | None = ElicitationInput.UNIT
@@ -96,7 +96,7 @@ def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -
         id=asked.id,
         question=asked.question,
         # A unit question sent as one lists its whole units, which a page that was
-        # sent it as a pick answers with (`harness.studio.routes._answer_kinds`).
+        # sent it as a pick answers with (`harness.studio.answers._answer_kinds`).
         options=whole_unit_options(unit)
         if unit is not None and asked.input is ElicitationInput.UNIT
         else {option.id: option.label for option in asked.options or ()},
@@ -109,11 +109,11 @@ def kept_question(asked: ElicitationQuestion, entry: Mapping[str, Any] | None) -
 
 def planner_question(args: dict[str, Any]) -> ElicitationQuestion:
     """The planner's ask as the frame's one question, `q1`. Its call's
-    arguments, which its tool accepted (`planner.tools.ask_refusal`) and
+    arguments, which its tool accepted (`harness.agents.planner.tools.ask_refusal`) and
     the planner node's pause carries as its `payload`, are the question directly:
     `message`, `candidates`, `options`, `recommended_spec_id` and `rationale`.
     `options` are fixed choices that are no source, such as whether to add
-    two datasets (`submission.service.COMBINATION_OPTIONS`). The planner reads
+    two datasets (`harness.agents.planner.submit.pins.COMBINATION_OPTIONS`). The planner reads
     only a pick of one, so they take no free text."""
     candidates = args.get("candidates") or []
     fixed = args.get("options") or []

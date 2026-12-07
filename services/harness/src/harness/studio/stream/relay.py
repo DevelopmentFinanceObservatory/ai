@@ -1,5 +1,5 @@
 """The response of a Studio stream, which relays the frames its owner puts on
-a channel (`harness.studio_stream`) as SSE.
+a channel (`harness.studio.stream.stream`) as SSE.
 
 `StudioStream` serialises the channel's frames as SSE `data:` lines and sends
 a `: ka` comment while the next frame is slow. A `finally` around its ASGI

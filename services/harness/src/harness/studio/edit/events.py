@@ -25,7 +25,7 @@ class EditClosed:
     `message.complete`. `user_display` is the line a state read shows as the
     user's message, when the record's own line is written for a model.
     `held_line` is the code's sentences on the partial and projected years
-    the card draws or left out (`harness.turn_records.held_back_line`),
+    the card draws or left out (`harness.cards.records.text.held_back_line`),
     shown after `text` and recorded under its own key."""
 
     text: str
@@ -57,7 +57,7 @@ class CanvasChange:
 class SwapLanded(Enum):
     """Where a card written to take another's slot (`CardSwap`) landed."""
 
-    # In the old card's slot, which it now holds.
+    # In the old card's slot.
     SWAPPED = "swapped"
     # Nowhere: the old card holds no block (held, or removed), and the new
     # card is kept off the canvas.
