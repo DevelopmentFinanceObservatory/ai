@@ -109,7 +109,7 @@ class DiscoveryRecord(StrictModel):
     answer still speaks to the requirement as it stands now. `variable_sent`
     is the phrase actually sent, the requirement's own `measure`. `reason`
     is a `no_data` answer's own
-    closed reason code (`compiler.sources.DiscoveryOutcome.reason`), `None`
+    closed reason code (`harness.plan.search.envelope.DiscoveryOutcome.reason`), `None`
     for every other status. `warnings` are every warning the answer carried,
     and `blocked_by` the codes among them under which `search` dropped part
     of the ask, and `stated_choice_not_applied` for a definite answer that left
@@ -202,7 +202,7 @@ def _select_definite(
     first (latest) record that qualifies, so an unqualifying record in
     between (a `None`-status re-search, say) is passed over rather than
     ending the scan. With `pinned_spec_id` set, a record qualifies by naming
-    it among a `_PIN_HONOURING` status's own `spec_ids`; unset, only an
+    it among a `PIN_HONOURING` status's own `spec_ids`; unset, only an
     outright `DiscoveryStatus.DEFINITE` record qualifies. Neither branch
     considers a `blocked` record: `search` answered a narrower ask than the
     requirement states, so what it found is not a source for the requirement
@@ -235,7 +235,8 @@ def _split_by_scope(
     *,
     columns: Collection[str] | None = None,
 ) -> ScopeKept:
-    """`sources` offered where they keep the scope `held` holds, withheld where they drop it (`translator.referral.dropped_scope`).
+    """`sources` offered where they keep the scope `held` holds, withheld where they drop it
+    (`harness.pipeline.translation.referral.dropped_scope`).
 
     `columns`, when given, are the only role columns the scope is judged on.
     """
@@ -422,7 +423,7 @@ class DiscoveryLog(StrictModel):
     def pinnable_for(self, requirement_key: str, requirement_id: str) -> tuple[SelectedSource, ...]:
         """The sources the latest matching answer a pin may be taken from returned for `requirement_id`.
 
-        Same shape as `candidates_for`, over every `_PIN_HONOURING` status
+        Same shape as `candidates_for`, over every `PIN_HONOURING` status
         and skipping a `blocked` record, as `_select_definite` does: a
         `definite` answer's one source as well as a `candidates` answer's
         several. A `pinned_source_not_found` referral offers these.
@@ -465,9 +466,9 @@ class DiscoveryLog(StrictModel):
         open the side a named entity sits on. In the first case, when every
         requirement of `plan` reading `requirement` sums that side away
         (`_sums_its_sides_away`), the pin's scope is the figure the plan asks
-        for: a source that drops it (`translator.referral.dropped_scope`) is
+        for: a source that drops it (`harness.pipeline.translation.referral.dropped_scope`) is
         withheld, and the change that keeps that scope is stated when the
-        requirement can name it (`translator.referral.scope_repair`). A group
+        requirement can name it (`harness.pipeline.translation.referral.scope_repair`). A group
         the user named as a share's whole, as G7 in "Germany's share of G7
         ODA", is that case.
 
@@ -483,8 +484,8 @@ class DiscoveryLog(StrictModel):
         sides it holds closed that the requirement names no party on, less
         those that would divide a numerator's own parties by themselves. A
         source that drops the scope there is withheld, and the repair names
-        those parties in the requirement's `entities` (`_kept_scope`,
-        `translator.referral.kept_scope_repair`). With no side kept, every
+        those parties in the requirement's `entities` (`kept_scope`,
+        `harness.pipeline.translation.referral.kept_scope_repair`). With no side kept, every
         source is offered.
 
         The pin gives way, and every source is offered, the same sources a
@@ -493,7 +494,7 @@ class DiscoveryLog(StrictModel):
         side per member, and naming the pin's scope would leave one member
         where the reader needs every one `across` asks for. A sum that a share_of or quotient_of
         divides by, where the pin binds that side to the numerator's own
-        members alone (`_divides_its_member_by_itself`), would divide the
+        members alone (`divides_its_member_by_itself`), would divide the
         member by itself: "the United States' share of ODA to Kenya" with its
         total pinned to the United States' figure is that case. With no
         source set aside, every source is offered too.
@@ -525,9 +526,9 @@ class DiscoveryLog(StrictModel):
         """The pin's source set aside for `requirement` because it leaves open the side a name sits on, or `None`.
 
         That is a source `set_aside_pin` gives that holds closed no side
-        `across` asks for (`_holds_closed`), which `_source_from_resolve_pin`
+        `across` asks for (`holds_closed`), which `_source_from_resolve_pin`
         sets aside only for an entity it binds none of
-        (`compiler.evidence.named_on_open_axes`).
+        (`harness.pipeline.evidence.entities.named_on_open_axes`).
         """
         held = self.set_aside_pin(requirement_revision(requirement), requirement.id)
         return None if held is None or holds_closed(requirement, held) else held
@@ -544,8 +545,8 @@ class DiscoveryLog(StrictModel):
         self, spec_id: str, *, excluding_revision: str, entities: Sequence[Entity] = ()
     ) -> SelectedSource | None:
         """The source a record of this log names `spec_id` with whose own rows bind
-        most of `entities` (`compiler.evidence.bound_refs_of`), the latest on a tie,
-        passing over the records serving `excluding_revision`, a `plan_revision`;
+        most of `entities` (`harness.pipeline.evidence.entities.bound_refs_of`), the latest on a
+        tie, passing over the records serving `excluding_revision`, a `plan_revision`;
         `None` when no record holds a source with rows.
 
         A record whose rows bind none of `entities` still serves when no record's
@@ -930,7 +931,7 @@ def _kept_columns(
     the pin binds asks for Japan alone. A side where a share or quotient
     dividing by `requirement` has its numerator name every party `held`
     binds there (`_sides_dividing_by_itself`) is not kept either, since
-    keeping it would divide those parties by themselves. `_kept_scope` and
+    keeping it would divide those parties by themselves. `kept_scope` and
     `DiscoveryLog.scope_kept` both read this.
     """
     open_columns = {axis.column for axis in held.open_entity_axes or ()}
@@ -1001,7 +1002,7 @@ def _ranks_its_group_members(
     """Whether every reader of `requirement` ranks over a side `held` holds to the members of one group.
 
     Judged on the plan as the model wrote it (`authored`), as
-    `_sums_its_sides_away` judges it. The group is the one `_group_named`
+    `_sums_its_sides_away` judges it. The group is the one `group_named`
     names for its members on an `across` word of that side.
     """
     ranked = ranked_sides(authored(plan), _origin_id(plan, requirement.id))
@@ -1014,7 +1015,8 @@ def _ranks_its_group_members(
 
 
 def _sums_its_sides_away(plan: Plan, requirement_id: str) -> bool:
-    """Whether every reader of `requirement_id` in `plan` sums its sides away (`_summed_by_every_reader`).
+    """Whether every reader of `requirement_id` in `plan` sums its sides away
+    (`summed_by_every_reader`).
 
     Judged on the plan as the model wrote it (`authored`), so a copy of a
     requirement's whole history (`Plan.rolling_copies`) is judged with the
@@ -1031,10 +1033,10 @@ def divides_its_member_by_itself(
     True when a share_of or quotient_of of `plan` reads `requirement` as its
     denominator, directly or through aggregates (`_dividers`), and on a side
     `requirement.across` opens every entity `pinned` binds is one its
-    numerator names (`planner.plan.side_entities`). Both are compared by graph ref:
-    the numerator's names are resolved against `pinned` by label, by the refs
+    numerator names (`harness.plan.model.requirements.side_entities`). Both are compared by graph
+    ref: the numerator's names are resolved against `pinned` by label, by the refs
     Search bound for them or by the refs the graph resolved them to
-    (`compiler.evidence.named_refs`), and a group the numerator names stands
+    (`harness.pipeline.evidence.entities.named_refs`), and a group the numerator names stands
     for every member `pinned` binds on its side. Keeping that scope on the
     denominator, by withholding the sources that drop it
     (`DiscoveryLog.scope_kept`) or by naming its group (`name_pinned_groups`),
@@ -1053,10 +1055,10 @@ def _sides_dividing_by_itself(
 ) -> frozenset[FlowSide]:
     """The `sides` on which `pinned` binds only parties a numerator dividing by `requirement` names.
 
-    The rule `_divides_its_member_by_itself` states, side by side: a
+    The rule `divides_its_member_by_itself` states, side by side: a
     share_of or quotient_of of `plan` reading `requirement` as its
     denominator (`_dividers`) whose numerator names, by graph ref
-    (`compiler.evidence.named_refs`), every entity `pinned` binds on the
+    (`harness.pipeline.evidence.entities.named_refs`), every entity `pinned` binds on the
     side. Judged on the plan as the model wrote it (`authored`).
     """
     written = authored(plan)
@@ -1110,7 +1112,7 @@ def ranked_sides(plan: Plan, requirement_id: str) -> frozenset[FlowSide]:
     A rank orders the members of its `axis` side one by one, whether that
     side is open or names a group's members, so naming the group a pin holds
     the side to ranks the members the pin held. A rank stating no `axis`
-    ranks over its input's one role (`planner.plan.frame_shapes`), which
+    ranks over its input's one role (`harness.plan.model.plan.frame_shapes`), which
     that role's side stands for. Empty when nothing reads `requirement_id`,
     or when a reader is not a rank, or ranks over a role naming no side of a
     flow.
@@ -1143,8 +1145,8 @@ def _sole_role(plan: Plan, requirement_id: str) -> str | None:
 def group_named(source: SelectedSource, word: str, role: str, *, members: bool) -> Entity | None:
     """The entity naming the one group `source` holds the `across` word's side to, or `None`.
 
-    The group is `translator.referral.closing_group`'s. Named whole, it is
-    met by the source under either reading (`compiler.evidence.named_members`).
+    The group is `harness.pipeline.translation.referral.closing_group`'s. Named whole, it is
+    met by the source under either reading (`harness.pipeline.evidence.entities.named_members`).
     Named for its `members`, it is met only where the source binds the
     members, so a group the source binds as a published total
     (`ResolvedGroup.reads_total`) gives `None`.

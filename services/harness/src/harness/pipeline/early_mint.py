@@ -2,14 +2,14 @@
 
 Approving a card starts its run, and the run's first wait is the mint behind
 each retrieval. `EarlyMints.offer` sends each retrieval's `get_data` when the
-`approve` node offers the card (`harness.graph.approve.offer`), so apis
+`approve` node offers the card (`harness.graph.nodes.approve.offer`), so apis
 has the frame, or is building it, by the time the run asks again with the
 same arguments. Every card passes through that offer: a first draft, an
 amendment's or a run's replan, a switch, and a re-offer after a refused
 draft.
 
 Each call is sent once, marked background
-(`harness.mcp_client.McpExecutor.get_data_in_background`). apis admits a
+(`harness.studio.clients.executor.McpExecutor.get_data_in_background`). apis admits a
 background mint only while it keeps one work slot and one materialise
 permit free for other callers, and declines it otherwise. A background mint
 apis admits runs to completion and holds its slot until then, whether or not
@@ -23,13 +23,13 @@ The calls go out at the offer, `max_concurrent` of a card's at a time, the
 cap the run's own steps go out under (`executor_max_concurrent_steps`). The
 ai service's CPU is throttled once a request ends, so the response that
 carried the card waits for them before it closes (`settle`, called from
-`harness.studio.StudioRunner`), for `settle_s` at most, after the turn's
+`harness.studio.runner.StudioRunner`), for `settle_s` at most, after the turn's
 lock is released. A call still pending then is left running and logged
 `unsent_at_stream_end` at once, and logs nothing when it ends. Each call is
 waited for once, by the response that offered it.
 
 The arguments are each retrieval step's own `step.args`, the arguments
-`executor.run` sends for a step with no bindings, so the run asks for the
+`harness.pipeline.execution.run` sends for a step with no bindings, so the run asks for the
 frame the early call built. A run that asks while data-mcp still holds the
 early call's mint POST open joins that POST and takes its answer
 (`data_mcp.get_data.mint._post_mint`), so apis mints the frame once. It posts
@@ -41,7 +41,7 @@ the revision already started starts nothing. A new revision replaces the
 record, and the replaced set's calls already sent run on. A call still
 waiting for one of its card's slots is withdrawn, unsent and logged
 `withdrawn`, when a newer revision is offered, the card is approved
-(`withdraw`, called from `harness.graph.approve.decide`), or its
+(`withdraw`, called from `harness.graph.nodes.approve.decide`), or its
 conversation is evicted past `MAX_CONVERSATIONS`: the run then asks for the frames
 itself. Nothing here touches the card,
 the plan or the run ledger. Each call logs one line with its spec_id, the

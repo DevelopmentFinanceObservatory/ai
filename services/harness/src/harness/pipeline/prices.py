@@ -1,25 +1,24 @@
 """The prices the user chose for a part answering an ask, held on the plan as their decision.
 
-A part is a search reading whose prices were open (`harness.turn_records.
-open_prices`). The orchestrator's unit question names its part (`unit_of`):
-code either offers a unit, or, when Search serves constant prices only as
-another reading, gives it the part's `open_prices` entries as options, each
-marked with the part and its prices (`harness.graph.state.priced_options`).
+A part is a search reading whose prices were open (`harness.cards.records.prices.open_prices`). The
+orchestrator's unit question names its part (`unit_of`): code either offers a unit, or, when Search
+serves constant prices only as another reading, gives it the part's `open_prices` entries as
+options, each marked with the part and its prices (`harness.turn.slots.asks.priced_options`).
 The planner reads the user's answers off the answered interrupt, one per
-part (`planner.call.prices_chosen`).
+part (`harness.agents.planner.call.prices_chosen`).
 
 `prices_decisions` writes each pick as a `resolved_by=user` decision fixing
 the price basis alone (`DecisionFixes.prices`), cited by every dataset
 requirement the planner pinned to one of the part's series (`Parts.series`),
 so each keeps its own currency and base year. A requirement alignment moves
-is read on the pin it states (`submission.service.admit` derives every
+is read on the pin it states (`harness.agents.planner.submit.chain.admit` derives every
 decision before it pins the compile). It refuses a plan in which
 one of those leaves its unit out, states other prices or pins a series in
 other prices, naming the unit to state: the base year comes from the
 requirement's own pin, or from the series it is told to move to. With no
 series shown in constant prices the user kept, the planner's entry ends, so
 the orchestrator can search for one. Once recorded, the decision stands as
-every user decision does (`submission.service._user_decision_refused`).
+every user decision does (`harness.agents.planner.submit.chain._user_decision_refused`).
 
 A unit question's answer names a whole unit, and the series the agent
 fetches for the part in it (`PricesChoice.unit`): the chosen unit, or the
@@ -211,9 +210,9 @@ def absorbed(
 
 class PricesAnswers(NamedTuple):
     """What the user answered on prices, read off a planner call's steps in
-    one walk (`planner.call.prices_answers`): `chosen`, the choices by part
-    (`planner.call.prices_chosen`); `fresh`, the parts of `chosen` set since
-    the plan on record was recorded (`planner.call.PLAN_READ_STATE_KEY`);
+    one walk (`harness.agents.planner.call.prices_answers`): `chosen`, the choices by part
+    (`harness.agents.planner.call.prices_chosen`); `fresh`, the parts of `chosen` set since
+    the plan on record was recorded (`harness.agents.planner.call.PLAN_READ_STATE_KEY`);
     and `released`, whether the user typed a message or amended the plan
     card since then, which releases its unit rows (`plan_held_choices`)."""
 
@@ -226,9 +225,9 @@ class AnsweredPart(NamedTuple):
     """A part a unit question's answer put on a unit row: `group`, the row's
     lead part (`unit_slot`), `spec_id`, the series the agent fetches for the
     part, and `unit`, the unit that series is served in
-    (`harness.graph.state.ServedUnit`). `reread` is the series and unit a
+    (`harness.turn.slots.units.ServedUnit`). `reread` is the series and unit a
     switch of the row read the part as while the plan did not read it
-    (`harness.graph.state.units_reread`), `None` when no switch did."""
+    (`harness.turn.slots.units.units_reread`), `None` when no switch did."""
 
     group: str
     spec_id: str
@@ -279,7 +278,7 @@ def plan_held_choices(
     `choices` still holds a choice for it, as in a switch's revision of the
     row after the user typed a message. Outside such a revision, a message
     the user typed or an amendment of the card since the plan was recorded
-    releases the row, and `submission.service._user_prices` does not call
+    releases the row, and `harness.agents.planner.submit.held._user_prices` does not call
     this:
 
     - each distinct pin of the requirements citing the row, as that pin;
@@ -400,9 +399,9 @@ class PricesChoice(NamedTuple):
 
     A unit question's answer also names the whole `unit`, currency and base
     year with the prices, that the series `spec_id` is served in: the series
-    the agent fetches for the part (`harness.graph.state.units_served`), and
+    the agent fetches for the part (`harness.turn.slots.units.units_served`), and
     the `group`, the lead part of the unit row the part sits on
-    (`harness.graph.state.ServedUnit.row`), `None` for a part on none.
+    (`harness.turn.slots.units.ServedUnit.row`), `None` for a part on none.
     `former` is the series the answer fetched for a part the plan does not
     read, once a switch of its row read the part as `spec_id` in another
     unit (`plan_held_choices`): still a series of the part."""
@@ -419,7 +418,7 @@ class PricesChoice(NamedTuple):
         """The choice a picked clarify candidate states, `None` when it prices no part.
 
         A candidate's id is its option's spec_id, or `o{n}` for an option
-        carrying none (`harness.graph.state.ask_candidates`).
+        carrying none (`harness.turn.slots.asks.ask_candidates`).
         """
         prices = candidate.get("prices")
         if prices not in _LABELS or not isinstance(candidate.get("part"), str):
@@ -495,7 +494,7 @@ class Parts:
         A dataset a requirement pins (`pinned`) that the planner was not shown,
         a pin compiled for another input that the planner pins directly, or a
         source translation's discovery found that a referral offers in place
-        of a pin (`planner.plan.held_sources`), is a reading of its own too,
+        of a pin (`harness.plan.state.standing.held_sources`), is a reading of its own too,
         its measure read off the block `block_of` holds for it. So the
         user's prices choice on that measure holds it."""
         compiled = [
@@ -841,7 +840,7 @@ def wanted(
 def _prices_wanted(
     pin: str | None, currency: str | None, part: str, choice: PricesChoice, parts: Parts
 ) -> _Wanted:
-    """`_wanted` for the prices of `choice` alone."""
+    """`wanted` for the prices of `choice` alone."""
     own = parts.unit_of(pin) if pin is not None else UnitReading()
     currency = choice.held_currency or currency or own.currency or parts.unit_of(part).currency
     if currency is None:
@@ -1235,7 +1234,7 @@ def base_year_refusal(
 
     `requirements` are the requirements the proposal states, as the call
     passed them. The refusal names what `prices_decisions` would for the
-    requirement (`_wanted`): the unit with its own pin's base year, the
+    requirement (`wanted`): the unit with its own pin's base year, the
     series to move to, or, with neither, the question for the user. A
     requirement reading no part the user priced answers `None`, so its
     proposal is refused as any invalid plan is.

@@ -81,7 +81,8 @@ def drift_issues(
 
 
 def _pinned_stat_var(approved: SelectedSource) -> set[str] | None:
-    """The single dcid `approved.identity`'s `shape` pins (`compiler.sources.pinned_stat_var`), bare.
+    """The single dcid `approved.identity`'s `shape` pins
+    (`harness.plan.search.families.pinned_stat_var`), bare.
 
     A pinned identity names its one dcid directly, with no envelope to
     consult and nothing that could be missing from it, so the binding it
@@ -128,7 +129,7 @@ def _digest_issues(
     """The approved family's digest against the one the mint's trace states.
 
     Both are computed the same way over the same population, every member the
-    bindings admit (`compiler.sources.member_digest`), so a different digest
+    bindings admit (`harness.plan.search.families.member_digest`), so a different digest
     is drift, the ERROR `STAT_VAR_FAMILY_MOVED`, and an equal one confirms the
     family. A side that states none (`search` states none for a walk it could
     not finish, and the mint none for a family it could not state whole)

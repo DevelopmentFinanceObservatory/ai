@@ -15,7 +15,7 @@ returned.
 
 `measure` is not compared here: it is prose, and the structural stand-in for
 it is the `spec_id` and the identity document it hashes, which this module
-already holds stable through `SOURCE_DRIFT`. What is new is that the identity
+already holds stable through `SOURCE_DRIFT`. An identity
 describes a measure rather than enumerating one -- a schema-shaped identity
 names up to five schema properties and pins no dcid, which is how one
 definition legitimately covers hundreds of stat_vars -- so the definition's

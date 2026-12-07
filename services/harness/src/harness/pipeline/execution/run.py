@@ -1,27 +1,13 @@
 """Run an authorised workflow, step by step, and check what comes back.
 
-`execute_authorised` admits a run to the run ledger (`executor.ledger`)
-under a plan's approval (`PlanApproval`) before anything is dispatched,
-records each tool attempt before it goes out, seals the retrieved inputs and
-checks them against the approval before the first derived step, and after an
-accepted run publishes each derived terminal frame with its replay recipe
-(`executor.completion`). `execute_approved_plan` runs a plan through it: it
-moves a plan `APPROVED` to `EXECUTING`, runs it under a `PlanApproval` of
-its approved revision, and leaves it `COMPLETED` once the run completed,
-`EXECUTING` while the run's publication is unfinished, and `FAILED` when the
-run stopped or its publication failed. A plan that is not `APPROVED` is
-refused (`NOT_APPROVED`) without being touched; one whose content no longer
-hashes to what was approved is refused (`STALE_REVISION`) by
-`start_execution`. `resume_run` carries on a run a restart left unfinished,
-from the submission stored with it (`load_submission`). `_run_workflow` is
-the step loop underneath them, private because a workflow runs only as an
-admitted run.
-
-`_run_workflow` runs the plan's compiled `Workflow` as the dependency graph
+`Run` is the step loop of an admitted run (`harness.pipeline.execution.entry`
+admits the run to the ledger, `harness.pipeline.execution.ledger`, and publishes
+each derived terminal frame afterwards, `harness.pipeline.execution.completion`).
+`Run.execute` runs the plan's compiled `Workflow` as the dependency graph
 its own bindings state, not as a plain list: every step with no unmet frame
 binding runs in one wave, and each further wave holds only the steps whose
 bindings all name a step an earlier wave already ran. A wave's steps run
-concurrently, bounded by `max_concurrent_steps` (`_Run`'s semaphore, held
+concurrently, bounded by `max_concurrent_steps` (`Run`'s semaphore, held
 for a step's own run including its retries), and the wave runs every one of
 its steps to completion before a stop native to any of them ends the run,
 so what a stop's outcome reports as `completed` names every step that
@@ -41,7 +27,7 @@ happened to return -- through the same `check_evidence` the compiler ran
 before approval, this time on the manifest the tool returned.
 
 Transient failures are retried, with the delay a refusal names (capped) or a
-doubling backoff, spread by jitter (`executor.classify.jittered_retry_delay`)
+doubling backoff, spread by jitter (`harness.pipeline.execution.classify.jittered_retry_delay`)
 so calls refused together retry apart. A `ToolSurfaceUnavailableError` -- the call never reached
 the server, or its answer never came back -- is retried up to
 `MAX_ATTEMPTS_PER_STEP`. The first such failure is final when its raise site
@@ -59,10 +45,10 @@ and source off the step's `EvidenceBinding`, since a bare retry reproduces it
 identically and only a new discovery, under a new plan revision, can change
 what gets retrieved. The same refusal on a step bound to no evidence has
 nothing to rediscover: one a second call can get past
-(`executor.classify.repost_recovers`, `upstream_version_changed`) is
+(`harness.pipeline.execution.classify.repost_recovers`, `upstream_version_changed`) is
 called again once, at once, within `MAX_ATTEMPTS_PER_STEP`, and otherwise,
 or when the second call refuses too, it stops the run as `Refused` with the
-refusal's message, as does any other refusal. `executor.classify` places
+refusal's message, as does any other refusal. `harness.pipeline.execution.classify` places
 every server code. The executor never corrects a call, because a corrected
 call is a different plan.
 
@@ -86,7 +72,7 @@ axis such as `origin`), while a retrieved frame names them by the dataset's
 declared properties (`financingProvider`) and may carry more of them
 (`stat_var_*` columns). `get_data`'s result reports the frame's `role_keys`
 and each coverage dimension's flow axis, and the executor binds the plan's
-columns to the frame's (`compiler.frame_columns`): before each step downstream
+columns to the frame's (`harness.pipeline.surface.frame_columns`): before each step downstream
 of a retrieval runs, its column-naming arguments are spelled the way the frame
 spells them, and a role the frame carries no column for refuses
 `COLUMN_UNBOUND` before the call. A retrieval whose result carries no
@@ -97,24 +83,24 @@ holds one per member the source has data for, or one when it asks for the
 family summed. `get_data` and every analysis verb declare their frame's
 `stat_var_count`; a summed retrieval must declare one, and the count any
 other step may declare is bounded by the count of the frame it reads
-(`compiler.frame_columns.bound_stat_var_count`).
+(`harness.pipeline.surface.frame_columns.bound_stat_var_count`).
 
 A step whose plan states a period against the newest data is rolling
-(`compiler.rolling.is_rolling`): its literal years are the ones the plan read
+(`harness.pipeline.compilation.rolling.is_rolling`): its literal years are the ones the plan read
 from Search, and the run writes them again from the data it retrieved. The
 rolling steps that some step reads together form a group
-(`compiler.rolling.anchor_groups`), and a group stands on one newest period,
+(`harness.pipeline.compilation.rolling.anchor_groups`), and a group stands on one newest period,
 taken over the retrievals its steps rest on. A retrieval no step of the group
 reads has no part in it. Every step of a group runs after every retrieval of
-the group (`_waves`). Once those are in and before the group's first step, the
+the group (`dependency_waves`). Once those are in and before the group's first step, the
 run calls analysis-mcp's `resolve_anchor` once for the group, with the
 populations its steps carry, spelled the way the retrieved frames spell their
 columns, and the frames of its retrievals. The answer is the newest year at
 least half of the series of each population hold, and the key of its stored
 resolution. Each of the group's steps has its periods written as that year
-moved by the step's offsets (`compiler.rolling.resolved_arguments`), and the
+moved by the step's offsets (`harness.pipeline.compilation.rolling.resolved_arguments`), and the
 key goes with the call. The call takes the path a step's call takes
-(`_Run._call`), reports under the id of the group's first step to run, and its
+(`Run._call`), reports under the id of the group's first step to run, and its
 tool is part of the surface check. A plan with no rolling step never calls it.
 The outcome carries each group's answer in `anchors`.
 
@@ -135,7 +121,7 @@ read off the retrieval's own evidence. `resolve_anchor` finding no qualifying
 year, or periods that are no calendar years, stops the run with the tool's
 code and a message for the user. A `rolling_anchor_unresolved` of any other
 detail says the run's own populations, roots, key or periods do not fit
-(`executor.classify.is_anchor_fault`) and stops it as an `internal_error`.
+(`harness.pipeline.execution.classify.is_anchor_fault`) and stops it as an `internal_error`.
 
 A keyed `quotient_of` or `share_of` leaves out each numerator key it finds
 nothing to divide by, and a `join` each entity of either side that matches
@@ -379,7 +365,7 @@ async def _series_labels(label_refs: LabelRefs, cells: Sequence[Cell]) -> Mappin
     A name labels a series in an answer's notes and nothing else, so the
     step goes on without it, and its series are counted. The deadline is
     what remains of the step's budget (`current_step_deadline`), less
-    `_EVIDENCE_DEADLINE_MARGIN_S`, capped at `LABEL_ALLOWANCE_S`, so the
+    `EVIDENCE_DEADLINE_MARGIN_S`, capped at `LABEL_ALLOWANCE_S`, so the
     lookup gives up before the step's own budget does.
     """
     allowance_s = LABEL_ALLOWANCE_S
@@ -468,8 +454,8 @@ class Run:
         }
         # Each retrieval's evidence is held to its requirement as the compiler read it
         # on the approved source: a whole (`DatasetRequirement.whole_of`) covering what
-        # its part covers (`harness.pipeline.compilation.compile.wholes_on_their_sources`). Every whole a
-        # retrieval reads has its approved source, so none is read without one.
+        # its part covers (`harness.pipeline.compilation.state.wholes_on_their_sources`). Every
+        # whole a retrieval reads has its approved source, so none is read without one.
         self.retrieved: dict[str, DatasetRequirement] = wholes_on_their_sources(
             self.requirements,
             {b.requirement_id: self.approved_source[b.step_id] for b in workflow.evidence_bindings},
@@ -769,7 +755,7 @@ class Run:
     async def _attempt(
         self, step: WorkflowStep, schema: ToolSchema
     ) -> tuple[StepRecord, EvidenceRecord | None] | Stopped:
-        """Run one step, returning its own `_Stopped` rather than raising it.
+        """Run one step, returning its own `Stopped` rather than raising it.
 
         Lets `execute` gather a whole wave to completion before any one
         step's stop ends the run, so a wave's successes are recorded even
@@ -940,7 +926,7 @@ class Run:
     def _answer_refusal(self, step_id: str, record: StepRecord | None) -> Stopped | None:
         """Why terminal step `step_id`'s frame does not stand as an answer: it
         produced none (no `record`), or its `record` fails its answer check
-        (`executor.outcomes.answer_refusal`). `None` when the frame stands.
+        (`harness.pipeline.execution.outcomes.answer_refusal`). `None` when the frame stands.
         """
         if record is None:
             return self._refused(
@@ -1272,7 +1258,7 @@ class Run:
     def _check_left_out_narrowings(self) -> None:
         """Refuse the run before its first derived step when a step narrows a
         frame to named entities only, every one of which a retrieval under
-        that frame left out (`compiler.evidence.left_out_entities`).
+        that frame left out (`harness.pipeline.evidence.entities.left_out_entities`).
 
         Every figure such a step gives for the entity rests on the retrieval
         that lacks it. A side or filter over that retrieval's own rows keeps
@@ -1285,7 +1271,7 @@ class Run:
         `REQUIREMENT_UNMET` naming the first such step in plan order, its
         requirement the left-out entity's, carrying each left-out entity's
         `ENTITY_NO_SERIES` finding as an error. A narrowing is read off the
-        step's compiled arguments (`compiler.frame_columns.entity_narrowings`),
+        step's compiled arguments (`harness.pipeline.surface.frame_columns.entity_narrowings`),
         whose columns are the approved source's, as the left-out entities'
         are.
         """
@@ -1627,12 +1613,12 @@ class Run:
     def _arguments(self, step: WorkflowStep, schema: ToolSchema) -> dict[str, JsonValue]:
         """The step's literal arguments plus every binding resolved to a frame,
         with every role column they name spelled the way that frame spells it
-        (`compiler.frame_columns.bound_arguments`).
+        (`harness.pipeline.surface.frame_columns.bound_arguments`).
 
         A rolling step's population is spelled the way the workflow's
         retrieved frames spell it, its periods are written from the newest
         period the run resolved, and that resolution's key is added
-        (`compiler.rolling.resolved_arguments`). A rolled start before the
+        (`harness.pipeline.compilation.rolling.resolved_arguments`). A rolled start before the
         step's data refuses here (`_check_rolled_start`).
         """
         arguments: dict[str, JsonValue] = dict(step.args)
@@ -1771,7 +1757,8 @@ class Run:
 
     def _repost_recovers(self, step_id: str, result: ToolCallResult) -> bool:
         """Whether calling again with the same arguments can get past the refusal `result`
-        carries (`executor.classify.repost_recovers`) on a step bound to no evidence. A bound
+        carries (`harness.pipeline.execution.classify.repost_recovers`) on a step bound to no
+        evidence. A bound
         step goes back to the planner as `RediscoveryNeeded` instead."""
         return step_id not in self.evidence_bindings and repost_recovers(
             result.structured_content or {}

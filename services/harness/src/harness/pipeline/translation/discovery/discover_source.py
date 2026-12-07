@@ -25,7 +25,7 @@ one of those warnings is refused as `ask_not_understood` and its record is
 never selectable, pinned or not: the source found is a source for a different
 question. So is a `definite` answer to a requirement with no pin whose part left
 out scope choices the requirement's words state and counts other options in their
-place (`translator.stated_drop`), unless the user accepted those drops this turn:
+place (`harness.pipeline.translation.stated_drop`), unless the user accepted those drops this turn:
 it is refused as `stated_choice_not_applied` and its record blocked the same way.
 
 Every `search` call is counted against `DISCOVERY_CALL_BUDGET` for the plan
@@ -66,7 +66,7 @@ counts it too and the two cannot both spend the same last slot. The lock and
 its reservations are per session and live only in the process, the same
 place mid-turn session state already lives, so neither one serialises a
 call across processes. A call whose deadline elapses raises
-`ToolSurfaceUnavailableError` (`compiler.surface`'s per-tool timeout), and
+`ToolSurfaceUnavailableError` (`harness.pipeline.surface.tool_surface`'s per-tool timeout), and
 that call is always recorded, marked `transport_failed`, so a search can
 never make a source selectable that way and a describe never leaves a
 definition behind that way. A search's own timeout is counted against
@@ -464,13 +464,14 @@ async def _recorded_source(
     """The source of the dataset `requirement` pins, read from Search's answer for its identity on record.
 
     The identity is the copy over the requirement's period that
-    `propose_plan` (`planner.tools.propose`) pinned (`planner.plan.windowed_pins`), or
-    the one on record for the pin itself (`planner.plan.identity_on_record`:
+    `propose_plan` (`harness.agents.planner.tools.propose`) pinned
+    (`harness.plan.state.plan_slots.windowed_pins`), or
+    the one on record for the pin itself (`harness.plan.state.plan_slots.identity_on_record`:
     a search in the conversation, this session's discovery, or the block of
     the pin the planner was shown) when its window is that period, or
     a range with no end year for a requirement stating `period_end_open`,
     from `first_year` where the plan reads its dataset's whole history
-    (`planner.plan.retrieves_period`). It
+    (`harness.plan.state.plan_slots.retrieves_period`). It
     is resolved through data-mcp (`resolve_definition`), which stores the
     definition for the plan's `get_data`, and the source is read from
     Search's part (`resolved_spec`), so its sentence, coverage and member
@@ -566,11 +567,11 @@ def _named_on_record(
     - the source this session's discovery `log` holds with rows a record for a
       draft other than `revision`, the one being translated, bound
       (`DiscoveryLog.bound_source`);
-    - `found`, `spec_id`'s found block (`planner.plan.found_sources`), unless
+    - `found`, `spec_id`'s found block (`harness.plan.state.plan_slots.found_sources`), unless
       a search for `revision` wrote its rows (`FOUND_BY_BLOCK_KEY`).
 
     Of those with rows, the one whose rows bind most of `entities`, the
-    requirement's own (`compiler.evidence.bound_refs_of`), is read, the first
+    requirement's own (`harness.pipeline.evidence.entities.bound_refs_of`), is read, the first
     on a tie. The draft's own searches are passed over: its requirements are
     discovered concurrently, so whether a sibling's search is on record yet
     depends on timing, and two translations of one draft would read different
@@ -596,7 +597,7 @@ def _named_on_record(
 def _shown_block(records: _PinRecords, spec_id: str) -> Mapping[str, Any] | None:
     """The block of the pin `spec_id` as the planner was shown it or a compile
     aligned it: for a windowed copy, the block of the pin it was copied from
-    (`planner.plan.include_block`). `None` when neither holds one."""
+    (`harness.plan.state.standing.include_block`). `None` when neither holds one."""
     return include_block(
         spec_id, blocks=held_blocks(records.shown, records.compiled, {}), copies=records.copies
     )
@@ -630,7 +631,7 @@ async def _licensed_outcome(
 ) -> DiscoveryOutcome:
     """`outcome`, a `definite` answer for `requirement`, which pins no dataset,
     with each source's window opting into the held-back classes a plan's
-    retrieval of its years would (`planner.licence.include_for`, over the runs
+    retrieval of its years would (`harness.plan.terms.licence.include_for`, over the runs
     the source's block states and the plan's licence, `Plan.named_years` and
     `Plan.projection_asked`).
 
@@ -704,12 +705,12 @@ def _resolve_pin_block(
 ) -> Mapping[str, object] | None:
     """The spec block of the dataset `requirement` pins, when the planner was shown it or admission compiled it, else `None`.
 
-    A requirement admission pinned to a compile (`planner.plan.alignments`)
+    A requirement admission pinned to a compile (`harness.plan.state.plan_slots.alignments`)
     reads the block Search answered the compile with
-    (`planner.plan.AlignedPin`). Any other pin is the planner's
+    (`harness.plan.state.plan_slots.AlignedPin`). Any other pin is the planner's
     assertion that the dataset answers the
     requirement, so a dataset it was shown this entry
-    (`planner.plan.pin_sources`) is reused when `requirement` is the only
+    (`harness.plan.state.plan_slots.pin_sources`) is reused when `requirement` is the only
     dataset requirement in `plan` pinning it as its own. With several, nothing tells
     which one the search that returned it was about. `None` too when no
     block was carried forward for it. An earlier
@@ -717,9 +718,9 @@ def _resolve_pin_block(
     The compiler checks the reused source's entities and window against the requirement.
 
     A pin admission moved to a copy over the requirement's period
-    (`planner.plan.windowed_pins`) is neither shown nor compiled, so it
+    (`harness.plan.state.plan_slots.windowed_pins`) is neither shown nor compiled, so it
     reads `None`, and Search confirms the copy (`_recorded_source`).
-    `_pin_source` reads neither for a pin that answers a narrower question
+    `pin_source` reads neither for a pin that answers a narrower question
     (`narrowed_pin`).
     """
     pin = requirement.source_spec_id
@@ -748,13 +749,13 @@ def _resolve_pin_block(
 class _PinRecords:
     """What session state records of the pins a plan states, each read on first use for one requirement's pin.
 
-    `copies` are `planner.plan.windowed_pins`, `alignments`
-    `planner.plan.alignments`, `shown` `planner.plan.pin_sources`,
-    `compiled` `planner.plan.aligned_pins`, `found`
-    `planner.plan.found_sources`, `compile_warnings`
-    `planner.plan.compile_warnings`, `verdicts` `planner.plan.pin_verdicts`,
-    and `log` the discovery log. A record is parsed and validated only when a
-    reader asks for it, and once: a pin that admission's verdict settles
+    `copies` are `harness.plan.state.plan_slots.windowed_pins`, `alignments`
+    `harness.plan.state.plan_slots.alignments`, `shown` `harness.plan.state.plan_slots.pin_sources`,
+    `compiled` `harness.plan.state.plan_slots.aligned_pins`, `found`
+    `harness.plan.state.plan_slots.found_sources`, `compile_warnings`
+    `harness.plan.state.standing.compile_warnings`, `verdicts`
+    `harness.plan.state.plan_slots.pin_verdicts`, and `log` the discovery log. A record is parsed
+    and validated only when a reader asks for it, and once: a pin that admission's verdict settles
     reads neither the log nor the blocks.
     """
 
@@ -797,10 +798,10 @@ class _PinRecords:
 def _narrowed(records: _PinRecords, requirement: DatasetRequirement) -> bool:
     """Whether the pin `requirement` states answers a narrower question (`narrowed_pin`).
 
-    Admission's verdict on the pin stands (`planner.plan.PinVerdict`), so
+    Admission's verdict on the pin stands (`harness.plan.state.plan_slots.PinVerdict`), so
     admission and the translator never disagree on one. The verdict is
     stamped with the requirement's final pin, which may be a copy over the
-    requirement's period (`planner.plan.windowed_pins`); one stored before
+    requirement's period (`harness.plan.state.plan_slots.windowed_pins`); one stored before
     that is stamped with the pin the copy copies. Either reads. A pin
     admission gave no verdict on, as in a plan recorded before verdicts were
     or one whose pin moved since, is judged from the records held now.
@@ -856,9 +857,10 @@ async def _source_from_resolve_pin(
     `coverage_kind` is `exact` and whose `coverage_window` equals
     `requirement.period`. That check exists because a search's identity
     carries the question's own window and the
-    plan's retrieval writes no `scope` (`compiler.compile._retrieve_arguments`),
-    so a requirement over other years needs another spec. A `breadth`,
-    `bare` or `latest` block states no window to compare.
+    plan's retrieval writes no `scope`
+    (`harness.pipeline.compilation.program.arguments.ArgumentWriter._retrieve_arguments`), so a
+    requirement over other years needs another spec. A `breadth`, `bare` or `latest` block states no
+    window to compare.
 
     Otherwise the source is Search's answer for the pin's identity on record
     over the requirement's period (`_recorded_source`), which is how a pin
@@ -869,8 +871,8 @@ async def _source_from_resolve_pin(
 
     A requirement whose `across` asks for every member of a side of a flow
     (`requirement_open_roles`) takes the source only when it leaves open every
-    party `across` covers (`compiler.evidence.open_axes_for`). Otherwise the source is recorded
-    as set aside (`DiscoveryLog.set_aside_pin`) and this returns `None` too,
+    party `across` covers (`harness.pipeline.evidence.entities.open_axes_for`). Otherwise the source
+    is recorded as set aside (`DiscoveryLog.set_aside_pin`) and this returns `None` too,
     and the fresh `search` asks for the side as an open role, which elects
     a source broken down by it where one exists. A source that search finds
     in the pin's place and that drops the set-aside source's scope is
@@ -878,10 +880,10 @@ async def _source_from_resolve_pin(
     (`DiscoveryLog.scope_kept`).
 
     A source that leaves open the side an entity `requirement` names sits on,
-    and so binds none of those names (`compiler.evidence.named_on_open_axes`),
+    and so binds none of those names (`harness.pipeline.evidence.entities.named_on_open_axes`),
     is not honoured either. It is recorded as set aside too, and the fresh
     `search` sends the names with their roles, beside the parties the source
-    holds its other sides to (`_kept_scope`), so the source it finds binds
+    holds its other sides to (`kept_scope`), so the source it finds binds
     the names and keeps the pin's scope, and the plan approved holds the
     entities its run resolves. "ODA of the United States and Germany" pinned
     to a source holding every donor open is that case. A source found in its
@@ -958,12 +960,12 @@ async def _settled_whole(
     requirement: DatasetRequirement,
     read: tuple[SelectedSource, bool] | dict[str, object] | None,
 ) -> dict[str, object]:
-    """The source of the whole `requirement` from its pin, with no search (`_pin_source`'s `read`).
+    """The source of the whole `requirement` from its pin, with no search (`pin_source`'s `read`).
 
     `propose_plan` pins a whole to the total Search derives from its part on
-    the widened axis (`planner.source_reads.compile_whole`), so that pin is its
+    the widened axis (`harness.agents.planner.reads.source_reads.compile_whole`), so that pin is its
     source, whatever it holds on that side: a whole covers what its part
-    covers (`planner.plan.whole_read`), and a search for it could only find
+    covers (`harness.plan.model.requirements.whole_read`), and a search for it could only find
     another population. The caller has already referred back a whole with no
     pin or one compiled from another dataset (`_whole_referral`). A problem a
     reader met is returned as it is. The whole is referred back as unmeetable
@@ -972,7 +974,7 @@ async def _settled_whole(
     window of the search that found it. A pin whose spec block is on record
     and does not read as a source, as one naming a class of party this
     release does not know, is refused (`SEARCH_REFUSED`), which ends the turn
-    as Search not answering (`translator.mechanical._settle_discovery`): the
+    as Search not answering (`harness.pipeline.translation.mechanical._settle_discovery`): the
     part's block carries the same field, so settling the part again cannot
     help.
     """
@@ -1084,7 +1086,7 @@ def _whole_origin(records: _PinRecords, whole: DatasetRequirement) -> str | None
 
 def _settled_part_pins(records: _PinRecords, plan: Plan, part_id: str) -> set[str]:
     """The pins the part `part_id` of `plan` is settled on: the pin it states, and the
-    pin that one copies over its window (`planner.plan.windowed_pins`), the pin a
+    pin that one copies over its window (`harness.plan.state.plan_slots.windowed_pins`), the pin a
     whole of it is compiled from."""
     part = plan.requirement(part_id)
     if not isinstance(part, DatasetRequirement) or part.source_spec_id is None:
@@ -1118,7 +1120,7 @@ async def pin_source(
     honoured, and serves the scope
     check alone. A source that does not confirm the `source` or the
     `source_code` the requirement states
-    (`compiler.evidence.source_requirement_matches`) is not honoured either,
+    (`harness.pipeline.evidence.matching.source_requirement_matches`) is not honoured either,
     so the caller searches again with them. Nor is a pin whose source leaves
     a set the requirement reads as members unbound (`_unbound_sets`): with no
     row for its words a set is named by Search's label alone, so "DAC countries"
@@ -1166,9 +1168,9 @@ async def pin_source(
 def _unbound_sets(requirement: DatasetRequirement, source: SelectedSource) -> tuple[Entity, ...]:
     """The sets `requirement` names by their members that `source` leaves unbound:
     each entity read as a set's members (`Entity.members`) with no `dcid`, on a role
-    column holding a named set (`compiler.evidence.sets_on_role`), that no row of
-    `source` binds (`compiler.evidence.bound_refs_of`) and that names neither a set
-    nor an entity (`compiler.evidence.named_members`).
+    column holding a named set (`harness.pipeline.evidence.check.sets_on_role`), that no row of
+    `source` binds (`harness.pipeline.evidence.entities.bound_refs_of`) and that names neither a set
+    nor an entity (`harness.pipeline.evidence.entities.named_members`).
 
     A name a row binds is Search's reading of it, and one with a `dcid` names its
     node. An entity not read as members may be a country written other than its
@@ -1373,15 +1375,15 @@ def _stated_choice_dropped(
 def found_blocks(outcome: DiscoveryOutcome) -> dict[str, dict[str, Any]]:
     """The block of each source `outcome`, an answer to discovery's search, names,
     by spec_id, held so a pin of one a referral offers reads its block as a
-    shown one's (`planner.plan.held_sources`).
+    shown one's (`harness.plan.state.standing.held_sources`).
 
     Discovery searches the planner's own words, so each axis a block's scope
     choices settled other than by default is marked as the planner's
-    (`harness.scope_choices.mark_searched_axes`), as for a search the planner
-    makes itself (`planner.source_reads.pin_by_search`). A block whose scope
+    (`harness.plan.search.scope_choices.mark_searched_axes`), as for a search the planner
+    makes itself (`harness.agents.planner.reads.source_reads.pin_by_search`). A block whose scope
     choices this release cannot read marks none.
     A block of an answer that is not definite, a candidate or a nearest
-    series, is marked unread as any such block is (`planner.plan.scope_unread`).
+    series, is marked unread as any such block is (`harness.plan.state.plan_slots.scope_unread`).
     """
     definite = outcome.status is DiscoveryStatus.DEFINITE
     found: dict[str, dict[str, Any]] = {}
@@ -1399,9 +1401,10 @@ async def read_found_scope(
     (`SCOPE_UNREAD_BLOCK_KEY`), with the scope content Search answers for its
     definition on record (`definition_on_record`), by spec_id.
 
-    `held` is the blocks on record (`planner.plan.held_sources`), and both it
+    `held` is the blocks on record (`harness.plan.state.standing.held_sources`), and both it
     and `state` are read before the call waits on Search, so reads made at
-    once read none of each other's writes (`planner.source_reads._held_in_order`).
+    once read none of each other's writes
+    (`harness.agents.planner.reads.source_reads._held_in_order`).
 
     Search states a part's scope choices on a definite answer to a resubmit
     posting scope entries, so the resolve posts none (`compile_scope`) and
@@ -1409,7 +1412,7 @@ async def read_found_scope(
     call, made once a turn (`resolve_definition_at`). The answer resolves
     the source's own definition, which no words of the planner's chose, so
     it marks no axis as the planner's. Only its scope content stands in the
-    block on record (`planner.plan.standing_block`), whose record of the
+    block on record (`harness.plan.state.standing.standing_block`), whose record of the
     answer that served it stays.
 
     Raises:
@@ -1753,7 +1756,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
             )
 
         # A re-pin to a source a referral offers by spec_id reads its block
-        # as a shown one's (`harness.plan.model.plan.held_sources`). Each such referral
+        # as a shown one's (`harness.plan.state.standing.held_sources`). Each such referral
         # offers the sources of the latest answer a pin may be taken from
         # (`DiscoveryLog.candidates_for`, `pinnable_for` and
         # `stale_pin_sources`): a `pinned_source_not_found` one or a stale

@@ -17,17 +17,17 @@ its `ambiguous_entities` as `repair` (`REPAIR_OF`), so the planner reads that
 guidance only when it applies, and its instruction need not name the kind; `internal_failure` carries the `reference`
 its log line is written under. `repeated` marks a referral for a translation
 that already failed with the same issues earlier in the session
-(`translator.mechanical`'s loop guard). The plan was not changed where it
+(`harness.pipeline.translation.mechanical`'s loop guard). The plan was not changed where it
 failed. `budget_spent` marks a `discovery_unavailable` referral made once
 a discovery budget is spent and the most recent call that spent it timed
-out (`translator.discovery._budget_referral`). Translating the same revision
-again cannot search, so retrying cannot succeed. `not_issued` marks a
+out (`harness.pipeline.translation.discovery.discover_source._budget_referral`). Translating the
+same revision again cannot search, so retrying cannot succeed. `not_issued` marks a
 `discovery_unavailable` referral for a call the planner entry had no time
-left to issue (`translator.discovery.NoTimeLeftError`): the service was never
-asked, so the entry ran out of time rather than the service failing.
+left to issue (`harness.pipeline.translation.discovery.deadline.NoTimeLeftError`): the service was
+never asked, so the entry ran out of time rather than the service failing.
 `stop_code` is the run's own code for a stop found before approval, when
 reading the newest year a plan's rolling years count from stopped where the
-plan's run would (`translator.tool._run_would_stop`).
+plan's run would (`harness.agents.planner.translate.repairs.run_would_stop`).
 
 Four kinds carry `candidates`, for different reasons. `SOURCE_AMBIGUOUS`
 always carries two or more: discovery found a real choice. The planner
@@ -74,7 +74,7 @@ pinned to a source binding the side to the numerator's own members alone, would
 divide them by themselves, so there too the pin gives way: "the United States'
 share of ODA to Kenya" with its total pinned to the United States' figure is
 that case. A total pinned to a group, as G7 in "Germany's share of G7 ODA",
-keeps its scope (`translator.discovery.DiscoveryLog.scope_kept`).
+keeps its scope (`harness.pipeline.translation.discovery.log.DiscoveryLog.scope_kept`).
 
 `save_referral`, `load_referral` and `clear_referral` keep the last referral in
 session state, under `REFERRAL_STATE_KEY`, so the planner can read why the
@@ -315,9 +315,10 @@ def scope_repair(held: SelectedSource, across: str, *, members: bool = False) ->
     drop the word from `across`, which brings the pinned source's scope back.
     Several named members, or a word naming no single role, give `None`.
     The repair leaves one member on the side, so it answers a plan whose
-    readers sum the side away (`translator.discovery.DiscoveryLog.scope_kept`).
-    With `members`, for a plan whose readers rank over the side, only a group
-    is named, for its members, so the rank orders them.
+    readers sum the side away
+    (`harness.pipeline.translation.discovery.log.DiscoveryLog.scope_kept`). With `members`, for a
+    plan whose readers rank over the side, only a group is named, for its members, so the rank
+    orders them.
     """
     role = party_role(across)
     side = flow_side(across)
@@ -353,7 +354,7 @@ def kept_scope_repair(kept: Sequence[Mapping[str, object]]) -> str | None:
 
     `kept` are the `search` entities a pin, set aside for leaving open the
     side a named entity sits on, holds its other sides to
-    (`translator.discovery._kept_scope`): each with its `text`, its `role`
+    (`harness.pipeline.translation.discovery.log.kept_scope`): each with its `text`, its `role`
     and, where the graph holds a node for it, `dcid`; for a group read as its
     members, `members`. Naming each by its `dcid` in the
     requirement's `entities` under its role brings the pinned source's

@@ -71,7 +71,7 @@ def asked_for(period: Period, evidence: RetrievalEvidence) -> str:
     That is the requirement's `period`, and also the years the retrieval
     requested where its identity's `requested_window` starts before it, as
     for a read of the dataset from its first year on record
-    (`planner.plan.open_window`, `HistorySplit.whole_history`). The finding
+    (`harness.plan.model.requirements.open_window`, `HistorySplit.whole_history`). The finding
     is judged against `period`.
     """
     asked = f"the requirement asks for {period.start}-{period.end}"
@@ -98,7 +98,7 @@ def scope_issues(
     compared: a member it omits, or an axis its `entities` leaves unbound
     (`_identity_entities`), says nothing. An entity the requirement names is
     compared with the refs the identity binds on the entity's own axis, the
-    axis its resolved role names (`compiler.sources.identity_side`), and with
+    axis its resolved role names (`harness.plan.search.groups.identity_side`), and with
     no other axis's. A named entity on an axis the identity leaves unbound,
     such as a recipient beside a donor the identity binds, is checked against
     the source's entities alone (`_entity_findings`). Once a named entity
@@ -128,7 +128,8 @@ def _named_axes(
     requirement: DatasetRequirement, evidence: RetrievalEvidence
 ) -> dict[str, set[str]]:
     """The refs `requirement` names on each identity axis, read off the axis of each
-    member of the source an entity names (`named_members`, `compiler.sources.identity_side`)."""
+    member of the source an entity names (`named_members`,
+    `harness.plan.search.groups.identity_side`)."""
     named: dict[str, set[str]] = {}
     for entity in requirement.entities:
         for one in named_members(entity, evidence):
@@ -138,7 +139,7 @@ def _named_axes(
 
 def _identity_entities(entities: JsonValue) -> dict[str, set[str]] | None:
     """The refs an identity's `entities` binds, by the axis each key names
-    (`compiler.sources.identity_side`); `None` when it states none.
+    (`harness.plan.search.groups.identity_side`); `None` when it states none.
 
     Search keys an identity by axis (`observationAbout`, `origin`,
     `destination`) and the mint by the caller's graph role (`creditor`,

@@ -163,8 +163,8 @@ def _detect_price_basis(text: str) -> tuple[PriceBasis | None, int | None]:
     """The price basis and base year a unit's text states, either `None` when it does not.
 
     A text heuristic over the unit's words: a text naming both bases states
-    neither. The base year is missing from the search surface entirely
-    (issue #193), so it is read here only when the text happens to carry it.
+    neither. The search surface does not state the base year, so it is
+    read here only when the text happens to carry it.
     """
     words = {token.casefold() for token in _LETTER_RUNS.findall(text)}
     constant, current = bool(words & _CONSTANT_WORDS), bool(words & _CURRENT_WORDS)
@@ -292,7 +292,7 @@ def _price_basis_issues(
 ) -> list[EvidenceIssue]:
     """Whether the price basis the source's unit states is the one required.
 
-    `reading` is the unit as `_read_unit` reads it, its text included, and
+    `reading` is the unit as `read_unit` reads it, its text included, and
     `structured` the part a retrieved series repeats (`_structured_reading`).
     A unit stating the other basis, or constant prices of another base
     year, is an error however it states it.

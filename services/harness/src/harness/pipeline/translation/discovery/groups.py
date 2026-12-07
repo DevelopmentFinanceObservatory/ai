@@ -47,13 +47,13 @@ async def name_pinned_groups(
 
     A dataset requirement whose `across` asks for every member of a side of
     a flow (`requirement_open_roles`), and whose pinned source holds that side closed
-    to one group (`translator.referral.closing_group`), names the group in
+    to one group (`harness.pipeline.translation.referral.closing_group`), names the group in
     `entities` under the side's `PARTY_ROLES` word and drops the word from
     `across`. The pin stays. A source a search could find in the pin's place either leaves
     the side open, dropping the group, or holds it to the same group
-    (`translator.referral.dropped_scope`), so no search is spent to learn
+    (`harness.pipeline.translation.referral.dropped_scope`), so no search is spent to learn
     that. A named group is read as the pinned source binds it, as its
-    members or as its published total (`compiler.evidence.named_members`),
+    members or as its published total (`harness.pipeline.evidence.entities.named_members`),
     and every reader sums the side away, so either reading gives the
     group's figure. Where every reader ranks over the side instead, the
     group is named for its members, so the rank orders the members the pin
@@ -61,7 +61,7 @@ async def name_pinned_groups(
     members alone is left as it is: widening it changes the scope, which the
     planner decides (`DiscoveryLog.scope_kept`). So is the total a share or
     quotient divides by when the group is the numerator's own
-    (`_divides_its_member_by_itself`): "G7's share of ODA to Kenya" named G7
+    (`divides_its_member_by_itself`): "G7's share of ODA to Kenya" named G7
     on its total would divide G7 by itself, so the pin is set aside and the
     total stays the whole.
 
@@ -72,11 +72,11 @@ async def name_pinned_groups(
     dataset read beside a copy of its whole history
     (`Plan.rolling_copies`) is judged with the readers of both, and the
     copies name the group as the split of the rewritten plan rebuilds them
-    (`planner.plan.with_authored_requirements`), each keeping its own pin.
+    (`harness.plan.model.plan.with_authored_requirements`), each keeping its own pin.
 
     The side turns from open to named, so a requirement is rewritten only
     when every requirement reading it sums that side away
-    (`_summed_by_every_reader`) or ranks over it (`_ranked_sides`), which
+    (`summed_by_every_reader`) or ranks over it (`ranked_sides`), which
     then reads the group's members, and only when the plan still validates
     with it rewritten: a decision the requirement cites may fix its `across` or
     `entities`. A requirement left as it is, with the reason logged, takes
@@ -86,7 +86,7 @@ async def name_pinned_groups(
 
     The draft is saved in place, at its version, so the plan the user
     approves names the group. A pin whose source is honoured is recorded
-    for the rewritten requirement (`_record_honoured_pin`), so discovery
+    for the rewritten requirement (`record_honoured_pin`), so discovery
     reads nothing again. A copy pins its own dataset, over its whole
     history, which the origin's source does not describe, so discovery
     reads the copy's pin as it reads any other. Returns each group named,
@@ -145,7 +145,7 @@ def _with_groups_named(
     """`plan`, and `written` as the model wrote it, with `requirement` naming each group's entity in place of its `across` word, and that requirement.
 
     `written` is `authored(plan)`, and the rewritten `plan` the split of the
-    rewritten `written` (`planner.plan.with_authored_requirements`).
+    rewritten `written` (`harness.plan.model.plan.with_authored_requirements`).
 
     Raises:
         ValueError: If the rewritten requirement or plan does not validate.
@@ -177,17 +177,17 @@ async def _groups_named(
     """The group `requirement`'s pin holds each `across` side to, and the pin's source when it is honoured.
 
     `plan` is the plan as the model wrote it, and `revision` and `first_year`
-    as `_pin_source` takes them.
+    as `pin_source` takes them.
 
     One group per `across` word whose side the pin's source holds to one
-    group (`_group_named`). A plan whose every reader ranks the requirement
-    over that side (`_ranked_sides`) names the group's members
+    group (`group_named`). A plan whose every reader ranks the requirement
+    over that side (`ranked_sides`) names the group's members
     (`Entity.members`), so "the largest DAC donors" pinned to the DAC
     members ranks those members and no other provider. `None` when a
     requirement reading it keeps the sides apart otherwise (neither
-    `_summed_by_every_reader` nor `_ranked_sides`), when a
+    `summed_by_every_reader` nor `ranked_sides`), when a
     share or quotient divides by it and the pin's source binds the side to
-    the numerator's own members alone (`_divides_its_member_by_itself`), as
+    the numerator's own members alone (`divides_its_member_by_itself`), as
     in "G7's share of ODA to Kenya" with the total pinned to G7, or when
     the pin's source cannot be read, leaves every side `across` asks for
     open, or holds none of them to one group.

@@ -1,4 +1,4 @@
-"""`Submission`, `_Runtime`, the anchor records and the step-budget helpers."""
+"""`Submission`, `Runtime`, the anchor records and the step-budget helpers."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
 # `resolve_anchor` call a group of rolling steps makes under its first step
 # (`_resolve_anchor`). This module has no notion of "recording" or
 # "conversation" -- a caller-side recorder for a served turn
-# (`harness.studio.translate.translator._RecordingSurface`) reads it to leave a plan
+# (`evals.planner_entry.record._RecordingSurface`) reads it to leave a plan
 # step's calls out of its own records, since the step's ending reports them
 # (`StepEndedCallback`), the same way it reads `harness.pipeline.surface.context.
 # current_conversation_id`, without this module importing anything from the
@@ -95,8 +95,8 @@ Sleep = Callable[[float], Awaitable[None]]
 FetchSeriesStats = Callable[[Manifest], Awaitable[pa.Table | None]]
 
 # The names the graph gives some series entities, each a `(role, dcid)` cell, the dcid
-# without its `dcid:` marker (`harness.pipeline.evidence.check.unlabelled_series_cells`); a cell it names
-# none for is absent. Injectable as `FetchSeriesStats` is. One that raises or runs past its
+# without its `dcid:` marker (`harness.pipeline.evidence.series.unlabelled_series_cells`); a cell it
+# names none for is absent. Injectable as `FetchSeriesStats` is. One that raises or runs past its
 # deadline names nothing (`_series_labels`).
 LabelRefs = Callable[[Sequence[Cell]], Awaitable[Mapping[Cell, str]]]
 
@@ -191,7 +191,7 @@ def dependency_waves(workflow: Workflow) -> list[tuple[WorkflowStep, ...]]:
     gives them.
 
     A rolling step also runs after every retrieval of its group
-    (`compiler.rolling.anchor_groups`), the ones it binds no frame from
+    (`harness.pipeline.compilation.rolling.anchor_groups`), the ones it binds no frame from
     included, since the newest period its years are written from is taken over
     all of them.
     """
@@ -257,7 +257,7 @@ class Runtime:
 
 class LeftOutEntity(StrictModel):
     """One entity a retrieval left out, by the role and ref its approved source
-    resolved it to, with its finding (`compiler.evidence.left_out_entities`)."""
+    resolved it to, with its finding (`harness.pipeline.evidence.entities.left_out_entities`)."""
 
     role: str
     ref: str
@@ -285,7 +285,7 @@ class HeldAnchor(StrictModel):
 class AnchorRead:
     """The newest period one group of a workflow's rolling steps stands on, read before a run.
 
-    `steps` are the group's rolling steps (`compiler.rolling.AnchorGroup`),
+    `steps` are the group's rolling steps (`harness.pipeline.compilation.rolling.AnchorGroup`),
     `planned` the newest period their literals state (`planned_anchor`) and
     `result` what `resolve_anchor` answered over the group's retrievals, or
     the stop its run would meet on one of them or on `resolve_anchor`.
@@ -309,7 +309,7 @@ def planned_anchor(group: AnchorGroup, steps_by_id: Mapping[str, WorkflowStep]) 
 
     A rolling literal less its offset is the newest period the plan was
     checked against, one for the whole group
-    (`planner.plan._check_rolling_years_agree`). Periods of one grain order
+    (`harness.plan.model.requirements.check_rolling_years_agree`). Periods of one grain order
     by their spelling, so the largest stands for the group.
     """
     return max(

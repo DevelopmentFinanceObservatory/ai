@@ -3,22 +3,23 @@
 Search's reader (`POST /api/search/stated-scope`, `common.apis.client.LiveApisClient.read_stated_scopes`)
 reads a text's scope words with no model and no graph: the provider option it states, at
 most one, whether it asks for a total, and every provider option it names.
-`read_stated_scope` reads the turn's words (`harness.conversation.current_user_message`) once
-a turn and holds the reading in session state (`STATED_SCOPE_STATE_KEY`). Studio starts the
-read as the turn opens (`harness.graph.seed.seed_node`, `start_stated_scope_read`) and goes on
+`read_stated_scope` reads the turn's words (`harness.pipeline.surface.context.current_user_message`)
+once a turn and holds the reading in session state (`STATED_SCOPE_STATE_KEY`). Studio starts the
+read as the turn opens (`harness.graph.nodes.seed.seed_node`, `start_stated_scope_read`) and goes on
 without waiting; the first read of the turn awaits it and takes its outcome
 (`settle_stated_scope_read`), so every later read of the turn takes the held reading. The planner
 declares the provider option each dataset requirement counts
-(`planner.plan.DatasetRequirement.scope_options`), and admission compares the declarations
-with what is held (`stated_scope_record`, `submission.service._provider_records`), so a figure
-counted otherwise than the user's words name reads so on the plan card.
+(`harness.plan.model.requirements.DatasetRequirement.scope_options`), and admission compares the
+declarations with what is held (`stated_scope_record`,
+`harness.agents.planner.submit.alignment.bases.provider_records`), so a figure counted otherwise
+than the user's words name reads so on the plan card.
 
 The same reading names the calendar years the words name and whether they ask about
 the future. They set the user's licence to read partly reported and projected years
-(`planner.licence`), one record for the conversation (`LICENCE_STATE_KEY`, updated once
+(`harness.plan.terms.licence`), one record for the conversation (`LICENCE_STATE_KEY`, updated once
 per read of the turn's words) that the planner's plans, admission and the orchestrator's
 `fetch` all read (`turn_licence`). Studio keeps the record on the conversation between
-turns (`harness.studio_state.ConversationState.licence`).
+turns (`harness.turn.conversation.state.ConversationState.licence`).
 
 A read that fails holds no reading, so `propose_plan` admits a plan only on a reading it
 holds. The read retries on its own (`_READ_ATTEMPTS`), and one that still fails is
@@ -556,8 +557,8 @@ def _stated_scope_unavailable(*, status: int | None, code: str | None) -> dict[s
 def stated_compile_unreachable(*, spec_id: str, option_ids: Sequence[str]) -> dict[str, object]:
     """The `STATED_COMPILE_UNREACHABLE` problem for a compile of `spec_id` on
     `option_ids`, which carry a provider option its requirement declares, that cannot
-    reach Search for good (`planner.source_reads.compile_on_basis`). It is a fault of
-    the system, no answer about the pin, so nothing is recorded against the option
+    reach Search for good (`harness.agents.planner.reads.source_reads.compile_on_basis`). It is a
+    fault of the system, no answer about the pin, so nothing is recorded against the option
     and the user is asked nothing. `detail` names the compile for the logs."""
     return problem(
         ProblemCode.STATED_COMPILE_UNREACHABLE,
@@ -604,7 +605,8 @@ def record_combined_refused(
     state: SessionState, *, spec_id: str, option_ids: Sequence[str], refusal: CombinedRefusal
 ) -> None:
     """Record that Search refused for good to compile `spec_id` on `option_ids`, so a
-    later proposal compiles the declared option alone (`planner.source_reads.compile_on_basis`)."""
+    later proposal compiles the declared option alone
+    (`harness.agents.planner.reads.source_reads.compile_on_basis`)."""
     held = {**combined_refused(state), (spec_id, tuple(option_ids)): refusal}
     state[COMBINED_REFUSED_STATE_KEY] = [
         [pin, list(options), *held_refusal] for (pin, options), held_refusal in sorted(held.items())
@@ -616,7 +618,7 @@ def record_stated_uncompiled(
 ) -> None:
     """Record that Search refused to compile `spec_id` on `option_id`, answering
     `cause`, so admission refuses the pin as one that cannot count the option
-    (`submission.service._declared_claims`)."""
+    (`harness.agents.planner.submit.alignment.bases.declared_claims`)."""
     held = {**stated_uncompiled(state), (spec_id, option_id): cause}
     state[UNCOMPILED_STATE_KEY] = [
         [pin, option, reason] for (pin, option), reason in sorted(held.items())

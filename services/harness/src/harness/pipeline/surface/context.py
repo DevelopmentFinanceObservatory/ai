@@ -3,7 +3,7 @@
 `harness.studio` sets it for the duration of each streamed segment. Every
 child call the harness makes reads it through `current_caller_turn`, which
 names the conversation to the child servers (`common.service.caller`,
-`compiler.parent_surface.call_child`), and data-mcp and analysis-mcp record it
+`harness.pipeline.surface.parent.call_child`), and data-mcp and analysis-mcp record it
 as a stored frame's `writer`. It is a contextvar
 because the value has to cross the graph: studio -> turn engine -> graph
 node -> executor, and none of those layers carries wire identity, since the
@@ -16,13 +16,13 @@ for a task several requests join, names the Studio surface in their place,
 and detaches it from the turn's trace.
 
 `current_history` holds the turn's history arm and how it was chosen, fixed
-as the turn began (`harness.studio_state.TurnUsage.history`), which every
-model span of the turn names (`harness.gemini_wire.surface_attributes`).
+as the turn began (`harness.turn.conversation.usage.TurnUsage.history`), which every
+model span of the turn names (`harness.agents.models.gemini_wire.surface_attributes`).
 
 `current_model_usage` is the sink each model call attempt of the turn reports
 its model, role and token usage to (`note_model_usage`), which writes it as
-one `harness.studio_state.MODEL_CALL_LOG_EVENT` line
-(`harness.studio_store.write_model_call_line`).
+one `harness.turn.conversation.usage.MODEL_CALL_LOG_EVENT` line
+(`harness.studio.store.turn_lines.write_model_call_line`).
 
 `current_user_message` holds the user's own message for the turn, which the
 orchestrator's `search` sends Search to read intent and explicit scope from.
@@ -57,7 +57,7 @@ def ledger_conversation_id(principal: str, conversation_id: str) -> str:
     """The id the studio names `principal`'s conversation `conversation_id`
     by: what `current_conversation_id` holds for its segments, what the
     recording surface keys its step order on, and what its runs are admitted
-    under (`executor.ledger.idempotency_key`), by `execute` and by the
+    under (`harness.pipeline.execution.ledger.idempotency_key`), by `execute` and by the
     interrupt route. Every turn of the conversation names the same one, so a
     later turn executing the same revision carries the run on."""
     return f"{principal}/{conversation_id}"
@@ -146,7 +146,7 @@ def current_conversation_caller() -> str | None:
     `None` too inside work several requests join
     (`common.service.caller.in_shared_work`), so a task run in
     `common.service.caller.shared_work_context` names no conversation even where it
-    keeps the conversation's ids, as `harness.recipe_replay`'s node tasks do.
+    keeps the conversation's ids, as `harness.cards.rolling.recipe_replay`'s node tasks do.
     """
     conversation = current_conversation_id.get()
     if conversation == NO_CONVERSATION or common_caller.in_shared_work():
@@ -171,7 +171,7 @@ def shared_work_context(*, surface: str = common_caller.STUDIO_SURFACE) -> Conte
     and serves `surface`, Studio's by default.
 
     For a task several requests join, such as a card's replay two conversations
-    both wait on (`harness.rolling_cards`). The task's MCP clients name no
+    both wait on (`harness.cards.rolling.cards`). The task's MCP clients name no
     caller and no turn, only the Studio surface (`current_caller_turn`), and its
     in-process dfo-apis calls none either (`common.service.caller.shared_work_context`),
     so no conversation's identity is attached to the shared work, and its

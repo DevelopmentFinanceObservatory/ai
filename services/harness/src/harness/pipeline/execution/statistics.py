@@ -109,7 +109,7 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
     coverage check that reads every series a retrieval carries, as Arrow
     columns rather than one model a series. The fetch runs under its own
     deadline -- `current_step_deadline`'s remaining seconds, capped at
-    `EVIDENCE_ALLOWANCE_S` and reduced by `_EVIDENCE_DEADLINE_MARGIN_S` -- so
+    `EVIDENCE_ALLOWANCE_S` and reduced by `EVIDENCE_DEADLINE_MARGIN_S` -- so
     it gives up before the step's outer budget does and its failure is
     reported as its own.
 

@@ -236,7 +236,7 @@ async def resolve_definition_at(
     answer.
 
     `groups`, the sets a role's places were asked for as, are posted beside
-    the identity (`compiler.sources.wire_groups`), so Search names them again.
+    the identity (`harness.plan.search.groups.wire_groups`), so Search names them again.
     Search keeps a posted set when the role binds the one party the dataset
     publishes as its total, and answers with that `total`; otherwise only
     when it names a graph node whose members are the identity's places on
@@ -258,7 +258,7 @@ async def resolve_definition_at(
     answers an identity with no words, so its part binds no rows. The part
     returned states, on its spec, the `_bound_refs` and `_resolved_sources` of
     the search that served `named_by` where they still name the answer's
-    parties (`compiler.sources.with_origin_showing_keys`), so a pin of the
+    parties (`harness.plan.search.envelope.with_origin_showing_keys`), so a pin of the
     answer names a set by the user's words and not by its label alone. The
     stamp is made on a copy: the part the turn holds, served to every later
     caller, is Search's own.
