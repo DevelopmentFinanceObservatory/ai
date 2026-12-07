@@ -361,8 +361,8 @@ class ConversationState:
     timed_out_calls: set[str] = field(default_factory=set)
     # The user's licence to read partly reported and projected years, as
     # JSON (`harness.pipeline.stated_scope.LicenceRecord`), `None` until a
-    # turn's words set one. It is not reset per turn. `harness.studio.routes.router`
-    # puts it into each turn's graph state
+    # turn's words set one. It is not reset per turn.
+    # `harness.studio.answers.turn_opening` puts it into each turn's graph state
     # (`harness.pipeline.stated_scope.LICENCE_STATE_KEY`), the turn's read of
     # the user's words updates it there, and
     # `harness.turn.conversation.store.writes.keep_turn_records` copies it back here. No
@@ -397,7 +397,7 @@ class ConversationState:
     # blocks its searches returned by spec_id, each the whole value the
     # graph last wrote (`harness.turn.slots.keys.ORCHESTRATOR_PLAN_RECORDS_KEY`,
     # `ORCHESTRATOR_SEARCHES_KEY`, `ORCHESTRATOR_SPECS_KEY`), set by
-    # `harness.studio.routes.router` as events stream. `turn_specs` is process-local: the
+    # `harness.turn.conversation.store.writes.keep_turn_records` as events stream. `turn_specs` is process-local: the
     # open turn's `turn_specs` rows hold the blocks
     # (`harness.turn.store.TurnStore.specs`), so storage keeps only the
     # blocks `close_turn` keeps.
@@ -431,14 +431,14 @@ class ConversationState:
     # again (`turn_specs`).
     turn_identities: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The chip the turn was asked to apply, `{"choice_id", "option_id"}`, set
-    # by `harness.studio.routes.router`; once the graph's `seed` node applied it, as that
+    # by `harness.studio.routes.turn`; once the graph's `seed` node applied it, as that
     # node wrote it, with `from_option_id` and `spec_id`
     # (`harness.turn.slots.keys.ORCHESTRATOR_APPLIED_KEY`). `close_turn` keeps it
     # with the turn's record as `applied_choice`.
     turn_applied_choice: dict[str, Any] | None = None
     # The card a card change (`apply_unit`, `apply_change`) named and what it
     # changes, `{"component_id", "kind", "role"?}` as `harness.wire.frames.CardChangeMark`
-    # states it, set by `harness.studio.routes.router`; `close_turn` keeps
+    # states it, set by `harness.studio.routes.turn`; `close_turn` keeps
     # it with the turn's record as `card_change`.
     turn_card_change: dict[str, Any] | None = None
     # The option label each scope choice of the turn's plan held on the card

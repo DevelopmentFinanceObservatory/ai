@@ -188,7 +188,7 @@ def _cut_off(op: str, time_left: float) -> ToolSurfaceUnavailableError:
 # The prefix of the key each part Search answered a `resolve_definition` call
 # of the turn with is stored under, followed by the sha256 of the call's
 # arguments (`resolving_once`). A Studio turn runs on one conversation's
-# state (`harness.studio.routes.router`), so the parts last the turn: every invocation of it
+# state (`harness.studio.routes.segment.run_segment`), so the parts last the turn: every invocation of it
 # (the first message, each plan card switch, the approval) is served what an
 # earlier one was answered, on any instance, and the next turn starts empty.
 # A part is written once, when it is resolved. A switch that fails or is

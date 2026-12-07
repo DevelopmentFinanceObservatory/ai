@@ -107,7 +107,7 @@ class ModelCall(NamedTuple):
 
 
 # Where the current Studio turn hears each model call it makes, set by
-# `harness.studio.routes.router` for each request that runs a turn. It is `None` outside one,
+# `harness.studio.routes.segment.set_turn_sinks` for each request that runs a turn. It is `None` outside one,
 # where nothing is heard.
 current_model_usage: ContextVar[Callable[[ModelCall], None] | None] = ContextVar(
     "studio_model_usage", default=None

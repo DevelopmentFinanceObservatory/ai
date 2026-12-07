@@ -45,7 +45,7 @@ ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's 
 # to the readings of its spec_id.
 ORCHESTRATOR_SEARCHES_KEY = "orchestrator:searches"
 # Every plan this turn ran, oldest first, as `PlanRecord` JSON, written by
-# `plan_done`; `harness.studio.routes.router` keeps it with the turn's record.
+# `plan_done`; `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record.
 ORCHESTRATOR_PLAN_RECORDS_KEY = "orchestrator:plan_records"
 # Compile spec_id -> how a plan step's retrieval of it was served, as
 # `harness.plan.search.scope_choices.served_facts` JSON, for each compile alignment moved
@@ -108,7 +108,7 @@ ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and
 # the series their fetches defaulted (`unit_defaults`), seeded by
-# `harness.studio.routes.router` from `ConversationState.prior_ledger_state`; unset when no
+# `harness.studio.answers.turn_opening` from `ConversationState.prior_ledger_state`; unset when no
 # earlier turn read any. The blocks
 # themselves resolve through `harness.plan.state.plan_slots.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
@@ -144,7 +144,7 @@ APPLY_CHOICE_STATE_KEY = "apply_choice"
 # The chip `seed` applied this turn: `{"choice_id", "option_id", "from_option_id", "spec_id"}`,
 # the option it moved from and the spec_id
 # Search compiled. For a count chip, they are the spec_ids of the count it
-# moved from and of the count it moved to. `harness.studio.routes.router` keeps it with the turn's record
+# moved from and of the count it moved to. `harness.turn.conversation.store.writes.keep_turn_records` keeps it with the turn's record
 # (`ConversationState.turn_applied_choice`), where the next turn reads whether
 # the user kept it.
 ORCHESTRATOR_APPLIED_KEY = "orchestrator:applied_choice"
@@ -158,7 +158,7 @@ ORCHESTRATOR_KEPT_ASKS_KEY = "orchestrator:kept_asks"
 # refuses. `plan_start` and `plan_done` clear it.
 ORCHESTRATOR_REPLANNED_STOP_KEY = "orchestrator:replanned_stop"
 # The run the studio's interrupt route admitted with the approval of the
-# plan `approve` last approved (`harness.studio.routes.router`), or None when it admitted
+# plan `approve` last approved (`harness.studio.routes.approvals.approval_admission`), or None when it admitted
 # none: written by `approve.decide` on every approval and read by `execute`,
 # which then finds the run and its stored plan already there.
 APPROVED_RUN_KEY = "orchestrator:approved_run"
