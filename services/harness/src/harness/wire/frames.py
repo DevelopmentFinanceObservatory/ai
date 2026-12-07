@@ -47,7 +47,7 @@ from pydantic import (
     model_validator,
 )
 
-from harness.wire.base import Provenance, ToolError, _WireModel
+from harness.wire.base import Provenance, ToolError, WireModel
 from harness.wire.cards import ComponentType, CompositionManifest, FactSummary
 from harness.wire.units import CardChanges, UnitChange, UnitOffer
 
@@ -56,7 +56,7 @@ from harness.wire.units import CardChanges, UnitChange, UnitOffer
 # ---------------------------------------------------------------------------
 
 
-class MessageDelta(_WireModel):
+class MessageDelta(WireModel):
     """Append to the streaming assistant message."""
 
     event: Literal["message.delta"]
@@ -64,7 +64,7 @@ class MessageDelta(_WireModel):
     text: str
 
 
-class MessageComplete(_WireModel):
+class MessageComplete(WireModel):
     """Final text for the turn's message."""
 
     event: Literal["message.complete"]
@@ -72,7 +72,7 @@ class MessageComplete(_WireModel):
     text: str
 
 
-class PlanStep(_WireModel):
+class PlanStep(WireModel):
     """A human label -- the executable tool calls stay server-side."""
 
     id: str
@@ -92,7 +92,7 @@ class DecisionResolvedBy(StrEnum):
     USER = "user"
 
 
-class PlanDecisionOption(_WireModel):
+class PlanDecisionOption(WireModel):
     """One option of a switchable choice on the plan card: `reason` says, in a
     reader's words, why a partial or unavailable option is limited, and
     `years` are the years a partial option covers. A planner decision's
@@ -114,7 +114,7 @@ type DecisionKind = Literal[
 ]
 
 
-class PlanDecision(_WireModel):
+class PlanDecision(WireModel):
     """One choice made on the user's behalf, with its alternatives and a
     one-line reason -- what makes the plan reviewable.
 
@@ -192,7 +192,7 @@ class PlanAction(StrEnum):
     SWITCH = "switch"
 
 
-class PlanMoved(_WireModel):
+class PlanMoved(WireModel):
     """A scope choice a switch moved besides the one the user switched:
     the option it held (`from_label`), the one it holds now (`to_label`)
     and why, as a sentence."""
@@ -203,7 +203,7 @@ class PlanMoved(_WireModel):
     reason: str
 
 
-class PlanRequirement(_WireModel):
+class PlanRequirement(WireModel):
     """One piece of evidence the plan needs, in words -- `sentence` is
     composed by `harness.plan_display`, never assembled client-side, so the
     plan card and the model's own narration say the same thing."""
@@ -214,7 +214,7 @@ class PlanRequirement(_WireModel):
     decision_ids: list[str] = []
 
 
-class PlanOperation(_WireModel):
+class PlanOperation(WireModel):
     """One computed step of the plan, in words."""
 
     id: str
@@ -223,7 +223,7 @@ class PlanOperation(_WireModel):
     requirement_id: str | None = None
 
 
-class PlanAsk(_WireModel):
+class PlanAsk(WireModel):
     """One output the user asked for and how the plan accounts for it:
     `answered_by` names the `PlanStep` ids whose results answer it, and
     `declined` says in words why the plan does not compute it, the user's
@@ -237,7 +237,7 @@ class PlanAsk(_WireModel):
     not_computed: str | None = None
 
 
-class PlanSwitchFailed(_WireModel):
+class PlanSwitchFailed(WireModel):
     """A switch that did not apply: `choice_id` and `option_id` name the
     option the user picked, `code` is the refusal's code, `reason` says,
     in a reader's words, why it failed, and `retryable` whether the same
@@ -251,7 +251,7 @@ class PlanSwitchFailed(_WireModel):
     retryable: bool = False
 
 
-class PlanProposed(_WireModel):
+class PlanProposed(WireModel):
     """The plan awaiting approval. The run is genuinely paused: nothing is
     computed until an interrupt.response arrives (the plan's data may
     already be loading), and this frame is terminal for its SSE response
@@ -304,7 +304,7 @@ class PlanRevisionStaleError(ToolError):
     current_plan: PlanProposed | None = None
 
 
-class PlanVersioned(_WireModel):
+class PlanVersioned(WireModel):
     """A new plan version replaces the card `supersedes` names. Re-render the
     plan card from the fresh plan.proposed that follows.
 
@@ -321,7 +321,7 @@ class PlanVersioned(_WireModel):
     changed: list[str] | None = None
 
 
-class PlanApprovedStep(_WireModel):
+class PlanApprovedStep(WireModel):
     """One step of the approved plan: its id (`PlanStep.id`, the
     `plan_step_id` its `activity.step` lines carry), its label, and whether
     its result answers the user's question. A replan reuses step ids, so a
@@ -333,7 +333,7 @@ class PlanApprovedStep(_WireModel):
     gives_answer: bool | None = None
 
 
-class PlanApprovedChoice(_WireModel):
+class PlanApprovedChoice(WireModel):
     """One choice of the approved plan: its id (`choice_id`, the id the plan
     card's `PlanDecision.choice_id` carries, `"decision/<slot>"` for a
     planner decision), its short name (`question`), the option label it holds
@@ -353,7 +353,7 @@ class PlanApprovedChoice(_WireModel):
     kind: DecisionKind | None = None
 
 
-class PlanApproved(_WireModel):
+class PlanApproved(WireModel):
     """The plan the user approved. Emitted once, on the approve answer to
     POST /api/studio/interrupt, before the first frame of the resumed run
     (delta 22). The client attaches it to the message that stream
@@ -381,17 +381,17 @@ class StepStatus(StrEnum):
     SKIPPED = "skipped"
 
 
-class StepProduced(_WireModel):
+class StepProduced(WireModel):
     component_id: str
     revision: int = Field(ge=1)
 
 
-class StepProgress(_WireModel):
+class StepProgress(WireModel):
     completed: int = Field(ge=0)
     total: int = Field(ge=1)
 
 
-class ComingCard(_WireModel):
+class ComingCard(WireModel):
     """A card a running step may draw, for the page to hold a place for:
     `placeholder_id`, `"<step_id>.<entry>"` with the entry's index in the
     call's `charts`, which the card's `created_from.placeholder_id` names
@@ -404,7 +404,7 @@ class ComingCard(_WireModel):
     title: str
 
 
-class ActivityStep(_WireModel):
+class ActivityStep(WireModel):
     """One execution step -- the only progress channel (Activity tab and the
     "2/3 complete" line). A step-scoped failure surfaces here as
     `status: "failed"`, with a `detail` of one sentence for the user: the
@@ -438,7 +438,7 @@ class ActivityStep(_WireModel):
     plan_step_id: str | None = None
 
 
-class CreatedFrom(_WireModel):
+class CreatedFrom(WireModel):
     """The step and message that produced this card, for Activity-trace
     linking and "Ask follow up".
 
@@ -468,7 +468,7 @@ class PlanLink(TypedDict):
     plan_step_id: str
 
 
-class ComponentCreated(_WireModel):
+class ComponentCreated(WireModel):
     """A component was created. `payload` is the platform's resolved
     Presentation revision, deliberately opaque here -- pass it to the
     renderer untouched."""
@@ -588,7 +588,7 @@ def log_unreadable_card(
     )
 
 
-class ComponentRevised(_WireModel):
+class ComponentRevised(WireModel):
     """Same component_id, incremented revision. `payload` may be omitted when
     only presentation fields changed -- apply `changed` against the revision
     you hold.
@@ -667,7 +667,7 @@ def stored_card_fault(
     return None
 
 
-class CompositionUpdated(_WireModel):
+class CompositionUpdated(WireModel):
     event: Literal["composition.updated"]
     seq: int = Field(ge=0)
     manifest: CompositionManifest
@@ -680,7 +680,7 @@ class ElicitationInput(StrEnum):
     UNIT = "unit"
 
 
-class ElicitationOption(_WireModel):
+class ElicitationOption(WireModel):
     id: str
     label: str
     description: str | None = None
@@ -690,7 +690,7 @@ class ElicitationOption(_WireModel):
     recommended: bool = False
 
 
-class ElicitationQuestion(_WireModel):
+class ElicitationQuestion(WireModel):
     """One question of an elicitation. `id` is the key its answer comes back
     under; option ids are scoped to their question."""
 
@@ -720,7 +720,7 @@ class ElicitationQuestion(_WireModel):
         return self
 
 
-class ElicitationRequest(_WireModel):
+class ElicitationRequest(WireModel):
     """One to three clarifying questions in one pause. Pauses the run
     exactly as plan.proposed does (terminal frame, delta 1); answer with
     `decision: "answer"` and `answers` keyed by question id."""
@@ -740,14 +740,14 @@ class ElicitationRequest(_WireModel):
         return self
 
 
-class SuggestionItem(_WireModel):
+class SuggestionItem(WireModel):
     """A chip that sends `prompt` as the user's next message."""
 
     label: str
     prompt: str
 
 
-class ApplyChoiceSuggestion(_WireModel):
+class ApplyChoiceSuggestion(WireModel):
     """A chip that moves one choice of the answer's readings to another
     option: a click sends a `TurnRequest` with `apply_choice {choice_id,
     option_id, turn, spec_id}` and no message. A scope chip moves a scope
@@ -771,7 +771,7 @@ class ApplyChoiceSuggestion(_WireModel):
     spec_id: str
 
 
-class Suggestions(_WireModel):
+class Suggestions(WireModel):
     """Follow-up chips. First, one `SuggestionItem` asking for the projected
     years a card the turn drew left out, where one left any out
     (`harness.turn_records.projection_chip`). Then, for readings the answer
@@ -784,7 +784,7 @@ class Suggestions(_WireModel):
     items: list[SuggestionItem | ApplyChoiceSuggestion]
 
 
-class ErrorFrame(_WireModel):
+class ErrorFrame(WireModel):
     """Stream-fatal (delta 4): `done` does not follow this frame. A
     recoverable, step-scoped failure is an activity.step with
     `status: "failed"` instead."""
@@ -794,7 +794,7 @@ class ErrorFrame(_WireModel):
     error: ToolError
 
 
-class Done(_WireModel):
+class Done(WireModel):
     """Turn complete. `composition` is the conversation's current manifest,
     absent when the conversation has no canvas yet. Emitted exactly once per
     turn, on the segment that finishes it -- an interrupted segment ends
@@ -849,7 +849,7 @@ class TurnStatusName(StrEnum):
     ABANDONED = "abandoned"
 
 
-class TurnState(_WireModel):
+class TurnState(WireModel):
     """The conversation's latest turn. `user_message` is what the user asked
     it, as `ClosedTurn.user_message` words it. `lease_live` says a segment
     holds the turn now, on some instance; `retry_after_seconds` is then the
@@ -870,7 +870,7 @@ class TurnState(_WireModel):
     retry_after_seconds: int | None = Field(default=None, ge=0)
 
 
-class StoredCard(_WireModel):
+class StoredCard(WireModel):
     """A card a closed turn made or changed, as the conversation stores it:
     its type, title, revision and the `fact_summary` its
     `component.created` or `component.revised` frame carried. The stored
@@ -902,7 +902,7 @@ class StoredCard(_WireModel):
     plan_step_id: str | None = None
 
 
-class CardChangeMark(_WireModel):
+class CardChangeMark(WireModel):
     """On a state read's turn, a turn that changed a card in place
     (`apply_unit` or `apply_change`): the card the request named
     (`component_id`, the one the change replaced), what changed (`kind`), and
@@ -913,7 +913,7 @@ class CardChangeMark(_WireModel):
     role: str | None = None
 
 
-class ClosedTurn(_WireModel):
+class ClosedTurn(WireModel):
     """One closed turn: the user's message as the turn recorded it (an
     amendment or an answer adds a `(then: ...)` line), the reply the turn
     closed on (empty when it closed with none), the ids of the cards it
@@ -936,7 +936,7 @@ class ClosedTurn(_WireModel):
     card_change: CardChangeMark | None = None
 
 
-class PendingPause(_WireModel):
+class PendingPause(WireModel):
     """The open pause of a paused turn: the `interrupt_id` an
     `interrupt.response` answers, its kind, and the frames the pause was sent
     as, in order, its `plan.proposed` or `elicitation.request` last. Each
@@ -949,7 +949,7 @@ class PendingPause(_WireModel):
     frames: list[StudioFrame]
 
 
-class ConversationRead(_WireModel):
+class ConversationRead(WireModel):
     """GET /api/studio/state -- the conversation as stored. `turn` is absent
     before the first turn. `closed_since` lists the closed turns after the
     request's `since`, oldest first, at most `MAX_CLOSED_SINCE`, and

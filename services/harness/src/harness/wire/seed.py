@@ -19,7 +19,7 @@ from pydantic import (
     model_validator,
 )
 
-from harness.wire.base import _WireModel
+from harness.wire.base import WireModel
 from harness.wire.requests import MAX_SEED_SPEC_BYTES
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def _seed_mapping(value: object) -> dict[str, Any]:
     return cast(dict[str, Any], value) if isinstance(value, dict) else {}
 
 
-class SeedDefinition(_WireModel):
+class SeedDefinition(WireModel):
     """A Spec's canonical definition, `{schema_version, spec_id, identity}`,
     exactly as the Search API serialises it. `identity` must hash to
     `spec_id`; data-mcp checks that before it stores the definition
@@ -423,7 +423,7 @@ MIN_TARGET_YEAR = 1000
 MAX_TARGET_YEAR = 2200
 
 
-class SeedOperation(_WireModel):
+class SeedOperation(WireModel):
     """An operation on a seed's data, the Search API's `Operation`: `phrase`
     is the question's own words for it, `over` its axis when it has one, and
     `target_year` the year a forecast projects to when the question names one."""
@@ -443,7 +443,7 @@ class SeedOperation(_WireModel):
         return self
 
 
-class Seed(_WireModel):
+class Seed(WireModel):
     """A Search result handed to Studio: what the harness takes of the Spec
     the user saw (`SeedSpec`), and the operations the question asked of it."""
 

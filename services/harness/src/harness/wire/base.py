@@ -9,7 +9,7 @@ from common.mcp.refusal import RetryMode
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 
-class _WireModel(BaseModel):
+class WireModel(BaseModel):
     """Base for every wire shape: unknown members are refused, mirroring the
     contract schemas' `additionalProperties: false`."""
 
@@ -21,7 +21,7 @@ class _WireModel(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SpecRef(_WireModel):
+class SpecRef(WireModel):
     """The canonical query reference: `spec_id` names a definition and is
     stable for it; `content_version` pins the materialised numbers. Both are
     needed -- a reference pinned only by `spec_id` silently changes under a
@@ -31,7 +31,7 @@ class SpecRef(_WireModel):
     content_version: str
 
 
-class Source(_WireModel):
+class Source(WireModel):
     """One data source. Licence lives per source because a mixed-source card
     carries mixed rights."""
 
@@ -43,7 +43,7 @@ class Source(_WireModel):
     retrieved: str | None = None
 
 
-class HeldPeriod(_WireModel):
+class HeldPeriod(WireModel):
     """A run of periods a source marks partial or projected. `served` is true
     when the card's data includes them and false when the read held them back.
     `start` equals `end` for one period. `share` and `basis` state how much of
@@ -59,7 +59,7 @@ class HeldPeriod(_WireModel):
     against: str | None = None
 
 
-class Freshness(_WireModel):
+class Freshness(WireModel):
     """`data_through` is the latest reported (non-projected) year of the
     card's data, which a card drawing projected years only does not hold."""
 
@@ -76,7 +76,7 @@ class WarningSeverity(StrEnum):
     DEGRADED = "degraded"
 
 
-class WireWarning(_WireModel):
+class WireWarning(WireModel):
     """A structured qualification passed through from a source, the analysis
     layer or the resolver. `part_index` or `spec_id` is set when it attaches
     to one conjunction part or one returned spec."""
@@ -88,7 +88,7 @@ class WireWarning(_WireModel):
     spec_id: str | None = None
 
 
-class Provenance(_WireModel):
+class Provenance(WireModel):
     """Mandatory on every card. Travels inside the payload so displaying it
     never needs a second fetch."""
 
@@ -112,7 +112,7 @@ UnitName = Annotated[str, Field(min_length=1, max_length=200)]
 type Unit = UnitName | dict[str, JsonValue]
 
 
-class Attribution(_WireModel):
+class Attribution(WireModel):
     """The always-visible source line, e.g. "OECD DAC · 4 indicators".
     Rendered on every card regardless of source count."""
 
@@ -142,7 +142,7 @@ class ErrorCode(StrEnum):
     CAPABILITY_UNAVAILABLE = "capability_unavailable"
 
 
-class ToolError(_WireModel):
+class ToolError(WireModel):
     """Machine behaviour keys on `error`/`retry`/`constraint_id`/`pointer`;
     `detail` and `fix` are display text."""
 

@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from harness.wire.base import Attribution, Unit, _WireModel
+from harness.wire.base import Attribution, Unit, WireModel
 
 
 class ComponentType(StrEnum):
@@ -29,19 +29,19 @@ class ComponentType(StrEnum):
 # ---------------------------------------------------------------------------
 
 
-class Window(_WireModel):
+class Window(WireModel):
     start: str
     end: str
 
 
-class SeriesChange(_WireModel):
+class SeriesChange(WireModel):
     from_period: str
     to_period: str
     absolute: float | None = None
     percent: float | None = None
 
 
-class FactSeries(_WireModel):
+class FactSeries(WireModel):
     id: str
     label: str
     point_count: int = Field(ge=0)
@@ -53,12 +53,12 @@ class FactSeries(_WireModel):
     change: SeriesChange | None = None
 
 
-class SeriesTruncated(_WireModel):
+class SeriesTruncated(WireModel):
     showing: int = Field(ge=0)
     total: int = Field(ge=0)
 
 
-class AppliedDefault(_WireModel):
+class AppliedDefault(WireModel):
     """A choice the platform made where the card's intent left one open: a
     bar chart that listed no values draws every value of its one varying
     dimension. `pointer` is the JSON Pointer to the intent field the default
@@ -68,7 +68,7 @@ class AppliedDefault(_WireModel):
     detail: str
 
 
-class FactSummary(_WireModel):
+class FactSummary(WireModel):
     """What the chat chip and the More Info panel render, and the only facts
     narration may cite. Closed on purpose: anything repeated on every
     response stacks near-identical copies in the model's context, only the
@@ -106,7 +106,7 @@ class LayoutHintType(StrEnum):
     COMPARISON = "comparison"
 
 
-class LayoutHint(_WireModel):
+class LayoutHint(WireModel):
     """Flat visual grouping over contiguous member blocks. `comparison`
     additionally aligns scales and units across members and is refused over
     members whose units are not comparable."""
@@ -120,7 +120,7 @@ class CompositionActor(StrEnum):
     MODEL = "model"
 
 
-class CardMeta(_WireModel):
+class CardMeta(WireModel):
     """Presentation-only card fields the platform intent cannot hold
     (Edit Card's subtitle/description/axis labels/style). Owned by the
     harness manifest; never sent to the platform."""
@@ -135,7 +135,7 @@ class CardMeta(_WireModel):
     style: dict[str, Any] | None = None
 
 
-class CompositionBlock(_WireModel):
+class CompositionBlock(WireModel):
     component_id: str
     revision: int = Field(ge=1)
     type: ComponentType
@@ -144,7 +144,7 @@ class CompositionBlock(_WireModel):
     meta: CardMeta | None = None
 
 
-class CompositionCounts(_WireModel):
+class CompositionCounts(WireModel):
     """Server-computed so the All / Stats / Tables / Charts filter chips
     cannot disagree with the manifest they filter."""
 
@@ -155,7 +155,7 @@ class CompositionCounts(_WireModel):
     notes: int = Field(ge=0)
 
 
-class CompositionManifest(_WireModel):
+class CompositionManifest(WireModel):
     """The authoritative canvas state. The front end holds no layout state of
     its own; every structural change mints a revision stamped with its
     actor."""
@@ -178,7 +178,7 @@ class ComponentRefIntent(StrEnum):
     EDIT = "edit"
 
 
-class ComponentRef(_WireModel):
+class ComponentRef(WireModel):
     """Card context for "Ask follow up" and agent-driven "Edit Card", so the
     harness can scope the turn to one card."""
 

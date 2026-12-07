@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic.json_schema import WithJsonSchema
 from pydantic_core import PydanticCustomError
 
-from harness.wire.base import SpecRef, _WireModel
+from harness.wire.base import SpecRef, WireModel
 from harness.wire.cards import CardMeta, ComponentRef, ComponentRefIntent, LayoutHint
 from harness.wire.units import (
     ApplyChange,
@@ -24,7 +24,7 @@ from harness.wire.units import (
     ApplyUnit,
     UnitChoice,
     UnitPrices,
-    _base_year_goes_with_constant,
+    base_year_goes_with_constant,
 )
 
 
@@ -134,7 +134,7 @@ def declared_features(values: list[str]) -> frozenset[ClientFeature]:
     return frozenset(ClientFeature(value) for value in values if value in known)
 
 
-class TurnRequest(_WireModel):
+class TurnRequest(WireModel):
     """POST /api/studio/turn -- start or continue a turn.
 
     `surface` is optional with default "studio" (delta 6: doc 1 requires it,
@@ -280,14 +280,14 @@ class InterruptDecision(StrEnum):
     SWITCH = "switch"
 
 
-class OptionAnswer(_WireModel):
+class OptionAnswer(WireModel):
     """The user picked one of the question's offered options."""
 
     kind: Literal["option"]
     option_id: str
 
 
-class TextAnswer(_WireModel):
+class TextAnswer(WireModel):
     """The user answered in their own words (`allow_free_text`)."""
 
     kind: Literal["text"]
@@ -299,14 +299,14 @@ class TextAnswer(_WireModel):
     ]
 
 
-class SkippedAnswer(_WireModel):
+class SkippedAnswer(WireModel):
     """The user left this one question to the agent (`skippable` on the
     question). The pause still resumes as answered."""
 
     kind: Literal["skipped"]
 
 
-class OptionsAnswer(_WireModel):
+class OptionsAnswer(WireModel):
     """The user ticked one or more of a multi-select question's options."""
 
     kind: Literal["options"]
@@ -319,7 +319,7 @@ class OptionsAnswer(_WireModel):
         return self
 
 
-class UnitAnswer(_WireModel):
+class UnitAnswer(WireModel):
     """The user's unit for a unit question: `UnitChoice` with a `kind`."""
 
     kind: Literal["unit"]
@@ -329,7 +329,7 @@ class UnitAnswer(_WireModel):
 
     @model_validator(mode="after")
     def _base_year_iff_constant(self) -> UnitAnswer:
-        _base_year_goes_with_constant(self.prices, self.base_year)
+        base_year_goes_with_constant(self.prices, self.base_year)
         return self
 
 
@@ -339,7 +339,7 @@ ElicitationAnswer = Annotated[
 ]
 
 
-class InterruptResponse(_WireModel):
+class InterruptResponse(WireModel):
     """POST /api/studio/interrupt -- resumes a paused turn.
 
     `interrupt_id` is echoed verbatim from the frame that paused the run; it
@@ -417,7 +417,7 @@ class MutationOp(StrEnum):
     SET_CARD_META = "set_card_meta"
 
 
-class AddOp(_WireModel):
+class AddOp(WireModel):
     """Append a block for a component this conversation already streamed
     (delta 11); the server rebuilds revision/type/title from what it sent."""
 
@@ -425,34 +425,34 @@ class AddOp(_WireModel):
     component_id: str
 
 
-class ReorderOp(_WireModel):
+class ReorderOp(WireModel):
     op: Literal[MutationOp.REORDER]
     order: list[str] = Field(min_length=1)
 
 
-class RemoveOp(_WireModel):
+class RemoveOp(WireModel):
     op: Literal[MutationOp.REMOVE]
     component_id: str
 
 
-class PinOp(_WireModel):
+class PinOp(WireModel):
     op: Literal[MutationOp.PIN]
     component_id: str
 
 
-class UnpinOp(_WireModel):
+class UnpinOp(WireModel):
     op: Literal[MutationOp.UNPIN]
     component_id: str
 
 
-class SetLayoutHintsOp(_WireModel):
+class SetLayoutHintsOp(WireModel):
     """Replaces the manifest's layout hints; null clears them."""
 
     op: Literal[MutationOp.SET_LAYOUT_HINTS]
     layout_hints: list[LayoutHint] | None = None
 
 
-class SetCardMetaOp(_WireModel):
+class SetCardMetaOp(WireModel):
     """Delta 13: presentation-only card fields the platform intent cannot
     hold; harness-owned, client-rendered."""
 
@@ -477,7 +477,7 @@ MutationOperation = Annotated[
 MAX_COMPOSITION_REQUEST_BYTES = 1_048_576
 
 
-class CompositionMutation(_WireModel):
+class CompositionMutation(WireModel):
     """POST /api/studio/composition -- Pin to Canvas, Reorder, Remove.
     Returns the new manifest. Removing a block does not delete the component.
 
@@ -511,7 +511,7 @@ MAX_RESUME_REQUEST_BYTES = 4_096
 MAX_TURN_INDEX = 2**31 - 1
 
 
-class CancelRequest(_WireModel):
+class CancelRequest(WireModel):
     """POST /api/studio/cancel -- abort the conversation's in-flight
     segment (the Stop button). Idempotent: cancelling an idle conversation
     answers 204 and leaves it as it was, as does a Stop naming the latest
@@ -530,7 +530,7 @@ class CancelRequest(_WireModel):
     turn_index: int | None = Field(default=None, ge=1, le=MAX_TURN_INDEX)
 
 
-class CancelSkipped(_WireModel):
+class CancelSkipped(WireModel):
     """POST /api/studio/cancel's 200 answer to a Stop whose `turn_index` is
     not the conversation's latest turn, which leaves the conversation as it
     was. `code` is `turn_moved`, and `turn_index` is the conversation's
@@ -540,7 +540,7 @@ class CancelSkipped(_WireModel):
     turn_index: int = Field(ge=0)
 
 
-class ResumeRequest(_WireModel):
+class ResumeRequest(WireModel):
     """POST /api/studio/resume -- carry on the conversation's open turn
     `turn_index` when it is running and no segment holds it: one whose
     client left while it ran. The response is a NEW SSE stream continuing
