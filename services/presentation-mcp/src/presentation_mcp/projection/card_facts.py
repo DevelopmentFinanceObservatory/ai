@@ -49,7 +49,7 @@ def unit_text(unit: Any) -> str:
     if unit is None:
         return ""
     if isinstance(unit, str):
-        return _UNIT_LABELS.get(unit) or _one_line(unit)
+        return _UNIT_LABELS.get(unit) or one_line(unit)
     if "numerator" in unit:
         return f"{_unit_part_text(unit['numerator'])} per {_unit_part_text(unit['denominator'])}"
     parts = [unit.get("currency", "")]
@@ -73,7 +73,7 @@ def unit_text(unit: Any) -> str:
 def _unit_part_text(part: Any) -> str:
     """One side of a composed unit: a StatVar part's label, else `unit_text`."""
     if not isinstance(part, str) and "stat_var" in part:
-        return _one_line(part["label"])
+        return one_line(part["label"])
     return unit_text(part)
 
 
@@ -411,6 +411,6 @@ def _points_of(steps: Sequence[Mapping[str, Any]]) -> str | None:
     return unit
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     """`text` with every run of whitespace, line breaks included, as one space."""
     return " ".join(text.split())

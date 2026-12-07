@@ -384,7 +384,7 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     monkeypatch.setattr(server, "PlatformAssembler", _UnreachablePlatform)
     # Drop the suite's release, so the release presentation-mcp's lifespan admits is the
     # only one that could be held.
-    monkeypatch.setattr(holder._holder, "_release", None)
+    monkeypatch.setattr(holder.holder, "_release", None)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):

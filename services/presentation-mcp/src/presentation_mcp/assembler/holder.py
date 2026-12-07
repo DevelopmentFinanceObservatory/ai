@@ -43,7 +43,7 @@ class _AssemblerHolder:
         return self._release
 
 
-_holder = _AssemblerHolder()
+holder = _AssemblerHolder()
 
 
 def get_assembler() -> Assembler:
@@ -52,7 +52,7 @@ def get_assembler() -> Assembler:
     Raises `RuntimeError` if called before the lifespan has wired one, or
     after shutdown has cleared it.
     """
-    return _holder.get()
+    return holder.get()
 
 
 def admitted_release() -> AdmittedRelease:
@@ -62,7 +62,7 @@ def admitted_release() -> AdmittedRelease:
     because its release could not be fetched or admitted, or its lifespan has
     not started or has shut down.
     """
-    release = _holder.admitted()
+    release = holder.admitted()
     if release is None:
         msg = (
             "no release is admitted; presentation-mcp did not mount, so the platform's "
@@ -74,19 +74,19 @@ def admitted_release() -> AdmittedRelease:
 
 def held_release() -> AdmittedRelease | None:
     """The release `admitted_release` returns, or `None` when none is held."""
-    return _holder.admitted()
+    return holder.admitted()
 
 
 def held() -> tuple[Assembler | None, AdmittedRelease | None]:
     """What the holder holds now, for `restore` to put back."""
-    return _holder._assembler, _holder._release
+    return holder._assembler, holder._release
 
 
 def restore(state: tuple[Assembler | None, AdmittedRelease | None]) -> None:
     """Put back what `held` returned. The lifespan calls it on shutdown, so it leaves
     the holder as it found it: empty in a deployment, and in a test holding a release
     of its own, that release."""
-    _holder._assembler, _holder._release = state
+    holder._assembler, holder._release = state
 
 
 def set_assembler(assembler: Assembler | None, release: AdmittedRelease | None = None) -> None:
@@ -95,4 +95,4 @@ def set_assembler(assembler: Assembler | None, release: AdmittedRelease | None =
 
     Raises `ValueError` when one is given without the other.
     """
-    _holder.set(assembler, release)
+    holder.set(assembler, release)

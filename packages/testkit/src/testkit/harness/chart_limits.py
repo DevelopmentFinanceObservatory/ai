@@ -28,4 +28,4 @@ def admit(monkeypatch: pytest.MonkeyPatch, limits: ChartLimits) -> None:
     release = AdmittedRelease(catalog_version=RELEASE.catalog_version, limits=limits)
     # The holder takes an assembler with its release (`set_assembler`); a test
     # that writes nothing holds the release alone.
-    monkeypatch.setattr(holder._holder, "_release", release)
+    monkeypatch.setattr(holder.holder, "_release", release)

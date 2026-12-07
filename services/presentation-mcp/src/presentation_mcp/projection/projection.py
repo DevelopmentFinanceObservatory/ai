@@ -41,10 +41,10 @@ from typing import Any, Literal
 from presentation_mcp.projection.card_facts import (
     CardFacts,
     Source,
-    _one_line,
     card_facts,
     cell_text,
     change_text,
+    one_line,
     shared_unit,
     unit_words,
     value_reading,
@@ -550,7 +550,7 @@ def _bounded(text: str) -> str:
 
 def _clip(text: str, limit: int = MAX_CELL_CHARS) -> str:
     """`text` on one line, cut to `limit` characters with an ellipsis."""
-    flat = _one_line(text)
+    flat = one_line(text)
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
