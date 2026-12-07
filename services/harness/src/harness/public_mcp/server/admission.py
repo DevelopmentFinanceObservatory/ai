@@ -10,7 +10,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, override
 
-from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
+from common.mcp.refusal import (
+    RefusalEnvelope,
+    RetryMode,
+    internal_error_message,
+    log_unexpected_error,
+)
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
 from common.telemetry.tracing import use_request_span
@@ -150,11 +155,13 @@ def refusal(
     `common.mcp.refusal_result.refusal_result` as the children's `to_tool_result` build
     theirs."""
     return refusal_result(
-        code=code,
-        retry_mode=retry_mode,
-        message=message,
-        fix=fix,
-        retry_after_s=retry_after_s,
+        RefusalEnvelope(
+            code=code,
+            retry_mode=retry_mode,
+            message=message,
+            fix=fix,
+            retry_after_s=retry_after_s,
+        )
     )
 
 

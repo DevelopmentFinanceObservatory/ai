@@ -32,7 +32,6 @@ child takes them and answers with the child's whole result.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -42,7 +41,12 @@ from typing import Any, Literal, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
 from common.apis.move_facts import MoveFacts
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error
+from common.mcp.refusal import (
+    REFUSAL_META_KEY,
+    RetryMode,
+    envelope_in_text,
+    log_unexpected_error,
+)
 from common.moves.rules import frame_moves
 from fastmcp import FastMCP
 from fastmcp.exceptions import ValidationError
@@ -324,18 +328,9 @@ def _text_envelope(content: Sequence[ContentBlock]) -> dict[str, Any] | None:
     """The envelope line the last refusal text in `content` ends with, `None` when no
     block ends with one."""
     for block in reversed(content):
-        if isinstance(block, TextContent) and (line := _envelope_line(block.text)) is not None:
+        if isinstance(block, TextContent) and (line := envelope_in_text(block.text)) is not None:
             return line
     return None
-
-
-def _envelope_line(text: str) -> dict[str, Any] | None:
-    """The refusal envelope `text`'s last paragraph holds, `None` when it holds none."""
-    try:
-        line = json.loads(text.rpartition("\n\n")[2])
-    except ValueError:
-        return None
-    return line if isinstance(line, dict) and "code" in line else None
 
 
 def verb_handler(verb: str) -> OpHandler:

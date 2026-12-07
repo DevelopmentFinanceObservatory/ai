@@ -52,7 +52,7 @@ from common.materialisation.stores.holder import StoreUnread, set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
 from common.mcp.echoed_text import MAX_LABEL_CHARS
-from common.mcp.refusal import RetryMode
+from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import MOVES_META_KEY
 from common.service.call_limit import CallDeadline, use_call_deadline
@@ -1190,10 +1190,12 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
     `frame_unavailable` presentation-mcp answers to a write keeps the words it has always had,
     and advice to state the window's years, which a chart that states years has done."""
     lost = refusal_result(
-        code="frame_unavailable",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="gone.",
-        fix={},
+        RefusalEnvelope(
+            code="frame_unavailable",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="gone.",
+            fix={},
+        )
     )
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[lost]
@@ -3162,11 +3164,13 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     digest stays in the content, so a retry resends the chart alone."""
     replay = _Replay(full_writes=True)
     replay.replies[_key("write_component", {"intent": DEU_TREND})] = refusal_result(
-        code="allowance_exhausted",
-        retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        message="Spent.",
-        fix={},
-        retry_after_s=3600.0,
+        RefusalEnvelope(
+            code="allowance_exhausted",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message="Spent.",
+            fix={},
+            retry_after_s=3600.0,
+        )
     )
 
     async def kept(arguments: Mapping[str, Any], executor: Any) -> OpResult:

@@ -51,7 +51,9 @@ from common.mcp.refusal import (
     MINTED_FRAME,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
+    RefusalEnvelope,
     RetryMode,
+    is_upstream_error_without_wait,
 )
 from common.mcp.refusal_result import refusal_result
 from common.service.row_budget import ROW_BUDGET_RETRY_AFTER_S
@@ -108,16 +110,10 @@ class ToolRefusal:
 
     @property
     def retry_mode(self) -> RetryMode:
-        if self.code is ToolErrorCode.UPSTREAM_ERROR and self.retry_after_s is None:
-            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`,
-            # which fits the six other `upstream_error` instances -- every
-            # one of them has a numeric wait. This one doesn't: an unmapped
-            # code upstream itself marked non-retryable, or a 2xx response
-            # this service couldn't use, carries no delay to name, and
-            # `upstream_error`'s own message already says a repeat is
-            # unlikely to succeed unmodified. Reading `retry_after_delay`
-            # off the table here would contradict that message with the one
-            # field a model actually acts on.
+        if is_upstream_error_without_wait(self.code, self.retry_after_s):
+            # `RETRY_MODE_BY_CODE` pins this code to `retry_after_delay`, which fits
+            # the six other `upstream_error` instances: every one of them has a
+            # numeric wait.
             return RetryMode.DO_NOT_RETRY
         if self.code is ToolErrorCode.DEFAULT_FACET_UNDEFINED:
             # apis' `retryable` says whether the same request might succeed
@@ -129,6 +125,17 @@ class ToolRefusal:
                 return RetryMode.CORRECT_AND_RETRY
             return RetryMode.DO_NOT_RETRY
         return RETRY_MODE_BY_CODE[self.code]
+
+    def envelope(self) -> RefusalEnvelope:
+        """This refusal's envelope: everything but `trace_id` and `capability_version`."""
+        return RefusalEnvelope(
+            code=self.code.value,
+            retry_mode=self.retry_mode,
+            message=self.message,
+            fix=self.fix,
+            retry_after_s=self.retry_after_s,
+            upstream_code=self.upstream_code,
+        )
 
     @classmethod
     def facet_not_available(
@@ -1243,17 +1250,11 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             refusal.upstream_code,
             refusal.trace_id,
         )
+    # `structured_content` carries `refusal.message` too: a caller that reads it alone
+    # (`harness.pipeline.execution.classify.parse_tool_failure`, reading the raw MCP
+    # payload) needs the prose a reader of `content` gets, preamble aside.
     return refusal_result(
-        code=refusal.code.value,
-        retry_mode=refusal.retry_mode,
-        # `structured_content` carries `refusal.message` too: a caller that
-        # reads it alone (`harness.pipeline.execution.classify.parse_tool_failure`, reading
-        # the raw MCP payload) needs the prose a reader of `content` gets,
-        # preamble aside.
-        message=refusal.message,
-        fix=refusal.fix,
-        retry_after_s=refusal.retry_after_s,
-        upstream_code=refusal.upstream_code,
+        refusal.envelope(),
         preamble=preamble,
         structured_extra=(
             {}
