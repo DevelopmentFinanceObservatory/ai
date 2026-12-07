@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from harness.wire.base import _WireModel
+from harness.wire.base import WireModel
 
 
 class UnitPrices(StrEnum):
@@ -15,12 +15,12 @@ class UnitPrices(StrEnum):
     CONSTANT = "constant"
 
 
-def _base_year_goes_with_constant(prices: UnitPrices, base_year: int | None) -> None:
+def base_year_goes_with_constant(prices: UnitPrices, base_year: int | None) -> None:
     if (prices is UnitPrices.CONSTANT) != (base_year is not None):
         raise ValueError("base_year is set when prices is constant, and only then")
 
 
-class UnitCurrency(_WireModel):
+class UnitCurrency(WireModel):
     """One currency a unit offer lists. `name` is the noun Search uses
     ("US dollars"); `prices` are the bases it serves; the base-year bounds
     are set together, and only when `constant` is among `prices`."""
@@ -44,7 +44,7 @@ class UnitCurrency(_WireModel):
         return self
 
 
-class UnitChoice(_WireModel):
+class UnitChoice(WireModel):
     """A chosen unit: currency code, price basis, and the base year when
     the basis is constant (and only then)."""
 
@@ -54,11 +54,11 @@ class UnitChoice(_WireModel):
 
     @model_validator(mode="after")
     def _base_year_iff_constant(self) -> UnitChoice:
-        _base_year_goes_with_constant(self.prices, self.base_year)
+        base_year_goes_with_constant(self.prices, self.base_year)
         return self
 
 
-class UnitOffer(_WireModel):
+class UnitOffer(WireModel):
     """The units a question or a card offers: every offered currency, the
     codes listed before "Change to any currency" (`presets`), and the unit
     the chips start on. Whether `start` and the presets lie inside
@@ -69,7 +69,7 @@ class UnitOffer(_WireModel):
     start: UnitChoice
 
 
-class UnitChange(_WireModel):
+class UnitChange(WireModel):
     """Set on a `component.created` frame whose card reads from one
     convertible spec: that spec and the offer the card's unit can move
     within. `offer.start` is the card's current unit."""
@@ -78,7 +78,7 @@ class UnitChange(_WireModel):
     offer: UnitOffer
 
 
-class WindowOffer(_WireModel):
+class WindowOffer(WireModel):
     """The years a card can change to: the first and last year it draws
     (`start_year`, `end_year`, equal on a card showing one year) and the
     first and last year its data holds (`first_year`, `last_year`), with the
@@ -103,7 +103,7 @@ class WindowOffer(_WireModel):
         return self
 
 
-class PlaceOption(_WireModel):
+class PlaceOption(WireModel):
     """One place a card can show: `id`, the entity's ref as Search states it,
     which `apply_change` names, and its `label`."""
 
@@ -111,7 +111,7 @@ class PlaceOption(_WireModel):
     label: str
 
 
-class RoleLabel(_WireModel):
+class RoleLabel(WireModel):
     """What the served data calls one and several of a role's places, such
     as `debtor` and `debtors`, in the data's own words and case. The data
     may name one form only, so either member may be absent, never both."""
@@ -126,7 +126,7 @@ class RoleLabel(_WireModel):
         return self
 
 
-class PlacesOffer(_WireModel):
+class PlacesOffer(WireModel):
     """A role of a card whose places can change: the role (`role`, as the
     card's spec names it, such as `observationAbout`, `origin` or
     `destination`), the places it shows now (`chosen`), and whether it takes
@@ -150,7 +150,7 @@ class PlacesOffer(_WireModel):
     label: RoleLabel | None = None
 
 
-class PlacesOptions(_WireModel):
+class PlacesOptions(WireModel):
     """The answer of `GET /api/studio/places`: the places role `role` of card
     `component_id` can change to, in label order, at most 300, `truncated`
     when Search listed more. `chosen` places may be among them."""
@@ -161,7 +161,7 @@ class PlacesOptions(_WireModel):
     truncated: bool
 
 
-class CardChanges(_WireModel):
+class CardChanges(WireModel):
     """Set on a `component.created` or `component.revised` frame, and on a
     stored card, whose card draws one retrieval's own frame: the spec the
     card reads (`spec_id`, the one `apply_change` names) and each change it
@@ -174,7 +174,7 @@ class CardChanges(_WireModel):
     places: list[PlacesOffer] | None = None
 
 
-class WindowChange(_WireModel):
+class WindowChange(WireModel):
     """Draw the card over the years `start_year` to `end_year`, both kept, or
     over one year when they are equal."""
 
@@ -189,7 +189,7 @@ class WindowChange(_WireModel):
         return self
 
 
-class PlacesChange(_WireModel):
+class PlacesChange(WireModel):
     """Show the places `entities`, ids from the card's `PlacesOffer`, in role `role`."""
 
     kind: Literal["places"]
@@ -200,7 +200,7 @@ class PlacesChange(_WireModel):
 type CardChange = Annotated[WindowChange | PlacesChange, Field(discriminator="kind")]
 
 
-class ApplyChange(_WireModel):
+class ApplyChange(WireModel):
     """A card's change of years or places, with no message text: the card
     (`component_id`) and the spec its `card_changes` names (`spec_id`), and
     the change (`change`). The route refuses it 422 with pointer
@@ -215,7 +215,7 @@ class ApplyChange(_WireModel):
     change: CardChange
 
 
-class ApplyUnit(_WireModel):
+class ApplyUnit(WireModel):
     """A card's unit change, with no message text: the conversation turn
     that drew the card as the client counts it (`turn`, from 1), the card
     (`component_id`), the spec its `unit_change` names (`spec_id`) and the
@@ -231,7 +231,7 @@ class ApplyUnit(_WireModel):
     unit: UnitChoice
 
 
-class ApplyChoice(_WireModel):
+class ApplyChoice(WireModel):
     """A suggestion chip the user clicked (`ApplyChoiceSuggestion`), echoed
     whole: the choice, the option it moves to, the conversation turn
     whose answer offered the chip (`turn`, from 1), and the spec_id of the
