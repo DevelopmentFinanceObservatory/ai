@@ -1,18 +1,18 @@
 """The minimal planner's three tool declarations: `plan`, `ask_user` and `get_skill`.
 
-`plan` takes the draft program (`planner.draft.Draft`) as two flat lists, with no
-`$ref` and no `anyOf`: `reads`, each read of a reading or of a measure, and `steps`,
+`plan` takes the draft program (`harness.agents.planner.draft.model.Draft`) as two flat lists, with
+no `$ref` and no `anyOf`: `reads`, each read of a reading or of a measure, and `steps`,
 each computing from a read or an earlier step, which states the `op` and the `of`
 every op takes. Its description carries the read forms and the op signatures, and a
 property whose name does not say what it holds a text of ten words or fewer; the
 instruction says how a step marks its asks. The server checks which fields each op
-takes (`planner.draft.lower`). `removed_asks` numbers the asks a change of a plan
-removes, and `new_question` marks a change that asks a different question, sent
+takes (`harness.agents.planner.draft.lower.lower`). `removed_asks` numbers the asks a change of a
+plan removes, and `new_question` marks a change that asks a different question, sent
 with nothing else.
 
-`ask_user` and `get_skill` are built from `harness.shared_tools` through the walk the
+`ask_user` and `get_skill` are built from `harness.tools.shared` through the walk the
 orchestrator's served declarations take
-(`orchestrator.declarations.described_declaration`), so this module states no text
+(`harness.agents.orchestrator.declarations.described_declaration`), so this module states no text
 for them and the two agents declare the same schema.
 """
 
@@ -181,7 +181,7 @@ def plan_declaration() -> types.FunctionDeclaration:
 
 
 def ask_user_declaration() -> types.FunctionDeclaration:
-    """`ask_user` as `harness.shared_tools` states it, the orchestrator's own parameters."""
+    """`ask_user` as `harness.tools.shared` states it, the orchestrator's own parameters."""
     return described_declaration(
         ASK_USER_NAME,
         description=ASK_USER_DESCRIPTION,
@@ -191,7 +191,7 @@ def ask_user_declaration() -> types.FunctionDeclaration:
 
 
 def get_skill_declaration() -> types.FunctionDeclaration:
-    """`get_skill` as `harness.shared_tools` states it, data-mcp's parameters."""
+    """`get_skill` as `harness.tools.shared` states it, data-mcp's parameters."""
     return described_declaration(
         GET_SKILL_NAME,
         description=GET_SKILL_DESCRIPTION,

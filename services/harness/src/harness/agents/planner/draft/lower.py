@@ -159,7 +159,7 @@ def _declines_cover(draft: Draft, readings: Readings) -> list[Problem]:
 
 def shares_of_one_total(draft: Draft, readings: Readings) -> frozenset[str]:
     """The ids of the share steps of `draft` that lowering on `readings` makes a share
-    of one total, which hold no picked share denominator (`_scope_not_taken`); empty
+    of one total, which hold no picked share denominator (`scope_not_taken`); empty
     where the draft is malformed, whose problems lowering reports."""
     try:
         return frozenset(_lowering(draft, readings).one_total)
@@ -425,8 +425,8 @@ def _sides_read_whole(
     """A `side_read_whole` problem for a step over two results that takes a read holding
     every member of a side nobody named as one of them, `inputs` each side's field and
     the requirement it reads as lowered: the read itself, or its years totalled per
-    party (`_same_years`). The side cannot say which member it takes, so admission
-    refuses it (`planner.shapes.open_on_whole_side`). With `pool`, the fix totals each
+    party (`same_years`). The side cannot say which member it takes, so admission
+    refuses it (`harness.plan.shapes.roles.open_on_whole_side`). With `pool`, the fix totals each
     such read per period, once however many sides take it, and points the step at the
     total. Without it, a total answers another question than the step asks, so the
     problem names the members to read instead and offers no fix, and with `ratio`, a
@@ -635,7 +635,7 @@ def _member_sides(state: Lowering, requirement_id: str) -> tuple[str, ...]:
     a read's `across`, kept through a filter, a rank and a growth, and the `axis` a keyed
     share or quotient answers per member. An aggregate sums every open side away, even
     grouping by `entity`, which keeps only the parties a read names
-    (`planner.shapes.aggregated`), and any other step holds none.
+    (`harness.plan.shapes.roles.aggregated`), and any other step holds none.
 
     A share or quotient answers per member only where one of these sides is the place
     (`_member_key`). The kind of axis stands in for whether the question enumerates the

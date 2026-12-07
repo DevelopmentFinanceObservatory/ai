@@ -1,10 +1,11 @@
 """The pins a planner entry admits, read off the conversation's search readings.
 
 `pin_sources` gives each spec_id a reading in the conversation names a
-`planner.plan.PinSource`: the block and warnings Search stored for it this turn, or
-the block an earlier turn stored, and whether a reading settled on it. The served
-planner's pin sources (`planner.minimal.agent`) and the draft vocabulary's readings
-(`planner.draft`) read pins this way, so a pin admits as lowering read it.
+`harness.plan.state.plan_slots.PinSource`: the block and warnings Search stored for
+it this turn, or the block an earlier turn stored, and whether a reading settled on
+it. The served planner's pin sources (`harness.agents.planner.run`) and the draft
+vocabulary's readings (`harness.agents.planner.draft`) read pins this way, so a pin
+admits as lowering read it.
 """
 
 from __future__ import annotations
@@ -40,11 +41,11 @@ class HeldReadings:
     """The conversation's search readings as a planner entry reads them, each
     validated once: the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and this
     turn's (`ORCHESTRATOR_SEARCHES_KEY`), oldest first, with one lookup of the
-    blocks earlier turns stored (`planner.plan.earlier_blocks`), which indexes
+    blocks earlier turns stored (`plan_slots.earlier_blocks`), which indexes
     them at its first use. The entry's preparation takes them once and hands
     them to each reader: the pin sources (`pin_sources`), the brief's list
-    (`planner.minimal.brief.listed_readings`) and lowering's readings
-    (`planner.draft.Readings.from_state`)."""
+    (`harness.agents.planner.prompt.brief.listed_readings`) and lowering's readings
+    (`harness.agents.planner.draft.model.Readings.from_state`)."""
 
     earlier: tuple[SearchReading, ...]
     own: tuple[SearchReading, ...]
@@ -68,9 +69,9 @@ class HeldReadings:
     @contextlib.contextmanager
     def current(self) -> Generator[None]:
         """Make `blocks` the current conversation's lookup
-        (`planner.plan.current_earlier_blocks`) inside the block, so a read of an
+        (`plan_slots.current_earlier_blocks`) inside the block, so a read of an
         earlier turn's block that the readers given these readings make through
-        `planner.plan.earlier_blocks`, such as admission's prices, uses the same
+        `plan_slots.earlier_blocks`, such as admission's prices, uses the same
         index."""
         token = current_earlier_blocks.set(lambda: self.blocks)
         try:
@@ -80,7 +81,8 @@ class HeldReadings:
 
     @property
     def readings(self) -> tuple[SearchReading, ...]:
-        """Every reading, the earlier turns' first (`harness.graph.state.conversation_readings`)."""
+        """Every reading, the earlier turns' first
+        (`harness.turn.slots.searches.conversation_readings`)."""
         return (*self.earlier, *self.own)
 
 

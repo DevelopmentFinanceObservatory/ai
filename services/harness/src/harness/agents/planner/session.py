@@ -3,7 +3,7 @@
 A turn's transcript (`harness.turn.transcript`) holds, in order, the user's
 message, each pause the turn put to the user and each answer, which the
 turn loop writes, and the planner's own run records, which the planner host
-(`harness.planner_adapter`) writes as a run goes:
+(`harness.agents.host.adapter`) writes as a run goes:
 
 - `response_record` for each model response with parts, holding its parts
   as the model role's content, each function call with its id, written as
@@ -12,7 +12,7 @@ turn loop writes, and the planner's own run records, which the planner host
   every call of the response has answered, holding every answer in the
   order the calls were made.
 
-`SessionCall` is the `planner.call.PlannerCall` of a call over the
+`SessionCall` is the `harness.agents.planner.call.PlannerCall` of a call over the
 transcript as it stands when the call runs, so a call sees the earlier
 records, its own response's record, and no answer of its own response's
 calls.
@@ -74,7 +74,7 @@ def _dumped(content: types.Content) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class SessionCall:
-    """The `planner.call.PlannerCall` of one tool call over its turn's transcript.
+    """The `harness.agents.planner.call.PlannerCall` of one tool call over its turn's transcript.
 
     `records` is the transcript as it stands when the call runs, `state` the
     state the call reads and writes, and `call_id` the id of the function
@@ -138,7 +138,7 @@ def _in_flight_calls(records: Records, serving: str | None) -> frozenset[str]:
     """The ids of the calls in the model response that holds the call `serving`
     which no record answers yet.
 
-    `serving` is a tool that reads steps, never an ask.
+    `serving` is a tool that reads steps, which an ask is not.
 
     The transcript gains a response's answers after all its calls finish, so
     while one call of the response runs, its siblings have no answer in it,
@@ -154,7 +154,7 @@ def _in_flight_calls(records: Records, serving: str | None) -> frozenset[str]:
 
 
 def session_steps(records: Records, *, serving: str | None = None) -> Iterator[Step]:
-    """The steps of a turn's transcript `records`, in order (`planner.call.Step`).
+    """The steps of a turn's transcript `records`, in order (`harness.agents.planner.call.Step`).
 
     The user's message (`transcript.USER`) is one `message` step. A pause the
     turn put to the user (`transcript.PAUSE`) is a `call` step under its wire
@@ -172,9 +172,9 @@ def session_steps(records: Records, *, serving: str | None = None) -> Iterator[S
     step of its own. It puts the ask its payload names (`ASKED_CALL_ID`) to
     the user, so the answer to the pause is the answer to that call. A pause on
     an ask no record holds as a `PLANNER_ASK` call, the minimal planner's
-    (`planner.minimal.agent`, whose call names its question in its own form), is
+    (`harness.agents.planner.run`, whose call names its question in its own form), is
     the `call` step of that ask, its args the pause's payload, which states the
-    ask as `PLANNER_ASK` does (`harness.graph.planning.planner_ask_pause`). Every
+    ask as `PLANNER_ASK` does (`harness.graph.nodes.planning.planner_ask_pause`). Every
     other tool's response is a `response` step.
 
     Each step carries the position of the record it was read from

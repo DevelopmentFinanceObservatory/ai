@@ -152,11 +152,11 @@ def _stated_years(step: Step) -> tuple[int, int] | None:
 
 def _fields_not_taken(state: Lowering, step: Step, stated: Sequence[str]) -> Problem:
     """The problem of a read of a reading that states `stated`, which the reading
-    fixes; its fix reads the reading as it stands, still pinned. Where `who` names a
+    fixes; its fix reads the reading as it stands, pinned. Where `who` names a
     party the reading does not, the problem is `party_not_in_reading`, naming those
     parties: a filter keeps only the parties a read names (`_members_unnamed`), so the
     model adds a read naming them or declines the asks that need them, and the server
-    applies no fix of it alone (`planner.minimal.agent._settled_alone`). Any other is
+    applies no fix of it alone (`harness.agents.planner.carried._settled_alone`). Any other is
     `field_not_taken`, whose fix the server applies."""
     fixed = step.model_copy(update={name: STEP_DEFAULTS[name] for name in stated})
     fix = (fixed.model_dump(mode="json", by_alias=True, exclude_defaults=True),)
@@ -251,7 +251,7 @@ def _country_filter_follows(state: Lowering, read: Step) -> bool:
 
 def is_place_level(predicate: Mapping[str, Any]) -> bool:
     """Whether `predicate` is the place-level filter to countries lowering writes
-    (`_place_level`), as a stored plan states it, with its defaults filled in."""
+    (`place_level`), as a stored plan states it, with its defaults filled in."""
     return (
         predicate.get("kind") == "place_level"
         and predicate.get("level") == COUNTRY_LEVEL

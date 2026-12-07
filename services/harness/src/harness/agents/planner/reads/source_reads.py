@@ -131,8 +131,9 @@ def _first_year_wanted(result: Mapping[str, object]) -> str | None:
 
 # The seconds one first-year read may take (`read_full_history`). It runs
 # inside a `propose_plan` call, so inside the planner entry's remaining time,
-# which `harness.pipeline.translation.discovery.discover_source.resolve_definition` already holds it to. The
-# deadline keeps a slow Search from spending that whole remainder on one read.
+# which `harness.pipeline.translation.discovery.resolution.resolve_definition`
+# holds it to. The deadline keeps a slow Search from spending that whole
+# remainder on one read.
 FIRST_YEAR_READ_DEADLINE_SECONDS = 10.0
 
 
@@ -146,10 +147,10 @@ async def read_full_history(
 
     One `resolve_definition` call for `identity` over no window, the same
     read the translator makes for a pin's copy
-    (`translator.discovery.resolve_definition`): data-mcp posts the identity
-    to Search once and stores the definition it answers. `None` when Search
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition`): data-mcp posts the
+    identity to Search once and stores the definition it answers. `None` when Search
     does not answer with that one dataset, or its answer states no first
-    year (`planner.plan.full_history`). The window is read for its first
+    year (`harness.plan.state.plan_slots.full_history`). The window is read for its first
     year only and is never retrieved.
 
     Raises:
@@ -250,7 +251,7 @@ class _Uncompiled(NamedTuple):
 
 
 def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> SourceRead:
-    """The read answering `submission.service.stated_alone_unanswered` for
+    """The read answering `harness.agents.planner.submit.chain.stated_alone_unanswered` for
     `realignment`'s pin, whose compile on `option_id` alone Search did not answer."""
     return lambda into: stated_alone_unanswered(
         realignment, option_id=option_id, shown=held_sources(into), cause=cause
@@ -259,7 +260,7 @@ def _alone_unanswered(realignment: Realignment, option_id: str, cause: str) -> S
 
 def _stated_refused(spec_id: str, option_id: str, cause: str) -> SourceRead:
     """The read recording that Search refused for good to compile `spec_id` on the
-    stated provider option `option_id` (`planner.stated_scope.record_stated_uncompiled`),
+    stated provider option `option_id` (`harness.pipeline.stated_scope.record_stated_uncompiled`),
     so the next proposal is refused for a pin that cannot count it, with the ask."""
 
     def record(into: SessionState) -> None:
@@ -277,29 +278,29 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     """Compile `realignment`'s pin on its calculation's options and hold the pin Search answers.
 
     Posts the pin's base identity with its scope entries and each option, on
-    the axis it names (`harness.scope_choices.option_axis`), as an explicit
+    the axis it names (`harness.plan.search.scope_choices.option_axis`), as an explicit
     entry from its choice in place of the entry on that axis, the resubmit
-    a switch on the plan card posts (`harness.scope_choices.switch_entries`)
+    a switch on the plan card posts (`harness.plan.search.scope_choices.switch_entries`)
     once per option, with what the resubmit posts of the part's entity groups
-    (`compiler.sources.block_wire_groups`), through data-mcp's
+    (`harness.plan.search.groups.block_wire_groups`), through data-mcp's
     `resolve_definition`, which stores the definition it answers. One
     resubmit carries every option, so an input moving on the measure basis
     and the provider scope is compiled once. The answer is held as a
-    `planner.plan.AlignedPin` with the answer's digest
-    (`harness.tool_contracts.resolver_digest`), its block marking those
+    `harness.plan.state.plan_slots.AlignedPin` with the answer's digest
+    (`harness.pipeline.contracts.resolver_digest`), its block marking those
     axes as the planner's, beside any axis the origin's block marks
-    (`harness.scope_choices.mark_planner_axes`). The datasets the planner was
-    shown (`planner.plan.pin_sources`) are left as shown, so a requirement
+    (`harness.plan.search.scope_choices.mark_planner_axes`). The datasets the planner was
+    shown (`harness.plan.state.plan_slots.pin_sources`) are left as shown, so a requirement
     pinning the answer's spec_id directly takes none of the origin's
-    `planner.plan.PinSource` fields (settled, warnings, asked roles,
+    `harness.plan.state.plan_slots.PinSource` fields (settled, warnings, asked roles,
     provenance ref). Where it was not shown that spec_id it reads the
-    compile's block (`planner.plan.held_sources`), choice provenance and
+    compile's block (`harness.plan.state.standing.held_sources`), choice provenance and
     planner marks included. The next proposal pins the input to it
-    (`submission.service.admit`).
+    (`harness.agents.planner.submit.chain.admit`).
 
     The compile takes the time a resubmit has
-    (`translator.discovery.call_within_entry`). That is the capability row's
-    call timeout, above data-mcp's resubmit budget, within the planner
+    (`harness.pipeline.translation.discovery.deadline.call_within_entry`). That is the capability
+    row's call timeout, above data-mcp's resubmit budget, within the planner
     entry's time left.
 
     `state` is read. The writes are made when the read returned is applied
@@ -310,14 +311,14 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     groups is not readable, since a resubmit posted without them can bind
     another population. A pin compiled on the provider option its
     requirement declares, and nothing else
-    (`Realignment.stated`), answers `submission.service.stated_compile_unanswered`
+    (`Realignment.stated`), answers `harness.agents.planner.submit.chain.stated_compile_unanswered`
     where Search can answer later, and otherwise records Search's code
-    (`planner.stated_scope.record_stated_uncompiled`), so the next proposal is
+    (`harness.pipeline.stated_scope.record_stated_uncompiled`), so the next proposal is
     refused for a pin that cannot count the option.
 
     A compile moving a calculation's axis beside the stated option
     (`Realignment.stated_option`) that Search refuses for good is held for the turn
-    (`planner.stated_scope.record_combined_refused`), and the pin is compiled on the
+    (`harness.pipeline.stated_scope.record_combined_refused`), and the pin is compiled on the
     stated option alone, since Search may refuse either move. A later proposal posts
     only that second compile. Where Search refuses it for good too, its code is
     recorded as above, since the pin cannot count what the user asked for. Where
@@ -328,7 +329,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     A compile carrying a stated option that cannot reach Search for good, either of
     the two, is a fault of the system and no answer about the pin: it records
     nothing against the option and ends the entry
-    (`planner.stated_scope.stated_compile_unreachable`).
+    (`harness.pipeline.stated_scope.stated_compile_unreachable`).
 
     A declared whole (`Realignment.whole_axis`) is compiled by `compile_whole`.
     """
@@ -513,15 +514,14 @@ async def read_scope(
     """Read how `read`'s pin, a candidate Search offered with no scope choices,
     is counted, and hold the block Search answers in its place.
 
-    `held` is the blocks on record (`planner.plan.held_sources`), taken
+    `held` is the blocks on record (`harness.plan.state.standing.held_sources`), taken
     before any read of the refusal waits. Resolves the pin's identity once
-    (`translator.discovery.read_found_scope`) and holds the definite block
-    Search answers with its scope choices (`planner.plan.save_read_sources`),
-    so the next proposal aligns the input as any other
-    (`submission.service._aligned_bases`). It answers `None` once the block
-    is held, or the refusal the proposal answers: `SURFACE_UNAVAILABLE` when
-    Search did not answer and can later, and `OPERATION_UNSUPPORTED` when it
-    refuses the identity or answers with no one dataset, since the input
+    (`harness.pipeline.translation.discovery.discover_source.read_found_scope`) and holds the
+    definite block Search answers with its scope choices
+    (`harness.plan.model.text.save_read_sources`), so the next proposal aligns the input as any
+    other. It answers `None` once the block is held, or the refusal the proposal answers:
+    `SURFACE_UNAVAILABLE` when Search did not answer and can later, and `OPERATION_UNSUPPORTED` when
+    it refuses the identity or answers with no one dataset, since the input
     cannot then be counted as its calculation's other inputs are
     (`_scope_unservable`).
     """
@@ -560,8 +560,9 @@ def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:
     It refuses this proposal alone and records nothing. The pin cannot be
     aligned, and another series of the input, or a plan that leaves it out of
     the calculation, can be, so the ask stays answerable.
-    `detail.basis` names the input as `submission.service.basis_unservable`
-    does, for the refusal's sentence (`harness.sentences`).
+    `detail.basis` names the input as
+    `harness.agents.planner.submit.alignment.bases.basis_unservable` does, for the refusal's
+    sentence (`harness.cards.plan_card.sentences`).
     """
     return problem(
         ProblemCode.OPERATION_UNSUPPORTED,
@@ -584,8 +585,8 @@ def _scope_unservable(read: ScopeRead, reason: str) -> dict[str, object]:
 def _origin_warnings(state: SessionState, origin: str) -> tuple[str, ...]:
     """The warning codes on the record of `origin`, a pin a compile is made from.
 
-    They are read through `translator.discovery.pin_warnings`, and the compile
-    keeps the codes.
+    They are read through `harness.pipeline.translation.discovery.pins.pin_warnings`, and the
+    compile keeps the codes.
     """
     return pin_warnings(
         origin,
@@ -605,29 +606,29 @@ async def compile_whole(
     """Ask Search for the declared whole `realignment` names, and hold it as a pin.
 
     The part is the pin `realignment.spec_id`, read off the blocks on record
-    (`planner.plan.held_sources`), so a part alignment moved reads its compile,
-    and the axis is `realignment.whole_axis` (`planner.plan.WholeOf.axis`).
+    (`harness.plan.state.standing.held_sources`), so a part whose alignment moved reads its compile,
+    and the axis is `realignment.whole_axis` (`harness.plan.model.requirements.WholeOf.axis`).
     Posts the part's base identity and scope entries as its block records them
     (`PartScope.base`, `PartScope.entries`), else its definition with none, its
     entity groups, and `whole: {axis}`. Search compiles the part, then its whole
     with every other choice held, and answers the whole, whose scope states the
     part beside it (`PartScope.derived`). No identity is edited here, and no model
     call is made. The block marks as the planner's
-    (`harness.scope_choices.mark_planner_axes`) each axis the part's block marks
+    (`harness.plan.search.scope_choices.mark_planner_axes`) each axis the part's block marks
     that the whole holds, other than the one widened, so the whole reads as
-    settled the way the part was. It is held as a `planner.plan.AlignedPin` from
+    settled the way the part was. It is held as a `harness.plan.state.plan_slots.AlignedPin` from
     the part on that axis, which every whole declaring the part and the axis
     pins. Like a compile from `compile_on_basis`, it is held there alone.
 
     `state` is read. The writes are made when the read returned is applied
     (`SourceRead`). It answers `None` once the pin is held,
     `SURFACE_UNAVAILABLE` when Search did not answer and can later, or
-    `SHARE_WHOLE_UNDERIVABLE` (`submission.service.share_whole_underivable`)
-    under the cause Search states for refusing the whole, none where an older
-    Search refuses stating none, with the options it offers in its place (a
-    refusal under one of `_WHOLE_REFUSALS`); under `part_unread` where no block
-    of the part's pin is on record; under `groups_unreadable` where the part
-    names a set whose posted form this release cannot read; under
+    `SHARE_WHOLE_UNDERIVABLE`
+    (`harness.agents.planner.submit.alignment.bases.share_whole_underivable`) under the cause Search
+    states for refusing the whole, none where Search refuses stating none, with the options it
+    offers in its place (a refusal under one of `_WHOLE_REFUSALS`); under `part_unread` where no
+    block of the part's pin is on record; under `groups_unreadable` where the part
+    names a set whose posted form cannot be read; under
     `whole_refused` where the call answers no part, data-mcp refuses it, Search
     cannot be reached for good, or Search answers with no one dataset or with a
     block stating no derived whole; and under `part_moved`
@@ -673,7 +674,7 @@ async def compile_whole(
         )
     try:
         # A whole widens a side, so it takes its names from its part's source
-        # when it is read (`harness.pipeline.compilation.compile.sources_named_by_parts`).
+        # when it is read (`harness.pipeline.compilation.state.sources_named_by_parts`).
         part, resolved_at = await resolve_definition_at(
             surface,
             spec_id=scope.base.spec_id if scope is not None else part_pin,
@@ -743,7 +744,7 @@ def _whole_refusal(
     cause and the options offered in its place.
 
     Search refusing it (`exc.refused`, under one of `_WHOLE_REFUSALS`) states its
-    cause, else, as an older Search does, says why in its words alone (data-mcp's
+    cause, else says why in its words alone (data-mcp's
     `fix.detail`). Anything else, no part, data-mcp refusing the call or Search
     unreachable for good, says nothing of whether Search derives the whole, and
     is `whole_refused`."""
@@ -775,7 +776,7 @@ def _whole_fault(
     pinned `part_pin` over every `axis`, is no whole of that part, as a clause and
     its `share_whole_underivable` cause; `None` where it is one. `compiled` is the
     spec_id the part's own record compiles to, and `open_axes` the entity axes the
-    answer's block leaves open (`compiler.sources.open_entity_axes_of`).
+    answer's block leaves open (`harness.plan.search.families.open_entity_axes_of`).
 
     An answer with no block or no derived whole is `whole_refused`, and one
     deriving the whole of another part or on another axis, as a compile of the
@@ -783,7 +784,7 @@ def _whole_fault(
     donor or recipient whole Search states it summed over its members
     (`SUM_OF_MEMBERS`) leaves that side open on its block, and one it derived as
     a total binds it: the plan, the compiler and the whole's coverage read the
-    side off the block's axes (`compiler.sources.open_side_column`), which every
+    side off the block's axes (`harness.plan.search.groups.open_side_column`), which every
     answer for the whole's spec_id carries, so an answer whose two statements
     disagree is `whole_refused`."""
     if whole is None or whole.derived is None:
@@ -844,38 +845,37 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     """Search for `unpinned`, a calculation's input the planner pinned no dataset for, and hold what Search settles on.
 
     Posts the `search` part the translator's own discovery sends for the
-    requirement (`translator.discovery.search_part`), in the planner's words
-    and with no message of the user's, so every axis an entry settled on
+    requirement (`harness.pipeline.translation.discovery.search.search_part`), in the planner's
+    words and with no message of the user's, so every axis an entry settled on
     Search's answer is marked as the planner's
-    (`harness.scope_choices.mark_planner_axes`). A `definite` answer is
+    (`harness.plan.search.scope_choices.mark_planner_axes`). A `definite` answer is
     shown to the planner as a source of its own, with the codes of its
     part's warnings and the request's
-    (`harness.tool_contracts.graph_envelope`; `planner.plan.save_pin_sources`),
+    (`harness.pipeline.contracts.graph_envelope`; `harness.plan.state.plan_slots.save_pin_sources`),
     and held as a
-    `submission.service.SearchedPin` with its digest, and the time the
+    `harness.agents.planner.submit.alignment.pins.SearchedPin` with its digest, and the time the
     search was made as one settling on its spec_id
-    (`planner.plan.record_spec_searched`), so the next proposal
+    (`harness.plan.state.plan_slots.record_spec_searched`), so the next proposal
     pins it and the planner adapter stores it as a reading of the conversation
-    (`harness.planner_adapter.store_searched_pin_readings`). A `definite` answer
+    (`harness.agents.host.answers.store_searched_pin_readings`). A `definite` answer
     whose part left out a choice the searched words state
-    (`translator.stated_drop.stated_drop_answer`) is shown and held the same way,
+    (`harness.pipeline.translation.stated_drop.stated_drop_answer`) is shown and held the same way,
     under the status `stated_choice_not_applied`, which is stored as no reading,
     and every proposal reading the held search is refused until the user accepts
-    the drop or the requirement changes (`submission.service._aligned_bases`). Any other
+    the drop or the requirement changes. Any other
     answer is held as a search that settled on nothing, under Search's part
-    status, or `refused` for a refusal, and the next proposal is refused
-    (`submission.service._aligned_bases`). The search takes the time the
-    translator's own discovery gives one
-    (`translator.discovery.call_within_entry`), and is made once an
-    invocation (`translator.discovery.answered_once_at`), so a read the
+    status, or `refused` for a refusal, and the next proposal is refused. The search takes the time
+    the translator's own discovery gives one
+    (`harness.pipeline.translation.discovery.deadline.call_within_entry`), and is made once an
+    invocation (`harness.pipeline.translation.discovery.resolution.answered_once_at`), so a read the
     proposal's other refused search discarded (`with_source_reads`) is not
     repeated.
 
     The holds are made when the read returned is applied (`SourceRead`). It
     answers `None` once the search is held, or `SURFACE_UNAVAILABLE` when
     Search did not answer, or refused in a way that can succeed later
-    (`translator.discovery.refusal_retryable`). Nothing is held then, so the
-    next proposal searches again. A call that failed for a reason no retry
+    (`harness.pipeline.translation.discovery.resolution.refusal_retryable`). Nothing is held then,
+    so the next proposal searches again. A call that failed for a reason no retry
     changes (a `ToolSurfaceUnavailableError` not marked `retryable`) is held
     as a refused search.
     """
@@ -1019,7 +1019,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
     A refusal records nothing, so `propose` runs again once the read is held.
     Two refusals ask for one. A plan rolling from a dataset's first year
     needs that first year (`read_full_history`, held by
-    `planner.plan.save_full_history`). One read serves every requirement, and
+    `harness.plan.state.plan_slots.save_full_history`). One read serves every requirement, and
     every later proposal of the turn, that pins the dataset. An answer
     stating no first year is held too, and the next refusal says so
     (`first_year_read_failed`). A calculation one of whose inputs pins no
@@ -1038,8 +1038,8 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
     A pin already compiled on a set of options, or a whole already compiled,
     is asked for once, so a refusal naming one is answered as it stands, and
     inputs sharing a pin and a set of options compile it once
-    (`_alignment_key`). A whole pin an earlier release compiled, whose block
-    states no derived whole, is not on record (`planner.plan.aligned_pins`), so
+    (`_alignment_key`). A whole pin whose block states no derived
+    whole is not on record (`harness.plan.state.plan_slots.aligned_pins`), so
     it is compiled again, once a call: a refusal naming a whole this call
     compiled answers `SHARE_WHOLE_UNDERIVABLE`.
 

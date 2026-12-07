@@ -13,7 +13,7 @@ parties, open sides, measure, period, open end and unit, from the reading's spec
 block; rank `among` and `reduction`, the year a ranking reads, a growth window, the
 place-level filter before a step over every country, the sector breakdown a
 by-sector step needs, a share's `whole_of` total and its pooled denominator, and
-the keys of a per-entity quotient. Its result is a `submission.service.Proposal`,
+the keys of a per-entity quotient. Its result is a `harness.agents.planner.submit.chain.Proposal`,
 so admission, translation and compiling run on it unchanged.
 
 `lowered(draft, readings)` is `lower` with the decision slots it writes, each with
@@ -132,7 +132,7 @@ class Picked(_Model):
     asks are marked across years are summed or averaged; and `scope`, whether each
     member's share divides by the total over every member or by its own. The server
     writes it (`project`) and carries it from one draft to the next
-    (`planner.minimal.agent.carried_picks`)."""
+    (`harness.agents.planner.carried.carried_picks`)."""
 
     n: int | None = Field(default=None, gt=0)
     years: Literal["sum", "mean"] | None = None
@@ -358,7 +358,7 @@ SESSION_STEPS_KEY = "planner:draft_session_steps"
 def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
     """The steps of its session a draft entry's `state` holds, each numbered by its
     place among them (`SessionStep.record`): the clock the plan on record's
-    `planner.call.PLAN_READ_STATE_KEY` is read on in a draft session."""
+    `harness.agents.planner.call.PLAN_READ_STATE_KEY` is read on in a draft session."""
     return tuple(
         SessionStep(
             kind=held["kind"],
@@ -395,7 +395,7 @@ class _SessionCall:
 def combine_picks(state: Mapping[str, Any]) -> dict[str, str]:
     """The user's pick on each sum they were asked to add, by the decision slot a
     compare step's sum cites (`{step id}_combine`), read as admission reads it
-    (`planner.call.combination_picks`) off the steps `state` holds."""
+    (`harness.agents.planner.call.combination_picks`) off the steps `state` holds."""
     picks, _ = combination_picks(cast(PlannerCall, _SessionCall(session_steps(state))))
     return {
         f"{requirement_id}_combine": option
@@ -406,8 +406,8 @@ def combine_picks(state: Mapping[str, Any]) -> dict[str, str]:
 
 def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
     """Each candidate the user picked answering an ask, by spec id, with the label it
-    was offered under, read as admission reads a pick (`planner.call.elected_spec_ids`)
-    off the steps `state` holds."""
+    was offered under, read as admission reads a pick
+    (`harness.agents.planner.call.elected_spec_ids`) off the steps `state` holds."""
     steps = session_steps(state)
     labels = {
         str(candidate["spec_id"]): str(candidate.get("label") or candidate["spec_id"])
@@ -423,10 +423,10 @@ def picked_candidates(state: Mapping[str, Any]) -> dict[str, str]:
 def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, dict[str, Any]]:
     """The unit admission holds a read of each part the user chose prices for to, by
     the part's spec id, as admission's own function reads it
-    (`submission.service.held_units`): over the steps `state` holds, against `plan`,
+    (`harness.agents.planner.submit.held.held_units`): over the steps `state` holds, against `plan`,
     the plan admission reads the draft against, as the planner states it
-    (`submission.service.statement`). A part whose prices only another series serves,
-    or that no series shown serves, has none: its read keeps its reading's unit, and
+    (`harness.agents.planner.submit.pins.statement`). A part whose prices only another series
+    serves, or that no series shown serves, has none: its read keeps its reading's unit, and
     admission says what it needs."""
     if plan is not None:
         state = {**state, PLAN_STATE_KEY: plan.model_dump_json()}
@@ -460,7 +460,7 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
 
 def _picked_reading(spec_id: str, label: str, block: Mapping[str, Any]) -> SearchReading:
     """The reading of `block`, the candidate `spec_id` the user picked, as a search
-    stores a definite part's (`harness.graph.state.store_search`): its years the
+    stores a definite part's (`harness.turn.slots.searches.store_search`): its years the
     window Search's block states, its measure the label it was offered under."""
     digest = resolver_digest({"parts": [{"status": "definite", "spec": dict(block)}]})
     (part, *_) = digest["part_digests"]
@@ -503,14 +503,15 @@ class Readings:
         held: HeldReadings | None = None,
     ) -> Readings:
         """The readings a planner entry's session state holds, newest per spec id,
-        each read from the block a pin of it reads (`harness.reading_pins.pin_sources`):
-        an earlier turn's from the block its own turn stored. A candidate the user picked
-        answering an ask is a reading of its own block (`picked_candidates`). The user's
-        combination picks among the entry's own steps (`combine_picks`) come with
-        `picks` over them. The units of the parts the user chose prices for are read
-        against `plan`, else the plan `state` holds (`user_units`). `held` are the
+        each read from the block a pin of it reads
+        (`harness.agents.planner.reads.reading_pins.pin_sources`): an earlier turn's from the block
+        its own turn stored. A candidate the user picked answering an ask is a reading of its own
+        block (`picked_candidates`). The user's combination picks among the entry's own steps
+        (`combine_picks`) come with `picks` over them. The units of the parts the user chose prices
+        for are read against `plan`, else the plan `state` holds (`user_units`). `held` are the
         readings `state` holds as the entry's preparation took them
-        (`harness.reading_pins.HeldReadings`), read from `state` when not given."""
+        (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from `state` when not
+        given."""
         session = dict(state)
         marked = set(load_asks_across_years(session))
         asks = tuple(
@@ -594,7 +595,7 @@ def _open_sides(reading: SearchReading, words: Mapping[str, str]) -> tuple[str, 
     place, such as the one member `Earth` for a worldwide total, is that place alone and
     open on no side. One Search did not count stays `country`, which the compiler
     refuses by name, since it cannot show the axis holds every country
-    (`compiler.evidence.open_axes_for`)."""
+    (`harness.pipeline.evidence.entities.open_axes_for`)."""
     sides = {**words, PLACE_COLUMN: PLACE_WORD}
     return tuple(
         sides[axis.column]

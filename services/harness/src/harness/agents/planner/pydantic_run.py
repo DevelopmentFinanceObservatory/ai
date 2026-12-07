@@ -7,9 +7,9 @@ tool that ends the run (`PlannerDeps.end_run`) stops it before the next model re
 Pydantic AI shapes a request its own way: the system instruction as a
 `Content`, one `Tool` per declaration, an empty parameters schema on a tool
 that takes none, an explicit `AUTO` tool config and `response_modalities`.
-The planner's model (`harness.gemini_wire`) puts each request in one fixed
+The planner's model (`harness.agents.models.gemini_wire`) puts each request in one fixed
 form before it is sent. The model is built with
-`harness.gemini_agent.GEMINI_PROFILE`, which sends each declaration's schema
+`harness.agents.models.gemini_agent.GEMINI_PROFILE`, which sends each declaration's schema
 as given and adds nothing to the instruction.
 """
 
@@ -67,9 +67,9 @@ class PlannerResponse:
     `parts` are its parts as google-genai parts: each function call with its
     id, text, and each thought with `thought` set, each with its thought
     signature, less its unsigned thought summaries
-    (`harness.gemini_agent.without_unsigned_thoughts`). A blocked prompt is a
+    (`harness.agents.models.gemini_agent.without_unsigned_thoughts`). A blocked prompt is a
     response with no parts. The usage the API reported is read off the stream
-    by `harness.gemini_wire`.
+    by `harness.agents.models.gemini_wire`.
     """
 
     parts: tuple[types.Part, ...]
@@ -83,7 +83,7 @@ class PlannerAnswers:
     id and tool, in the order of the calls in the response. `state` is the
     session's value, after the last call answered, of every key the
     response's calls wrote, which the planner's run fills in
-    (`planner.minimal.agent`). A key deleted since holds no value and is left out.
+    (`harness.agents.planner.run`). A key deleted since holds no value and is left out.
     `ended` says the answers ended the run, so no model call follows them.
     """
 
@@ -117,8 +117,8 @@ def gemini_planner(
     unknown: Callable[[str, Sequence[str]], dict[str, Any]] = tool_not_found,
 ) -> PydanticPlanner:
     """A planner agent on Gemini serving `tools`, each built by
-    `harness.gemini_agent.declared_tool`, at `thinking`: the minimal planner's
-    (`planner.minimal.agent`), for its own three tools. A call
+    `harness.agents.models.gemini_agent.declared_tool`, at `thinking`, as the served planner
+    (`harness.agents.planner.run`) builds it for its three tools. A call
     to a tool not among `tools` is answered with `unknown`'s answer, given the
     name called and the tools' names."""
     names = tuple(tool.name for tool in tools)
@@ -159,8 +159,8 @@ async def run_planner(
 ) -> AsyncGenerator[PlannerItem]:
     """Run the planner once on `brief`, yielding as it goes.
 
-    The run's first request holds `brief` as its user content. Each model response is yielded as a
-    `PlannerResponse` once received, before its calls run. Once every call
+    The run's first request holds `brief` as its user content. Each model
+    response is yielded as a `PlannerResponse` once received, before its calls run. Once every call
     has answered, their answers are yielded as one `PlannerAnswers`, before
     the next model request. They are the tool returns Pydantic AI collects
     into that request (`ModelRequestNode.request`), in call order, with
@@ -179,9 +179,9 @@ async def run_planner(
     before `brief`, so a run goes on where that one ended. `messages`,
     when given, gets the run's messages once it ends, however it ends.
 
-    `deps` says whether a tool ended the run (`PlannerDeps`). `model` is the model the run calls, or None for the
-    agent's own. `conversation_id` is the conversation the run's spans name
-    (`gen_ai.conversation.id`). None leaves Pydantic AI to make one up.
+    `deps` says whether a tool ended the run (`PlannerDeps`). `model` is the
+    model the run calls, or None for the agent's own. `conversation_id` is the conversation the
+    run's spans name (`gen_ai.conversation.id`). None leaves Pydantic AI to make one up.
     """
     async with planner.agent.iter(
         brief,

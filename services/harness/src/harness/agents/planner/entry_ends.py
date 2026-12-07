@@ -19,16 +19,16 @@ class PlannerAdapterError(RuntimeError):
     """The planner produced no plan ready for the user's answer.
 
     Raised so that a plan the user approves is a plan
-    `planner.tools.declare_ready` declared ready.
+    `harness.agents.planner.tools.declare_ready` declared ready.
 
-    `refusal` is the shape `harness.studio_translate._stream_fatal` reads
-    (`code`, `retry_mode`), so the user reads the sentence of its code. The
+    `refusal` is the shape `harness.studio.translate.fatal.stream_fatal`
+    reads (`code`, `retry_mode`), so the user reads the sentence of its code. The
     default code is `internal_error`, because the adapter stopping on its own
     account is a fault of the system, whatever the question. The wire
     grammar has no member for it, so the frame states
     `capability_unavailable`. Every way this adapter fails on its own account
     replays the same way against the same state, so the default is
-    `do_not_retry`. A caller told to retry a deterministic failure pays for
+    `do_not_retry`: a caller told to retry a deterministic failure pays for
     the same stall again. `fix.detail` holds the message for the log.
     """
 

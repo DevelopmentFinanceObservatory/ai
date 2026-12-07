@@ -15,13 +15,13 @@ Sections, each opened by a one-line header:
 - the skills the listed readings name: id and description, cut at `SKILL_DESCRIPTION_CHARS`,
   at most `MAX_SKILLS`, the rest counted;
 - on an amendment, the prior program as the `plan` tool takes it
-  (`planner.draft.wire_form`) and the user's change, or,
+  (`harness.agents.planner.draft.model.wire_form`) and the user's change, or,
   for a prior plan the draft vocabulary cannot state, the plan card's step lines
   under "Rebuild this plan with the change"; on a resume, the question asked and the
   user's answer; on a repair, the problems to fix.
 
 The user's own words, the question, the change and a typed answer, are each cut at
-`planner.plan.MAX_QUESTION_CHARS` (`cut_user_text`), so no message of any length
+`harness.plan.model.text.MAX_QUESTION_CHARS` (`cut_user_text`), so no message of any length
 reaches the planner whole.
 
 No skill page is rendered: a page sits in the run's history on the call that loaded it.
@@ -80,12 +80,12 @@ def render_brief(
     `prior_lines`, the prior plan's card steps in words, where it has no program;
     `problems` render on a repair entry. `answered` is a question an earlier run asked the
     user and the user's answer. A reading whose spec block lets it break down by
-    sector (`planner.draft.Reading.sector`) lists `sector` among its open sides.
-    `referenced` are the spec ids live state references
-    (`planner.minimal.agent._referenced_spec_ids`), whose readings are listed whatever
+    sector (`harness.agents.planner.draft.model.Reading.sector`) lists `sector` among its open
+    sides. `referenced` are the spec ids live state references
+    (`harness.agents.planner.run._referenced_spec_ids`), whose readings are listed whatever
     their age (`listed_readings`). `held` are the readings `state` holds as the
-    entry's preparation took them (`harness.reading_pins.HeldReadings`), read from
-    `state` when not given; the list and lowering's readings both read them.
+    entry's preparation took them (`harness.agents.planner.reads.reading_pins.HeldReadings`), read
+    from `state` when not given; the list and lowering's readings both read them.
     """
     held = held if held is not None else HeldReadings.from_state(state)
     readings, cut = listed_readings(state, referenced=referenced, held=held)
@@ -124,11 +124,11 @@ def listed_readings(
     """The readings the brief lists and the earlier ones it holds back, each oldest
     first. Of the conversation's readings, newest per spec id (`newest_per_spec_id`),
     this turn's and those naming a spec id in `referenced`, as their own or as a
-    candidate (`harness.turn_records.named_spec_ids`), are all listed, and earlier turns'
+    candidate (`harness.cards.records.chips.named_spec_ids`), are all listed, and earlier turns'
     fill the room left up to `MAX_READINGS`, newest first. The cut is the brief's
-    alone: pin sources (`planner.minimal.agent._pin_sources`) and lowering read every
+    alone: pin sources (`harness.agents.planner.run._pin_sources`) and lowering read every
     reading in the conversation, so a pin of a reading held back admits. `held` are
-    the readings `state` holds (`harness.reading_pins.HeldReadings`), read from
+    the readings `state` holds (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from
     `state` when not given."""
     held = held if held is not None else HeldReadings.from_state(state)
     readings = newest_per_spec_id(held.readings)

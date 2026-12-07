@@ -58,7 +58,7 @@ def held_units(view: SessionView, previous: Plan | None) -> dict[str, Unit]:
     """The unit admission holds a read pinning each part the user chose prices for
     to, by the part's spec id: each choice `held_prices` holds, put as a unit by the
     rule `prices_decisions` checks a requirement pinning the part itself against
-    (`submission.prices_choice._wanted`). A part whose prices only another series
+    (`wanted`). A part whose prices only another series
     serves, or that no series shown serves, has none, and admission says what such a
     read needs."""
     chosen = held_prices(view, previous)
@@ -81,17 +81,17 @@ def _user_prices(
 ) -> Mapping[str, PricesChoice]:
     """The prices the user chose (`answers`, `SessionView.prices_answers`), each unit row
     `previous`, the plan amended as the planner states it, holds read off it
-    (`submission.prices_choice.plan_held_choices`), a row a switch of the
+    (`plan_held_choices`), a row a switch of the
     card moved in the unit it picked (`SessionView.switched_units`).
 
     The unit question's answer seeds the plan that first states its row.
     From then on every member of the row with a series in the row's unit,
-    each part the answer put on it (`harness.graph.state.units_served`),
+    each part the answer put on it (`units_served`),
     read in that unit by a switch of the row when the plan does not read it
-    (`harness.graph.state.units_reread`), and each pin citing it, holds the
+    (`units_reread`), and each pin citing it, holds the
     row's unit, whether or not the turn still holds the answer. The plan's
     pins stand for each part the row absorbed
-    (`submission.prices_choice.absorbed_rows`), so a count or scope switch
+    (`absorbed_rows`), so a count or scope switch
     that moves a pin moves the series the unit holds, and a member answered
     since the plan was recorded (`PricesAnswers.fresh`) holds its answer. A
     message the user typed or an amendment of the card since then releases
@@ -114,7 +114,7 @@ def rows_left(
     view: SessionView, answers: PricesAnswers, previous: Plan | None
 ) -> dict[str, frozenset[str]]:
     """The unit row slots each requirement of `previous` stops citing, by its
-    id, as a member it read left its row (`submission.prices_choice.row_members_left`),
+    id, as a member it read left its row (`row_members_left`),
     under the same reading of the user's answers as `_user_prices`."""
     if previous is None or answers.released:
         return {}
@@ -163,13 +163,13 @@ def units_the_user_holds(
     holds, by each requirement citing them.
 
     A requirement citing a decision recording a whole unit the user chose
-    (`whole_units`, `submission.prices_choice.whole_unit_slots`) states the
+    (`whole_units`, from `harness.pipeline.prices.whole_unit_slots`) states the
     unit that answer holds it to, which code writes and a switch of its plan
     card row moves. A decision the planner wrote
-    (`planner.plan.is_code_written`) fixing `unit` on such a requirement
+    (`is_code_written`) fixing `unit` on such a requirement
     states that choice a second time: one fixing the unit alone is not cited
     there, and one fixing other fields too is refused
-    (`_unit_fixed_with_more`). A requirement the user's answer does not hold
+    (`unit_fixed_with_more`). A requirement the user's answer does not hold
     keeps citing it whole, so its fixes and wording stay true of every
     requirement citing it. The plan card shows the user's answer once, and a
     switch of it is not held back by the planner's copy. A bare prices
@@ -198,7 +198,7 @@ def unit_fixed_with_more(
     held: Mapping[str, frozenset[str]], decisions: Sequence[Decision], proposer: Proposer
 ) -> dict[str, object] | None:
     """The `USER_DECISION_CONTRADICTED` refusal of the first planner decision
-    `held` names (`_units_the_user_holds`) that fixes more than the unit, or
+    `held` names (`units_the_user_holds`) that fixes more than the unit, or
     `None`.
 
     Admission takes a decision fixing the unit alone off each requirement
@@ -235,7 +235,7 @@ def without_held_unit_citations(
     held: Mapping[str, frozenset[str]],
 ) -> list[EvidenceRequirement]:
     """`patch` with each requirement `held` names restated without citing the
-    slots it maps that requirement to (`_units_the_user_holds`).
+    slots it maps that requirement to (`units_the_user_holds`).
 
     `requirements` is every requirement the patched plan states. One `patch`
     states is replaced in place; a carried one is appended, so `Plan.amend`
@@ -264,7 +264,7 @@ def unmade_prices_citations(
 ) -> frozenset[str]:
     """Each slot of the prices the user chose that `requirements` cite and `decisions` do not hold.
 
-    Code owns those citations as it owns the decisions (`_without_user_prices`):
+    Code owns those citations as it owns the decisions (`without_user_prices`):
     `prices_decisions` writes a part's decision, and cites it, while some
     requirement reads the part. A citation of one it did not write this call,
     and the plan does not carry, names no decision, so admission drops it, and
@@ -285,8 +285,8 @@ def slot_code_writes(slot: str) -> bool:
 
     Those are a pin's measure and scope decisions (`search_pin_slot`,
     `scope_choice_slot`), the decisions a compiled whole or a calculation
-    whose inputs differ on an aligned axis states (`_whole_slot`, `_DIFFERENCES`),
-    and the prices the user chose (`submission.prices_choice.decision_slots`).
+    whose inputs differ on an aligned axis states (`whole_slot`, `DIFFERENCES`),
+    and the prices the user chose (`harness.pipeline.prices.decision_slots`).
     """
     return slot.startswith(
         (
@@ -367,8 +367,8 @@ def resolve_intent(
 def _round_cap_blocked(existing: Plan, *, rounds_so_far: int) -> dict[str, object] | None:
     """Return the `BUDGET_EXHAUSTED` refusal past `MAX_PLAN_ROUNDS`, or `None`.
 
-    Split out of `_resolve_intent` to keep its branch count within this
-    project's `PLR0911` budget.
+    A separate function keeps the branch count of `resolve_intent` within the
+    `PLR0911` limit.
     """
     if rounds_so_far + 1 <= MAX_PLAN_ROUNDS:
         return None
@@ -391,8 +391,7 @@ def _amendment_version_invalid(
     """Return the `INVALID_PLAN` refusal for an amendment naming no version, or the wrong
     one, or `None` when `amends_version` is exactly `existing.version`.
 
-    Split out of `_resolve_intent` for the same reason as
-    `_round_cap_blocked`, above.
+    A separate function for the same reason as `_round_cap_blocked`.
     """
     if amends_version is None:
         return invalid_plan(
@@ -412,8 +411,7 @@ def _amendment_version_invalid(
 def _question_changed(existing: Plan, *, question: str | None) -> dict[str, object] | None:
     """Return the `INVALID_PLAN` refusal for an amendment that rewords a fixed question, or `None`.
 
-    Split out of `_resolve_intent` for the same reason as
-    `_round_cap_blocked`, above.
+    A separate function for the same reason as `_round_cap_blocked`.
     """
     if question is None or question == existing.question:
         return None
@@ -434,7 +432,7 @@ def whole_slot(requirement_id: str) -> str:
 
 def derived_slot(prefix: str, requirement_id: str) -> str:
     """The `Decision.slot` of a decision the requirement `requirement_id` states
-    (`_whole_slot`, `_difference_decisions`): `prefix` and the id, or `prefix`
+    (`whole_slot`, `_difference_decisions`): `prefix` and the id, or `prefix`
     and a digest of the id where both pass an identifier's 64 characters."""
     slot = f"{prefix}{requirement_id}"
     if len(slot) <= MAX_IDENTIFIER_CHARS:
@@ -445,7 +443,7 @@ def derived_slot(prefix: str, requirement_id: str) -> str:
 class Difference(NamedTuple):
     """How a calculation states that its inputs differ on one axis (`_difference_decisions`).
 
-    `prefix` starts the decision's slot (`_derived_slot`), `caveat` is its
+    `prefix` starts the decision's slot (`derived_slot`), `caveat` is its
     `Decision.caveat`, `description` and `options` its question and options,
     the first chosen, and `lead` its rationale's first sentence. `counts` and
     `unstated` end the sentence naming what one input counts, the first

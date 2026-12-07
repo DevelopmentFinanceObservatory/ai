@@ -1,16 +1,16 @@
 """The checks a proposed plan passes before it is recorded, over any session.
 
 `admit` runs the whole chain a `propose_plan` call runs, in order: the lists
-it states (`_Patch`), which plan it means (`_resolve_intent`) and that plan
-as the model wrote it (`planner.plan.authored`), the pins it
-moves back from their windowed copies (`_unwindowed_pins`), requirements that
-read one another in a cycle (`planner.plan.check_acyclic`), the `across_years`
+it states (`_Patch`), which plan it means (`resolve_intent`) and that plan
+as the model wrote it (`authored`), the pins it
+moves back from their windowed copies (`unwindowed_pins`), requirements that
+read one another in a cycle (`check_acyclic`), the `across_years`
 it ignores outside an amendment entry (`_across_years_read`), the rules that
 read no pin and so refuse before any Search read (a referral the user has not
 answered, and drafts and requirements that do not name each other once each:
 `_referral_unanswered`, `_draft_unreferenced`), the inputs of each
-calculation put on one measure basis and provider scope (`_aligned_bases`), the decisions it
-settles (`planner.plan.settle_decisions`), the measure decisions and then the
+calculation put on one measure basis and provider scope (`aligned_bases`), the decisions it
+settles (`settle_decisions`), the measure decisions and then the
 scope decisions written on the model's behalf (`_measure_decisions`,
 `_scope_decisions`), the carried decisions it
 contradicts (`_contradicted_carried_decisions`: a planner's is dropped
@@ -21,22 +21,22 @@ recorded (`_user_decision_refused`), a decision of its own restating
 the measure a pin decides (`_measure_fixed_by_pin`), the `Plan` it
 builds under the first years on record (`_first_years_on_record`), that
 plan split so a dataset read from its first year serves only the steps
-rolling from their start (`planner.plan.split_of`), the pins it windows
+rolling from their start (`split_of`), the pins it windows
 (`_window_pins`), and what a built plan may not record
-(`_unrecordable`). It answers the refusal that stops the chain first, or an
+(`unrecordable`). It answers the refusal that stops the chain first, or an
 `Admission` carrying the plan to record. `submit` records an admission and
 answers `ok`, which is all `propose_plan`
-(`planner.tools.propose`) does with its call.
+(`propose`) does with its call.
 A `Proposer` names the tool the proposal came through, so every `action` a
 refusal carries calls a tool the model was given.
 
 The chain reads the session through a `SessionView`: the state slots
-`planner.plan` and the translator keep, what the user answered and was asked
+`harness.plan.state` and the translator keep, what the user answered and was asked
 (read off the session's history by whatever implements the view), and the
 two writes the chain makes, an `unsupported` answer and the admitted plan.
-`planner.call.CallSession` is the view over a planner tool call.
+`CallSession` is the view over a planner tool call.
 
-Every refusal is `planner.tool_results`' typed `problem`. Translation is the
+Every refusal is a typed `problem` of `harness.pipeline.results`. Translation is the
 caller's.
 """
 
@@ -329,9 +329,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
     """Run the chain over `proposal`, answering the plan to record or the refusal that stops it.
 
     The planner reads the user's own words only in an entry the user's
-    amendment opened (`planner.plan.amendment_entry`). Only there does
+    amendment opened (`amendment_entry`). Only there does
     `proposal.across_years` count: each step it names takes a licence to
-    combine its years (`planner.plan.period_licences_held`). Elsewhere it is
+    combine its years (`period_licences_held`). Elsewhere it is
     ignored (`_across_years_read`).
     `proposer` is the tool every refusal's `action` names. Writes nothing
     but an `unsupported` answer (`SessionView.record_unsupported`) and the
@@ -868,7 +868,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
 def _intent(view: SessionView, proposal: Proposal) -> tuple[Plan | None, int] | dict[str, object]:
     """The plan `proposal` amends, `None` for a fresh plan, with the round
     count it brings the entry to, or the refusal of its intent
-    (`_resolve_intent`)."""
+    (`resolve_intent`)."""
     return resolve_intent(
         load_plan(view.state),
         amends_version=proposal.amends_version,
@@ -888,7 +888,7 @@ def _draft_unreferenced(
     """The `INVALID_PLAN` refusal of the parts of `patch` that do not name each other once each, or `None`.
 
     `admit` asks it before any Search read the plan waits on, so it reads no
-    pin (`planner.plan.check_references`). `requirements` are those the plan
+    pin (`check_references`). `requirements` are those the plan
     states as the model wrote them: the patch's own on a first draft, every
     requirement once the patch lands on an amendment (`previous`), where
     `Plan.amend` keeps one item per slot, id and decline key, so only a first
@@ -897,7 +897,7 @@ def _draft_unreferenced(
     Code adds and drops decisions and citations once the pins are known, so
     only what it cannot change is checked. The decisions every citation must
     name are the drafts, those `previous` carries, and any of a slot code
-    writes (`_slot_code_writes`), cited or not. Code drops a citation only of
+    writes (`slot_code_writes`), cited or not. Code drops a citation only of
     one of those. The decisions a requirement must cite are the drafts, less
     any code may cite or drop: one under a slot code writes, which code may
     cite or replace by its own, a cited one fixing the measure, which may
@@ -972,7 +972,7 @@ class _Patch(BaseModel):
 
         A place word is no role: a place the measure is about states none,
         and an axis names its dimension by a place word all the same
-        (`planner.shapes.roles_named`).
+        (`roles_named`).
         """
         refused = []
         for requirement in self.evidence_requirements:
@@ -998,7 +998,7 @@ class _Patch(BaseModel):
     @model_validator(mode="after")
     def _wholes_state_no_coverage(self) -> _Patch:
         """Reject a whole stating `entities` or `across`, which its part settles
-        (`planner.plan.stated_coverage_fault`)."""
+        (`stated_coverage_fault`)."""
         faults = [
             fault
             for requirement in self.evidence_requirements
@@ -1035,7 +1035,7 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     length caps bound. A plan rule's typed error raised outside validation
     answers as it does inside (`_rule_refused`); any other `ValueError` is a
     plan rule stated in words, so its text is the message. A rule that refused what the system cannot do
-    (`UnsupportedPlanError`) is no malformed draft, so it answers `_unsupported`.
+    (`UnsupportedPlanError`) is no malformed draft, so it answers `unsupported`.
     An ask left unaccounted for (`AsksUnaccountedError`) answers
     `_asks_unaccounted`, and a party an answer drops (`AskRoleDroppedError`)
     answers `_ask_role_dropped`, and a share dividing a member by itself
@@ -1109,10 +1109,10 @@ def _decisions_uncited(exc: DecisionsUncitedError) -> dict[str, object]:
 def _rolling_refused(exc: RollingPlanError) -> dict[str, object]:
     """Return the `INVALID_PLAN` problem for a rolling period a plan rule refused.
 
-    `detail.issue` is the rule (`planner.records.RollingIssue`),
+    `detail.issue` is the rule (`RollingIssue`),
     `detail.requirement_ids` the requirements to change, and `detail.fault`,
     under `rolling_needs_open_period`, which part of it holds
-    (`planner.records.OpenPeriodFault`). `detail.spec_id` is the pinned
+    (`OpenPeriodFault`). `detail.spec_id` is the pinned
     dataset whose first year is missing, when that is the fault.
     """
     detail: dict[str, Any] = {
@@ -1286,11 +1286,12 @@ def _removed_asks_refused(
 def refused_in_force(
     state: SessionState, readings: Iterable[Mapping[str, Any] | SearchReading]
 ) -> frozenset[str]:
-    """Every spec_id the executor refused since the entry's first draft that no later search lifted (`harness.turn_records.refusals_in_force`).
+    """Every spec_id the executor refused since the entry's first draft that no later search lifted
+    (`refusals_in_force`).
 
     A search settles a spec_id as a reading of the conversation (`readings`),
     or as a Search call the planner made for a pin
-    (`planner.plan.spec_searched_at`), each at the time it was made.
+    (`spec_searched_at`), each at the time it was made.
     """
     refused = load_refused_specs(state)
     if not refused:
@@ -1344,7 +1345,7 @@ def _refused_spec_retrieved(
     functions of the stated pin and what the requirement reads, so a refused
     one comes back unless the requirement changes. A calculation input the
     planner states no pin for is pinned to the one dataset Search settles on
-    (`_aligned_bases`), which the harness cannot steer away from a refused
+    (`aligned_bases`), which the harness cannot steer away from a refused
     spec_id, and Search settles the same words the same way. The refusal
     names the requirement as the planner states it in `written`, a rolling
     copy by the requirement it copies, and the pin it states, which
@@ -1431,7 +1432,7 @@ def _stated_source_given_way(
     user picked, answering an ask raised after the referral
     (`SessionView.answers_since_referral`), names the exact source they chose, so the
     stated source gives way to it. Left in place, it would refuse that source
-    as `compiler.evidence`'s `SOURCE_MISMATCH` and refer the plan back the
+    as the evidence check's `SOURCE_MISMATCH` and refer the plan back the
     same way. Any other pin keeps the stated source, including one the planner
     settled itself after a free-text answer and one the user picked before the
     referral, so the compiler still refuses a source the user neither named
@@ -1456,7 +1457,7 @@ def _authored_referral(view: SessionView, recorded: Plan | None) -> Referral | N
 
     The referral saved in session state keys on the ids of `recorded`, the
     plan on record, where a copy the split added names its own
-    (`translator.tool.authored_answer`). `admit` reads it once and hands it
+    (`authored_answer`). `admit` reads it once and hands it
     to each check that reads the referral.
     """
     referral = load_referral(view.state)
@@ -1506,7 +1507,7 @@ def measure_choices(
 
     Families from the prior compiled plan are retained on an amendment, and
     a source a pending referral offers in place of a pin (`offered`,
-    `translator.referral.Referral.offered`) counts as settled: discovery
+    `Referral.offered`) counts as settled: discovery
     found it, so its `elected_measure` is search's own. Each overrides the
     last, and a shown source with the same id takes precedence.
 
@@ -1559,7 +1560,7 @@ def _aligned_requirements(
     on_record: Mapping[str, PinSource],
 ) -> list[EvidenceRequirement]:
     """`requirements` with each one `entries` names pinned to its compile, the source
-    fields it stated cleared (`planner.plan.repinned`) by the codes the compile's
+    fields it stated cleared (`repinned`) by the codes the compile's
     block on record (`on_record`) is exactly. Only the requirement moves. The
     decisions it cites stay on the pin it states."""
     return [
@@ -1574,11 +1575,11 @@ def _aligned_requirements(
 def _unwindowed_patch(patch: _Patch, to_origin: Mapping[str, str]) -> _Patch:
     """`patch` with every pin of a windowed copy, and every slot code wrote for one, moved back to the pin it copies.
 
-    The planner reads the plan on record (`harness.plan_display.shown_plan`),
+    The planner reads the plan on record (`shown_plan`),
     where `_window_pins` moved pins and slots to the copies. `admit` applies
     the patch to the plan as `statement` gives it, where they name the pins
     the planner stated. So a requirement's pin and citations
-    (`_unwindowed_pins`), a draft's slot, and a removed slot each move back
+    (`unwindowed_pins`), a draft's slot, and a removed slot each move back
     to the pin the copy was made from, and `_window_pins` moves them to the
     copy again.
     """
@@ -1607,9 +1608,9 @@ def _first_year_on_record(
     """What is on record about every year the dataset `pin` holds; `None` when nothing is.
 
     Read from the Search answer the planner was shown for `pin`
-    (`planner.plan.full_history`), or else from what `propose_plan` read for
-    it over no window (`read`, `planner.plan.full_histories`). A first year
-    outside the years a plan states (`planner.records.Year`) is none.
+    (`full_history`), or else from what `propose_plan` read for
+    it over no window (`read`, `full_histories`). A first year
+    outside the years a plan states (`Year`) is none.
     """
     source = shown.get(pin)
     block = source.spec_block(pin) if source is not None else None
@@ -1623,7 +1624,7 @@ _YEAR = TypeAdapter(Year)
 
 
 def _is_year(year: int) -> bool:
-    """Whether `year` is one a plan can state (`planner.records.Year`)."""
+    """Whether `year` is one a plan can state (`Year`)."""
     try:
         _YEAR.validate_python(year)
     except ValidationError:
@@ -1640,7 +1641,7 @@ def _first_years_on_record(
     """The first year on record for each pinned dataset requirement of `requirements` stating `period_end_open`.
 
     A plan reads a dataset's whole history from that year
-    (`planner.plan.whole_history_split`), so a requirement gets one only
+    (`whole_history_split`), so a requirement gets one only
     where the frame can hold it: Search counted no more rows for every
     year than one frame may hold (data-mcp's `max_frame_rows`), or counted
     none, and then `get_data` itself refuses one too large
@@ -1726,7 +1727,7 @@ def _first_year_refusal(
     names no dataset whose years can be read
     (`OpenPeriodFault.NO_SOURCE_ON_RECORD`). Otherwise the first year is
     unknown before the dataset was read over no window (`refused` as it
-    is, which `planner.source_reads.with_source_reads` answers by reading it),
+    is, which `with_source_reads` answers by reading it),
     `FIRST_YEAR_READ_FAILED` when that read's answer stated none (`read`
     holds the pin with `None`), and `RollingIssue.FRAME_TOO_LARGE` when the
     history is past the rows one frame may hold
@@ -1784,7 +1785,7 @@ def _open_window(
     """The window with no end year a pinned `requirement` stating `period_end_open` is retrieved over.
 
     It starts at the requirement's own first year, unless the plan reads the
-    dataset's whole history there (`planner.plan.HistorySplit.whole_history`,
+    dataset's whole history there (`HistorySplit.whole_history`,
     each such requirement by id with its dataset's first year on record):
     then it starts at that year, and the frame holds every year the dataset
     holds.
@@ -1799,8 +1800,8 @@ def first_year_identity(pin: str, state: SessionState) -> Mapping[str, Any] | No
     """The identity a first-year read of `pin` reads; `None` when none is on record.
 
     It is on record as `admit` finds it: the blocks `state` holds
-    (`planner.plan.held_sources`) and the discovery log's definitions
-    (`translator.discovery.DiscoveryLog.recorded_definition`).
+    (`held_sources`) and the discovery log's definitions
+    (`DiscoveryLog.recorded_definition`).
     """
     recorded = identity_on_record(
         pin,
@@ -1815,10 +1816,10 @@ def first_year_reads(state: SessionState) -> list[Mapping[str, Any]]:
     can still read in `state`, read through the lookups `first_year_identity` reads.
 
     `propose_plan` reads a pinned dataset's first year
-    (`planner.source_reads.read_full_history`) when a requirement rolls from its start and
+    (`read_full_history`) when a requirement rolls from its start and
     nothing on record states that year (`_first_year_refusal`), once per dataset. Which dataset
     it reads depends on the plan, so this is every dataset whose block `state` holds
-    (`planner.plan.held_sources`) that has an identity on record
+    (`held_sources`) that has an identity on record
     (`first_year_identity`), has not been read, and whose block states no first year.
     """
     held = held_sources(state)
@@ -1842,14 +1843,14 @@ def _pin_verdicts(
     recorded_warnings: Mapping[CompileKey, tuple[str, ...]],
     entries: Mapping[str, AlignedInput],
 ) -> tuple[PinVerdict, ...]:
-    """The verdict on the pin of each pinned dataset requirement of `plan` (`planner.plan.PinVerdict`).
+    """The verdict on the pin of each pinned dataset requirement of `plan` (`PinVerdict`).
 
     A pin answers a narrower question than the one asked when its record
-    says so (`translator.discovery.narrowed_pin`): the compile `entries`
+    says so (`narrowed_pin`): the compile `entries`
     pinned its requirement to among `compiled`, by the codes
-    `recorded_warnings` holds for it (`planner.plan.compile_warnings`), else
+    `recorded_warnings` holds for it (`compile_warnings`), else
     the search part it was shown from among `shown`
-    (`planner.plan.pin_sources`), else the compiles answered as it.
+    (`pin_sources`), else the compiles answered as it.
     `_window_pins` moves no such pin, and the translator reads the verdict
     recorded with the plan, so the two never disagree.
     """
@@ -1904,18 +1905,18 @@ def _window_pins(
 
     A pin's identity carries the years of the search that found it, the
     window of the question that search answered. A plan's retrieval mints
-    the pinned spec_id as it is (`compiler.compile`'s
-    `_retrieve_arguments`). So a dataset requirement whose pin's identity is
-    over another period is pinned instead to that identity over its own
+    the pinned spec_id as it is (`_retrieve_arguments` of
+    `harness.pipeline.compilation.program.arguments`). So a dataset requirement whose pin's identity
+    is over another period is pinned instead to that identity over its own
     (`data_mcp.definitions.writes.windowed_identity`, the spec_id `get_data`'s
     `scope.window` would mint), and so is the decision that fixes the pin.
 
     The identity on record is the one a search in the conversation recorded
-    (`planner.plan.recorded_identity`), else the one `definition_lookup`
+    (`recorded_identity`), else the one `definition_lookup`
     answers, the discovery log's
-    (`translator.discovery.DiscoveryLog.recorded_definition`) under
+    (`DiscoveryLog.recorded_definition`) under
     `admit`, else the one the pin's block in `shown` carries, which is how a
-    pin compiled in code is on record (`planner.plan.identity_on_record`).
+    pin compiled in code is on record (`identity_on_record`).
     One of a `latest` window is copied like any other: the copy replaces the
     window whole, as `get_data`'s scope surgery does, and the translator
     confirms the copy through Search before it is retrieved.
@@ -1937,31 +1938,31 @@ def _window_pins(
     current year at every mint, so its retrieval reaches years published
     after the plan. `shown` are the blocks on record: the datasets the
     planner was shown this entry and each compiled pin
-    (`planner.plan.held_sources`). A pinned one needs an identity on
+    (`held_sources`). A pinned one needs an identity on
     record (`identity_on_record`). An unpinned one is searched for from its
-    first year on (`translator.discovery`), and Search answers with a
+    first year on (`harness.pipeline.translation.discovery`), and Search answers with a
     definition that has no end year; plan validation refuses one the plan
     reads from its dataset's first year, since only a dataset on record
     has one (`_first_year_refusal`).
 
     Returns the moved plan and every copy it pins, each a
-    `planner.plan.WindowedPin`. A copy states nothing Search stated for the
+    `WindowedPin`. A copy states nothing Search stated for the
     original's years; the translator reads those from Search's answer for
-    the copy when it honours the pin (`translator.discovery`).
+    the copy when it honours the pin (`harness.pipeline.translation.discovery`).
 
     A window of fixed years that reaches a held-back run the plan licenses
-    opts into its class with `include` (`planner.plan.licensed_include`, over
+    opts into its class with `include` (`licensed_include`, over
     the runs the pin's block states), so the retrieval asks apis for those
     rows. No other window carries it. The block is resolved by
-    `planner.plan.include_block` over `shown` and `copies`, the windowed copies
-    the session holds, which are the blocks and copies `translator.discovery`
+    `include_block` over `shown` and `copies`, the windowed copies
+    the session holds, which are the blocks and copies translation discovery
     resolves it over, so the translator reads the `include` this wrote.
 
     One decision fixing the pin of requirements over different periods
     cannot name every copy with its one `source_spec_id`. That decision
     keeps the pin it fixes, and each of those requirements its own copy,
     since the translator reads a requirement's pin and ignores its
-    decision's (`translator.discovery`).
+    decision's (`harness.pipeline.translation.discovery`).
 
     Raises:
         RollingPlanError: If a pinned requirement stating `period_end_open`
@@ -2157,8 +2158,7 @@ def _measure_decisions(
 
 class UserChoice(StrEnum):
     """How the user chose a measure: `PICKED` answering an ask that offered
-    it, `NAMED` in the words of their question (`compiler.sources.
-    measure_named_by_query`)."""
+    it, `NAMED` in the words of their question (`measure_named_by_query`)."""
 
     PICKED = "picked"
     NAMED = "named"
@@ -2201,7 +2201,7 @@ def _user_settled_measures(
     amendment at approval names no spec_id, so the measure it leads to
     stays the planner's. The user's question named the measure of a
     settled source in `shown` whose block says so
-    (`compiler.sources.measure_named_by_query`); a source settled as
+    (`measure_named_by_query`); a source settled as
     another count of one (`PinSource.other_count_of`) names its own measure
     in its block, so its block says nothing of the question."""
     chosen = dict.fromkeys(view.elected_spec_ids() & measures.keys(), UserChoice.PICKED)
@@ -2277,16 +2277,16 @@ _SCOPE_QUESTIONS: dict[str, str] = {
 def scope_choice_decisions(shown: Mapping[str, PinSource]) -> dict[str, tuple[Decision, ...]]:
     """The scope decisions a pin of each spec_id of `shown` states, in the order Search lists its choices.
 
-    `admit` passes the blocks on record (`planner.plan.held_sources`): a
+    `admit` passes the blocks on record (`held_sources`): a
     requirement the planner pins directly to a compile it was not shown, which
     it can only have from the compiled sources, reads the compile's rows, the
     axes the compile moved marked as the planner's.
 
     Read from the source's spec block (`resolved.scope_choices`,
-    `harness.scope_choices.PartScope`). A block carrying none, or one this
+    `PartScope`). A block carrying none, or one this
     release cannot read, states none. Each choice is one decision
     (`_scope_decision`), when it states one; a choice on an axis the block
-    marks as the planner's (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`)
+    marks as the planner's (`PLANNER_AXES_BLOCK_KEY`)
     is the planner's decision.
     """
     decisions: dict[str, tuple[Decision, ...]] = {}
@@ -2322,10 +2322,10 @@ def _scope_decision(
     when an explicit or carried entry of `scope` did: an explicit one from a
     choice (`ChoiceOrigin`) is a switch on the plan card. Else Search's
     default did. A choice on an axis of `planner`, the axes the planner's
-    own words or alignment settled (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`),
+    own words or alignment settled (`PLANNER_AXES_BLOCK_KEY`),
     is the planner's: a switch of the measure basis or provider scope there
     compiled the pin on the option of a calculation's other inputs
-    (`_aligned_bases`), and is stated whatever else the pin could be served on.
+    (`aligned_bases`), and is stated whatever else the pin could be served on.
     """
     active = choice.active_option
     switched = any(
@@ -2390,7 +2390,7 @@ def _moved_axis_slot(requirement_id: str, axis: str) -> str:
     """The `Decision.slot` of the decision saying alignment counts the requirement
     `requirement_id` on another option of `axis` (`_moved_axis_decisions`).
 
-    A slot of a pin's own scope decision (`planner.plan.scope_choice_slot`)
+    A slot of a pin's own scope decision (`scope_choice_slot`)
     holds a spec_id, which starts `spec_`, so the two never meet."""
     return derived_slot(f"scope_{axis}_of_", requirement_id)
 
@@ -2404,7 +2404,7 @@ def _moved_for_one(decision: Decision) -> bool:
 def _moved_axis_decisions(
     moved: Mapping[str, AlignedPin], *, lines: Mapping[str, _RowWords] = {}
 ) -> dict[str, tuple[Decision, ...]]:
-    """The decision each input alignment moves (`_aligned_bases`) states for each axis
+    """The decision each input alignment moves (`aligned_bases`) states for each axis
     it moves on, by requirement id, `moved` holding each one's compile.
 
     Each is the scope decision the compile's choice on that axis states
@@ -2830,7 +2830,7 @@ def stated_compile_unanswered(
     later, on the provider option its requirement declares (`Realignment.stated`).
     `cause` is the code Search answered, kept in `detail` only. The same plan proposed
     again can be served. A compile Search refuses for good is recorded instead
-    (`planner.stated_scope.record_stated_uncompiled`), and `_declared_claims` refuses
+    (`record_stated_uncompiled`), and `_declared_claims` refuses
     the pin as one that cannot count the option."""
     (option_id,) = [o for o in realignment.option_ids if option_axis(o) == PROVIDER_AXIS]
     sources = SourceReadings.of_shown(shown)
@@ -2887,18 +2887,18 @@ def _whole_sums(
     wholes: Mapping[str, AlignedPin], requirements: Sequence[EvidenceRequirement]
 ) -> tuple[WholeSum, ...]:
     """The aggregate each compiled whole of `wholes` takes over the side it opens
-    (`planner.plan.WholeSum`), in plan order.
+    (`WholeSum`), in plan order.
 
     The whole's spec block either binds that side to one total, as DAC2a binds
     developing countries, and the whole is read as it is, or leaves it open
-    (`compiler.sources.open_side_column`), as the CRS does over every donor, and
+    (`open_side_column`), as the CRS does over every donor, and
     it is summed over its members. `compile_whole` refuses a block that
     disagrees with Search's statement of how it derived the whole
-    (`planner.source_reads._whole_fault`). The compiler holds the plan's sum to
+    (`_whole_fault`). The compiler holds the plan's sum to
     the same axes on the whole's source, which every answer for its spec_id
-    states (`compiler.compile._Build._check_whole_sum`), and refers the whole
+    states (`_Build._check_whole_sum`), and refers the whole
     back where they disagree. An open side is summed by period under the first
-    free id of `{whole}_sum`, `{whole}_sum_2` and on (`planner.plan.whole_sum`).
+    free id of `{whole}_sum`, `{whole}_sum_2` and on (`whole_sum`).
     """
     by_id = {requirement.id: requirement for requirement in requirements}
     taken = set(by_id)
@@ -3234,15 +3234,15 @@ def _card_names(
     sources: SourceReadings,
 ) -> PlanWords:
     """How the plan card names each retrieval of `requirements`, by requirement
-    id (`harness.plan_display.plan_words`), read off the plan they state once this
+    id (`plan_words`), read off the plan they state once this
     call lands, not compiled yet: `decisions`, and each retrieval citing the scope
     decisions its pin states (`scope_decisions`, `scope_choice_decisions`), as
     `_scope_decisions` cites them, since its sector decision names it where Search
     states no concept. Each retrieval reads the source of the block its pin was
     shown with (`sources`), and is named afresh as the card of the compiled plan
-    names it (`harness.plan_display.card_rows`), whatever the card it revises
+    names it (`card_rows`), whatever the card it revises
     named it. Retrievals named alike are numbered in the order the plan states
-    them, as the card numbers them (`harness.plan_display._card_order`)."""
+    them, as the card numbers them (`card_order`)."""
     datasets = [
         requirement.model_copy(
             update={
@@ -3519,7 +3519,7 @@ def _side_name(
     block: Mapping[str, Any] | None, scope: PartScope | None, *, titled: bool = True
 ) -> str | None:
     """A share side's name for the reader, `block` its spec block and `scope` its
-    scope record: what Search says its series count (`compiler.sources.block_concept_label`),
+    scope record: what Search says its series count (`block_concept_label`),
     else the option its scope's sector choice holds, else, with `titled`, the dataset
     it counts from (`_dataset_title`), `None` when none is stated."""
     held = _active_option(scope, SECTOR_AXIS)
@@ -3616,7 +3616,7 @@ class _Contradiction(NamedTuple):
     """A carried decision fixing a value a requirement citing it now states otherwise.
 
     `backing` is every other requirement still citing the decision that it
-    binds (`planner.plan.bound_fixes`) and that agrees with it.
+    binds (`bound_fixes`) and that agrees with it.
     """
 
     decision: Decision
@@ -3644,7 +3644,7 @@ def _contradicted_carried_decisions(
     `previous` (`user_spoke`); before that it is `_user_decision_refused`'s.
     Each decision is named
     once, with the first requirement contradicting it and the first field
-    (`planner.plan.fix_disagreements`).
+    (`fix_disagreements`).
 
     Args:
         previous: The plan this call amends, or `None`.
@@ -3754,8 +3754,8 @@ def _user_decision_change(
     """The first way `standing` departs from the user's `decided`, and the requirement showing it, or `None`.
 
     `chosen` and `resolved_by` first, then each field `fixes` states
-    (`planner.plan.fixes_changes`), then a requirement citing it that states
-    a value it fixes otherwise (`planner.plan.fix_disagreements`). The
+    (`fixes_changes`), then a requirement citing it that states
+    a value it fixes otherwise (`fix_disagreements`). The
     requirement is the first of `citing` stating the moved field otherwise
     than the user decided, `None` when none does.
     """

@@ -7,8 +7,8 @@ what they answered since the translator's referral
 (`answers_since_referral`), the combinations they were asked to add up
 (`combination_picks`), whether they spoke since a plan version was recorded
 (`user_spoke_since_recorded`), and the prices they chose (`prices_chosen`).
-`CallSession` is the `submission.service.SessionView` over a call, through
-those readers. `planner.session.SessionCall` is the call the planner serves a
+`CallSession` is the `harness.agents.planner.submit.alignment.bases.SessionView` over a call,
+through those readers. `harness.agents.planner.session.SessionCall` is the call the planner serves a
 tool with.
 """
 
@@ -77,14 +77,14 @@ class Step(NamedTuple):
     """One step of a session's history, as the readers of what the user answered walk it.
 
     `message` is a message the user typed into the session, which the
-    planner adapter's own messages are not (`planner.session._user_message`).
+    planner adapter's own messages are not (`harness.agents.planner.session`).
     `call` is an ask, the planner's own (`PLANNER_ASK`) or a pause the turn
     put to the user, with its id and `args`. `answer` is a response to one,
     with its id, the `args` of the nearest preceding call sharing that id
     (`None` when none precedes it) and the response body.
     `response` is any other tool's response, with its `name` and body.
     `record` is the position in the turn's transcript of the record the step
-    was read from (`planner.session.session_steps`), which places it before
+    was read from (`harness.agents.planner.session.session_steps`), which places it before
     or after the plan on record was recorded (`PLAN_READ_STATE_KEY`).
     """
 
@@ -142,7 +142,7 @@ def _offered_candidates(args: dict[str, Any]) -> dict[str, frozenset[str]]:
       model supplied, flat -- `args["candidates"]`, the one question `q1`.
     - the pause the graph's `ask` node puts to the user: its `args` hold the
       pause's message and its `payload`, which nests under `args["payload"]`
-      (`planner.session.session_steps` says how the transcript records it).
+      (`harness.agents.planner.session.session_steps` says how the transcript records it).
       Its `questions` each carry their own `id` and `candidates`, whose ids
       are scoped to that question. A `payload` with `candidates` and no
       `questions` holds the one question `q1`.
@@ -173,30 +173,30 @@ def prices_chosen(call: PlannerCall) -> dict[str, PricesChoice]:
     part each prices, read off the call's steps.
 
     The `ask` node marks each prices option's candidate with its `part` and
-    `prices` (`harness.graph.state.ask_candidates`), so a pick states them
+    `prices` (`harness.turn.slots.asks.ask_candidates`), so a pick states them
     whether or not the option carries a spec_id. Each response pairs with the
     nearest preceding call sharing its `id`, as `elected_spec_ids` pairs
     them. A choice stands until the user answers the same question again,
     a question pricing the same part or another window of its measure
-    (`submission.prices_choice.measure_key`): a pick of other prices
+    (`harness.pipeline.prices.measure_key`): a pick of other prices
     replaces it, and any other answer, a skip aside, releases it, so one
     measure holds one choice however many asks priced it.
 
     A prices refusal that sends the planner to the user (`detail.part`,
-    `submission.prices_choice`) binds the planner's next ask offering
+    `harness.pipeline.prices`) binds the planner's next ask offering
     `PRICES_OPTIONS` that reached the user (a refused ask leaves no step,
-    `planner.session.session_steps`) to its part, and the user's pick there
+    `harness.agents.planner.session.session_steps`) to its part, and the user's pick there
     sets the part's prices, marked `asked` so the planner does not ask it
-    again (`submission.prices_choice`). The user's own words there release
+    again (`harness.pipeline.prices`). The user's own words there release
     the part's choice, as they do on the orchestrator's question, and a skip
     keeps it, marking a constant choice `asked`. A switch of the part's
-    prices row on the plan card (`_prices_switched`) is a new answer for the
+    prices row on the plan card (`prices_switched`) is a new answer for the
     part, marked `asked` too, while its replan is under way or once the plan
     on record states it (`_switch_stands`). A switch of the row of a whole
     unit a unit question chose is no answer here: the `switch` node re-reads
-    the series the plan pins in the unit picked (`harness.graph.switch`), and
+    the series the plan pins in the unit picked (`harness.graph.nodes.switch`), and
     admission reads that row's unit and series off the plan
-    (`submission.service._user_prices`).
+    (`harness.agents.planner.submit.held._user_prices`).
     Any other `propose_plan` response, the plan landing included, clears the
     refusal, so no later ask of another kind is read as that one. A message the user typed
     (a `message` step) releases every choice and clears the refusal, and an
@@ -220,7 +220,7 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     With no plan recorded this turn, every step comes after it: every part
     is fresh and any such step releases. A skip of the planner's prices
     question that marks a choice `asked` sets nothing
-    (`submission.prices_choice.plan_held_choices`)."""
+    (`harness.pipeline.prices.plan_held_choices`)."""
     earlier = earlier_blocks()
     measures = {
         spec_id: measure_key(block)
@@ -320,7 +320,7 @@ def prices_switched(body: Mapping[str, Any]) -> tuple[str, PriceBasis] | None:
 
 def _switch_stands(state: Any, part: str, basis: PriceBasis) -> bool:
     """Whether a switch of `part`'s prices row to `basis` holds: its replan is
-    under way (`planner.plan.decision_pick` names the row), or the plan on
+    under way (`harness.plan.model.plan.decision_pick` names the row), or the plan on
     record states the switched prices. A switch whose replan was refused or
     stopped holds neither, so the prices stay as the card shows them."""
     slot = prices_slot(part)
@@ -373,20 +373,20 @@ def _priced_answers(
     each part its call priced, each answer replacing the choices of its
     part's measure (`prices_chosen`).
 
-    A unit question (`harness.graph.state.ask_questions`, `unit`) sets the
+    A unit question (`harness.turn.slots.asks.ask_questions`, `unit`) sets the
     unit of every part it covers to the one the series the agent fetches for
-    it is served in (`served`, `harness.graph.state.units_served`): the unit
+    it is served in (`served`, `harness.turn.slots.units.units_served`): the unit
     the user chose, or the one its chips started on for a skip, unless
     Search refused it, when the part keeps the unit it is served in. The
     choice is keyed by the part alone, names that series (`spec_id`) and
     the unit row the part sits on (`ServedUnit.row`), none for a part Search
     refused to read in the unit chosen, and the series' currency may differ
     from the part's; the series reaches the part
-    through `submission.prices_choice.Parts.fetched`. A part whose
+    through `harness.pipeline.prices.Parts.fetched`. A part whose
     served unit cannot be stated takes no choice. A part with no served unit
     recorded, answered in a turn paused before the `ask` node recorded one,
     takes the prices of the answer, as does each series the part was re-read
-    as (`reads`, `harness.graph.state.unit_reads`). A skip or dismissal of a
+    as (`reads`, `harness.turn.slots.units.unit_reads`). A skip or dismissal of a
     whole pause of several questions sets none, as the `ask` node hands it
     back unanswered; of a lone unit question it is that question's skip."""
     result = body.get("result")
@@ -467,7 +467,7 @@ def _unit_prices(unit: Mapping[str, Any], answer: object) -> PriceBasis | None:
 
 def _answers(result: object) -> dict[str, dict[str, Any]]:
     """An ask's response's `result` as one answer per question id
-    (`harness.graph.state.resume_answers`). A missing result and a dismissal of the
+    (`harness.turn.slots.asks.resume_answers`). A missing result and a dismissal of the
     whole pause hold none."""
     return {} if result is None else resume_answers(result) or {}
 
@@ -506,14 +506,14 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     `A` -- or after no answer has arrived at all -- is not a user election
     either. What counts as one is a call's `answer` step, a call paired
     with the response, if any, that answers it. The answer's `result` is read
-    as one answer per question id (`harness.graph.state.resume_answers`), a
+    as one answer per question id (`harness.turn.slots.asks.resume_answers`), a
     chosen candidate as `{"kind": "option", "spec_id": ...}`. A call with no
     paired response yet -- the run is still paused there, or the answer
     hasn't arrived -- contributes nothing: its candidates were offered, not
     elected.
 
     One response's picks elect the counts they choose, read against the
-    turn's search blocks (`harness.graph.orchestrate.counts_chosen`): a pick
+    turn's search blocks (`harness.turn.slots.searches.counts_chosen`): a pick
     of other prices alone chooses no count, and a count picked with other
     prices elects the listed reading measuring both, the one the `ask`
     node tells the agent to fetch.
@@ -524,7 +524,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     offer it answered, whatever a later offer under the same id holds.
 
     The call carrying its offered candidates, and the answer once it arrives,
-    are both in the turn's transcript (`planner.session.session_steps` says
+    are both in the turn's transcript (`harness.agents.planner.session.session_steps` says
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
@@ -547,8 +547,8 @@ def _said(answer: object) -> str:
 def _is_answer(body: Mapping[str, Any]) -> bool:
     """Whether an ask's response body carries something the user said.
 
-    A user's answer is `{"result": ...}` (`planner.session.session_steps` wraps
-    it), read as `harness.graph.state.resume_answers` reads it: a pick of a
+    A user's answer is `{"result": ...}` (`harness.agents.planner.session.session_steps` wraps
+    it), read as `harness.turn.slots.asks.resume_answers` reads it: a pick of a
     candidate, or free text for a reply outside the offered options. A body
     with no `result` is a call the tool rejected. A dismissal of the pause and
     a question left to the planner are the user declining to choose, and blank
@@ -561,7 +561,7 @@ def _is_amendment(body: Mapping[str, Any]) -> bool:
     """Whether an ask's response body is the user amending the approval card.
 
     `harness.studio`'s `/interrupt` route answers the approval card
-    (`harness.graph.state.APPROVE_PAUSE`) with `{"result": {"amendment": ...}}`
+    (`harness.turn.slots.keys.APPROVE_PAUSE`) with `{"result": {"amendment": ...}}`
     when the user types a change there.
     """
     result = body.get("result")
@@ -580,11 +580,11 @@ def user_spoke_since_recorded(call: PlannerCall, version: int) -> bool:
     (a `message` step). A
     refusal, a skip, a referral and the planner adapter's own messages are not.
 
-    Every Studio turn has a transcript of its own (`planner.session`), and
+    Every Studio turn has a transcript of its own (`harness.agents.planner.session`), and
     every turn starts with the user's message. A plan this transcript holds
     no recording response for was recorded before that message, so this
     answers `True`. The planner adapter seeds such a plan from the graph's
-    record (`harness.planner_adapter.PlannerAdapter`).
+    record (`harness.agents.host.adapter.PlannerAdapter`).
     """
     last: object = None
     recorded = False
@@ -736,10 +736,10 @@ def combination_picks(
     off that refusal's own response, so the model cannot point an ask at another sum. A
     refusal binds the first ask after it that reached the user and no other, so an ask
     with no refusal of its own before it asks about nothing. An ask the tool refused
-    leaves no step (`planner.session.session_steps`), so it binds nothing and leaves the
-    refusal for the next ask. Each response pairs with the nearest preceding call sharing
+    leaves no step (`harness.agents.planner.session.session_steps`), so it binds nothing and leaves
+    the refusal for the next ask. Each response pairs with the nearest preceding call sharing
     its `id`, as `elected_spec_ids` pairs them. The combination ask is one question, `q1`
-    (`harness.graph.state.resume_answers`). Each answer about a combination replaces the one
+    (`harness.turn.slots.asks.resume_answers`). Each answer about a combination replaces the one
     before it, and free text or a skip records `None`, so a user who changes their mind, or
     answers outside the options, ends with no pick for it. The flag says whether any answer to
     any combination ask, about a combination or about nothing, was other than `COMBINE_OPTION`.
@@ -770,7 +770,7 @@ def combination_picks(
 
 @dataclass(frozen=True)
 class CallSession:
-    """The `submission.service.SessionView` over one planner tool call.
+    """The `harness.agents.planner.submit.alignment.bases.SessionView` over one planner tool call.
 
     The state is the call's own. What the user was asked and answered is
     read off the call's steps (`elected_spec_ids`,
@@ -812,7 +812,8 @@ class CallSession:
         return {}
 
     def decision_pick(self) -> DecisionPick | None:
-        """The pick on the plan card the call's planner entry holds (`planner.plan.decision_pick`)."""
+        """The pick on the plan card the call's planner entry holds
+        (`harness.plan.model.plan.decision_pick`)."""
         return decision_pick(self.call.state)
 
     def record_unsupported(self, operation: UnsupportedOperation) -> None:

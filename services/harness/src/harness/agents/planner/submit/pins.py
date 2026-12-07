@@ -118,9 +118,9 @@ def _decline_unearned(
     A decline this plan adds needs its code among the `unsupported` answers
     recorded in this planner entry (`load_unsupported`): `propose_plan`'s or
     its translation's, or one a replan's run-time refusal stands for
-    (`harness.planner_adapter._earned_by_refusal`); or among its optional
+    (`harness.agents.host.answers._earned_by_refusal`); or among its optional
     declines (`load_optional_declines`), which hold `no_operation_covers`
-    in a first-draft entry (`harness.planner_adapter`), for an ask no
+    in a first-draft entry (`harness.agents.host.adapter`), for an ask no
     `PERIOD_REDUCTION_UNSTATED` refusal named (`_declinable`). A decline carried
     unchanged from `previous`, the plan this one amends, was earned when it
     was recorded; one restated with the same `Decline.key` in other words is
@@ -196,7 +196,7 @@ def _breakdown_decline_unearned(plan: Plan, view: SessionView) -> dict[str, obje
 
     Such a decline names an ask (`ask_ref`) whose answer drops a party it
     breaks down by, or keeps its parties only in separate outputs
-    (`planner.plan.roles_not_kept`). It is earned unless a dataset
+    (`roles_not_kept`). It is earned unless a dataset
     requirement under the ask's own answer can keep more of those parties,
     on the source it pins, than the answer's best output keeps
     (`_answer_pin_holding`). Where one can, the refusal names the
@@ -296,7 +296,7 @@ class _PinHolding:
     `open` are the parties the source holds on an open axis and `named` the
     ones the requirement names members for, each in the ask's order.
     `to_state` lists each open party no word of the requirement's `across`
-    names (`planner.parties.same_party`), with the word there that covers
+    names (`same_party`), with the word there that covers
     its axis and that it replaces, `None` when no word does.
     """
 
@@ -328,9 +328,9 @@ def _answer_pin_holding(
     party. The root and its pin are one source, whose flow has one party on
     each side, so side decides: a role, an asked party or an `across` word
     names a party of `by` when the two words are on the same side of the
-    flow (`planner.parties.same_party`), and a search that asked for
+    flow (`same_party`), and a search that asked for
     "donor" asked for the creditor of a debt flow. `by` holds one word for
-    each side (`planner.plan.AskBreakdown`).
+    each side (`AskBreakdown`).
 
     A word of `across` covers an axis as `open_axes_for` matches them: a
     party word covers the axis on its side, and a place word the flow axis
@@ -534,7 +534,7 @@ def _withheld_scope_dropped(
     """Return the refusal for `requirement`, stated unpinned, that would retrieve a source `referral` withholds, or `None`.
 
     It is refused when `referral` withholds sources found in its place
-    (`translator.referral.WithheldSource`) and it asks `search` for what the
+    (`WithheldSource`) and it asks `search` for what the
     recorded plan the referral is about asked (`_search_scope`).
     """
     if requirement.id == referral.requirement_id:
@@ -583,7 +583,7 @@ def _search_scope(
     The entities are a set of names, casefolded with runs of whitespace as
     one space, each with the `PARTY_ROLES` word its role stands for
     (`party_role`) and whether it asks for the set's members, and the open
-    roles are the set `translator.discovery.requirement_open_roles` gives.
+    roles are the set `requirement_open_roles` gives.
     Two requirements stating their entities or their `across` words in
     another order, or their `across` in other words for one role
     ("recipient", "recipients"), have one scope. The named source follows
@@ -636,7 +636,7 @@ def _pinned_source(
 
     The source is a block's the planner was shown, as `sources` reads it, or
     one the translator's discovery recorded, such as a referral's candidate
-    (`translator.discovery.DiscoveryLog.recorded_source`).
+    (`DiscoveryLog.recorded_source`).
     """
     if spec_id is None:
         return None
@@ -652,10 +652,9 @@ def entity_refs(
 
     A name is resolved against the source its dataset requirement pins
     (`_pinned_source`), by label or by the refs Search bound for it
-    (`compiler.evidence.named_refs`), as
-    `translator.discovery._divides_its_member_by_itself` compares a pin's
-    members; a group names every member the source binds on its side. A
-    name the pin does not resolve, or on a requirement pinning nothing on
+    (`named_refs`), as
+    `divides_its_member_by_itself` compares a pin's members; a group names every member the source
+    binds on its side. A name the pin does not resolve, or on a requirement pinning nothing on
     record, resolves no ref and is compared by its name.
     """
 
@@ -933,7 +932,7 @@ def _entity_dcid_unpicked(
 
     An ask raised after the open `entity_name_ambiguous` referral (`referral`,
     as `_authored_referral` gives it) offers one reading's candidates under
-    their `pick` ids (`planner.records.entity_pick`), so an answer names the
+    their `pick` ids (`entity_pick`), so an answer names the
     entity as well as the candidate. The latest pick for a reading fixes how
     its entity is stated. An entity with a `dcid` is the reading of its
     `(name, role)` in the referral's requirement, and has to state the picked
@@ -1102,10 +1101,10 @@ def _rank_roles_expand(plan: Plan, sources: SourceReadings) -> dict[str, object]
 
     Plan validation admits a rank with no `reduction` over an input of
     several roles where each other role names one entity
-    (`planner.plan.rank_single_roles`). Each such name has to bind one party
+    (`rank_single_roles`). Each such name has to bind one party
     alone on its column of the requirement's pinned source
-    (`compiler.evidence.named_members`), and the source has to leave open no
-    axis the requirement's `across` does not cover (`compiler.evidence.open_axes_for`).
+    (`named_members`), and the source has to leave open no
+    axis the requirement's `across` does not cover (`open_axes_for`).
     A group read as its members, a source binding other parties beside the
     one named, an open axis left over, or a pin whose source cannot be read
     gives each ranked entity several rows, so the rank needs a reduction.
@@ -1154,7 +1153,7 @@ def _role_expansion(
 def _result_scope_unstated(plan: Plan) -> dict[str, object] | None:
     """Return the `RESULT_SCOPE_UNSTATED` refusal naming every result `plan` gives per member of a party nobody named, or `None`.
 
-    The rule is `planner.plan.unstated_result_scopes`'. For each such result
+    The rule is `unstated_result_scopes`'. For each such result
     the refusal names the result, the ask it answers, the party, and the two
     ways to settle it: sum the party away before the calculation, or state
     per-member results in a decision the dataset requirement cites.
@@ -1204,15 +1203,15 @@ class OneYear(StrEnum):
     """The change a `PERIOD_REDUCTION_UNSTATED` refusal offers to have a step read one year.
 
     Each edits the refused step alone, so no other result's years or inputs
-    move (`planner.plan.one_year_followed`), save those of the refused
+    move (`one_year_followed`), save those of the refused
     steps it is offered together with. `WINDOW` sets a rank's own
     window to the year. `FILTER` has an aggregate read its own input through
     an `eq` filter on the year. The year is one every series keeps holding
-    as newer data arrives (`planner.plan.YearsHeld.one_year`): the last one
+    as newer data arrives (`YearsHeld.one_year`): the last one
     the step's input holds, fixed where that year is fixed or a fixed bound
     stops it, and rolling at the offset newer data moves it by otherwise,
     or that last year fixed where the rolling one gives a plan
-    `planner.plan._one_year_offered` does not pass. A change is offered
+    `_one_year_offered` does not pass. A change is offered
     only where the plan it gives, alone or with the changes it is offered
     together with, validates and retrieves every dataset over
     the window the refused plan does, so it meets no rule the refused plan
@@ -1257,7 +1256,7 @@ def _one_year_together(together_with: Sequence[str]) -> str:
 def _period_reduction_unstated(plan: Plan, view: SessionView) -> dict[str, object] | None:
     """Return the `PERIOD_REDUCTION_UNSTATED` refusal naming every step of `plan` that reduces across years for a result no ask across years asks for, or `None`.
 
-    The rule is `planner.plan.unstated_period_reductions`, over the
+    The rule is `unstated_period_reductions`, over the
     licences `admit` wrote on `plan`. For each such step the refusal names
     the step, the result computed from it, the asks that result answers and
     the years reduced, and says those asks do not ask for one figure over
@@ -1271,7 +1270,7 @@ def _period_reduction_unstated(plan: Plan, view: SessionView) -> dict[str, objec
 
     Otherwise the refusal gives two ways to settle the step: keep the years
     (`_keep_the_years`), or read one year, the second only where the step
-    holds a year it can read alone (`planner.plan.YearsHeld.one_year`).
+    holds a year it can read alone (`YearsHeld.one_year`).
     In an amendment entry, where the planner reads the user's own words, it
     adds a third, naming the step in `across_years` when those words ask for
     the figure.
@@ -1283,7 +1282,7 @@ def _period_reduction_unstated(plan: Plan, view: SessionView) -> dict[str, objec
     changes the plan has to make with it (empty where it passes alone).
     `one_year` is `None` where the step is asked for and keeps its years,
     and where it holds no year it can read in a plan
-    `planner.plan._one_year_offered` passes, alone or with the others.
+    `_one_year_offered` passes, alone or with the others.
 
     The asks the refusal names are recorded for the rest of the planner
     entry (`SessionView.record_reduction_refused`), where no permission to
@@ -1427,9 +1426,9 @@ def _held_years_read(plan: Plan, sources: SourceReadings) -> list[_HeldYearRead]
     first such year: dataset requirements first, then growths, each in plan order.
 
     Each dataset requirement of fixed years is checked over its `period` against
-    its pin's runs (`planner.licence.unlicensed_year`). Each growth is checked at
+    its pin's runs (`unlicensed_year`). Each growth is checked at
     each fixed window end against the runs of the pins of the datasets it rests
-    on (`planner.licence.endpoint_licensed`). A requirement retrieved with
+    on (`endpoint_licensed`). A requirement retrieved with
     `period_end_open`, and a rolling window end, read no held-back year: dfo-apis
     leaves the held-back rows out of open and rolling reads.
     """
@@ -1528,8 +1527,8 @@ def _held_back_years_read(plan: Plan, sources: SourceReadings) -> dict[str, obje
     projected years that continue a reported series. A step's read is refused at a
     stated run whose class the user's words (`Plan.named_years`,
     `Plan.projection_asked`) do not license its period to serve
-    (`planner.licence.unlicensed_year`), and a growth at an endpoint they do not
-    license (`planner.licence.endpoint_licensed`). A pin whose block states no run is
+    (`unlicensed_year`), and a growth at an endpoint they do not
+    license (`endpoint_licensed`). A pin whose block states no run is
     refused nothing.
     The refusal is `PERIOD_PARTIAL_UNNAMED` where any step reads an unlicensed
     partly reported year, and `PERIOD_PROJECTED_UNASKED` where every step
@@ -1583,7 +1582,7 @@ def _years_kept(aggregate: AggregateRequirement) -> tuple[GroupBy, ...]:
 def _keep_years(plan: Plan, step_id: str, change: dict[str, object]) -> dict[str, object] | None:
     """`change` as `detail.gaps[].keep_years` states it, or `None` where the plan it gives fails.
 
-    The check is `planner.plan.keep_years_admits`, as `one_year` is
+    The check is `keep_years_admits`, as `one_year` is
     checked: a decision the step cites that fixes `group_by` or
     `per_period` otherwise refuses it.
     """
@@ -1617,9 +1616,9 @@ def repinned_decisions(
     requirement's id, to the spec_id it pins after the move; anything either
     map does not name is returned as it was. `slots` maps the slot of a
     decision `propose_plan` wrote for a pin, a search pin's
-    (`planner.plan.is_search_pin`) or a scope choice's
-    (`planner.plan.is_scope_choice`), to the one its moved pin takes
-    (`planner.plan.pin_slot_moves`): that decision is rewritten for its new
+    (`is_search_pin`) or a scope choice's
+    (`is_scope_choice`), to the one its moved pin takes
+    (`pin_slot_moves`): that decision is rewritten for its new
     pin, and every citation of it cites the new slot, so it stays one code
     wrote. A measure choice (`MeasureChoice`) keeps its options, and a scope
     choice its choice and options, since each reads the same over any period.
@@ -1676,7 +1675,8 @@ def statement(
 
 
 def unwindowed(plan: Plan, to_origin: Mapping[str, str]) -> Plan:
-    """`plan` with every pin of a windowed copy moved back to the pin it copies (`_unwindowed_pins`)."""
+    """`plan` with every pin of a windowed copy moved back to the pin it copies
+    (`unwindowed_pins`)."""
     if not to_origin:
         return plan
     decisions, requirements = unwindowed_pins(
@@ -1700,9 +1700,9 @@ def unwindowed_pins(
     """`decisions` and `requirements` with every pin of a windowed copy moved back to the pin it copies.
 
     `to_origin` maps each copy's spec_id to the pin it copies over another
-    period (`planner.plan.WindowedPin.windowed_from`), and `slots` each
+    period (`WindowedPin.windowed_from`), and `slots` each
     slot written for a copy's pin to the one for the pin it copies
-    (`_unwindowed_slots`).
+    (`unwindowed_slots`).
     `propose_plan` reasons about a pin by the spec_id the planner was shown,
     whatever period an earlier call recorded it over (`_window_pins`), so a
     patch and the plan it amends always agree on what they pin.
@@ -1727,7 +1727,8 @@ def unwindowed_pins(
 
 
 def unwindowed_slots(to_origin: Mapping[str, str]) -> dict[str, str]:
-    """Each slot `propose_plan` may write for a pin of a windowed copy, mapped to the slot of the pin it copies (`planner.plan.pin_slot_moves`)."""
+    """Each slot `propose_plan` may write for a pin of a windowed copy, mapped to the slot of the
+    pin it copies (`pin_slot_moves`)."""
     return {
         slot: moved
         for copy, origin in to_origin.items()

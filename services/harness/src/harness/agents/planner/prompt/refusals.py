@@ -1,13 +1,12 @@
 """Admission's and translation's refusals in the draft program's words.
 
-The minimal planner writes a draft (`planner.draft.Draft`); admission and
+The minimal planner writes a draft (`harness.agents.planner.draft.model.Draft`); admission and
 translation refuse the lowered plan in `propose_plan`'s words, naming
 requirement ids, plan fields and the calls an `action` names. Each refusal a
 `plan` call answers is turned here into problems the draft can act on, each
 `{step, field, code, say, fix}`. Two kinds of refusal take two kinds of text.
 
-Refusals with a shape of their own keep the text the minimal planner was measured
-with:
+Refusals with a shape of their own carry their own text:
 
 - a `result_scope_unstated` refusal listing gaps offers, per gap, a total of the
   read or one figure per member (`_scope_problems`);
@@ -17,14 +16,15 @@ with:
 - a `requirement_needs_repair` translation says what the step can change for the
   compile issue it names (`_REPAIRS`, else `UNMAPPED_REPAIR`), whole, cutting the
   reason before it to keep within `SAY_CHARS`;
-- a translation whose choice is the user's (`translator.referral.USER_DECIDES`)
+- a translation whose choice is the user's (`harness.pipeline.translation.referral.USER_DECIDES`)
   passes on the translator's reason and repair after "The choice is the user's."
 
-Every other refusal opens with new draft words (`WORDS`), which name only draft
+Every other refusal opens with draft words (`WORDS`), which name only draft
 ops, draft fields and the minimal planner's own tools. A translation's `reason`
 follows them, as do the asks and decline codes an admission refusal's `detail`
 lists, and an invalid plan's message. `WORDS` holds an entry for every
-`planner.tool_results.ProblemCode` and every `translator.referral.ReferralKind`
+`harness.pipeline.results.ProblemCode` and every
+`harness.pipeline.translation.referral.ReferralKind`
 outside `KEPT_KINDS`; a code no entry holds says `UNMAPPED`.
 """
 
@@ -81,8 +81,8 @@ _REPAIRS: Mapping[CompileIssueCode, str] = {
 # The change a repair constraint `_REPAIRS` does not hold names.
 UNMAPPED_REPAIR = "change the step or what it reads"
 
-# New draft words, for each refusal that reached the draft in the server's own
-# text. A refusal no change to the program causes:
+# Draft words for each refusal that reaches the draft in the server's own text.
+# A refusal no change to the program causes:
 _SERVER_SIDE = (
     "The server could not take this program for a reason in its own state, not in "
     "the program. Send the same program again once."
@@ -99,7 +99,7 @@ _DECLINE = (
 _STATED_NOT_APPLIED = (
     "Search counts a read another way than its words state. The user is asked which reading to use."
 )
-# A refusal the lowering should have prevented:
+# A refusal that lowering is meant to prevent:
 _LOWERING = (
     "The server wrote this step's plan fields wrong. Send the program again with the "
     "step stated more simply, or decline the ask."
@@ -438,8 +438,8 @@ def translation_problems(
         fix = [{"id": step, "op": "read", "spec": c["spec"]} for c in candidates]
         return [problem(step, "", kind, say, fix)]
     if kind == ReferralKind.REQUIREMENT_NEEDS_REPAIR:
-        # The reason is cut, never the repair, so the change reaches the draft whole
-        # however long the compile issue's reason runs.
+        # The reason is cut so the repair reaches the draft whole, however long the
+        # compile issue's reason runs.
         head = f"{step} cannot be computed: "
         tail = f". To fix, {repair_words(str(translation.get('constraint') or ''))}."
         kept = reason[: max(SAY_CHARS - len(head) - len(tail), 0)]

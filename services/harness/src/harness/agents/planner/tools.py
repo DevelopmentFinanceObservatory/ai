@@ -1,8 +1,9 @@
-"""The planner's tool bodies, over a `planner.call.PlannerCall` and no agent framework.
+"""The planner's tool bodies, over a `harness.agents.planner.call.PlannerCall` and no agent
+framework.
 
 `ask_user` and `propose` (with `propose_reading_sources` and
 `propose_and_translate`) are what the planner's `ask_user` and `plan` tools run
-(`planner.minimal.agent`). Each reads its call's session state and steps through the
+(`harness.agents.planner.run`). Each reads its call's session state and steps through the
 `PlannerCall` it is given, and a tool that ends the planner's run does so
 through an `EndRun` the framework supplies.
 
@@ -68,8 +69,8 @@ def _approval_summary(plan: Plan) -> dict[str, object]:
     The version and revision, which tie a later answer to one content hash,
     and every warning the compiler let through (`Workflow.warnings`). The
     plan's own decisions, requirements, sources and steps are deliberately
-    absent. `harness.studio_translate` builds the card the user approves from
-    the plan record, through `harness.plan_display`, and translation and
+    absent. `harness.studio.translate` builds the card the user approves from
+    the plan record, through `harness.cards.plan_card.display`, and translation and
     `declare_ready` both read the record out of session state, so a copy here is
     a second description of one plan that can disagree with the first.
 
@@ -214,8 +215,8 @@ def ask_refusal(args: Mapping[str, Any]) -> dict[str, object] | None:
     call at once, so the run goes on and Studio asks nothing. An ask this
     accepts ends the planner's run, and the graph's planner node pauses on
     it with these arguments as its pause's `payload`
-    (`harness.graph.planning.planner_ask_pause`), from which Studio builds its
-    question (`harness.studio_translate._planner_question`).
+    (`harness.graph.nodes.planning.planner_ask_pause`), from which Studio builds its
+    question (`harness.studio.translate.questions.planner_question`).
     `message` is the question as text. Each of `candidates` is a
     mapping, read by its `spec_id` and `label`. `options` are
     `COMBINATION_OPTIONS` or `PRICES_OPTIONS` exactly, as a refusal's action
@@ -262,7 +263,7 @@ def _entity_ask_unbound(referral: Referral | None, candidates: object) -> dict[s
 
     While an `entity_name_ambiguous` referral is pending, an ask that offers
     candidates offers those of one reading in its `ambiguous_entities`, each
-    under its `pick` (`planner.records.entity_pick`), and offers all of them.
+    under its `pick` (`harness.plan.terms.records.entity_pick`), and offers all of them.
     Studio shows an ask as one single-select question, so one answer settles
     one entity, an id that names no pick would come back as an answer nothing
     reads, and an ask leaving a candidate out would make the planner's choice
@@ -310,7 +311,7 @@ def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object
     referral, or `None` for one its tool accepts.
 
     A history copy's referral is read as the model wrote the plan
-    (`translator.tool.authored_answer`), so its picks are the origin's.
+    (`harness.agents.planner.translate.tool.authored_answer`), so its picks are the origin's.
     """
     refusal = ask_refusal(args)
     if refusal is not None:
@@ -339,9 +340,9 @@ class AcceptedAsk(NamedTuple):
     `call_id` is the id of the planner's ask call. The graph's
     planner node pauses on the ask under an interrupt id the turn loop mints,
     and the planner's tools read the user's answer to that pause as the
-    answer to this call (`planner.session.session_steps`). `args` are the
+    answer to this call (`harness.agents.planner.session.session_steps`). `args` are the
     call's arguments, the question as Studio shows it
-    (`harness.studio_translate._planner_question`).
+    (`harness.studio.translate.questions.planner_question`).
     """
 
     call_id: str
@@ -356,9 +357,9 @@ def load_pending_ask(state: SessionState) -> AcceptedAsk | None:
 
 def hold_ask(state: SessionState, call_id: str, args: dict[str, Any]) -> None:
     """Hold the ask of call `call_id`, with `args`, as the one waiting for the user.
-    `ask_user` holds the model's ask once `ask_refusal` accepts it. The minimal planner
+    `ask_user` holds the model's ask once `ask_refusal` accepts it. The planner run
     holds the question about a stated choice Search left out, built in code with
-    options no model may offer (`translator.stated_drop`)."""
+    options no model may offer (`harness.pipeline.translation.stated_drop`)."""
     state[PENDING_ASK_STATE_KEY] = {"call_id": call_id, "args": args}
 
 
@@ -450,8 +451,9 @@ async def propose_reading_sources(
     stated_scope: StatedScopeReader | None = None,
 ) -> dict[str, object]:
     """`propose`. With a `stated_scope` reader, the turn's words are read first
-    (`read_stated_scope`), and a read Search does not answer is the answer. With a `surface`, the source reads a refusal asks
-    for are made, and the proposal is made again (`with_source_reads`)."""
+    (`read_stated_scope`), and a read Search does not answer is the answer. With a
+    `surface`, the source reads a refusal asks for are made, and the proposal is
+    made again (`with_source_reads`)."""
     if stated_scope is not None:
         unread = await read_stated_scope(call.state, stated_scope)
         if unread is not None:
