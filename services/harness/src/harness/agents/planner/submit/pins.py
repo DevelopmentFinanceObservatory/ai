@@ -1654,11 +1654,11 @@ def statement(
     """`plan` as the planner states it, which the chain reads a patch over.
 
     The model is shown no copy the split added, so a patch naming a copy's
-    id names a requirement of its own (`planner.plan.authored`). Each pin
+    id names a requirement of its own (`harness.plan.model.plan.authored`). Each pin
     of a windowed copy reads as the pin it copies (`unwindowed`), `to_origin`
     mapping each copy's spec_id to that pin, and then each requirement
     `alignments` pins to a compile reads the pin it states
-    (`planner.plan.unaligned_requirement`). A windowed copy of a compile
+    (`harness.plan.model.requirements.unaligned_requirement`). A windowed copy of a compile
     is unwindowed first, since its copy maps to the compile by spec_id.
     """
     plan = unwindowed(authored(plan), to_origin)

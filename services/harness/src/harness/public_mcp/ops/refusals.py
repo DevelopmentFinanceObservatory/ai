@@ -1,7 +1,7 @@
 """The refusal a public tool answers when a child tool it called refuses.
 
 `chart`, `describe` and the ops of a `run_steps` step reach the children's tools
-through an `harness.public_mcp.ops.OpExecutor`. A child writes its refusal for its own
+through an `harness.public_mcp.ops.ops.OpExecutor`. A child writes its refusal for its own
 callers, so its message, its `fix` and its `_meta` can name tools `/mcp` does not list.
 The executor narrows a child's refusal to a `ChildRefusal` (`narrowed`), which holds a
 code, a retry mode, `retry_after_s`, `upstream_code`, the data the code's row names and
@@ -29,7 +29,7 @@ The public refusal is built from that value alone (`public_envelope`):
 
 A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
 to refuse before any child call. When one arrives from a child,
-`harness.public_mcp.ops.public_refusal` logs it as a public seam gap. A row whose fault
+`harness.public_mcp.ops.ops.public_refusal` logs it as a public seam gap. A row whose fault
 no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
 child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
 caller's arguments set with itself, naming that argument, and a child pointing anywhere
@@ -680,7 +680,7 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
 # The rows of every refusal `harness.cards.rolling.cards.RollingCards.admit` raises, as `chart`
 # holds each write to the rules for a card whose period follows the latest data
 # (`harness.public_mcp.tools.chart.run._Run.write`), with the retry mode each states there
-# (`harness.public_mcp.tools.chart.run._WITHHELD_RETRY`). The refusals of a window that is not stated
+# (`harness.public_mcp.tools.chart.readers._WITHHELD_RETRY`). The refusals of a window that is not stated
 # are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
@@ -874,9 +874,9 @@ class ChildRefusal:
         diagnostics: What the child states to diagnose the refusal, each where it states
             it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
             `fix.detail` when that one is empty or absent. It is never shown:
-            `harness.public_mcp.ops.public_refusal` logs it beside a seam gap, each value
-            quoted and cut to `harness.public_mcp.ops._LOGGED_CHARS` (4,000 characters)
-            by `harness.public_mcp.ops._clipped`.
+            `harness.public_mcp.ops.ops.public_refusal` logs it beside a seam gap, each value
+            quoted and cut to `harness.public_mcp.ops.ops._LOGGED_CHARS` (4,000 characters)
+            by `harness.public_mcp.ops.ops._clipped`.
     """
 
     tool: str

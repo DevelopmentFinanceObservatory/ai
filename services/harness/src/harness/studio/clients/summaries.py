@@ -107,7 +107,7 @@ def withheld_card(component: dict[str, Any] | None, args: dict[str, Any]) -> dic
     linked to its frame) can be.
 
     A card the harness cannot read is an orphan the platform stored. The frame
-    the call emits (`harness.wire.stored_card_fault`, `component.created` for a
+    the call emits (`harness.wire.frames.stored_card_fault`, `component.created` for a
     create and `component.revised` for a revise, which `args` name by its
     `component_id`) cannot be built from it. The refusal is a
     `stored_card_unreadable` one that names the card.
@@ -191,7 +191,7 @@ def refusal_outcome(
     two refusals this module builds itself (`unknown_tool`, and
     `provenance_unavailable` after the platform accepted a write) carry
     `"harness"`, so a consumer can tell who declined. `advice` is display
-    text beside the fix (`_presentation_refusal_outcome`).
+    text beside the fix (`presentation_refusal_outcome`).
     """
     body = structured or {}
     fix = body.get("fix")
@@ -215,7 +215,7 @@ def refusal_outcome(
 def presentation_refusal_outcome(
     structured: dict[str, Any] | None, meta: dict[str, Any] | None, *, fallback_text: str
 ) -> dict[str, Any]:
-    """A presentation-mcp refusal as `_refusal_outcome` states it.
+    """A presentation-mcp refusal as `refusal_outcome` states it.
 
     presentation-mcp's `_meta` carries the refusal as the assembler gave it,
     beside its code: `detail`, display-text `advice` such as the values the
@@ -475,12 +475,12 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
 
 async def derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The warnings dfo-apis serves for the derived (`ops_`) frame `frame_ref`
-    (`harness.derived_frames.derived_warnings`), one read per card. Empty for a
+    (`harness.cards.frames.derived.derived_warnings`), one read per card. Empty for a
     retrieval's frame or a pair that is not complete.
 
     A failed read logs the frame at WARNING and leaves the card to render
     with its retrievals' warnings and those the step that produced the frame
-    raised (`harness.provenance.ProvenanceStore.warnings`).
+    raised (`harness.cards.frames.provenance.ProvenanceStore.warnings`).
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
     if not (
@@ -550,7 +550,7 @@ def wire_provenance(
     creation time, as `data_through` is `""` when the end year is missing.
 
     Each source's `licence` is the `license` its manifest citation states, or
-    `_LICENCE_NOT_STATED` when the field is absent or blank.
+    `LICENCE_NOT_STATED` when the field is absent or blank.
 
     A retrieval, the card's own frame among them, is listed under
     `ProvenanceInput.served_ref`, the pair the datasets door serves, while the
@@ -558,7 +558,7 @@ def wire_provenance(
 
     `freshness` describes the periods the card draws. `partial_period` is
     true when the card's own resolved revision states a partial period
-    (`_envelope_partial_period`) or a partial period the card draws is held
+    (`envelope_partial_period`) or a partial period the card draws is held
     in `held`. `held` lists the partial and projected runs each retrieval's
     manifest states (`_held_periods`), the drawn ones cut to `drawn`, the
     window the card draws; `data_through` is the latest reported year of the

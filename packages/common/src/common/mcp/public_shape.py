@@ -42,7 +42,7 @@ def is_public_surface() -> bool:
 
 @dataclass(frozen=True, kw_only=True)
 class PublicShape:
-    """One tool's public form, as `harness.public_parent` lists and calls it."""
+    """One tool's public form, as `harness.public_mcp.server.parent` lists and calls it."""
 
     paragraphs: tuple[str, ...] = ()
     hidden: frozenset[str] = frozenset()

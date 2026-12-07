@@ -214,7 +214,7 @@ class Accepted(StrictModel):
 
     `anchors` holds each newest period the run's rolling steps were written
     from, in the order resolved, one for each group of rolling steps
-    (`compiler.rolling.anchor_groups`), with groups over the same series and
+    (`harness.pipeline.compilation.rolling.anchor_groups`), with groups over the same series and
     frames sharing one. Empty when no step rolls.
     """
 
@@ -232,11 +232,11 @@ class MethodChoiceNeeded(StrictModel):
 
     `candidates` is whatever the refusal offered to choose from, verbatim.
     `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`executor.run._Run.execute`).
+    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
     `completed` and `evidence` hold the steps that finished before the stop
     and the evidence their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
-    passed the answer check an accepted run applies (`executor.run._Run.
+    passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
     _answer_refusal`). `anchors` holds the newest period of each group of
     rolling steps the run resolved before it stopped.
     """
@@ -260,11 +260,11 @@ class Refused(StrictModel):
     """The run stopped: what stopped it, where, and what was said.
 
     `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`executor.run._Run.execute`).
+    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
     `completed` and `evidence` hold the steps that finished before the stop
     and the evidence their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
-    passed the answer check an accepted run applies (`executor.run._Run.
+    passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
     _answer_refusal`). `anchors` holds the newest period of each group of
     rolling steps the run resolved before it stopped.
 
@@ -272,11 +272,11 @@ class Refused(StrictModel):
     requirement has a binding, as a `RediscoveryNeeded` does. Other stops leave
     it unset. A replan avoids the source of a `Refused` stop only when an error
     finding says its unit is unverified and found no unit text
-    (`harness.planner_adapter._SOURCE_FAULT_CODES`).
+    (`harness.agents.host.answers._SOURCE_FAULT_CODES`).
 
     `retryable` says whether a later attempt can get past a
     `TRANSPORT_FAILED` stop: `False` when the tool surface reported a failure
-    no retry changes (`compiler.surface.ToolSurfaceUnavailableError`), such as
+    no retry changes (`harness.pipeline.surface.tool_surface.ToolSurfaceUnavailableError`), such as
     a server it does not cover. It is `True` for every other stop.
     """
 
@@ -308,13 +308,13 @@ class RediscoveryNeeded(StrictModel):
     to retrieve, read off its `EvidenceBinding`; a step without one has
     nothing to rediscover, so its refusal comes back as `Refused` instead,
     after one more call when that call can get past it
-    (`executor.classify.repost_recovers`).
+    (`harness.pipeline.execution.classify.repost_recovers`).
     `also_stopped` names the wave's other stops, wave order, when this one
-    is the wave's first and so the one a run raises (`executor.run._Run.execute`).
+    is the wave's first and so the one a run raises (`harness.pipeline.execution.run.Run.execute`).
     `completed` and `evidence` hold the steps that finished before the stop
     and the evidence their retrievals recorded, in the plan's own step order.
     `answers` holds, by step id, each finished terminal step's frame that
-    passed the answer check an accepted run applies (`executor.run._Run.
+    passed the answer check an accepted run applies (`harness.pipeline.execution.run.Run.
     _answer_refusal`). `anchors` holds the newest period of each group of
     rolling steps the run resolved before it stopped.
     """

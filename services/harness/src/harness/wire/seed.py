@@ -88,7 +88,7 @@ class SeedDefinition(WireModel):
     """A Spec's canonical definition, `{schema_version, spec_id, identity}`,
     exactly as the Search API serialises it. `identity` must hash to
     `spec_id`; data-mcp checks that before it stores the definition
-    (`data_mcp.definition_writes.caller_definition`)."""
+    (`data_mcp.definitions.writes.caller_definition`)."""
 
     schema_version: Literal[1]
     spec_id: str = Field(max_length=MAX_SEED_TEXT_CHARS)
@@ -198,7 +198,7 @@ class SpecBlock(BaseModel):
 
     `harness.graph`'s `seed` node reads Search's own answer for each seed's
     identity as one and stores it as a definite search part
-    (`harness.graph.state.store_search`).
+    (`harness.turn.slots.searches.store_search`).
     Each member of `resolved` the harness reads is held to its own bound
     (`check_resolved_bounds`).
     """
@@ -265,9 +265,9 @@ class SeedEntityGroup(BaseModel):
 
     The members are apis' `EntityGroup` fields, and any other key is refused,
     so a block from an older Search wire fails rather than losing its `ref`.
-    The seed's resubmit (`harness.seeds.resolve_seed`) posts each set's `label`
-    and its `ref` or `group_id` on its role (`compiler.sources.wire_groups`), and
-    those are held as `compiler.sources.block_wire_groups` reads them, each to the
+    The seed's resubmit (`harness.graph.seeds.resolve_seed`) posts each set's `label`
+    and its `ref` or `group_id` on its role (`harness.plan.search.groups.wire_groups`), and
+    those are held as `harness.plan.search.groups.block_wire_groups` reads them, each to the
     bound apis sets on it: a set failing one is not one Search would take.
     Every other field is read to its own type and bound and falls back to its
     default where it does not parse (`_unposted`), since the set posts the same
@@ -321,7 +321,7 @@ class SeedSpec(BaseModel):
     beside the identity and Search, which keeps only a set the graph
     confirms, names them again. Only a set on a role the identity binds, whose
     posted name and node Search would take, is kept; any other is dropped and
-    the seed stands without it, as `compiler.sources` drops a nameless one. A set
+    the seed stands without it, as `harness.plan.search.groups` drops a nameless one. A set
     carrying a key `SeedEntityGroup` does not know refuses the seed. Every other member, the rest of `resolved`
     among them, is dropped as the block is read, so nothing
     in the harness reads it from the browser: `harness.graph`'s `seed` node
@@ -330,7 +330,7 @@ class SeedSpec(BaseModel):
     Search stopped listing members, whose `resolved.stat_vars.items` names
     them, reads the same. The block is bounded at `MAX_SEED_SPEC_BYTES` as
     posted; the identity's own bound is data-mcp's
-    (`data_mcp.definition_writes.MAX_IDENTITY_BYTES`).
+    (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
     """
 
     model_config = ConfigDict(extra="ignore")

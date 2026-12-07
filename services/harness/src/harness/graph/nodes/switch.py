@@ -237,7 +237,7 @@ class SwitchFailedError(Exception):
     `reason`, the message, the one sentence saying why that the card shows
     under the choice, and `retryable` whether the same switch can succeed if
     asked again. `answer` is a chip's fetch that raised inside DFO, as the
-    `fetch` tool answers a raise (`harness.orchestrator_tools.raised_answer`),
+    `fetch` tool answers a raise (`harness.tools.arguments.raised_answer`),
     handed to the agent as its own fetch would be."""
 
     def __init__(

@@ -489,13 +489,13 @@ def not_compiled(
 
 def unit_not_served(refused: UnitNotServed) -> dict[str, object]:
     """The problem for a retrieval that cannot be read in its part's one
-    unit (`harness.price_gate.price_plan_reads`). Its `action` refers the
+    unit (`harness.turn.price_gate.price_plan_reads`). Its `action` refers the
     plan back with `unit_not_served` as `stop_code`. A resolve the planner
     entry had no time left to issue is `surface_unavailable` referred as
     `discovery_unavailable` marked `not_issued`, as discovery refers one
-    (`translator.discovery._unavailable`); one Search or data-mcp could not
+    (`harness.pipeline.translation.discovery.discover_source._unavailable`); one Search or data-mcp could not
     answer is `surface_unavailable`. Neither is a compile failure, so the
-    repeat guard (`translator.mechanical._seen_before`) never counts them.
+    repeat guard (`harness.pipeline.translation.mechanical._seen_before`) never counts them.
     Any other is `requirement_unmeetable` on the requirement, since the part
     is read in that unit or not at all."""
     code = HarnessCode.UNIT_NOT_SERVED.value
@@ -539,9 +539,9 @@ def restated_to_the_data(
 
     A group whose newest year is the one its rolling years state, or later,
     keeps its years, since every plan rule holds of them moved later and the
-    run reads them so (`executor.run._Run._check_anchor_held`). So does a group
+    run reads them so (`harness.pipeline.execution.run.Run._check_anchor_held`). So does a group
     `read` holds a stop for. A group behind moves to its newest year
-    (`planner.plan.restated_to_anchors`, `restated_translation`). A plan
+    (`harness.plan.model.plan.restated_to_anchors`, `restated_translation`). A plan
     rule that refuses the moved plan comes back as a `ROLLING_ANCHOR_BEHIND`
     issue on the requirement the rule names, in the first group whose move
     alone the rules refuse (`_refused_move`).

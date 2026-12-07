@@ -489,7 +489,7 @@ class ShareOfOpSpec(_TwoSidedOpSpec):
     key the output by -- one row per (key, period) instead of one row per
     period. `denominator_by` pairs each `numerator_by` column with the
     denominator's own column carrying that same role, **by name, never by
-    position**: `analysis_mcp.identity._normalise_parameters` sorts every
+    position**: `analysis_mcp.opspec.identity._normalise_parameters` sorts every
     array-shaped field, so two independently sorted column lists would
     silently pair the wrong columns whenever the two sides' own
     alphabetical orders disagree. `denominator_by` is a JSON

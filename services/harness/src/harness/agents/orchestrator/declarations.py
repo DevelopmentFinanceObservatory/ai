@@ -102,7 +102,7 @@ def _built(tool: FunctionType) -> types.FunctionDeclaration:
 
 
 def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
-    """`declaration` with `harness.orchestrator_tools`' Hydrogen texts in
+    """`declaration` with `harness.tools.texts`' Hydrogen texts in
     place of the parameter descriptions they name; everything else stays as
     built."""
     name = declaration.name or ""
@@ -115,7 +115,7 @@ def _hydrogen(declaration: types.FunctionDeclaration) -> types.FunctionDeclarati
 
 
 def _minimal(declaration: types.FunctionDeclaration) -> types.FunctionDeclaration:
-    """`declaration` with `orchestrator.minimal_surface`'s texts in place of
+    """`declaration` with `harness.agents.orchestrator.minimal_surface`'s texts in place of
     its description and of each parameter description it has."""
     name = declaration.name or ""
     description = MINIMAL_TOOL_DESCRIPTIONS.get(name)

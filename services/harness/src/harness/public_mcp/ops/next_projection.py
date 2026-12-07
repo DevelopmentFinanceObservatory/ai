@@ -131,7 +131,7 @@ def offered_moves(
 def fetched_offer(catalogue: CatalogueSource, *, facts_of: FactsOf) -> Offer:
     """The `Offer` of a frame whose facts `facts_of` reads: Jev ranks `offered_moves`
     without facts while the frame's facts are read, and the line offers `offered_moves`
-    over what the read returns (`harness.next_line.Projecting`)."""
+    over what the read returns (`harness.public_mcp.server.next_line.Projecting`)."""
 
     async def offer(carried: FrameMoves) -> Projecting:
         listed = await catalogue()
@@ -170,9 +170,9 @@ async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFact
 def step_line(catalogue: CatalogueSource, *, facts_of: FactsOf) -> StepLine:
     """The `Next:` line `run_steps` ends a returned frame's digest with:
     `fetched_offer` over the facts `facts_of` reads for the frame, once per frame and
-    at most two at a time for the plan (`harness.public_mcp.steps.plan_reads`). `run_steps` renders
+    at most two at a time for the plan (`harness.public_mcp.tools.steps.run.plan_reads`). `run_steps` renders
     its lines once the plan has ended, outside the plan's step facts, so
-    `harness.public_mcp.macros.stated_facts` reads the frame's facts from dfo-apis, the
+    `harness.public_mcp.ops.macros.stated_facts` reads the frame's facts from dfo-apis, the
     facts a macro over the frame in a later call reads."""
     offer = fetched_offer(catalogue, facts_of=plan_reads(facts_of))
 

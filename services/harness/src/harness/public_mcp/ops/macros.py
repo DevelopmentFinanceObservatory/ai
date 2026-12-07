@@ -98,7 +98,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | 
     """The move facts over the frame `frame` names, from one source per kind of frame:
 
     - a frame an earlier step of the plan produced: the facts that step's result
-      carried (`harness.public_mcp.steps.step_facts`), `None` when it carried none, with no
+      carried (`harness.public_mcp.tools.steps.run.step_facts`), `None` when it carried none, with no
       call;
     - an `ops_` frame: the `move_facts` of its derived manifest (`DERIVED_ROUTE`), which
       the newest stored analysis answer naming the pair stated;
@@ -109,7 +109,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | 
       stored, so its record names the version and the file.
 
     The verdict of a `spec_` frame's record read when it refuses
-    (`harness.public_mcp.ops.REFUSING_VERDICTS`): a record naming an option no read
+    (`harness.public_mcp.ops.ops.REFUSING_VERDICTS`): a record naming an option no read
     carries, a read that failed, or a file or version dfo-apis no longer serves, which
     reads no snapshot. Only a record that reads (`Verdict.READ`) reads facts. `None` for
     any other frame, for a `spec_` frame with no mint record, whose record does not

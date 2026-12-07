@@ -70,7 +70,7 @@ def closing_refusal(referral: dict[str, Any] | None) -> dict[str, Any] | None:
     it carries. One marked `not_issued`, for a call the request's
     wall-clock bound left no time to make, ends it as that bound spent.
     Any other `transient` referral once no discovery time is left
-    (`planner.plan.discovery_time_left`) ends it as the data service
+    (`harness.plan.state.plan_slots.discovery_time_left`) ends it as the data service
     unavailable. The call was made and did not answer, and no discovery
     can run again in this request. Each of these carries the requirement
     the referral is about and its reason. One marked `repeated` ends it

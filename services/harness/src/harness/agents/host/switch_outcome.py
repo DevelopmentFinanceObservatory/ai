@@ -229,7 +229,7 @@ def _lowered_after(
 
 
 def _plan_faults(requirements: list[Mapping[str, Any]]) -> frozenset[str]:
-    """The checks `requirements` fail as a plan's (`planner.plan.Plan`), by message;
+    """The checks `requirements` fail as a plan's (`harness.plan.model.plan.Plan`), by message;
     decisions are left out, since admission settles what they fix."""
     try:
         Plan.model_validate(

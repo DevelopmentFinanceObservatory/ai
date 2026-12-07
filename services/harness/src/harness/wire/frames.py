@@ -121,20 +121,20 @@ class PlanDecision(WireModel):
     A decision the user can switch carries its row's id (`choice_id`), its
     active option (`active_option_id`) and every option (`options`), all
     three together. A decision stating how Search counted a source has
-    `choice_id` `"<requirement id>:<axis>"` (`harness.plan_display.
+    `choice_id` `"<requirement id>:<axis>"` (`harness.cards.plan_card.display.
     choice_id`), the same on every plan of the conversation that shows the
     choice, switches included. A planner decision that settles requirement
-    fields (`harness.plan_display.switchable_decision`) has `choice_id`
+    fields (`harness.cards.plan_card.display.switchable_decision`) has `choice_id`
     `"decision/<slot>"` and option ids derived from each option's label
-    (`harness.plan_display.decision_option_id`), the same on every plan
+    (`harness.cards.plan_card.display.decision_option_id`), the same on every plan
     that offers that label. The decision stating how pinned sources' flows
     are counted has `choice_id` `"<requirement id>:count"`
-    (`harness.plan_display.count_choice_id`), one row for every source
+    (`harness.cards.plan_card.display.count_choice_id`), one row for every source
     counted the same way, and its options' ids derived the same way.
     The decision stating the whole unit a unit question's answer holds its
     parts to has `choice_id` `"decision/user_unit_<lead part>"` and `unit`,
     the units its parts convert into with `start` the unit they are in now;
-    its `options` are whole units (`harness.unit_offer.row_units`), each
+    its `options` are whole units (`harness.cards.units.offer.row_units`), each
     id naming its unit (`harness.unit_offer.unit_option_id`), so a client
     that renders no unit picker switches between them. A decision without
     `choice_id` cannot be switched, and only one with `choice_id` carries
@@ -142,7 +142,7 @@ class PlanDecision(WireModel):
 
     `step_ids` are the ids of the plan's steps (`PlanStep.id`) the decision
     applies to: those carrying out a requirement that cites it and every
-    step reading their results (`harness.plan_display.decision_steps`). A
+    step reading their results (`harness.cards.plan_card.steps.decision_steps`). A
     decision no requirement cites applies to the whole plan and names every
     step. A replan reuses step ids, so a step is named by the plan's
     `plan_version_id` and its id together.
@@ -205,7 +205,7 @@ class PlanMoved(WireModel):
 
 class PlanRequirement(WireModel):
     """One piece of evidence the plan needs, in words -- `sentence` is
-    composed by `harness.plan_display`, never assembled client-side, so the
+    composed by `harness.cards.plan_card.display`, never assembled client-side, so the
     plan card and the model's own narration say the same thing."""
 
     id: str
@@ -407,7 +407,7 @@ class ActivityStep(WireModel):
     """One execution step -- the only progress channel (Activity tab and the
     "2/3 complete" line). A step-scoped failure surfaces here as
     `status: "failed"`, with a `detail` of one sentence for the user: the
-    one `harness.sentences` has for the failure's code. The refusal's own
+    one `harness.cards.plan_card.sentences` has for the failure's code. The refusal's own
     text is written for the agent and stays in the trace. The run continues
     where the graph allows (delta 4); a stream-fatal problem is an `error`
     frame instead, whose `detail` is such a sentence too. When a later try
@@ -461,7 +461,7 @@ class CreatedFrom(WireModel):
 class PlanLink(TypedDict):
     """The plan and plan step a card's frame came from, as `CreatedFrom`
     names them; stored with the card's entry and in the turn's map of plan
-    frames (`harness.studio_state`)."""
+    frames (`harness.turn.conversation.state`)."""
 
     plan_version_id: str
     plan_step_id: str
@@ -751,12 +751,12 @@ class ApplyChoiceSuggestion(WireModel):
     option: a click sends a `TurnRequest` with `apply_choice {choice_id,
     option_id, turn, spec_id}` and no message. A scope chip moves a scope
     choice (`choice_id` `"<spec_id>:<axis>"`). A count chip
-    (`harness.turn_records.count_choice_id`, `choice_id`
+    (`harness.cards.records.chips.count_choice_id`, `choice_id`
     `"<spec_id>:count"`) switches the part to another count Search offered,
     whose spec_id is `option_id`. `label` is the option's label, such as
     "health, CRS 120 alone" on the sector axis, "including imputed
     multilateral" on the provider axis or "net disbursements" for another
-    count, after the part's name (`harness.turn_records.part_name`) and a
+    count, after the part's name (`harness.cards.records.text.part_name`) and a
     colon when the answer's chips span several parts. The client builds the
     chip's action text from it. `turn` is the conversation turn whose answer
     offers the chip, counted from 1, and `spec_id` the reading the chip
@@ -773,10 +773,10 @@ class ApplyChoiceSuggestion(WireModel):
 class Suggestions(WireModel):
     """Follow-up chips. First, one `SuggestionItem` asking for the projected
     years a card the turn drew left out, where one left any out
-    (`harness.turn_records.projection_chip`). Then, for readings the answer
+    (`harness.cards.records.text.projection_chip`). Then, for readings the answer
     used with scope choices or other counts, one `ApplyChoiceSuggestion` per
     other option or count Search can serve
-    (`harness.turn_records.scope_chips`). Empty when there are neither."""
+    (`harness.cards.records.chips.scope_chips`). Empty when there are neither."""
 
     event: Literal["suggestions"]
     seq: int = Field(ge=0)

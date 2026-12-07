@@ -22,7 +22,7 @@ _UNIT_LABELS: Mapping[str, str] = {RELATIVE_CHANGE_UNIT: "Relative change"}
 # places a value moves to read as per cent: a fraction two, a value in per cent none.
 # A card's unit is dfo-apis' label for the unit ref, else the ref: `Percent` has no
 # graph label, and `SDG_PERCENT` is labelled "Percentage". Each ref the harness states
-# a difference for (`harness.cards.charts.intent.ratio_unit`) is listed, with and without its
+# a difference for (`harness.cards.charts.facts.ratio_unit`) is listed, with and without its
 # `dcid:` prefix, so a payload carrying the ref reads in points whatever the graph
 # labels.
 _PER_CENT_KINDS: Mapping[str, int] = {

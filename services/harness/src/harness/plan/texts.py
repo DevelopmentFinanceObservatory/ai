@@ -1,9 +1,9 @@
 """The names, descriptions and parameter texts of `ask_user` and `get_skill`.
 
-A module with no imports, so `orchestrator.minimal_surface` can state its
-tables from these without reaching `harness.shared_tools` (the models and the
+A module with no imports, so `harness.agents.orchestrator.minimal_surface` can state its
+tables from these without reaching `harness.tools.shared` (the models and the
 field builders). The parameter texts are keyed by dotted path as
-`orchestrator.declarations` keys them.
+`harness.agents.orchestrator.declarations` keys them.
 """
 
 ASK_USER_NAME = "ask_user"

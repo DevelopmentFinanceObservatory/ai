@@ -451,7 +451,7 @@ class ToolFailure(StrictModel):
 
     `code` and `retry_mode` are read against the five sets above, not
     against a closed enum here -- the served vocabulary belongs to
-    `data_mcp.tool_errors.ToolErrorCode` and `analysis_mcp.tool_errors.ToolErrorCode`,
+    `data_mcp.refusals.codes.ToolErrorCode` and `analysis_mcp.errors.codes.ToolErrorCode`,
     and this model exists to stop `classify.py` and its callers from
     indexing an untyped mapping, not to duplicate those enums.
     """

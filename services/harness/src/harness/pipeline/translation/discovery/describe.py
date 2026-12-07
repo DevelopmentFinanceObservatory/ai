@@ -31,7 +31,7 @@ def compact_source(source: SelectedSource, *, selectable: bool = True) -> dict[s
     always shown, so a reader sees the phrase that found the source without
     comparing it against the requirement. `measure` is what the source
     measures, by `search`'s label; `measure_count` says how many StatVars
-    it holds (`compiler.sources.stat_var_count`), "at least" that many when
+    it holds (`harness.plan.search.families.stat_var_count`), "at least" that many when
     the count is a floor; and `varies_by`, present only when the source has
     open axes, names the slots its StatVars vary along. The description
     names no StatVar.

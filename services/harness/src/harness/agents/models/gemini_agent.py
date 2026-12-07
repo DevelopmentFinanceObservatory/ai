@@ -207,11 +207,11 @@ def holds_no_answer(response: ModelResponse) -> bool:
 
     Neither agent sends such a response back for another try. Pydantic AI
     would, with a retry prompt added to the instruction, which breaks the
-    one request form (`harness.gemini_wire.in_canonical_form`) and the cached
+    one request form (`harness.agents.models.gemini_wire.in_canonical_form`) and the cached
     prefix, and which no Gemini model of the harness was ever sent. The
-    planner's run ends on it with no output (`planner.pydantic_agent`). The
+    planner's run ends on it with no output (`harness.agents.planner.pydantic_run`). The
     orchestrator's ends answered when the run drew a card, and otherwise raises
-    `EmptyResponseError` (`orchestrator.run.run_drew_a_card`).
+    `EmptyResponseError` (`harness.agents.orchestrator.run.run_drew_a_card`).
     """
     return not any(
         isinstance(part, ToolCallPart) or (isinstance(part, TextPart) and part.content.strip())

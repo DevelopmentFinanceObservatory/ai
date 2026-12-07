@@ -254,7 +254,7 @@ class InFlightLimit(Middleware):
     names. Over the cap, a tool call refuses `rate_limited` and a resource read fails
     with a `ResourceError` marked `rate_limited`. A resource listing fails with
     `-32603` marked the same way, as does an extension method, which takes its slot
-    through `_guard_extension_method`. FastMCP answers any other exception a listing
+    through `guard_extension_method`. FastMCP answers any other exception a listing
     raises with fixed text. None waits for a slot, since a queued call would spend
     its own time limit waiting.
     """
@@ -408,7 +408,7 @@ class CallLimit(Middleware):
     Cancelling unwinds the call. The upstream client's connection pool closes
     the connection a cancelled request held, and a `get_data` mint POST
     cancelled while it waits keeps its mint-ledger slot until apis has
-    stopped running the mint (`data_mcp.mint_ledger`). Work a tool handed to
+    stopped running the mint (`data_mcp.get_data.ledger`). Work a tool handed to
     a thread runs to its end, and its result is dropped.
     """
 

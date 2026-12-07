@@ -934,7 +934,7 @@ def _refusal(
     the part and kept constant prices, only a search can find a series in
     them, and the planner has none: `PRICES_UNSERVED` ends the planner's
     entry, naming the series the requirement pins as `reading`, and the
-    orchestrator reads why (`harness.sentences`).
+    orchestrator reads why (`harness.cards.plan_card.sentences`).
     """
     detail: dict[str, Any] = {
         "slot": slot,
@@ -1006,7 +1006,7 @@ def prices_decisions(
     unit, and `USER_DECISION_CONTRADICTED` when it states other prices,
     another currency than the choice holds (`PricesChoice.held_currency`),
     another base year than a whole unit the user chose, or pins a series
-    that cannot serve them (`_refusal`, `_wanted`). `propose`
+    that cannot serve them (`_refusal`, `wanted`). `propose`
     is the tool a refusal naming a unit calls.
     """
     parts = parts.priced_by(choices)

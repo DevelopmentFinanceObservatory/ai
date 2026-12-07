@@ -919,7 +919,7 @@ def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
 async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
     """The values of `compare` the call's `show` names: a list, checked against the
     frame's values, or a ranked frame's values of it; `None` for no `show`. Each must be
-    one a select can name (`_named_by_select`).
+    one a select can name (`named_by_select`).
 
     Raises:
         ChartRefusalError: `show` names a value no select can name, or one the frame's
@@ -1319,7 +1319,7 @@ class ChartTool(Tool):
         schema: dict[str, Any] | None = None,
     ) -> ChartTool:
         """The tool listing `schema`, or without one `chart_schema` over the admitted
-        release's limits (`harness.model_facing_limits.limits`), which raises
+        release's limits (`harness.cards.charts.limits.limits`), which raises
         `RuntimeError` when no release is admitted."""
         tool = cls(
             name=CHART,

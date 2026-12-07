@@ -447,7 +447,7 @@ def public_refusal(
 ) -> OpResult:
     """`result` as the public tool or op `name` answers it: a success, or a refusal
     already converted, unchanged, and a child's refusal as `name`'s own
-    (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
+    (`harness.public_mcp.ops.refusals.public_envelope`), with `argument`, the caller's
     argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
     child that the caller's arguments set, with the argument that set each, when known. A code whose row the public tool's validation was
     meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
@@ -591,7 +591,7 @@ def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> Op
 def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> ToolResult:
     """`result` as the public tool `tool`, taking `accepted`, answers: a success's
     content, structured content and `_meta`; a refusal converted (`public_refusal`),
-    stamped with `tool` and `accepted` (`harness.public_mcp.refusals.stamped`), and
+    stamped with `tool` and `accepted` (`harness.public_mcp.ops.refusals.stamped`), and
     rendered as one text block and its envelope, with `_meta` stating the code and the
     upstream service's own code alone."""
     if result.ok:

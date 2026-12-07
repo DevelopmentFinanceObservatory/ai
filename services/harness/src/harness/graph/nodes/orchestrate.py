@@ -182,9 +182,9 @@ def orchestrate_node(
         next node's input. Anything the run raises fails the turn: a model
         response Gemini blocked (`pydantic_ai.exceptions.ContentFilterError`)
         and one that held no answer in a run that drew no card, whatever the run
-        called (`harness.gemini_agent.EmptyResponseError`, transient), included. A
+        called (`harness.agents.models.gemini_agent.EmptyResponseError`, transient), included. A
         run that held no answer after it drew a card ends answered
-        (`orchestrator.run.run_drew_a_card`).
+        (`harness.agents.orchestrator.run.run_drew_a_card`).
 
         Raises:
             RuntimeError: A hand-back answers a call but no conversation

@@ -18,7 +18,7 @@ generically from `UpstreamError` alone. `node_not_held` is never reached
 through `from_upstream_error` either: the node batch route answers an unheld
 dcid as a `not_held` entry, which `data_mcp.upstream.nodes` returns as data, so
 this code has no
-`_UPSTREAM_CODE_MAP` entry -- it is unreachable there. `operation_still_processing`
+`UPSTREAM_CODE_MAP` entry -- it is unreachable there. `operation_still_processing`
 is never reached through `from_upstream_error` either: its one source is
 `data_mcp.upstream.operations.resolve_operation_response`, when the call deadline ends its
 wait on a 202 operation without a manifest. `service_unavailable` comes from
@@ -1268,7 +1268,7 @@ def _request_invalid_refusal(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     carrying the offending scope role instead in a single-entry `issues[]`
     (`mint.py`'s `InvalidRoleRef`/`RoleIncompatible` branches) — `role` stays
     unset for the plain shape, which names no axis. The pointer is rebased onto
-    the tool's own arguments (`_argument_pointer`).
+    the tool's own arguments (`argument_pointer`).
     """
     pointer = exc.extensions.get("pointer")
     role = None
@@ -1381,7 +1381,7 @@ def _map_known_upstream_code(
     """Dispatch the upstream-exact codes to their typed factories.
 
     `code` is the refusal's own code (`refusal_code`). Several upstream codes
-    can share one entry here — `_UPSTREAM_CODE_MAP` is what narrows many wire
+    can share one entry here — `UPSTREAM_CODE_MAP` is what narrows many wire
     codes onto few `ToolErrorCode`s, this table only needs one factory per
     `ToolErrorCode`. Returns `None` for `upstream_error` and anything
     unmapped, so the caller falls through to the `upstream_error` factory. A
@@ -1476,7 +1476,7 @@ def from_upstream_error(exc: UpstreamError, *, tool: str) -> ToolRefusal:
     code, retry mode, and remedy of the synchronous one. An unmapped code is
     an `upstream_error` refusal relayed under that code, and its `retryable`
     flag says whether submitting the mint again could succeed. A failed
-    operation whose cause is in `_FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE` is
+    operation whose cause is in `FAILED_OPERATION_CAUSES_RETRIED_IN_PLACE` is
     relayed the same way, always with a wait.
     """
     if isinstance(exc, UpstreamSurfaceUnavailable):
