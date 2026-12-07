@@ -38,6 +38,7 @@ from data_mcp.frames.series_statistics import (
     _series_count,
     _TableKey,
     _VerifiedTables,
+    aclose_statistics_fetches,
     clear_series_statistics_cache,
     continuing_method,
     fetch_series_statistics,
@@ -47,6 +48,8 @@ from data_mcp.frames.series_statistics import (
     series_statistics_table,
 )
 from data_mcp.get_data.manifest import Manifest, strip_manifest
+from data_mcp.server import _lifespan as data_mcp_lifespan
+from data_mcp.server import mcp
 from data_mcp.upstream import holder as client_holder
 from fastmcp.exceptions import ResourceError
 from fastmcp.server.http import set_http_request
@@ -645,6 +648,36 @@ async def test_fetch_series_statistics_past_its_deadline_starts_no_fetch() -> No
                 deadline=CallDeadline.after(-1.0),
             )
         assert series_statistics._TABLES._flights == {}
+
+
+async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_starts_again() -> (
+    None
+):
+    """`aclose_statistics_fetches` closes the fetches at shutdown, before the upstream
+    client closes. A read after it starts no fetch and raises `TimeoutError`, which
+    every reader takes as statistics it could not read; once data-mcp's lifespan
+    starts again, a read fetches."""
+    data = _parquet_bytes([_row(stat_var="dcid:VarA")])
+    gets: list[str] = []
+
+    def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        gets.append("get")
+        return httpx2.Response(200, content=data)
+
+    await aclose_statistics_fetches()
+    with pytest.raises(TimeoutError):
+        await _fetch(
+            data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
+        )
+    gets_while_closed = list(gets)
+    async with data_mcp_lifespan(mcp):
+        table = await _fetch(
+            data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
+        )
+
+    assert gets_while_closed == []
+    assert gets == ["get"]
+    assert table["stat_var"].to_pylist() == ["dcid:VarA"]
 
 
 # fetch_series_statistics_table -- the checked Arrow table
