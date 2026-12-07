@@ -14,6 +14,7 @@ import asyncpg
 import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
+from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
 from common.telemetry.tracing import init_telemetry
@@ -408,9 +409,15 @@ def create_app(
     #
     # The refresh is built first, since the combined server replays a rolling frame
     # through it when a chart draws other series than the frame's latest period was
-    # taken over, as the studio stack does below.
+    # taken over, as the studio stack does below. The refresh builds both surfaces'
+    # rolling cards, so its `aclose` ends their work before it closes its clients.
     live_refresh = build_live_refresh(settings=resolved_settings)
-    combined_mcp = build_combined_mcp(settings=resolved_settings, card_replay=live_refresh.replay)
+    combined_mcp = build_combined_mcp(
+        settings=resolved_settings,
+        rolling_cards=live_refresh.rolling_cards(
+            surface=MCP_SURFACE, max_replays=resolved_settings.live_refresh_max_in_flight
+        ),
+    )
     for gated in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             gated,
@@ -498,7 +505,7 @@ def create_app(
         settings=resolved_settings,
         provenance=provenance,
         card_lineages=store,
-        card_replay=live_refresh.replay,
+        rolling_cards=live_refresh.rolling_cards(surface=STUDIO_SURFACE),
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.

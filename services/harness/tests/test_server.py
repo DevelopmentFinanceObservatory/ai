@@ -12,12 +12,14 @@ from typing import Any, cast
 import asyncpg
 import httpx2
 import pytest
+from common.apis.client import LiveApisClient
 from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from harness import __version__
 from harness import server as server_module
 from harness.agents.models.surface import ModelNameRefusedError
+from harness.cards.rolling.cards import WindowUnread
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -90,6 +92,51 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         app.state.studio.owners.start(settling())
 
     assert order == ["mints cancelled", "owner finished", "database closed"]
+
+
+@pytest.mark.parametrize("surface", ["studio", "mcp"])
+async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_closes_its_apis_client(
+    monkeypatch: pytest.MonkeyPatch, pg_database_url: str, surface: str
+) -> None:
+    """A rolling card's work runs on past the request that started it, and its replay
+    calls through the refresh's apis client. The shutdown ends that work, on Studio's
+    cards and on `/mcp`'s, before the refresh releases the client."""
+    built: dict[str, Any] = {}
+    build_combined_mcp = server_module.build_combined_mcp
+
+    def capturing(**kwargs: Any) -> Any:
+        built["mcp"] = kwargs.get("rolling_cards")
+        return build_combined_mcp(**kwargs)
+
+    order: list[str] = []
+    close_client = LiveApisClient.aclose
+
+    async def recorded_close(client: LiveApisClient) -> None:
+        order.append("apis client closed")
+        await close_client(client)
+
+    monkeypatch.setattr(server_module, "build_combined_mcp", capturing)
+    monkeypatch.setattr(LiveApisClient, "aclose", recorded_close)
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    built["studio"] = app.state.studio.recorder._executor._rolling_cards
+    started = asyncio.Event()
+
+    async def hung() -> Any:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            order.append("read ended")
+
+    async with run_lifespan(app):
+        reading = asyncio.create_task(
+            built[surface].kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
+        )
+        await started.wait()
+
+    assert order[:2] == ["read ended", "apis client closed"]
+    with pytest.raises(WindowUnread):
+        await reading
 
 
 async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(

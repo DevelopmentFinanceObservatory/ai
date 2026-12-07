@@ -170,7 +170,7 @@ from common.materialisation.stores.holder import get_store
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
-from common.service.flight import SingleFlight
+from common.service.flight import FlightClosedError, SingleFlight
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
@@ -318,6 +318,8 @@ _DERIVED_PREFIX = "ops_"
 _ROLLING = "rolling"
 # The refusal of a window read that may pass if repeated.
 _UNAVAILABLE = "service_unavailable"
+# Why a card or a window read met the cards closed (`RollingCards.aclose`).
+_CLOSED = "the rolling cards are closed"
 # The codes of a window no stored object states.
 _FRAME_UNAVAILABLE = "frame_unavailable"
 _INTEGRITY_FAILED = "frame_integrity_failed"
@@ -623,6 +625,18 @@ def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
     return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
 
 
+def _closed_withheld() -> CardWithheld:
+    """The answer to a card whose column read or replay `RollingCards.aclose` ended, or
+    that would start one after it: pending, as for a caller that stopped waiting, so
+    nothing is held against the series."""
+    return _withheld(
+        HarnessCode.ROLLING_REPLAY_PENDING,
+        _PENDING_MESSAGE,
+        _CLOSED,
+        held_for_s=CALLER_WAIT_RETRY_S,
+    )
+
+
 def recipe_pending(cause: object) -> CardWithheld:
     """The refusal of a card whose frame's recipe could not be read in time to tell
     whether it rolls: `rolling_replay_pending`, to repeat after
@@ -871,6 +885,7 @@ class RollingCards:
     shielded, so a caller that goes away leaves it to the others waiting on it, and
     a mint it sent keeps its answer; the work ends itself at its own hard stop. Its
     exception is marked read when it ends, since every caller may have gone by then.
+    `aclose` ends the work, and no work starts after it.
     """
 
     def __init__(
@@ -1038,6 +1053,8 @@ class RollingCards:
         `WINDOW_READ_LIMIT_S`, is not kept. A window that is `None` is kept like any other.
 
         Raises:
+            WindowUnread: `service_unavailable` after `aclose`, which ends the read and
+                starts none.
             Exception: Whatever `read` raised, `TimeoutError` for a read past the limit.
         """
         key = (str(frame.get("spec_id")), str(frame.get("content_version")))
@@ -1055,8 +1072,21 @@ class RollingCards:
                 self._windows.popitem(last=False)
             return window
 
-        return await self._window_flights.join(
-            key, keep, context=lambda: shared_work_context(surface=self._surface)
+        try:
+            return await self._window_flights.join(
+                key, keep, context=lambda: shared_work_context(surface=self._surface)
+            )
+        except FlightClosedError as exc:
+            raise WindowUnread(_UNAVAILABLE, _CLOSED) from exc
+
+    async def aclose(self) -> None:
+        """End every window read, column read and replay running, wait for each to end,
+        and start none after, so none uses what the owner closes next. A card waiting on
+        one, or written after, is withheld pending for `CALLER_WAIT_RETRY_S` with nothing
+        held against its series; a window read answers `WindowUnread`
+        (`service_unavailable`)."""
+        await asyncio.gather(
+            self._window_flights.aclose(), self._reading.aclose(), self._running.aclose()
         )
 
     def _keep_fixed(self, key: _FrameKey, recipe: Mapping[str, Any]) -> None:
@@ -1480,7 +1510,8 @@ class RollingCards:
         Raises:
             CardWithheld: The card's populations cannot be built, a root frame
                 cannot be read for its columns, the replay gave no frame, the card
-                waited past its hard stop, or its caller stopped waiting.
+                waited past its hard stop, its caller stopped waiting, or `aclose` ended
+                the work or closed the cards first.
         """
         selection = self._selection(frame, select=select, view=view or {})
         if not selection:
@@ -1572,13 +1603,16 @@ class RollingCards:
         self._check_caller_time(caller)
         reached.append((key, populations, minted))
         # Shared with every card written side by side that needs the same replay.
-        return await self._running.join(
-            key,
-            lambda: self._replay_kept(
-                frame, populations, key=key, minted=minted, deadline=deadline
-            ),
-            context=lambda: shared_work_context(surface=self._surface),
-        )
+        try:
+            return await self._running.join(
+                key,
+                lambda: self._replay_kept(
+                    frame, populations, key=key, minted=minted, deadline=deadline
+                ),
+                context=lambda: shared_work_context(surface=self._surface),
+            )
+        except FlightClosedError as exc:
+            raise _closed_withheld() from exc
 
     def _check_replay_room(self, frame: RollingFrame) -> None:
         """Refuse a card pending before its column read when `max_replays` replays are
@@ -1737,11 +1771,14 @@ class RollingCards:
             del self._root_columns[key]
         self._check_hold(self._unread, key)
         # Shared with every card written side by side on the frame.
-        return await self._reading.join(
-            key,
-            lambda: self._read_columns(frame, deadline=deadline),
-            context=lambda: shared_work_context(surface=self._surface),
-        )
+        try:
+            return await self._reading.join(
+                key,
+                lambda: self._read_columns(frame, deadline=deadline),
+                context=lambda: shared_work_context(surface=self._surface),
+            )
+        except FlightClosedError as exc:
+            raise _closed_withheld() from exc
 
     async def _read_columns(
         self, frame: RollingFrame, *, deadline: CallDeadline
