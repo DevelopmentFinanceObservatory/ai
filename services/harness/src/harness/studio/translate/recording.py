@@ -729,7 +729,7 @@ class RecordingSurface:
     ) -> None:
         """Remember `conversation`'s latest approved plan's step labels.
 
-        Called from `Translator._interrupt_frames` when it builds the
+        Called from `harness.studio.translate.pauses.pause_frames` when it builds the
         `plan.proposed` frame, and when `/interrupt` resumes a paused turn.
         `labels` are the plan's own label for each step, by step id, and
         `card_steps` the card step each workflow step runs for (`card_step`).

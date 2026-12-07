@@ -4446,7 +4446,7 @@ async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending
 
     async with app_client(app) as client:
         with monkeypatch.context() as patch:
-            patch.setattr("harness.studio.translate.translator.ElicitationRequest", _boom)
+            patch.setattr("harness.studio.translate.pauses.ElicitationRequest", _boom)
             first = await stream_frames(client, "/api/studio/turn", studio_turn_body("ambiguous q"))
 
         # Caught by `StudioRunner._frames`'s `except Exception` clause and

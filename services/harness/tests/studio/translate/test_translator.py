@@ -97,6 +97,7 @@ from harness.studio.answers import _chip_label
 from harness.studio.clients.summaries import _held_periods
 from harness.studio.routes.reads import _closed_turn
 from harness.studio.runner import _close_work
+from harness.studio.translate import closing as closing_module
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
 from harness.studio.translate.details import choice_members, plan_approved
@@ -1303,7 +1304,7 @@ def test_a_regressed_version_is_logged_and_does_not_move_latest_backwards(
     translator._interrupt_frames(_card(_plan_payload(version=2)))
     translator._interrupt_frames(_card(_plan_payload(version=3)))
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.pauses"):
         (regressed,) = translator._interrupt_frames(_card(_plan_payload(version=1)))
 
     assert any("regress" in record.message.lower() for record in caplog.records)
@@ -1328,7 +1329,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     amended = translator._interrupt_frames(_card(_plan_payload(version=2)))[-1]
     conversation.turn_choice_baseline = {_PICKED_ROW: "the DAC total"}
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.pauses"):
         (second,) = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))
         second_versioned, second_amended = translator._interrupt_frames(
             _card(_plan_payload(version=2))
@@ -1395,7 +1396,7 @@ def test_a_restarted_plan_opens_a_new_line_of_plan_versions(
     ]
     shown_ids = {card.plan_version_id for card in shown}
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.translator"):
+    with caplog.at_level(logging.ERROR, logger="harness.studio.translate.pauses"):
         versioned, redraft = translator._interrupt_frames(
             _card(_plan_payload(version=1, restarted=True))
         )
@@ -4598,7 +4599,7 @@ async def test_the_answer_closes_with_the_code_text_and_the_next_turns_history_l
     code appends its own."""
     note = "The series used for health aid is a close match only."
     monkeypatch.setattr(
-        studio_translate_module, "loose_match_notes", lambda *_, **__: [note] if noted else []
+        closing_module, "loose_match_notes", lambda *_, **__: [note] if noted else []
     )
     translator, frames = await _answered([fetched_part(example_part())])
     conversation = translator._conversation
@@ -4646,7 +4647,7 @@ async def test_a_turn_its_cards_answer_closes_with_the_notes_line_and_chips(
     shown the text streamed beside its calls, a paragraph each, which a reload shows
     too. A later turn's model reads that the cards answered it, naming them by title."""
     note = "The series used for health aid is a close match only."
-    monkeypatch.setattr(studio_translate_module, "loose_match_notes", lambda *_, **__: [note])
+    monkeypatch.setattr(closing_module, "loose_match_notes", lambda *_, **__: [note])
     readings = [fetched_part(example_part())]
     _, worded = await _answered(readings)
     translator, frames = await _answered(readings, text=text, narrations=narrations, cards=True)
@@ -5267,7 +5268,7 @@ def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
     spans: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        "harness.studio.translate.translator.record_span",
+        "harness.studio.translate.pauses.record_span",
         lambda name, attributes: spans.append((name, attributes)),
     )
 

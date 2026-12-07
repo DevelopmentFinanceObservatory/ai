@@ -44,16 +44,13 @@ it.
 from __future__ import annotations
 
 import asyncio
-import functools
-import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Literal, TypedDict, cast
+from dataclasses import dataclass
+from typing import Any, Literal, TypedDict
 
 from common.mcp.refusal import RetryMode
-from common.telemetry.tracing import record_event, record_span
 from google.genai import types
 from pydantic import ValidationError
 
@@ -65,7 +62,6 @@ from harness.agents.host.events import (
     StepProgress,
     StepSettled,
 )
-from harness.agents.host.switch_outcome import offered_slots
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.pydantic_run import PlannerAnswers, PlannerResponse
@@ -73,11 +69,6 @@ from harness.agents.planner.tools import PROPOSE_PLAN
 from harness.cards.charts.binding import MAX_CHARTS_PER_CALL
 from harness.cards.frames.provenance import CardLineage
 from harness.cards.plan_card import display as plan_display
-from harness.cards.plan_card import steps as steps_
-from harness.cards.plan_card import titles
-from harness.cards.plan_card.sentence_tables import DROPPED_REASON
-from harness.cards.records.chips import basis_line, chip_kept, scope_chips
-from harness.cards.records.text import held_back_line, loose_match_notes, projection_chip
 from harness.cards.units.card import (
     ConversationBlocks,
     SummedFrame,
@@ -92,10 +83,10 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from harness.studio.translate.closing import closing_frames
 from harness.studio.translate.details import (
     CHART_TYPES,
     LINE_DETAIL_CAP,
-    LOOKING_AT_DATA,
     READING_ABOUT_DFO,
     READING_CANVAS,
     READING_DFO_HOLDINGS,
@@ -105,45 +96,24 @@ from harness.studio.translate.details import (
     UNSHOWN_RECORDED_TOOLS,
     WORKING_ON_PLAN,
     WORKING_OUT_NEXT_STEP,
-    ChartKey,
     answer_failure,
     asked_charts,
     asks_correction,
     asks_detail,
-    caveats,
-    charts_detail,
-    charts_outcome,
     charts_to_correct,
-    choice_members,
     cut_at_word,
     data_phrase,
-    decision_kind,
-    explain_detail,
-    facts,
     is_canvas_listing,
-    listed_charts,
     offered_text,
     plan_approved,
     plan_step_detail,
-    search_default,
-    search_detail,
     search_limits,
-    searched_for,
-    searches_part_again,
-    sources_detail,
     step_label,
-    switch_failed,
-    switchable,
     tool_call_label,
-    year_span,
 )
 from harness.studio.translate.fatal import failure_detail, stream_fatal
-from harness.studio.translate.questions import (
-    asked_question,
-    kept_question,
-    plan_from_payload,
-    planner_question,
-)
+from harness.studio.translate.pauses import pause_frames
+from harness.studio.translate.reading import call_detail, call_outcome, looking_at, measure_of
 from harness.studio.translate.recording import (
     ExecutorRecord,
     RecordingExecutor,
@@ -154,47 +124,37 @@ from harness.studio.translate.recording import (
     refused_detail,
     settled_detail,
 )
+from harness.studio.translate.retries import (
+    RetryLedger,
+    _correction_key,
+    _CorrectionKey,
+    _FailedStep,
+    _retry_key,
+)
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
-from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
 )
 from harness.turn.conversation.store.writes import keep_turn_records
-from harness.turn.conversation.usage import SET_ASIDE_REPLY
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
-from harness.turn.segment import wire_id
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
 )
-from harness.turn.slots.units import card_unit_offers
 from harness.wire.frames import (
     ActivityStep,
-    ApplyChoiceSuggestion,
     ComingCard,
     ComponentCreated,
     CompositionUpdated,
-    Done,
-    ElicitationRequest,
-    MessageComplete,
     MessageDelta,
-    PlanAction,
     PlanApproved,
-    PlanAsk,
-    PlanDecision,
     PlanLink,
-    PlanMoved,
-    PlanOperation,
     PlanProposed,
-    PlanRequirement,
-    PlanStep,
-    PlanVersioned,
     StepProduced,
     StepStatus,
-    Suggestions,
     component_created,
     log_unreadable_card,
 )
@@ -213,11 +173,6 @@ SUMMED_READ_DEADLINE_S = 4.0
 # the agent's and the planner's reads alike. The skill's id and description
 # are written for the model and stay off the wire.
 _READING_NOTE = "reading a method note"
-
-
-# The graph's planner states `resolved_by` as planner_default/user
-# (`harness.plan.model.decisions.ResolvedBy`); the wire vocabulary is default/user.
-_RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 
 # The line a `propose_plan` call opens and its response closes. The call
 # runs the translation (`harness.agents.planner.tools.propose_and_translate`), so
@@ -1731,89 +1686,6 @@ _RECOVERED = "This worked on a later try."
 _PLAN_MADE = ("plan", "made")
 
 
-# A failed step a later try can recover: its wire step id, label and tool.
-type _FailedStep = tuple[str, str, str | None]
-
-
-type _CorrectionKey = tuple[str, bool]
-
-
-def _correction_key(name: str, args: Mapping[str, Any]) -> _CorrectionKey:
-    """What a later completed call must share with a refused one to correct it:
-    the tool, and for `get_skill` whether the call reads a file, given a `path`,
-    or a skill's first page. A null `path` reads the first page, as an absent
-    one does."""
-    return (name, name == "get_skill" and args.get("path") is not None)
-
-
-def _take_corrected[T](
-    queue: dict[_CorrectionKey, list[tuple[int, T]]], key: _CorrectionKey, order: int
-) -> list[T]:
-    """The entries `queue` holds under `key` that a completed call, the
-    `order`th made, corrects, taken out of it: those refused before it was
-    made. A call made beside a refused one, in the same batch, corrects
-    nothing."""
-    queued = queue.pop(key, [])
-    if kept := [entry for entry in queued if entry[0] >= order]:
-        queue[key] = kept
-    return [entry for before, entry in queued if before < order]
-
-
-def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
-    """What makes a later call the same step tried again: the same tool with
-    the same arguments. A plan hand-off is keyed by its tool alone, since a
-    turn plans one question and the agent rewords its brief on a retry."""
-    if name == "plan":
-        return (name, "")
-    return (name, json.dumps(args, sort_keys=True, default=str))
-
-
-@dataclass
-class RetryLedger:
-    """The failed steps of one segment that a later call can still make good:
-    each kept under the key a later call must share with it (`_retry_key`,
-    `_correction_key`)."""
-
-    # The failed steps a later try can still recover, by `_retry_key`:
-    # each one's wire step id, label and tool.
-    failed: dict[tuple[str, str], list[_FailedStep]] = field(default_factory=dict)
-    # Failed steps whose refusal asked for a corrected call, by
-    # `_correction_key`, each with the number of calls made before it: a
-    # later call under the same key that completes corrects them.
-    uncorrected: dict[_CorrectionKey, list[tuple[int, _FailedStep]]] = field(default_factory=dict)
-    # Failed `make_charts` steps whose refused charts each asked for a
-    # corrected chart, each with the number of calls made before it and
-    # the `_chart_key` of those charts: a later call that completes and
-    # asks for every one of them again corrects it.
-    unredrawn: list[tuple[int, frozenset[ChartKey], _FailedStep]] = field(default_factory=list)
-    # Quiet calls refused as ones to correct, by `_correction_key`, each
-    # with the number of calls made before it and its failure sentence:
-    # shown at the segment's end unless a later call under the key
-    # completes.
-    held: dict[_CorrectionKey, list[tuple[int, str]]] = field(default_factory=dict)
-
-    def corrected(self, correction: _CorrectionKey, order: int) -> list[_FailedStep]:
-        """The shown steps awaiting correction under `correction` that a
-        completed call, the `order`th made, corrects (`_take_corrected`), and
-        the held refusals it corrects dropped."""
-        _take_corrected(self.held, correction, order)
-        return _take_corrected(self.uncorrected, correction, order)
-
-    def redrawn(self, args: Mapping[str, Any], order: int) -> list[_FailedStep]:
-        """The failed `make_charts` steps that a completed call of it, the
-        `order`th made with `args`, corrects: those refused before it was made
-        whose refused charts it asks for again, every one."""
-        corrected = self.redraws(listed_charts(args), order)
-        self.unredrawn = [entry for entry in self.unredrawn if entry[2] not in corrected]
-        return corrected
-
-    def redraws(self, listed: frozenset[ChartKey], order: int) -> list[_FailedStep]:
-        """The failed `make_charts` steps a call, the `order`th made, asking
-        for the charts `listed` draws again: those refused before it was made
-        whose refused charts are all among `listed`."""
-        return [step for before, keys, step in self.unredrawn if before < order and keys <= listed]
-
-
 # Agent tools whose calls show only when they fail.
 _QUIET_CALLS = frozenset({"plan", "get_skill"})
 _SKILL_READS = frozenset({"get_skill"})
@@ -1837,596 +1709,3 @@ def _minimal_plan_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
     problems = answer.get("problems") or ()
     first = problems[0] if problems and isinstance(problems[0], Mapping) else {}
     return {"outcome": answer.get("outcome"), "code": answer.get("code") or first.get("code")}
-
-
-def call_detail(
-    name: str, args: dict[str, Any], *, offered: set[str], retries: RetryLedger, calls: int
-) -> str | None:
-    """The running detail of an agent tool call, from its arguments, cut
-    at a word to `LINE_DETAIL_CAP`: the words a search looks for, led by
-    `again: ` when it sends the user's words for one part an earlier
-    result offered that search for (`searches_part_again`), and the
-    charts a `make_charts` call draws (`charts_detail`)."""
-    if name == "search":
-        searched = searched_for(args)
-        if not searched:
-            return None
-        again = searches_part_again(args, offered=offered)
-        return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
-    if name == "make_charts":
-        listed = listed_charts(args)
-        again = bool(listed) and bool(retries.redraws(listed, calls))
-        return charts_detail(args, again=again)
-    return None
-
-
-def call_outcome(
-    name: str, args: dict[str, Any], answer: dict[str, Any]
-) -> tuple[StepStatus, str | None]:
-    """A call that returned no error or refusal: its status and detail."""
-    if name == "search":
-        return StepStatus.COMPLETE, search_detail(searched_for(args), answer)
-    if name == "fetch":
-        return StepStatus.COMPLETE, facts(answer.get("summary"), answer.get("period_note"))
-    if name == "make_charts":
-        return charts_outcome(args, answer)
-    if name == "explain_dfo":
-        return StepStatus.COMPLETE, explain_detail(answer)
-    if name == "sources":
-        return StepStatus.COMPLETE, sources_detail(answer)
-    return StepStatus.COMPLETE, None
-
-
-def looking_at(
-    conversation: ConversationState,
-    fetched: list[tuple[dict[str, Any], dict[str, Any], bool]],
-    records: list[ExecutorRecord],
-    *,
-    surface_recorder: RecordingSurface | None,
-) -> tuple[str, str | None]:
-    """The line and detail for a batch of fetches. One fetch names its
-    measure, and the years its data covers when its retrieval states
-    them, with its summary as detail; several list each measure and
-    summary in the detail."""
-    if len(fetched) == 1:
-        args, answer, failed = fetched[0]
-        measure = None if failed else measure_of(conversation, args.get("spec_id"))
-        if measure is None:
-            return LOOKING_AT_DATA, None
-        years = _fetched_years(records, surface_recorder=surface_recorder).get(
-            str(args.get("spec_id"))
-        )
-        label = f"Looking at {measure}, {years}" if years else f"Looking at {measure}"
-        summary = answer.get("summary")
-        return label, str(summary) if summary else None
-    lines = []
-    for args, answer, failed in fetched:
-        if failed:
-            continue
-        pieces = (measure_of(conversation, args.get("spec_id")), answer.get("summary"))
-        lines.append(": ".join(str(piece) for piece in pieces if piece))
-    return LOOKING_AT_DATA, "; ".join(line for line in lines if line) or None
-
-
-def _fetched_years(
-    records: list[ExecutorRecord], *, surface_recorder: RecordingSurface | None
-) -> dict[str, str]:
-    """The years each fetch's retrieval in `records` covers, such as 2000-2023,
-    by spec_id, read off the manifest the retrieval recorded. Empty with
-    no surface recorder to read manifests through."""
-    if surface_recorder is None:
-        return {}
-    years: dict[str, str] = {}
-    for record in records:
-        if (
-            record.tool != "get_data"
-            or record.step_id is not None
-            or record.result.get("outcome") != "ok"
-        ):
-            continue
-        for ref in record.result.get("frame_refs") or []:
-            manifest = surface_recorder.retrieval_manifest(frame_ref=ref) or {}
-            window = (manifest.get("coverage") or {}).get("window") or {}
-            start, end = window.get("start_year"), window.get("end_year")
-            if isinstance(start, int) and isinstance(end, int):
-                years[str(record.args.get("spec_id"))] = year_span(start, end)
-    return years
-
-
-def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
-    """The measure a search in this conversation returned `spec_id` for,
-    in the question's words: from this turn's readings, which a resumed
-    segment keeps, then earlier turns', newest first."""
-    turns = [conversation.turn_readings] + [
-        turn.get("readings") or [] for turn in reversed(conversation.turns)
-    ]
-    for readings in turns:
-        for reading in reversed(readings):
-            offered = [reading.get("spec_id")] + [
-                candidate.get("spec_id") for candidate in reading.get("candidates") or []
-            ]
-            if spec_id in offered and reading.get("text"):
-                return str(reading["text"])
-    return None
-
-
-def pause_frames(
-    conversation: ConversationState, pause: Paused, *, surface_recorder: RecordingSurface | None
-) -> list[Any]:
-    """The frame of `pause`, under the wire interrupt id the turn loop
-    minted for it: the plan card for an `approve` pause, the questions
-    for any other. A pause the conversation already holds, which a
-    stream whose client never read it translated, is sent as that stream
-    sent it (`PendingInterrupt.frames`).
-
-    Every wire model either branch below returns is `extra="forbid"`,
-    so building one is real work that can raise. Both branches write
-    `conversation.pending[wire_id]` only after every model they are
-    about to return has already been built successfully: written any
-    earlier, a raise mid-construction would register an interrupt the
-    client was never shown, an orphan nothing can ever answer (the
-    mirrored rule on delete, at `harness.studio`'s `/interrupt` route,
-    keeps a record from being lost the same way)."""
-    payload = pause.payload
-    frame_id = pause.interrupt_id
-    shown = conversation.pending.get(frame_id)
-    if shown is not None and shown.frames:
-        # A stream whose client never read this pause translated it and
-        # stored what it sent: the replay of the pause
-        # (`harness.studio.routes.router._replay_pause`) sends the same frames, the
-        # lineage as that stream left it, under fresh `seq`s.
-        return [frame.model_copy(update={"seq": conversation.next_seq()}) for frame in shown.frames]
-    if pause.kind == APPROVE_PAUSE:
-        frames: list[Any] = []
-        note = payload.get("refusal_note")
-        if isinstance(note, str) and note:
-            # `harness.graph.nodes.planning`'s `planner` node sets this in three cases. Its
-            # `"pending_refusal"` route (BUDGET_EXHAUSTED, or
-            # QUESTION_FIXED on an entry with no amendment to hand back
-            # as a new question), a refused amendment that still has a
-            # `PENDING_APPROVAL` plan on record re-offered unmodified,
-            # carries the refusal's sentence: the plan card below says
-            # what is still approvable, and this says why the user is
-            # seeing it again rather than the change they just asked
-            # for. An `"ok"` draft made over a plan the node could not
-            # read says so (`UNREADABLE_PLAN_NOTE`). The first draft
-            # after an approved plan stopped and `plan_done` gave the
-            # plan call back names the step it stopped at and why
-            # (`ORCHESTRATOR_RETRY_NOTE_KEY`). Any other `"ok"` draft
-            # carries no `refusal_note` and gets no message here.
-            frames.append(
-                MessageDelta(event="message.delta", seq=conversation.next_seq(), text=note)
-            )
-            frames.append(
-                MessageComplete(event="message.complete", seq=conversation.next_seq(), text=note)
-            )
-        version = int(payload.get("version", 1))
-        latest = conversation.latest_plan_version
-        restarted_from: str | None = None
-        # A first draft made after an earlier plan card in the turn. That
-        # card is settled, so this one supersedes nothing, its version ids
-        # are its own, and the card says it starts a plan. The turn's
-        # first card has no earlier lineage to part from.
-        new_plan = bool(payload.get("new_plan")) and latest is not None
-        if new_plan:
-            conversation.start_plan_lineage()
-            latest = None
-        elif payload.get("restarted"):
-            # `harness.graph.nodes.planning`'s `planner` node drafted this plan from the
-            # start, over a plan it could not read, so its version
-            # counts from 1 on a line of its own. The ids given out so
-            # far name versions of the plan it replaces: they are
-            # forgotten, and the last card shown is superseded below.
-            if latest is not None:
-                restarted_from = conversation.plan_version_ids[latest]
-            conversation.plan_version_ids.clear()
-            conversation.latest_plan_version = latest = None
-        if latest is not None and version < latest:
-            # An amendment or a replan raises the version (see plan.py's
-            # `Plan.amend`), and a plan drafted over an unreadable one
-            # arrives `restarted` and is handled above. A lower version
-            # arriving here is a bug elsewhere, not a real re-offer, so
-            # this plan gets a fresh wire id rather than `setdefault`
-            # handing back the stale one already given out for that
-            # version number, and `latest_plan_version` does not move
-            # backwards.
-            logger.error(
-                "studio plan version regressed: version=%s < latest_plan_version=%s",
-                version,
-                latest,
-            )
-            plan_version_id = wire_id("plan")
-            conversation.plan_version_ids[version] = plan_version_id
-        else:
-            plan_version_id = conversation.plan_version_ids.setdefault(version, wire_id("plan"))
-            supersedes = (
-                conversation.plan_version_ids[latest]
-                if latest is not None and version > latest
-                else restarted_from
-            )
-            if supersedes is not None:
-                frames.append(
-                    PlanVersioned(
-                        event="plan.versioned",
-                        seq=conversation.next_seq(),
-                        plan_version_id=plan_version_id,
-                        version=version,
-                        supersedes=supersedes,
-                    )
-                )
-            conversation.latest_plan_version = version
-        plan = plan_from_payload(payload)
-        unit_offers = card_unit_offers(pause.state, payload.get("revision"))
-        # The planner decisions whose switch the server applies, read by a dry run
-        # of each, whose time the plan card's span carries.
-        started = time.perf_counter()
-        switches = offered_slots(pause.state, plan)
-        record_span(
-            "plan.card",
-            {
-                "dfo.plan_version": plan.version,
-                "dfo.switches_offered": len(switches),
-                "dfo.switch_dry_run_ms": round((time.perf_counter() - started) * 1000, 3),
-            },
-        )
-        questions = plan_display.card_questions(plan)
-        by_slot = {decision.slot: decision for decision in plan.decisions}
-        named = functools.partial(titles.card_decision_text, plan=plan)
-        option_named = functools.partial(titles.card_choice_text, plan=plan)
-        revision = payload.get("revision")
-        steps = [
-            PlanStep(
-                id=str(row["id"]),
-                label=str(row["label"]),
-                description=str(row["description"]),
-                args=cast("dict[str, Any] | None", row["args"]),
-                gives_answer=bool(row["gives_answer"]),
-            )
-            for row in plan_display.card_rows(plan)
-        ]
-        # `plan.workflow.steps`' own ids are what
-        # `harness.pipeline.execution.records.current_step_id` sets and each step's
-        # `StepProgress` and `StepSettled` carry (`plan_display.card_rows` reads the same ids
-        # off the same steps to build `steps` above); the fallback covers a plan
-        # whose workflow this payload's `plan_from_payload` parse
-        # somehow left unset. Recorded on the pending interrupt below,
-        # beside the labels `/interrupt` restores on whichever instance
-        # resumes the turn.
-        step_order = (
-            [step.id for step in plan.workflow.steps]
-            if plan.workflow is not None
-            else [step.id for step in steps]
-        )
-        step_labels = {step.id: step.label for step in steps}
-        card_steps = steps_.card_steps(plan)
-        if surface_recorder is not None:
-            surface_recorder.set_step_labels(current_conversation_id.get(), step_labels, card_steps)
-        # A requirement cites only the card's rows: a caveat it cites
-        # reaches the card as a caveat alone.
-        requirements = [
-            PlanRequirement.model_validate(row).model_copy(
-                update={
-                    "decision_ids": [
-                        slot for slot in cast("list[str]", row["decision_ids"]) if slot in questions
-                    ]
-                }
-            )
-            for row in steps_.requirement_rows(plan)
-        ]
-        operations = [
-            PlanOperation(**cast("dict[str, Any]", row)) for row in steps_.operation_rows(plan)
-        ]
-        asks = [
-            PlanAsk(
-                ask=str(row["ask"]),
-                answered_by=cast("list[str]", row["answered_by"]),
-                declined=DROPPED_REASON if row["dropped"] else cast("str | None", row["reason"]),
-                not_computed=cast("str | None", row["not_computed"])
-                if row["answered_by"]
-                else None,
-            )
-            for row in steps_.ask_rows(plan)
-        ]
-        decision_steps = steps_.decision_steps(plan)
-        decisions = [
-            PlanDecision.model_validate(
-                {
-                    "id": decision.get("slot", f"d{index + 1}"),
-                    "question": questions[decision.get("slot", "")],
-                    "chosen": option_named(
-                        decision.get("chosen", ""), decision=held, options=offered
-                    ),
-                    "alternatives": (
-                        [
-                            option_named(option, decision=held, options=offered)
-                            for option in decision["options"]
-                        ]
-                        if decision.get("options") is not None
-                        else None
-                    ),
-                    # A reason saying only that Search's default holds says nothing.
-                    "reason": ""
-                    if search_default(held)
-                    else named(decision.get("rationale", ""), decision=held),
-                    "resolved_by": _RESOLVED_BY_TO_WIRE.get(
-                        decision.get("resolved_by", ""), "default"
-                    ),
-                    "step_ids": decision_steps.get(decision["slot"]),
-                    "kind": decision_kind(held, plan, unit_offers),
-                    # A unit row words its choice and alternatives as its options.
-                    **choice_members(
-                        held,
-                        plan,
-                        functools.partial(option_named, decision=held, options=offered),
-                        unit_offers,
-                        switches,
-                    ),
-                }
-            )
-            for index, decision in enumerate(payload.get("decisions", []))
-            if decision.get("slot") in questions
-            for held in [by_slot.get(decision["slot"])]
-            for offered in [decision.get("options") or ()]
-        ]
-        choices = switchable(decisions)
-        card = PlanProposed(
-            event="plan.proposed",
-            seq=conversation.next_seq(),
-            interrupt_id=frame_id,
-            plan_version_id=plan_version_id,
-            version=version,
-            title=titles.card_title(plan),
-            summary=titles.card_summary(plan),
-            steps=steps,
-            decisions=decisions,
-            actions=[
-                PlanAction.APPROVE,
-                PlanAction.AMEND,
-                PlanAction.REJECT,
-                *([PlanAction.SWITCH] if choices else []),
-            ],
-            revision=revision,
-            requirements=requirements,
-            operations=operations,
-            asks=asks or None,
-            moved=[PlanMoved.model_validate(moved) for moved in payload["moved"]]
-            if payload.get("moved")
-            else None,
-            switch_failed=switch_failed(payload),
-            caveats=caveats(plan),
-            new_plan=True if new_plan else None,
-        )
-        frames.append(card)
-        conversation.pending[frame_id] = PendingInterrupt(
-            adk_id=frame_id,
-            kind="plan",
-            plan_version=version,
-            plan_revision=revision,
-            step_order=tuple(step_order),
-            step_labels=step_labels,
-            card_steps=card_steps,
-            choices=choices,
-            card=card,
-            frames=tuple(frames),
-        )
-        return frames
-    # The graph's own `ask` node pauses with a `payload` that carries one
-    # to three `questions`, each with its `candidates`. A lone question
-    # is dismissed with the whole pause. Each of several may be left to
-    # the agent. The planner node's pause on the planner's ask carries
-    # the ask call's arguments as `payload`, one question
-    # (`planner_question`).
-    asked = payload.get("questions")
-    if asked:
-        several = len(asked) > 1
-        questions = [
-            asked_question(question, skippable=several, features=conversation.client_features)
-            for question in asked
-        ]
-        skippable = not several
-    else:
-        questions = [planner_question(payload)]
-        skippable = True
-    frame = ElicitationRequest(
-        event="elicitation.request",
-        seq=conversation.next_seq(),
-        interrupt_id=frame_id,
-        questions=questions,
-        skippable=skippable,
-    )
-    conversation.pending[frame_id] = PendingInterrupt(
-        adk_id=frame_id,
-        kind="elicitation",
-        questions=tuple(
-            kept_question(question, entry)
-            for question, entry in zip(questions, asked or [None], strict=True)
-        ),
-        skippable=skippable,
-        frames=(frame,),
-    )
-    return [frame]
-
-
-def closing_frames(
-    conversation: ConversationState,
-    *,
-    final_text: str,
-    narration: list[str],
-    new_question: str | None,
-) -> tuple[list[Any], str]:
-    """The frames that close a segment that did not pause: its reply, the
-    turn's chips and the turn closed on `conversation`; with the final text
-    as the reply leaves it."""
-    frames: list[Any] = []
-    set_aside = bool(new_question)
-    if new_question:
-        # The planner ended the turn before the agent answered: the reply
-        # says the plan was set aside, for a client that does not read
-        # `done.new_question`.
-        final_text = SET_ASIDE_REPLY
-    if not final_text.strip():
-        final_text = ""
-    # A turn whose cards answer it, the agent closing with no text, shows the
-    # user what it streamed beside its calls, and closes with the same notes,
-    # line and chips as one with text. Its record keeps the cards as its answer
-    # (`cards_answer`), for a later turn's model, and the narration as what a
-    # reload shows (`shown_answer`).
-    shown_cards = bool(conversation.turn_cards_shown()) and not set_aside
-    answer, shown = final_text, None
-    if not final_text and shown_cards:
-        shown = final_text = "\n\n".join(narration)
-        answer = conversation.cards_answer()
-    notes, basis, held = None, None, None
-    # A set-aside turn's reply is the code's own, with no figures to note.
-    answered = (bool(final_text) or shown_cards) and not set_aside
-    if answered or final_text:
-        notes = (
-            None
-            if not answered
-            else " ".join(
-                loose_match_notes(
-                    conversation.turn_readings,
-                    specs=conversation.turn_specs,
-                    plans=conversation.turn_plans,
-                )
-            )
-            or None
-        )
-        basis = (
-            basis_line(
-                conversation.turn_readings,
-                specs=conversation.turn_specs,
-                plans=conversation.turn_plans,
-            )
-            if answered
-            else None
-        )
-        held = (
-            held_back_line(
-                conversation.turn_cards_shown(),
-                projection_asked=conversation.turn_projection_asked,
-            )
-            if answered
-            else None
-        )
-        blocks = [block for block in (notes, basis, held) if block]
-        closing = "".join(f"\n\n{block}" for block in blocks) if final_text else "\n\n".join(blocks)
-        if closing:
-            final_text += closing
-            frames.append(
-                MessageDelta(event="message.delta", seq=conversation.next_seq(), text=closing)
-            )
-    if final_text:
-        conversation.turn_final_text = final_text
-        frames.append(
-            MessageComplete(
-                event="message.complete",
-                seq=conversation.next_seq(),
-                text=final_text,
-            )
-        )
-    # `close_turn` below appends this turn's record, so its number is the
-    # count of records before it, plus one.
-    turn = len(conversation.turns) + 1
-    chips = (
-        [
-            ApplyChoiceSuggestion(kind="apply_choice", turn=turn, **chip._asdict())
-            for chip in scope_chips(conversation.turn_readings, specs=conversation.turn_specs)
-        ]
-        if answered
-        else []
-    )
-    _record_chips(conversation, chips)
-    projection = (
-        projection_chip(
-            conversation.turn_cards_shown(),
-            block_of=functools.partial(_block_of, conversation),
-            projection_asked=conversation.turn_projection_asked,
-        )
-        if answered
-        else None
-    )
-    conversation.close_turn(
-        final_text=answer,
-        match_notes=notes,
-        basis_line=basis,
-        held_line=held,
-        new_question=new_question,
-        shown_answer=shown,
-    )
-    frames.append(
-        Suggestions(
-            event="suggestions",
-            seq=conversation.next_seq(),
-            items=[*([projection] if projection is not None else []), *chips],
-        )
-    )
-    frames.append(
-        Done(
-            event="done",
-            seq=conversation.next_seq(),
-            trace_id=conversation.trace_id,
-            composition=conversation.composition,
-            new_question=new_question or None,
-        )
-    )
-    return frames, final_text
-
-
-def _record_chips(conversation: ConversationState, chips: list[ApplyChoiceSuggestion]) -> None:
-    """Record the turn's chip events in telemetry, each a `scope_choice.*` event.
-
-    `applied` or `not_applied` for a turn asked to apply a chip
-    (`ConversationState.turn_applied_choice`), by whether the `seed` node
-    applied it; `kept` or `reversed` when the turn before applied one, by
-    whether this turn moved its choice back
-    (`harness.cards.records.chips.chip_kept`); and `chips_shown` when the answer
-    offers `chips`.
-    """
-    asked = conversation.turn_applied_choice
-    if asked:
-        outcome = "applied" if asked.get("spec_id") else "not_applied"
-        logger.info("scope choice %s: choice_id=%s", outcome, asked.get("choice_id"))
-        record_event(
-            f"scope_choice.{outcome}",
-            level="DEFAULT",
-            metadata={key: str(value) for key, value in asked.items()},
-        )
-    _record_chip_kept(conversation)
-    if chips:
-        logger.info("scope chips shown: %d", len(chips))
-        record_event(
-            "scope_choice.chips_shown",
-            level="DEFAULT",
-            metadata={
-                "count": len(chips),
-                "choice_ids": ",".join(dict.fromkeys(chip.choice_id for chip in chips)),
-                "option_ids": ",".join(chip.option_id for chip in chips),
-            },
-        )
-
-
-def _record_chip_kept(conversation: ConversationState) -> None:
-    """Record whether this turn kept the chip the turn before it applied
-    (`harness.cards.records.chips.chip_kept`), as `scope_choice.kept` or
-    `scope_choice.reversed`. Nothing when that turn applied none."""
-    turns = conversation.turns
-    applied = turns[-1].get("applied_choice") if turns else None
-    if not applied or not applied.get("spec_id"):
-        return
-    kept = chip_kept(applied, conversation.turn_readings)
-    outcome = "kept" if kept else "reversed"
-    logger.info("scope choice %s: choice_id=%s", outcome, applied.get("choice_id"))
-    record_event(
-        f"scope_choice.{outcome}",
-        level="DEFAULT",
-        metadata={
-            "choice_id": str(applied.get("choice_id")),
-            "option_id": str(applied.get("option_id")),
-        },
-    )
-
-
-def _block_of(conversation: ConversationState, spec_id: str) -> dict[str, Any] | None:
-    """The spec block of `spec_id`: this turn's, else an earlier turn's."""
-    return conversation.turn_specs.get(spec_id) or conversation.earlier_block(spec_id)
