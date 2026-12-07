@@ -130,6 +130,34 @@ async def test_a_failure_is_read_as_it_ends_and_reported_when_no_caller_waits(
     assert [(key, str(exc)) for key, exc in failures] == ([("k", "failed")] if reported else [])
 
 
+async def test_a_failure_whose_only_caller_is_cancelled_as_it_fails_is_reported() -> None:
+    """A caller cancelled in the loop iteration its work fails in, after the work ended,
+    is no longer waiting: the failure reaches `on_failure`."""
+    failures: list[tuple[str, BaseException]] = []
+    flight: SingleFlight[str, str] = SingleFlight(
+        on_failure=lambda key, exc: failures.append((key, exc))
+    )
+    release = asyncio.Event()
+
+    async def work() -> str:
+        await release.wait()
+        raise RuntimeError("failed")
+
+    caller = asyncio.ensure_future(flight.join("k", work))
+    await asyncio.sleep(0)
+    task = flight["k"]
+    release.set()
+    # The work runs ahead of this task in the next iteration and fails; this task then
+    # cancels the caller before the work's done callbacks run.
+    await asyncio.sleep(0)
+    assert task.done()
+    caller.cancel()
+    await asyncio.gather(caller, return_exceptions=True)
+
+    assert caller.cancelled()
+    assert [(key, str(exc)) for key, exc in failures] == [("k", "failed")]
+
+
 async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
     """A caller that finds the key running joins it: neither its `work` nor its
     `context` is called. The work runs in the context the first caller's builds."""
