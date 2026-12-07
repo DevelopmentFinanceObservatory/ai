@@ -262,8 +262,13 @@ class _VerifiedTables:
         self._flights.cancel_all()
 
     async def aclose(self) -> None:
-        """Cancel every fetch in flight and wait for each to end. The tables are kept."""
+        """Close the fetches, cancel every fetch in flight and wait for each to end. The
+        tables are kept, and no fetch starts until `reopen`."""
         await self._flights.aclose()
+
+    def reopen(self) -> None:
+        """Let fetches start again after `aclose`."""
+        self._flights.reopen()
 
 
 _TABLES = _VerifiedTables(_TABLES_MAX_BYTES)
@@ -271,8 +276,15 @@ _TABLES = _VerifiedTables(_TABLES_MAX_BYTES)
 
 async def aclose_statistics_fetches() -> None:
     """End every statistics fetch in flight, at shutdown, before the upstream client
-    the fetches stream through closes (`data_mcp.server`)."""
+    the fetches stream through closes (`data_mcp.server`), and start none until
+    `reopen_statistics_fetches`."""
     await _TABLES.aclose()
+
+
+def reopen_statistics_fetches() -> None:
+    """Let statistics fetches start again after `aclose_statistics_fetches`. data-mcp's
+    lifespan calls it as it starts, so a later lifespan in the same process fetches."""
+    _TABLES.reopen()
 
 
 def clear_series_statistics_cache() -> None:

@@ -152,15 +152,18 @@ def _reset_settings() -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _reopen_mints() -> Any:
-    """data-mcp's `aclose_mints` closes mints until its lifespan starts again
-    (`reopen_mints`), and every member's suite runs in this one process, so a test
-    that ends data-mcp's lifespan must not refuse the mints of a later test that runs
-    none. A run that never imported data-mcp's mint module has nothing to reopen.
+def _reopen_data_mcp_shared_work() -> Any:
+    """data-mcp's lifespan closes its mints (`aclose_mints`) and statistics fetches
+    (`aclose_statistics_fetches`) as it ends, until it starts again, and every member's
+    suite runs in this one process, so a test that ends the lifespan must not refuse
+    the mints or fetches of a later test that runs none. A run that never imported a
+    module has nothing of it to reopen.
     """
     yield
     if (mint := sys.modules.get("data_mcp.get_data.mint")) is not None:
         mint.reopen_mints()
+    if (statistics := sys.modules.get("data_mcp.frames.series_statistics")) is not None:
+        statistics.reopen_statistics_fetches()
 
 
 @pytest.fixture(autouse=True)
