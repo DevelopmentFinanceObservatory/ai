@@ -6,15 +6,14 @@ user, load a skill, or hand a question that needs construction or synthesis
 to the planner. It is a Pydantic AI agent on Gemini, run once per turn and
 again after each hand-back.
 
-`orchestrator` ships inside `harness` as a sibling top-level module
-(`services/harness/src/orchestrator/`), on harness's dependencies, tests, and
-CI. Its tests live in `services/harness/tests/orchestrator/`.
+The package is `harness.agents.orchestrator` (`services/harness/src/harness/agents/orchestrator/`),
+and its tests live in `services/harness/tests/agents/orchestrator/`.
 
 ## What it does
 
 `orchestrator_agent()` (`agent.py`) builds the agent on the tools it is given,
 each declared from its signature and docstring (`declarations.py`) and run over
-an `OrchestratorCall` (`call.py`) holding the turn's state and id. The harness
+an `OrchestratorCall` (`harness.tools.call`) holding the turn's state and id. The harness
 gives it these (`harness.tools.build`):
 
 | Tool           | Behaviour                                                                                                                                                                                                      |

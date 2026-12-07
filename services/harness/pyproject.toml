@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Agentic loop for the DFO site's chat+canvas: Pydantic AI agents on Gemini + FastAPI, SSE event stream."
 requires-python = ">=3.13"
 dependencies = [
-    # harness.studio.translate.translator classifies the Gemini SDK's aiohttp transport
-    # errors as transient.
+    # harness.pipeline.surface.tool_surface classifies the Gemini SDK's aiohttp transport
+    # errors.
     "aiohttp>=3.14.4",
     "analysis_mcp",
     "asyncpg>=0.30",
@@ -15,10 +15,10 @@ dependencies = [
     # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
     # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
     "dfo-analysis-engine",
-    # `harness.cards.charts.intent.ratio_unit` reads a series' unit through the unit registry.
+    # `harness.cards.charts.facts.ratio_unit` reads a series' unit through the unit registry.
     "dfo-spec-kit",
-    # `harness.pipeline.compilation.compile` reads the frame grammar's column names, and
-    # `harness.pipeline.evidence.check` runs its Arrow kernels over the series-statistics table.
+    # `harness.pipeline.compilation.program.arguments` reads the frame grammar's column names, and
+    # `harness.pipeline.evidence.series` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
     "fastapi>=0.139.1",
     "fastmcp>=4.2.6,<5",
@@ -26,8 +26,9 @@ dependencies = [
     "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
-    # harness.pipeline.execution.run, orchestrator_tools and harness.pipeline.surface.tool_surface classify httpx2
-    # transport errors, and harness.langfuse_export calls Langfuse on it.
+    # harness.pipeline.surface.tool_surface, harness.pipeline.execution.statistics, harness.tools.fetch
+    # and harness.tools.budgets classify httpx2 transport errors, and harness.langfuse_export
+    # calls Langfuse on it.
     "httpx2>=2.13.0",
     # Validates a compiled step's arguments against the tool's own JSON
     # Schema, in harness.pipeline.surface.arguments.
@@ -36,7 +37,8 @@ dependencies = [
     # own MCP clients use the mcp 2.x API.
     "mcp>=2.2.0",
     "presentation_mcp",
-    # `harness.pipeline.evidence.check` and `harness.pipeline.execution.run` hold the series-statistics table.
+    # `harness.pipeline.evidence.series` and `harness.pipeline.execution.statistics` hold the
+    # series-statistics table.
     "pyarrow>=18.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.14.2",

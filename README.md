@@ -14,12 +14,12 @@ services/harness/           Agent loop on Pydantic AI and FastAPI, streamed over
 services/data-mcp/          Data discovery, minting, materialisation, and graph entity description
 services/analysis-mcp/      Deterministic computation across seven analytical verbs
 services/presentation-mcp/  Canvas component authoring and frame view tools
-evals/                      Planner, studio and translator evals; live-model runs are by hand
+evals/                      Planner and studio evals; live-model runs are by hand
 docs/                       Architecture notes, the studio interface, and the MCP user guide
 deploy/                     Dockerfile and deploy notes
 ```
 
-The harness also holds the `orchestrator`, `planner`, `compiler`, `translator`, and `executor` modules under `services/harness/src/`. Each service uses a src layout, `services/<name>/src/<package>/`, with tests in `services/<name>/tests/`.
+The harness holds the orchestrator and planner agents (`harness.agents`) and the translation, compilation and execution code (`harness.pipeline`) under `services/harness/src/harness/`. Each service uses a src layout, `services/<name>/src/<package>/`, with tests in `services/<name>/tests/`.
 
 The servers query the knowledge graph through the Datasets and Search APIs in [`apis`](https://github.com/DevelopmentFinanceObservatory/apis), and the public site in [`website`](https://github.com/DevelopmentFinanceObservatory/website) talks to the harness.
 
