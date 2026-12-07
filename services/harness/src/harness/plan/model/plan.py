@@ -70,6 +70,7 @@ from harness.plan.model.decisions import (
     is_code_written,
     is_scope_choice,
 )
+from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
     MAX_DECLINES,
     MAX_PLAN_ASKS,
@@ -1353,18 +1354,11 @@ class Plan(StrictModel):
         operation the translation lacks, or evidence bound to a requirement
         the plan lacks or a source the workflow never selected, is a wiring
         fault rather than a proposal to report back.
-
-        `harness.plan.model.proof` is imported here, not at this module's own top level,
-        to break the cycle its own docstring explains: `harness.plan.model.proof`
-        imports `harness.plan.model.plan` for the requirement classes, so that
-        module cannot import it back at module scope.
         """
         if (self.translation is None) != (self.workflow is None):
             raise ValueError("a plan carries its translation and its workflow together")
         if self.translation is None or self.workflow is None:
             return
-
-        from harness.plan.model.proof import mismatches  # noqa: PLC0415 -- breaks a module-level import cycle
 
         by_id = {requirement.id: requirement for requirement in self.evidence_requirements}
         carried_out: dict[str, list[str]] = {rid: [] for rid in by_id}

@@ -252,6 +252,19 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "plan interior"
+type = "layers"
+containers = ["harness.plan"]
+layers = [
+    "card",
+    "state",
+    "model",
+    "checks | search | shapes",
+    "terms | texts",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "planner interior"
 type = "layers"
 containers = ["harness.agents.planner"]

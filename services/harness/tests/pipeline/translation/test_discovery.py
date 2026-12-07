@@ -97,7 +97,6 @@ from harness.plan.model.requirements import (
     ShareOfRequirement,
     Unit,
 )
-from harness.plan.model.text import save_read_sources, save_searched_sources
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -121,6 +120,7 @@ from harness.plan.state.plan_slots import (
     save_pin_verdicts,
     save_windowed_pins,
 )
+from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
     READ_ROWS_BLOCK_KEY,

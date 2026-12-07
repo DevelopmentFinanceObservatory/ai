@@ -153,7 +153,6 @@ from harness.pipeline.translation.stated_drop import (
 )
 from harness.plan.model.plan import Plan, licensed_include, plan_revision, split_of
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement, Entity, aligned_entry
-from harness.plan.model.text import save_searched_sources
 from harness.plan.search.envelope import (
     EXACT_COVERAGE,
     SOURCE_CODE_REFUSALS,
@@ -180,6 +179,7 @@ from harness.plan.state.plan_slots import (
     scope_unread,
     windowed_pins,
 )
+from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
     compile_warnings,
