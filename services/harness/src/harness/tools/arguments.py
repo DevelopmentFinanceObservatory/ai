@@ -8,13 +8,13 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from types import FunctionType
-from typing import Any, get_type_hints
+from typing import Any, Final, get_type_hints
 
 from data_mcp.search.tool import SearchPart
 from pydantic import TypeAdapter, ValidationError
 
 from harness.pipeline.contracts import HarnessCode
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, tuple_of
 from harness.tools.budgets import budgets, failed, used
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import (
@@ -97,12 +97,18 @@ def invalid_arguments(
 # The parts a `text` search ran for this turn, each as `_part_key` reads it,
 # and `_TEXT_SEARCH_RAN` once any `text` search has run.
 _TEXT_SEARCHED_KEY = "orchestrator:text_searched"
+_TEXT_SEARCHED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    _TEXT_SEARCHED_KEY, load=tuple_of
+)
 _TEXT_SEARCH_RAN = "*"
 # The parts this turn offered a `text` search (`retry_with_text`), each as
 # `_part_key` reads it: a `text` search with one of these parts goes through
 # Search's raw-text door (`text_offered`), written only by
 # `offer_text_retries`.
 _TEXT_OFFERED_KEY = "orchestrator:text_offered"
+_TEXT_OFFERED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    _TEXT_OFFERED_KEY, load=tuple_of
+)
 _RETRY_STATUSES = frozenset({"no_data", "unsupported"})
 # The reason the instruction repairs with another parsed search first: `role`
 # set on every name. A part refused for it is offered the `text` search from
@@ -137,6 +143,9 @@ def add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
 # The refusals for a `_REPAIRED_FIRST` reason seen this turn, each as the JSON
 # of the part's measure, as `_words` reads it, and the reason.
 _REFUSED_ONCE_KEY = "orchestrator:search_refused_once"
+_REFUSED_ONCE_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    _REFUSED_ONCE_KEY, load=tuple_of
+)
 
 
 def _words(text: str) -> str:
@@ -171,16 +180,16 @@ def _part_key(part: SearchPart) -> str:
 def record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> None:
     """Record in the turn's `_TEXT_SEARCHED_KEY` that a `text` search ran, and
     for `parts`, the one part it was sent with or none."""
-    searched = list(state.get(_TEXT_SEARCHED_KEY) or [])
+    searched = list(_TEXT_SEARCHED_SLOT.read(state))
     added = [_part_key(part) for part in parts]
     if _TEXT_SEARCH_RAN not in searched:
         added.append(_TEXT_SEARCH_RAN)
-    state[_TEXT_SEARCHED_KEY] = [*searched, *added]
+    _TEXT_SEARCHED_SLOT.write(state, [*searched, *added])
 
 
 def text_offered(state: SessionState, part: SearchPart) -> bool:
     """Whether this turn offered `part` a `text` search (`_TEXT_OFFERED_KEY`)."""
-    return _part_key(part) in (state.get(_TEXT_OFFERED_KEY) or ())
+    return _part_key(part) in (_TEXT_OFFERED_SLOT.read(state))
 
 
 def offer_text_retries(
@@ -201,10 +210,10 @@ def offer_text_retries(
     that reason this turn, so the parsed repair comes first. The parts offered
     one are recorded (`_TEXT_OFFERED_KEY`): the reading's own part when tied,
     else every part the search sent, since none is known to be its part."""
-    searched = set(state.get(_TEXT_SEARCHED_KEY) or ())
+    searched = set(_TEXT_SEARCHED_SLOT.read(state))
     untied_and_searched = not tied and _TEXT_SEARCH_RAN in searched
     keys = [_part_key(part) for part in parts] if tied else None
-    due = list(state.get(_REFUSED_ONCE_KEY) or [])
+    due = list(_REFUSED_ONCE_SLOT.read(state))
     refused: list[str] = []
     offered: list[str] = []
     for index, reading in enumerate(readings):
@@ -221,13 +230,18 @@ def offer_text_retries(
         reading["retry_with_text"] = RETRY_WITH_TEXT
         offered.extend([keys[index]] if keys is not None else map(_part_key, parts))
     if refused:
-        state[_REFUSED_ONCE_KEY] = [*due, *(repair for repair in refused if repair not in due)]
+        _REFUSED_ONCE_SLOT.write(
+            state, [*due, *(repair for repair in refused if repair not in due)]
+        )
     if offered:
-        held = list(state.get(_TEXT_OFFERED_KEY) or [])
-        state[_TEXT_OFFERED_KEY] = [
-            *held,
-            *(key for key in dict.fromkeys(offered) if key not in held),
-        ]
+        held = list(_TEXT_OFFERED_SLOT.read(state))
+        _TEXT_OFFERED_SLOT.write(
+            state,
+            [
+                *held,
+                *(key for key in dict.fromkeys(offered) if key not in held),
+            ],
+        )
 
 
 def validated_arguments(

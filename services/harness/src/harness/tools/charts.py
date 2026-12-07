@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import FunctionType
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 
 from analysis_mcp.runner.derived import read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
@@ -67,6 +67,7 @@ from harness.cards.charts.rows import (
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.plan.state.slot import Slot, view_of
 from harness.tools.budgets import (
     _TurnTimeSpent,
     charts_spent,
@@ -102,6 +103,7 @@ current_chart_entry: ContextVar[tuple[str, int] | None] = ContextVar(
 # The ids of the series the canvas drew as a turn began, with the turn's
 # id (`OrchestratorCall.turn_id`): {"turn", "ids"}.
 _CANVAS_SERIES_KEY = "orchestrator:canvas_series"
+_CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, load=view_of)
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
@@ -109,6 +111,7 @@ _CANVAS_SERIES_KEY = "orchestrator:canvas_series"
 # could not read back holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
+_DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of)
 
 
 def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, int]]:
@@ -116,7 +119,7 @@ def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, 
     (`_DRAWN_CARDS_KEY`), less any it could not read back, each as its component id
     and revision. A chart whose card is drawn already keeps its entry, so a set taken
     later gains only the cards drawn in between."""
-    held = state.get(_DRAWN_CARDS_KEY) or {}
+    held = _DRAWN_CARDS_SLOT.read(state)
     if held.get("turn") != turn_id:
         return frozenset()
     return frozenset(
@@ -129,7 +132,7 @@ def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, 
 def cut_cards(state: Mapping[str, Any]) -> frozenset[str]:
     """The component ids of the cards `make_charts` drew cut to their largest
     members at one period (`_DRAWN_CARDS_KEY`), whose years cannot change."""
-    held = state.get(_DRAWN_CARDS_KEY) or {}
+    held = _DRAWN_CARDS_SLOT.read(state)
     return frozenset(
         str(card["component_id"])
         for card in (held.get("drawn") or {}).values()
@@ -606,14 +609,17 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         `make_charts` and `remove_cards`, the tools that change the canvas,
         each read it before they act, and the first read of a turn is kept
         for the rest of it."""
-        held = call.state.get(_CANVAS_SERIES_KEY) or {}
+        held = _CANVAS_SERIES_SLOT.read(call.state)
         if held.get("turn") == call.turn_id:
             return held["ids"]
         ids = list(canvas_series()) if canvas_series is not None else []
-        call.state[_CANVAS_SERIES_KEY] = {
-            "turn": call.turn_id,
-            "ids": ids,
-        }
+        _CANVAS_SERIES_SLOT.write(
+            call.state,
+            {
+                "turn": call.turn_id,
+                "ids": ids,
+            },
+        )
         return ids
 
     async def _card_result(
@@ -746,7 +752,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         # card on that frame states (`register_frames`' `change_of`).
         changed = {entry["change_of"] for entry in frames.values() if entry.get("change_of")}
         on_canvas = _canvas_series(call)
-        held_cards = call.state.get(_DRAWN_CARDS_KEY) or {}
+        held_cards = _DRAWN_CARDS_SLOT.read(call.state)
         held_drawn: dict[str, dict[str, Any]] = (
             dict(held_cards["drawn"]) if held_cards.get("turn") == call.turn_id else {}
         )
@@ -763,10 +769,13 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         def _remember_drawn(identity: str, card: dict[str, Any]) -> None:
             """Record `card` as drawn for `identity` this turn."""
             held_drawn[identity] = card
-            call.state[_DRAWN_CARDS_KEY] = {
-                "turn": call.turn_id,
-                "drawn": held_drawn,
-            }
+            _DRAWN_CARDS_SLOT.write(
+                call.state,
+                {
+                    "turn": call.turn_id,
+                    "drawn": held_drawn,
+                },
+            )
 
         def _unreadable_entry(chart: Chart, *, later: bool) -> dict[str, Any]:
             """The entry of a chart whose stored card the harness cannot read.
@@ -1096,18 +1105,21 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
     def _forget_drawn(call: OrchestratorCall, removed: list[str]) -> None:
         """Drop the cards `removed` took off from the turn's drawn cards, so a
         later `make_charts` of one draws it again."""
-        held = call.state.get(_DRAWN_CARDS_KEY) or {}
+        held = _DRAWN_CARDS_SLOT.read(call.state)
         if not removed or held.get("turn") != call.turn_id:
             return
         gone = set(removed)
-        call.state[_DRAWN_CARDS_KEY] = {
-            "turn": call.turn_id,
-            "drawn": {
-                identity: card
-                for identity, card in held["drawn"].items()
-                if card["component_id"] not in gone
+        _DRAWN_CARDS_SLOT.write(
+            call.state,
+            {
+                "turn": call.turn_id,
+                "drawn": {
+                    identity: card
+                    for identity, card in held["drawn"].items()
+                    if card["component_id"] not in gone
+                },
             },
-        }
+        )
 
     async def remove_cards_tool(
         call: OrchestratorCall,

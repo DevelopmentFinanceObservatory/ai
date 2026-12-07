@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, NamedTuple, cast
+from typing import Any, Final, Literal, NamedTuple, cast
 
 from harness.agents.host.events import GraphEvent
 from harness.agents.host.switch_outcome import Applied, Redraft
@@ -41,8 +41,8 @@ from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PICKS_WARNED_SLOT,
     PLAN_ROUNDS_SLOT,
     RefusedSpec,
     clear_plan,
@@ -53,7 +53,7 @@ from harness.plan.state.plan_slots import (
     save_refused_specs,
     windowed_origins,
 )
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.state.standing import held_sources, standing_block
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import EvidenceIssueCode, Severity
@@ -74,6 +74,7 @@ logger = logging.getLogger(__name__)
 # counted as published), beside the ask the turn paused on. No code writes or reads
 # it; a resume clears it.
 PAUSED_KEEP_STATE_KEY = "planner:stated_scope_keep_question"
+PAUSED_KEEP_SLOT: Final[Slot[object]] = Slot(PAUSED_KEEP_STATE_KEY)
 
 
 # The run-time refusal codes that mean no operation computes what the refused
@@ -227,9 +228,9 @@ def open_entry(
     from a tool's answer.
     """
     PLAN_ROUNDS_SLOT.write(state, 0)
-    for key in (PICKS_WARNED_STATE_KEY, PICKS_WARNED_ONE_TOTAL_STATE_KEY):
-        if state.get(key):
-            state[key] = []
+    for slot in (PICKS_WARNED_SLOT, PICKS_WARNED_ONE_TOTAL_SLOT):
+        if slot.read(state):
+            slot.write(state, [])
     AMENDMENT_ENTRY_SLOT.write(state, amending)
     save_decision_pick(state, pick)
     clear_unsupported(state)

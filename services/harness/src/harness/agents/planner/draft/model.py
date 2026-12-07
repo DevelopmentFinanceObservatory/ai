@@ -35,7 +35,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -65,6 +65,7 @@ from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     windowed_origins,
 )
+from harness.plan.state.slot import Slot, tuple_of
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -353,6 +354,9 @@ class ProviderChoice:
 # turn's transcript holds them for the readers of what the user answered
 # (`harness.agents.planner.call.Step`).
 SESSION_STEPS_KEY = "planner:draft_session_steps"
+SESSION_STEPS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    SESSION_STEPS_KEY, load=tuple_of
+)
 
 
 def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
@@ -368,7 +372,7 @@ def session_steps(state: Mapping[str, Any]) -> tuple[SessionStep, ...]:
             name=held.get("name"),
             record=index,
         )
-        for index, held in enumerate(state.get(SESSION_STEPS_KEY) or ())
+        for index, held in enumerate(SESSION_STEPS_SLOT.read(state))
     )
 
 
@@ -377,7 +381,7 @@ def note_step(state: dict[str, Any], step: SessionStep) -> None:
     held = {"kind": step.kind, "call_id": step.call_id, "args": step.args, "body": dict(step.body)}
     if step.name is not None:
         held["name"] = step.name
-    state[SESSION_STEPS_KEY] = [*(state.get(SESSION_STEPS_KEY) or ()), held]
+    SESSION_STEPS_SLOT.write(state, [*SESSION_STEPS_SLOT.read(state), held])
 
 
 @dataclass(frozen=True)

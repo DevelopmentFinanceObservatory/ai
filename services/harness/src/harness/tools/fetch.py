@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx2
 from data_mcp.get_data.models import Breakdown, GetDataScope
@@ -26,6 +26,7 @@ from harness.pipeline.translation.discovery.resolution import resolve_definition
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.families import default_reading, is_family
 from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
+from harness.plan.state.slot import Slot, view_of
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
@@ -58,6 +59,7 @@ logger = logging.getLogger(__name__)
 # summary and the ids of its frames, every one described, or the refusal of a
 # fetch that served no observations.
 _FETCHES_KEY = "orchestrator:fetches"
+_FETCHES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_FETCHES_KEY, load=view_of)
 
 
 # The identity member each `get_data` scope member replaces.
@@ -476,7 +478,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         def answered_earlier(key: str) -> _Fetched | None:
             """The result of the fetch this turn that retrieved what `key`
             does, as this fetch's, `None` for none."""
-            earlier = (call.state.get(_FETCHES_KEY) or {}).get(key)
+            earlier = _FETCHES_SLOT.read(call.state).get(key)
             if earlier is None:
                 return None
             # A plan may have returned these frames since. Handed out by
@@ -596,10 +598,13 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 )
             elif refused["code"] == HarnessCode.EMPTY_RESULT:
                 # Kept for the turn, so the same fetch again answers from here.
-                call.state[_FETCHES_KEY] = {
-                    **(call.state.get(_FETCHES_KEY) or {}),
-                    key: refused,
-                }
+                _FETCHES_SLOT.write(
+                    call.state,
+                    {
+                        **_FETCHES_SLOT.read(call.state),
+                        key: refused,
+                    },
+                )
             # A series' refusal names the part, as its frames would.
             return _Fetched(refused, series=named)
         described: list[DescribedFrame] = []
@@ -627,7 +632,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         if unavailable:
             found["frames_unavailable"] = unavailable
         else:
-            fetches = dict(call.state.get(_FETCHES_KEY) or {})
+            fetches = dict(_FETCHES_SLOT.read(call.state))
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
@@ -636,7 +641,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 "frames": [entry["frame"] for entry in found["frames"]],
                 **({"served": data["served"]} if data.get("served") else {}),
             }
-            call.state[_FETCHES_KEY] = fetches
+            _FETCHES_SLOT.write(call.state, fetches)
         return _Fetched(found, series=named, served=data.get("served"), args=shaped)
 
     async def fetch(

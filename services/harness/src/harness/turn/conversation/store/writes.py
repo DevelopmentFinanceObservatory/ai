@@ -16,7 +16,9 @@ from harness.cards.units.price_decisions import lasting, merged_decisions, merge
 from harness.db.best_effort import execute_in_savepoint
 from harness.db.jsonb import json_or_none, to_json_param
 from harness.pipeline.stated_scope import (
+    LICENCE_SLOT,
     LICENCE_STATE_KEY,
+    STATED_SCOPE_SLOT,
     STATED_SCOPE_STATE_KEY,
     StatedScopeRecord,
 )
@@ -441,11 +443,11 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     which only grow. The blocks stay in process (`turn_specs`) until the turn
     closes."""
     if LICENCE_STATE_KEY in state:
-        conversation.licence = dict(state[LICENCE_STATE_KEY] or {}) or None
+        conversation.licence = dict(LICENCE_SLOT.read(state) or {}) or None
     if ORCHESTRATOR_PLAN_RECORDS_KEY in state:
         conversation.turn_plans = list(ORCHESTRATOR_PLAN_RECORDS_SLOT.read(state))
     if STATED_SCOPE_STATE_KEY in state:
-        raw = state[STATED_SCOPE_STATE_KEY]
+        raw = STATED_SCOPE_SLOT.read(state)
         record = StatedScopeRecord.model_validate(raw) if raw else None
         reading = record.readings.get(record.words) if record is not None else None
         conversation.turn_projection_asked = reading is not None and reading.projection
