@@ -14,7 +14,7 @@ import pytest
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.db.migrate import MIGRATIONS_DIR, apply_pending
 from harness.turn import store as turn_store
-from harness.turn.conversation.segment import SegmentLost
+from harness.turn.segment import SegmentLost
 from harness.turn.slots.frames import frame_store_keys
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY
 from harness.turn.store import (

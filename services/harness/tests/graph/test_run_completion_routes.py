@@ -36,8 +36,8 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.studio.store.standing import SegmentClose
 from harness.studio.store.store import StudioStore
-from harness.turn.conversation.segment import SEGMENT_TTL_S
 from harness.turn.ledger import StudioRunLedger
+from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.store import TurnStatus
 from sqlalchemy import text

@@ -39,9 +39,9 @@ from typing import Any
 import pytest
 from harness.studio.store.standing import ConversationStale, SegmentClose, StopState
 from harness.studio.store.store import SEQ_BLOCK, StudioStore
-from harness.turn.conversation import segment
-from harness.turn.conversation.segment import SegmentBusy, SegmentLost
+from harness.turn import segment
 from harness.turn.loop import abandon_on
+from harness.turn.segment import SegmentBusy, SegmentLost
 from harness.turn.store import CLOSED, Cursor, CursorStale, TurnStatus, TurnStore, open_turn_on
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine

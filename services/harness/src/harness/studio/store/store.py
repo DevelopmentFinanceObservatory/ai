@@ -161,7 +161,9 @@ from harness.studio.store.writes import (
     row_segment,
     write_delta,
 )
-from harness.turn.conversation.segment import (
+from harness.turn.conversation.state import ConversationState
+from harness.turn.ledger import end_unfinished
+from harness.turn.segment import (
     SEGMENT_TTL_S,
     DatabaseUnavailable,
     Segment,
@@ -169,8 +171,6 @@ from harness.turn.conversation.segment import (
     SegmentLost,
     wire_id,
 )
-from harness.turn.conversation.state import ConversationState
-from harness.turn.ledger import end_unfinished
 from harness.turn.store import (
     CLOSED,
     Cursor,

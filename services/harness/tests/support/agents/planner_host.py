@@ -51,8 +51,8 @@ from harness.plan.state.plan_slots import (
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.turn import transcript
-from harness.turn.conversation.segment import wire_id
 from harness.turn.node import NodeCtx, StopScope, TurnKey
+from harness.turn.segment import wire_id
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
 from testkit.harness.scripted_genai import ScriptedGenai, call_part

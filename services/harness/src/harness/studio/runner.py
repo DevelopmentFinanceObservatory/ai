@@ -43,12 +43,12 @@ from harness.studio.translate.translator import (
     SegmentEvent,
     Translator,
 )
-from harness.turn.conversation.segment import HEARTBEAT_INTERVAL_S
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.executor import Executor
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Answer, Graph, Outcome, Segment, run_segment
+from harness.turn.segment import HEARTBEAT_INTERVAL_S
 from harness.turn.store import Cursor, TurnStore
 from harness.wire.frames import ErrorFrame, PlanApproved, PlanProposed
 

@@ -112,7 +112,6 @@ from harness.studio.translate.recording import (
 )
 from harness.studio.translate.translator import EventRecords, Translator
 from harness.tools.search import _search_context
-from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -120,6 +119,7 @@ from harness.turn.conversation.state import (
     remove_cards,
 )
 from harness.turn.events import NodeDone, Paused, TurnFailed
+from harness.turn.segment import wire_id
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY, ORCHESTRATOR_SPECS_KEY
 from harness.turn.slots.units import save_card_unit_offers

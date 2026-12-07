@@ -135,16 +135,17 @@ from harness.studio.store.writes import keep_turn_records
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail, stream_fatal
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation import segment, usage
+from harness.turn import segment
+from harness.turn.conversation import usage
 from harness.turn.conversation.pending import (
     PendingChoice,
     PendingInterrupt,
     PendingOption,
     PendingQuestion,
 )
-from harness.turn.conversation.segment import DatabaseUnavailable, SegmentLost
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.usage import TurnUsage
+from harness.turn.segment import DatabaseUnavailable, SegmentLost
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PLAN_RECORDS_KEY,

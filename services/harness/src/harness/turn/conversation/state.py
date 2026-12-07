@@ -82,8 +82,8 @@ from harness.turn.conversation.digest import (
     validated,
 )
 from harness.turn.conversation.pending import CanvasRank, PendingInterrupt
-from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentLost, wire_id
 from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, history_arm, loads_as_history
+from harness.turn.segment import DatabaseUnavailable, Segment, SegmentLost, wire_id
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
     ComponentType,
