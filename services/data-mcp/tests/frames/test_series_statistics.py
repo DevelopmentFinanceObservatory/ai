@@ -28,6 +28,7 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.frames import series_statistics
 from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
@@ -38,7 +39,6 @@ from data_mcp.frames.series_statistics import (
     _series_count,
     _TableKey,
     _VerifiedTables,
-    aclose_statistics_fetches,
     clear_series_statistics_cache,
     continuing_method,
     fetch_series_statistics,
@@ -653,10 +653,10 @@ async def test_fetch_series_statistics_past_its_deadline_starts_no_fetch() -> No
 async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_starts_again() -> (
     None
 ):
-    """`aclose_statistics_fetches` closes the fetches at shutdown, before the upstream
-    client closes. A read after it starts no fetch and raises `TimeoutError`, which
-    every reader takes as statistics it could not read; once data-mcp's lifespan
-    starts again, a read fetches."""
+    """The process lifecycle closes at shutdown, before the upstream client closes. A
+    read after it starts no fetch and raises `TimeoutError`, which every reader takes
+    as statistics it could not read; once data-mcp's lifespan starts again, a read
+    fetches."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
     gets: list[str] = []
 
@@ -664,7 +664,7 @@ async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_st
         gets.append("get")
         return httpx2.Response(200, content=data)
 
-    await aclose_statistics_fetches()
+    await LIFECYCLE.close()
     with pytest.raises(TimeoutError):
         await _fetch(
             data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table
@@ -681,8 +681,8 @@ async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_st
 
 
 async def test_a_read_waiting_when_the_fetches_close_raises_timeout() -> None:
-    """`aclose_statistics_fetches` ends the fetch a read still waits on. The read raises
-    `TimeoutError`, as a read after the close does, which every reader takes as
+    """The process lifecycle's close ends the fetch a read still waits on. The read
+    raises `TimeoutError`, as a read after the close does, which every reader takes as
     statistics it could not read."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
     gets: list[str] = []
@@ -697,7 +697,7 @@ async def test_a_read_waiting_when_the_fetches_close_raises_timeout() -> None:
     )
     while gets != ["get"]:
         await asyncio.sleep(0)
-    await aclose_statistics_fetches()
+    await LIFECYCLE.close()
 
     with pytest.raises(TimeoutError):
         await waiting

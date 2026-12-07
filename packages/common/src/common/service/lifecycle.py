@@ -71,8 +71,8 @@ class Lifecycle:
 
     async def close(self) -> None:
         """Shut the gate if it is open, then cancel every kept task on the running loop
-        at once and wait for all of them until the deadline, again for any task kept
-        during the wait. A second `close` waits for the first one's drain to end; one
+        that no one has cancelled yet, all at once, and wait for all of them until the
+        deadline, again for any task kept during the wait. A second `close` waits for the first one's drain to end; one
         after it returns at once. At the deadline it logs ERROR with how many kept
         tasks still run, and returns. It ends in the closed state, cancelled or not."""
         if self._state == "closed":
@@ -94,7 +94,10 @@ class Lifecycle:
             task for task in self._kept if not task.done() and task.get_loop() is loop
         ]:
             for task in running:
-                task.cancel()
+                # A task already cancelled is left to unwind: a second cancel would cut
+                # its cleanup short.
+                if not task.cancelling():
+                    task.cancel()
             _, left = await asyncio.wait(running, timeout=max(self.deadline() - loop.time(), 0))
             if left:
                 logger.error("%d kept task(s) still running at the shutdown deadline", len(left))

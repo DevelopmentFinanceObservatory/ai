@@ -256,10 +256,10 @@ class _VerifiedTables:
 
         Raises:
             TimeoutError: `seconds` passed first, or the fetch ran past
-                `_FLIGHT_TIMEOUT_S`. Also when `aclose` closed the fetches and
-                `reopen` has not run, so no fetch starts, as for a deadline that
-                passed before the fetch started, and when `aclose` or `clear` ended
-                the fetch this caller waited on.
+                `_FLIGHT_TIMEOUT_S`. Also once the process lifecycle's gate has shut,
+                so no fetch starts, as for a deadline that passed before the fetch
+                started, and when the process's shutdown or `clear` ended the fetch
+                this caller waited on.
             BaseException: Whatever the fetch raised.
         """
 
@@ -286,30 +286,8 @@ class _VerifiedTables:
         self._held = 0
         self._flights.cancel_all()
 
-    async def aclose(self) -> None:
-        """Close the fetches, cancel every fetch in flight and wait for each to end. The
-        tables are kept, and no fetch starts until `reopen`."""
-        await self._flights.aclose()
-
-    def reopen(self) -> None:
-        """Let fetches start again after `aclose`."""
-        self._flights.reopen()
-
 
 _TABLES = _VerifiedTables(_TABLES_MAX_BYTES)
-
-
-async def aclose_statistics_fetches() -> None:
-    """End every statistics fetch in flight, at shutdown, before the upstream client
-    the fetches stream through closes (`data_mcp.server`), and start none until
-    `reopen_statistics_fetches`."""
-    await _TABLES.aclose()
-
-
-def reopen_statistics_fetches() -> None:
-    """Let statistics fetches start again after `aclose_statistics_fetches`. data-mcp's
-    lifespan calls it as it starts, so a later lifespan in the same process fetches."""
-    _TABLES.reopen()
 
 
 def clear_series_statistics_cache() -> None:
@@ -454,12 +432,10 @@ async def fetch_series_statistics_table(
             could be minted for it.
         TimeoutError: `deadline` passed before the fetch started, which it
             then does not, or before the link lookup and the GET finished, or
-            the fetch ran past `_FLIGHT_TIMEOUT_S`, or the fetches closed at
-            shutdown (`aclose_statistics_fetches`), which starts none and ends the
-            fetch a read waits on, or `clear_series_statistics_cache` ended that
-            fetch. Also once the process lifecycle's gate has shut
-            (`common.service.lifecycle.LIFECYCLE`), checked before any kept table is
-            read.
+            the fetch ran past `_FLIGHT_TIMEOUT_S`, or the process lifecycle's
+            gate has shut (`common.service.lifecycle.LIFECYCLE`), checked before any
+            kept table is read, or its shutdown or `clear_series_statistics_cache`
+            ended the fetch a read waits on.
     """
     if not LIFECYCLE.admitting:
         raise TimeoutError("the statistics fetches closed at shutdown")

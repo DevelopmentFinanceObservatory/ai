@@ -180,8 +180,8 @@ class ApisPlaceOptions:
                 context=lambda: shared_work_context(surface=None),
             )
         except FlightClosedError:
-            # The gate shut, or `aclose` closed the reader, and the client closes next:
-            # no lookup starts, and one ended under this read gives no places.
+            # The gate shut, and the client closes next: no lookup starts, and one the
+            # shutdown ended under this read gives no places.
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
@@ -237,10 +237,9 @@ class ApisPlaceOptions:
         return OPTIONS_DOOR in doors
 
     async def aclose(self) -> None:
-        """End every lookup still running, and start none after, then close the
-        client they read through. A read after it, or one still waiting on a lookup it
-        ends, raises `PlacesUnavailableError`."""
-        await self._running.aclose()
+        """Close the client the lookups read through. The process lifecycle's shutdown
+        ends every lookup first, and a read after its gate shut, or one still waiting on
+        a lookup it ended, raises `PlacesUnavailableError`."""
         await self._client.aclose()
 
 

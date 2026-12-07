@@ -423,7 +423,8 @@ def create_app(
     # The refresh is built first, since the combined server replays a rolling frame
     # through it when a chart draws other series than the frame's latest period was
     # taken over, as the studio stack does below. The refresh builds both surfaces'
-    # rolling cards, so its `aclose` ends their work before it closes its clients.
+    # rolling cards; the process lifecycle ends their work before its `aclose` closes
+    # the clients the work calls through.
     live_refresh = build_live_refresh(settings=resolved_settings)
     combined_mcp = build_combined_mcp(
         settings=resolved_settings,

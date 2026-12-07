@@ -49,6 +49,7 @@ from common.service.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
+from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from common.telemetry.tracing import record_event, turn_segment
 from data_mcp.definitions.holder import set_store as set_definition_store
@@ -2047,11 +2048,11 @@ async def test_replays_past_the_bound_are_withheld_as_pending_and_hold_nothing(
     assert len(replays.populations) == 1
 
 
-async def test_a_card_whose_work_the_cards_close_ends_is_pending(scene: Scene) -> None:
-    """`aclose` ends a replay a card waits on before it returns. That card, and a card
-    written after it, are told to wait as a card that stopped waiting is, with nothing
-    held against the series and no replay started; a window read after it reads
-    nothing."""
+async def test_a_card_whose_work_the_shutdown_ends_is_pending(scene: Scene) -> None:
+    """The process lifecycle's close ends a replay a card waits on before it returns.
+    That card, and a card written after it, are told to wait as a card that stopped
+    waiting is, with nothing held against the series and no replay started; a window
+    read after it reads nothing."""
     ref, _ = await scene.rolling()
     started = asyncio.Event()
     ended: list[str] = []
@@ -2069,7 +2070,7 @@ async def test_a_card_whose_work_the_cards_close_ends_is_pending(scene: Scene) -
     waiting = asyncio.create_task(_admit(cards, card))
     await started.wait()
 
-    await cards.aclose()
+    await LIFECYCLE.close()
 
     assert ended == ["replay"]
     with pytest.raises(CardWithheld) as during:

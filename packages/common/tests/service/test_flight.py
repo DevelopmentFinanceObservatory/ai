@@ -251,9 +251,10 @@ async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
     assert await staying == "done"
 
 
-async def test_a_closed_flight_starts_no_work_until_it_reopens() -> None:
-    """`aclose` closes the flight: `start` and `join` raise `FlightClosedError` and call
-    neither `work` nor `context`, until `reopen`. `cancel_all` leaves it open."""
+async def test_a_closed_lifecycle_starts_no_work_until_it_reopens() -> None:
+    """Once the process lifecycle has closed, `start` and `join` raise
+    `FlightClosedError` and call neither `work` nor `context`, until a lifespan opens
+    it again. `cancel_all` leaves the flight working."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     called: list[str] = []
 
@@ -271,13 +272,13 @@ async def test_a_closed_flight_starts_no_work_until_it_reopens() -> None:
     flight.cancel_all()
     after_cancel_all = await flight.join("k", work)
     called.clear()
-    await flight.aclose()
+    await LIFECYCLE.close()
     with pytest.raises(FlightClosedError):
         flight.start("k", work, context=context)
     with pytest.raises(FlightClosedError) as joined:
         await flight.join("k", work, context=context)
     called_while_closed = list(called)
-    flight.reopen()
+    LIFECYCLE.open()
 
     assert after_cancel_all == "done"
     assert called_while_closed == []
@@ -314,7 +315,7 @@ async def test_a_shut_gate_starts_and_joins_nothing_and_reports_no_failure() -> 
     assert failures == []
 
 
-async def test_aclose_ends_every_work_before_it_returns() -> None:
+async def test_the_lifecycle_close_ends_every_work_before_it_returns() -> None:
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
 
     async def work() -> str:
@@ -323,17 +324,15 @@ async def test_aclose_ends_every_work_before_it_returns() -> None:
 
     tasks = [flight.start(key, work) for key in ("a", "b")]
     await asyncio.sleep(0)
-    await flight.aclose()
+    await LIFECYCLE.close()
 
     assert all(task.cancelled() for task in tasks)
     assert len(flight) == 0
 
 
-@pytest.mark.parametrize("earlier", ["aclose", "cancel_all"])
-async def test_aclose_waits_for_work_an_earlier_close_cancelled(earlier: str) -> None:
-    """A work an earlier `aclose` or `cancel_all` cancelled, still cleaning up after it
-    left the map, holds a later `aclose` until it ends, so the later caller closes
-    nothing under it."""
+async def test_the_lifecycle_close_waits_for_work_cancel_all_cancelled() -> None:
+    """A work `cancel_all` cancelled, still cleaning up after it left the map, holds the
+    lifecycle's close until it ends, so nothing closes under it."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
     cleaning = asyncio.Event()
     release = asyncio.Event()
@@ -349,14 +348,12 @@ async def test_aclose_waits_for_work_an_earlier_close_cancelled(earlier: str) ->
         return "never"
 
     async def close() -> None:
-        await flight.aclose()
+        await LIFECYCLE.close()
         order.append("closed")
 
     flight.start("k", work)
     await asyncio.sleep(0)
-    first = asyncio.create_task(flight.aclose()) if earlier == "aclose" else None
-    if first is None:
-        flight.cancel_all()
+    flight.cancel_all()
     await cleaning.wait()
     later = asyncio.create_task(close())
     for _ in range(5):
@@ -364,22 +361,20 @@ async def test_aclose_waits_for_work_an_earlier_close_cancelled(earlier: str) ->
     order.append("released")
     release.set()
     await later
-    if first is not None:
-        await first
 
     assert order == ["released", "work ended", "closed"]
 
 
 @pytest.mark.parametrize("caller", ["waiting", "cancelled"])
-@pytest.mark.parametrize("ender", ["aclose", "cancel_all", "lifecycle"])
+@pytest.mark.parametrize("ender", ["cancel_all", "lifecycle"])
 @pytest.mark.parametrize("seconds", [None, 9.0])
 async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
     seconds: float | None, ender: str, caller: str
 ) -> None:
-    """`aclose`, `cancel_all` or the process lifecycle's shutdown cancels the work a
-    caller of `join`, with or without a bound, waits on. A caller whose own task is not being cancelled raises
-    `FlightClosedError`, as a caller after `aclose` does, marked `cancelled_work`; a
-    caller that is itself being cancelled is cancelled."""
+    """`cancel_all` or the process lifecycle's shutdown cancels the work a caller of
+    `join`, with or without a bound, waits on. A caller whose own task is not being
+    cancelled raises `FlightClosedError`, as a caller after the gate shuts does, marked
+    `cancelled_work`; a caller that is itself being cancelled is cancelled."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
 
     async def work() -> str:
@@ -390,9 +385,7 @@ async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
     await asyncio.sleep(0)
     if caller == "cancelled":
         joined.cancel()
-    if ender == "aclose":
-        await flight.aclose()
-    elif ender == "lifecycle":
+    if ender == "lifecycle":
         await LIFECYCLE.close()
     else:
         flight.cancel_all()

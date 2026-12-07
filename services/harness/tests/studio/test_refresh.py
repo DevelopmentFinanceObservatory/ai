@@ -20,6 +20,7 @@ from common.materialisation.frame_name import KIND_COLUMNS, frame_ref_for
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.service.call_limit import CallDeadline
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import StoredDefinition
@@ -1337,11 +1338,12 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
     assert service._runs == {}
 
 
-async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
+async def test_the_shutdown_ends_the_refresh_runs_before_its_clients_close(
     apis: RecordedApis,
 ) -> None:
-    """A run no request waits on any longer still runs at shutdown. `aclose` ends it
-    before its closers release the clients the run calls through."""
+    """A run no request waits on any longer still runs at shutdown. The process
+    lifecycle's close ends it before the refresh's `aclose` releases the clients the run
+    calls through."""
     replayer = Replayer(apis)
     replayer.gate = asyncio.Event()
     run_ended_at_close: list[bool] = []
@@ -1357,18 +1359,19 @@ async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
     caller.cancel()
     await asyncio.gather(caller, return_exceptions=True)
 
+    await LIFECYCLE.close()
     await service.aclose()
 
     assert run_ended_at_close == [True]
 
 
-async def test_a_request_after_the_refresh_closed_starts_no_run(apis: RecordedApis) -> None:
-    """`aclose` closes the refresh at shutdown, before its closers release the clients a
-    run calls through. A request after it starts no run and answers pending, retryable
-    at once on another instance."""
+async def test_a_request_after_the_shutdown_starts_no_run(apis: RecordedApis) -> None:
+    """The process lifecycle closes at shutdown, before the refresh releases the clients
+    a run calls through. A request after it starts no run and answers pending,
+    retryable at once on another instance."""
     replayer = Replayer(apis)
     service = service_over(apis, replayer)
-    await service.aclose()
+    await LIFECYCLE.close()
 
     answer = await service.answer(component_id=CARD, revision=1)
 
@@ -1381,9 +1384,9 @@ async def test_a_request_after_the_refresh_closed_starts_no_run(apis: RecordedAp
 async def test_a_request_whose_run_closes_under_it_answers_pending(
     apis: RecordedApis, caller: str
 ) -> None:
-    """`aclose` cancels a run a request still waits on. The request answers pending,
-    retryable at once, since its own wait was not cancelled; a request that is itself
-    being cancelled is cancelled."""
+    """The process lifecycle's close cancels a run a request still waits on. The request
+    answers pending, retryable at once, since its own wait was not cancelled; a request
+    that is itself being cancelled is cancelled."""
     replayer = Replayer(apis)
     replayer.gate = asyncio.Event()
     service = service_over(apis, replayer)
@@ -1393,7 +1396,7 @@ async def test_a_request_whose_run_closes_under_it_answers_pending(
     if caller == "cancelled":
         request.cancel()
 
-    await service.aclose()
+    await LIFECYCLE.close()
     ended = (await asyncio.gather(request, return_exceptions=True))[0]
 
     if caller == "cancelled":
