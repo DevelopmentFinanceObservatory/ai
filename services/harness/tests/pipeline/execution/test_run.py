@@ -1027,14 +1027,14 @@ async def test_a_rediscovery_on_a_step_bound_to_no_evidence_stops_with_the_refus
     assert [tool for tool, _ in surface.calls].count("aggregate") == calls
 
 
-async def test_a_refused_steps_detail_carries_the_message_without_the_envelope_line(
+async def test_a_refused_steps_detail_carries_the_message_and_no_envelope(
     approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
 ) -> None:
-    """The detail reaches the planner's replan prompt, cut at 2,000
-    characters, so the JSON envelope a refusal's text ends in stays out."""
+    """The detail reaches the planner's replan prompt, cut at 2,000 characters. A
+    refusal's text is its message alone, with the envelope in `_meta`."""
     served = to_tool_result(ToolRefusal.internal_error(tool="aggregate"))
     text = served.content[0].text
-    assert isinstance(text, str) and '"retry_mode"' in text
+    assert isinstance(text, str)
     surface = _surface(
         real_schemas,
         manifest(),

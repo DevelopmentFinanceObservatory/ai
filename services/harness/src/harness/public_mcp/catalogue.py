@@ -20,11 +20,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
 from common.moves.rules import GOAL_DESCRIPTION
+from common.reading.sentences import first_sentence as common_first_sentence
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from presentation_mcp.assembler.contract import ChartLimits
 from presentation_mcp.assembler.holder import held_release
 from pydantic import BaseModel, ConfigDict, Field
+
+from harness.plan.terms.records import PlaceType
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
@@ -76,11 +79,11 @@ GLOSS = {
     "rank": "order entities by value, keep the top or bottom limit",
     "share_of": "a side's share of a whole, or a quotient of two measures",
     "growth": "change between two periods, per entity",
-    "compare": "difference or sum of two slices, per period",
+    "compare": "right minus left, or their sum, per period",
     "join": "put two results side by side on shared keys and period",
-    "top_n": "the n largest on one side over the window, as the frame's stated rank reads it",
-    "share_of_total": "part's share of the whole of one side, per period",
-    "change_over": "growth over a window, totalling StatVars first when needed",
+    "top_n": "the n largest members of one side over the window",
+    "share_of_total": "a part's share of the whole of one side, per period",
+    "change_over": "growth over a window, summing several measures first",
     "total_by": "sum per period, by at most one side",
     CHART: "as the chart tool",
 }
@@ -91,34 +94,18 @@ HIDDEN_FROM_SIGNATURES = frozenset({"allow_sparse_breakdowns"})
 # ----------------------------------------------------------------------------
 # Trimming and signatures
 
-# Abbreviations whose full stop ends no sentence: cutting at "e.g." drops the very
-# example that shows an argument's shape.
-ABBREVIATIONS = ("e.g.", "i.e.", "etc.", "vs.", "cf.", "viz.", "approx.", "incl.")
-_SENTENCE_END = re.compile(r"[.;](?=\s|$)")
 _VOCABULARY = re.compile(r"Closed vocabulary: \[([^\]]*)\]")
-_INITIALISM = re.compile(r"(?:\b[A-Za-z]\.){2,}$")
-_PLACE_LEVEL_MIN_VALUES = 6
+# The place levels a `place_level` argument takes. An enum holding exactly these prints
+# as `place_level`, which the Types line spells out once; any other enum prints its
+# values.
+_PLACE_LEVELS = frozenset(level.value for level in PlaceType)
 
 
 def first_sentence(text: str, *, cap: int = 22) -> str:
-    """The first sentence of `text`, cut to `cap` words with a trailing ` ...`.
-
-    A full stop after an abbreviation ("e.g.", "etc.") or inside an initialism
-    ("U.S.", "U.K.") ends no sentence."""
-    text = " ".join(text.split())
-    sentence = text
-    for match in _SENTENCE_END.finditer(text):
-        if match.group() == "." and _ends_in_abbreviation(text[: match.end()]):
-            continue
-        sentence = text[: match.end()]
-        break
-    words = sentence.split()
-    return " ".join(words[:cap]) + ("" if len(words) <= cap else " ...")
-
-
-def _ends_in_abbreviation(prefix: str) -> bool:
-    word = prefix.rsplit(" ", 1)[-1].lower().lstrip("(\"'`")
-    return word.endswith(ABBREVIATIONS) or bool(_INITIALISM.search(word))
+    """The first clause of `text`, cut to `cap` words with a trailing ` ...`
+    (`common.reading.sentences.first_sentence`): the one line the public listing keeps
+    of each description."""
+    return common_first_sentence(text, cap=cap, clause=True)
 
 
 def trim_descriptions(schema: Any) -> Any:
@@ -184,7 +171,7 @@ def type_name(schema: dict[str, Any]) -> str:
 
 
 def _enum_name(values: list[Any]) -> str:
-    if len(values) >= _PLACE_LEVEL_MIN_VALUES:
+    if set(values) == _PLACE_LEVELS:
         return "place_level"
     return "|".join(map(str, values))
 
@@ -205,7 +192,19 @@ def _union_name(alternatives: list[dict[str, Any]]) -> str:
 def _object_name(properties: dict[str, Any]) -> str:
     if set(properties) == {"spec_id", "content_version"}:
         return "frame"
-    return "{" + ",".join(properties) + "}" if properties else "{col:value}"
+    if not properties:
+        return "{col:value}"
+    return "{" + ",".join(_member(key, prop) for key, prop in properties.items()) + "}"
+
+
+def _member(key: str, prop: Any, *, optional: bool = False) -> str:
+    """An object member as a signature prints it: its name, `?` when optional, and the
+    values it takes when its schema lists them (`op:gt|gte|lt|lte|eq|ne`,
+    `kind:"ordered_threshold"`), so a caller never has to guess a closed set."""
+    name = f"{key}?" if optional else key
+    if isinstance(prop, dict) and ("enum" in prop or "const" in prop):
+        return f"{name}:{type_name(prop)}"
+    return name
 
 
 def signature(name: str, schema: dict[str, Any], gloss: str, *, hidden: Iterable[str] = ()) -> str:
@@ -238,9 +237,9 @@ def discriminator(branches: Any) -> tuple[str, list[str]] | None:
 
 
 def _name_forms(text: str, schema: dict[str, Any]) -> str:
-    """Print a discriminated array item with its kind's value, as
-    `{kind:"category_match",column,values}`, where `signature` prints `{kind,column,values}`
-    and hides the kinds."""
+    """Print a discriminated array item with its kind's value and its optional members,
+    as `{kind:"category_match",column,values}`, where `signature` prints
+    `{kind:"category_match",column,values}` for every branch alike, with no `?`."""
     for prop in schema.get("properties", {}).values():
         items = prop.get("items", {}) if isinstance(prop, dict) else {}
         branches = items.get("anyOf") or items.get("oneOf")
@@ -250,14 +249,14 @@ def _name_forms(text: str, schema: dict[str, Any]) -> str:
         name, values = found
         plain, named = [], []
         for branch, value in zip(branches, values, strict=True):
-            keys = list(branch.get("properties", {}))
+            members = branch.get("properties", {})
             required = set(branch.get("required", [])) | {name}
-            plain.append("{" + ",".join(keys) + "}")
+            plain.append(_object_name(members))
             named.append(
                 "{"
                 + ",".join(
-                    f'{k}:"{value}"' if k == name else (k if k in required else f"{k}?")
-                    for k in keys
+                    f'{k}:"{value}"' if k == name else _member(k, p, optional=k not in required)
+                    for k, p in members.items()
                 )
                 + "}"
             )
@@ -362,8 +361,10 @@ class ChartWindow(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    start: Any = Field(default=None, description="A period, as growth's window_start takes it.")
-    end: Any = Field(default=None, description="A period, as growth's window_end takes it.")
+    start: Any = Field(
+        default=None, description='The first year, "YYYY" or {anchor: "latest", offset: -N}.'
+    )
+    end: Any = Field(default=None, description="The last year, in the same form.")
 
 
 # What a catalogue builds its `chart` op on (`Catalogue.from_public_tools`): a listed
@@ -403,20 +404,17 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise: unsent compare, show, window stay stored; compare alone "
-            "redraws members. A new recipe or frame_ref creates from the call, keeping "
-            "compare and title. A headline keeps its change."
+            "Set to revise a chart; a compare, show or window left out keeps its stored value."
         ),
     )
     write_token: str | None = Field(
-        default=None, description="The token the create returned; required with component_id."
+        default=None, description="The token the create returned, required with component_id."
     )
 
 
 CHART_DESCRIPTION = (
-    "Draw a frame as a chart, table or headline card from a recipe; the server picks the "
-    "series binding. To change a chart, pass its component_id and write_token; a new "
-    "frame_ref or recipe type draws a new component with new ids."
+    "Draw a frame as a chart, table or headline card the user sees. To change a chart, "
+    "pass its component_id and write_token."
 )
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {
@@ -469,18 +467,10 @@ def _plain(node: Any, definitions: Mapping[str, Any]) -> Any:
 # The catalogue
 
 STEP_SHAPE = "Each step is {id, op, args}, id a-z then up to 15 of a-z, 0-9, _."
-FRAME_BESIDE_OP = {"description": "args.frame_ref, when args has none"}
-HANDLE_SENTENCE = (
-    " Call get_data first and read its digest: a step's frame is a frame get_data or an "
-    "earlier result returned, or an earlier step's id."
-)
+FRAME_BESIDE_OP = {"description": "The step's frame, when args leaves frame_ref out."}
 RUN_STEPS_HEAD = (
     "Run a short plan of operations over frames in one call. "
     + STEP_SHAPE
-    + " Every step is checked before any runs, and all problems come back at once with "
-    "their paths. A failed step skips its readers; the rest run, and the call is an error "
-    "whose completed maps each finished step to its handle."
-    + HANDLE_SENTENCE
     + " Ops, with named args:"
 )
 
@@ -488,10 +478,9 @@ RUN_STEPS_HEAD = (
 MAX_DESCRIBE_IDS = 8
 
 DESCRIBE_DESCRIPTION = (
-    "Explain any DFO reference: a graph id (country/KEN), a frame's spec_ id or "
-    "{spec_id, content_version} pair (dimensions, values, periods), a component id, a "
-    "dataset ref, 'sources' for what DFO holds, 'skill:<id>' for a skill, or 'op:<name>' "
-    "for an operation's full input schema."
+    "Explain an id a result prints: a graph id (country/KEN), a spec_id or "
+    "{spec_id, content_version} pair, a component id, a dataset id, 'sources' for what "
+    "DFO holds, 'skill:<id>', or 'op:<name>' for an operation's input schema."
 )
 DESCRIBE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -603,7 +592,7 @@ class Catalogue:
         return (
             "Types: frame = a {spec_id, content_version} pair a result returned, or an "
             'earlier step\'s id; period = "YYYY" or {anchor:"latest", offset:-N}; unit = a '
-            "ref a unit_heterogeneous refusal lists; "
+            "ref a mixed-units refusal lists; "
             f"place_level = {'|'.join(levels)}."
         )
 
@@ -715,7 +704,7 @@ def _with_live_fragments(
 def _place_levels(schemas: Mapping[str, dict[str, Any]]) -> list[str]:
     for schema in schemas.values():
         prop = schema.get("properties", {}).get("place_level", {})
-        if len(prop.get("enum", ())) >= _PLACE_LEVEL_MIN_VALUES:
+        if set(prop.get("enum", ())) == _PLACE_LEVELS:
             return list(prop["enum"])
     raise ValueError("no mounted tool lists a place_level enum")
 

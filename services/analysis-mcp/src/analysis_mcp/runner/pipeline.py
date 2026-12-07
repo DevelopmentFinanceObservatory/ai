@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import REPOST_RECOVERS_CODES
 from common.moves.rules import moves_meta
 from common.reading.breakdown_labels import (
@@ -55,14 +56,17 @@ from common.reading.breakdown_labels import (
     label_cells,
 )
 from common.service.call_limit import current_call_deadline
+from common.service.supplied_call import in_process_call
+from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest.header import digest_cells, render_summary_digest
+from analysis_mcp.digest.shared import DigestLists, listing, stating_caveats
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner.client import Pair, replay_derived, run_tree
-from analysis_mcp.runner.derived import read_graph_nodes
+from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from analysis_mcp.runner.tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
@@ -276,7 +280,6 @@ async def run_on_runner(
     follows_tree: bool = False,
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
-    heading: str | None = None,
 ) -> ToolResult:
     """`_run_on_runner`, reading each frame's record lookup once for the call
     (`common.materialisation.records.record_verdict.lookups_for_call`), so a rebuild or a call sent again
@@ -290,7 +293,6 @@ async def run_on_runner(
             follows_tree=follows_tree,
             rebuild_lost_frames=rebuild_lost_frames,
             refine=refine,
-            heading=heading,
         )
 
 
@@ -303,7 +305,6 @@ async def _run_on_runner(
     follows_tree: bool,
     rebuild_lost_frames: bool,
     refine: Callable[[ToolRefusal], ToolRefusal] | None,
-    heading: str | None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
@@ -316,9 +317,7 @@ async def _run_on_runner(
     upstream refreshed under is sent once more (see the module docstring). Without it,
     the runner's refusal is returned as it stands, and the harness decides whether to
     send the step again.
-    `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
-    given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
-    name.
+    `refine`, when given, rewrites a runner refusal before it is returned.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
     digest rendered from its facts. `_meta` names
@@ -399,7 +398,9 @@ async def _run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
-    digest, cells = digest_cells(answer, heading=heading)
+    lists = _digest_lists()
+    with stating_caveats() as caveats, listing(lists):
+        digest, cells = digest_cells(answer)
     # The moves carry the digest as it stands before the labels and sentences, which Jev
     # reads.
     meta = _moves_meta(answer, digest=digest)
@@ -431,6 +432,7 @@ async def _run_on_runner(
             cells,
             read_nodes=read_graph_nodes,
             entity_columns=entity_role_columns(answer.role_keys or ()),
+            expected=(DerivedUnread,),
             deadline_at=_label_deadline_at(),
         ),
         reserve_s=0.0,
@@ -438,7 +440,10 @@ async def _run_on_runner(
         what="reading the cell labels",
     )
     if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
+        with stating_caveats() as caveats, listing(lists):
+            digest = render_summary_digest(answer, labels=labels, decided=True)
+    if caveats:
+        meta = {**(meta or {}), RESULT_CAVEATS_META_KEY: list(caveats)}
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content,
@@ -446,6 +451,15 @@ async def _run_on_runner(
         is_error=False,
         meta=meta,
     )
+
+
+def _digest_lists() -> DigestLists | None:
+    """How the request asks the digest to print its lists: Studio's in-process verb
+    calls send `DIGEST_LISTS_META_KEY` (`harness.agents.host.surface.digest_lists_meta`);
+    `None` for any other call, which prints every list whole."""
+    if not in_process_call():
+        return None
+    return DigestLists.of((call_meta() or {}).get(DIGEST_LISTS_META_KEY))
 
 
 def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:

@@ -12,17 +12,19 @@ wrote as text can reach a caller of `/mcp` past it.
 
 The public refusal is built from that value alone (`public_envelope`):
 
-- the message is `PUBLIC_REFUSALS[(child tool, code)].message`, written in `/mcp`'s
+- the message is `PUBLIC_REFUSALS[(child tool, code)].worded(...)`, written in `/mcp`'s
   terms, with the name of the public tool or op in place of `{name}`. One table holds
   every code each child tool behind a public tool can refuse with; a code outside it
   answers `UNMAPPED` and is logged. A macro or `chart` answers with the child's row
   only when it takes every argument that row names (`Row.arguments`), else with its own
   (`OP_ROWS`, `row_of`);
 - `fix` holds the child's values under the keys the row's `Row.data` names, each a list
-  of ids, labels, numbers, units or columns a caller corrects a call with, and the
-  message says "fix lists" exactly when the row names any. `fix.argument` names the
-  caller's own argument the refusal concerns: the public tool's, or the child's when the
-  child is the verb a `run_steps` step names;
+  of ids, labels, numbers, units or columns a caller corrects a call with. `fix.argument`
+  names the caller's own argument the refusal concerns: the public tool's, or the child's
+  when the child is the verb a `run_steps` step names;
+- `/mcp` shows a model the message alone, so the message states each of those values
+  after the row's own words, one sentence per group of keys (`_PHRASES`), and the
+  argument where the row's words do not name it. No row's message names `fix`;
 - at the boundary (`stamped`), `fix.tool`, or `fix.op` for a `run_steps` op, names the
   public tool or op and `fix.accepted` lists its arguments; an `argument` outside that
   list is dropped.
@@ -38,15 +40,20 @@ else, at a value DFO derived or into what the platform built, with `Row.minted`.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
 from common.mcp.refusal import RetryMode
+from common.reading.figures import printed, unit_reading
+from common.reading.lists import joined
+from common.reading.waits import wait_words
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 
 from harness.cards.charts.revise import pointer_root
 from harness.public_mcp.catalogue import (
@@ -59,8 +66,32 @@ from harness.public_mcp.catalogue import (
 
 logger = logging.getLogger(__name__)
 
-# The message of a child refusal whose code the table does not hold.
-UNMAPPED = "{name} could not complete this call. The code names why."
+# The message of a child refusal whose code the table does not hold. `{retry}` stands
+# for what the refusal's retry mode asks of the caller (`retry_sentence`).
+UNMAPPED = "{name} could not complete this call. {retry}"
+
+
+def retry_sentence(mode: RetryMode | None, retry_after_s: float | None = None) -> str:
+    """What `mode` asks of a caller, in words, with the wait in seconds where it states
+    one: the sentence a message gives in place of the envelope's `retry_mode` and
+    `retry_after_s`, which `/mcp` shows no model."""
+    match mode:
+        case RetryMode.RETRY_AFTER_DELAY if retry_after_s is not None and retry_after_s > 0:
+            return f"Wait {wait_words(retry_after_s)}, then repeat the call."
+        case RetryMode.RETRY_AFTER_DELAY:
+            return "Wait a moment, then repeat the call."
+        case RetryMode.CORRECT_AND_RETRY:
+            return "Change the call, then repeat it."
+        case RetryMode.REFRESH_THEN_RETRY:
+            return "Call get_data again for the same data, then repeat the call."
+        case RetryMode.DO_NOT_RETRY:
+            return "Repeating the call will not help."
+    return ""
+
+
+def _worded(template: str, *, name: str, mode: RetryMode | None, wait: float | None) -> str:
+    """`template` with `{name}` and `{retry}` filled in."""
+    return template.replace("{name}", name).replace("{retry}", retry_sentence(mode, wait)).rstrip()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -68,19 +99,16 @@ class Row:
     """How a public tool answers one code of one child tool.
 
     Attributes:
-        message: The message, with `{name}` for the public tool or op.
+        template: The message, with `{name}` for the public tool or op and `{retry}` for
+            what the refusal's retry mode asks (`retry_sentence`). Read it through
+            `worded`, which fills both.
         data: The keys of the child's `fix` the public refusal carries, each holding
             ids, labels, numbers, units or column names.
         prevalidated: Whether the public tool's own validation refuses the call this
             code answers before any child call, so its arrival from a child is a gap.
-        capped: Pairs of a data key whose list the child does not cap and the most items
-            the public refusal carries of it; a count beside it in `data` gives the whole.
         arguments: The child tool's arguments the row tells a caller to set or leave out,
             by a data key or by its message. An op that runs the child answers with this
             row only when it takes every one of them (`row_of`).
-        listed: The data keys of a list the child cuts, the count of all its items and
-            the flag saying it was cut, when the message must say how much of the list
-            fix holds (`_listed_sentence`).
         retry_mode: The retry mode the public refusal states whatever the child's, for a
             code whose fault no corrected call mends; `None` keeps the child's.
         minted: The row answering instead when the child's pointer
@@ -89,14 +117,16 @@ class Row:
             in what the platform built, which no corrected call mends.
     """
 
-    message: str
+    template: str
     data: tuple[str, ...] = ()
     prevalidated: bool = False
-    capped: tuple[tuple[str, int], ...] = ()
     arguments: tuple[str, ...] = ()
-    listed: tuple[str, str, str] | None = None
     retry_mode: RetryMode | None = None
     minted: Row | None = None
+
+    def worded(self, *, name: str, mode: RetryMode | None = None, wait: float | None = None) -> str:
+        """The message `name` answers with, every placeholder filled."""
+        return _worded(self.template, name=name, mode=mode, wait=wait)
 
 
 # ----------------------------------------------------------------------------
@@ -110,8 +140,8 @@ _DEFINITION = (
     "The data definition behind this call cannot be read as stated. Search again and "
     "pass a spec_id the new search returns."
 )
-_LOST = f"The data a frame {{name}} reads is no longer held. {_FETCH_AGAIN}"
-_BUSY = "The service behind {name} is busy or out of reach. Wait, then repeat the call."
+_LOST = f"The data behind a frame passed to {{name}} is no longer held. {_FETCH_AGAIN}"
+_BUSY = "The service behind {name} is busy or out of reach. {retry}"
 _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
     "combine. Check that both frames name the same entities."
@@ -120,23 +150,17 @@ _NO_PAIRS = (
 # analysis-mcp's `ToolRefusal.paired_no_key_matched`, which lists at most five members
 # of each side.
 _UNPAIRED = Row(
-    message=(
-        f"{_NO_PAIRS.removesuffix('.')}; fix lists some members of each side, and each "
-        "side's count of members."
-    ),
+    template=_NO_PAIRS,
     data=("left_members", "left_member_count", "right_members", "right_member_count"),
 )
-# The most example members a `place_levels_mixed` refusal lists; `member_count` gives
-# the whole.
-_EXAMPLE_MEMBERS = 10
 
 # The codes every child can answer with: the executor's own, and the platform's
 # shared ones.
 _COMMON: dict[str, str | Row] = {
     "request_invalid": Row(
-        message=(
-            "{name} was refused: an argument is not valid. Correct the argument fix names, "
-            "when it names one, against the arguments fix accepts, and retry."
+        template=(
+            "{name} was refused: an argument is not valid. Correct it against the arguments "
+            "{name} takes, and retry."
         ),
         prevalidated=True,
     ),
@@ -147,30 +171,33 @@ _COMMON: dict[str, str | Row] = {
     "service_unavailable": _BUSY,
     "transient_unavailable": _BUSY,
     "timeout": "{name} did not finish before its deadline. Repeat the call, or narrow it.",
-    "upstream_error": (
-        "A service {name} reads failed or refused the call. Repeat it only when the "
-        "retry mode allows."
-    ),
+    "upstream_error": ("A service {name} calls failed or refused the call. {retry}"),
     "upstream_version_changed": (
-        "The data {name} reads was refreshed while it read it. Repeat the call unchanged."
+        "The data behind {name} was refreshed while it was read. Repeat the call unchanged."
     ),
     "frame_ref_incomplete": Row(
-        message="{name} needs a frame as the {spec_id, content_version} pair a result returned.",
+        template="{name} needs a frame as the {spec_id, content_version} pair a result returned.",
         prevalidated=True,
     ),
     "frame_integrity_failed": (
-        f"A stored frame {{name}} reads failed its integrity check. {_FETCH_AGAIN}"
+        f"A stored frame passed to {{name}} failed its integrity check. {_FETCH_AGAIN}"
     ),
-    "frame_unavailable": f"A frame {{name}} reads is not held. {_FETCH_AGAIN}",
+    "frame_unavailable": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
     "rendering_not_recorded": (
-        "A frame {name} reads was fetched with an option it cannot read again. Call "
+        "A frame passed to {name} was fetched with an option it cannot read again. Call "
         "get_data for the same data without that option and pass the frame it returns."
     ),
-    "allowance_exhausted": (
-        "This caller has spent today's allowance for this kind of call. It resets at midnight UTC."
+    # dfo-apis waits until the next UTC midnight, hours away, so the row names the reset
+    # in place of a wait, as data-mcp pins the code (`data_mcp.refusals.codes`).
+    "allowance_exhausted": Row(
+        template=(
+            "This caller has spent today's allowance for this kind of call. It resets at "
+            "midnight UTC."
+        ),
+        retry_mode=RetryMode.DO_NOT_RETRY,
     ),
     "capability_unavailable": "This deployment does not support what {name} asks for.",
-    "over_ceiling": "The data {name} reads is too large. Narrow the frame first.",
+    "over_ceiling": "The data behind {name} is too large. Narrow the frame first.",
     "spec_not_exportable": _DEFINITION,
     "member_not_resolvable": _DEFINITION,
     "facet_not_available": (
@@ -207,26 +234,22 @@ _DATA_MESSAGES: dict[str, str | Row] = {
     ),
     "entity_not_found": "A name {name} was given matches no entity DFO holds.",
     "entity_ambiguous": Row(
-        message=(
-            "A name {name} was given matches several entities. Pass the id of the one "
-            "meant; fix lists them."
+        template=(
+            "A name {name} was given matches several entities. Pass the id of the one meant."
         ),
         data=("candidates", "candidate_count", "truncated"),
-        listed=("candidates", "candidate_count", "truncated"),
     ),
     "definition_not_held": (
         "No data definition is held under this id. Search again for an id that is."
     ),
     "node_not_held": Row(
-        message=(
-            "DFO holds no node for one or more of these ids; fix lists them. Search for "
-            "their names to find ids DFO holds. Call {name} again without them."
+        template=(
+            "DFO holds nothing under one or more of these ids. Search for their names to "
+            "find ids DFO holds. Call {name} again without them."
         ),
         data=("dcids",),
     ),
-    "operation_still_processing": (
-        "The work behind {name} is still running. Repeat the call shortly to collect it."
-    ),
+    "operation_still_processing": ("The work behind {name} is still running. {retry}"),
     "skill_not_found": "No skill is published under this id.",
     "skill_resource_not_found": "The skill publishes no file at this path.",
     "rollup_not_summable": "The data does not add up across the groups asked for.",
@@ -255,33 +278,30 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "default_facet_undefined",
     ),
     "rendering_not_recorded": Row(
-        message=(
-            "A frame {name} reads cannot be read again with the same rows: it was fetched "
+        template=(
+            "A frame passed to {name} cannot be read again with the same rows: it was fetched "
             "with options the analysis cannot read, or no record states how it was "
             "fetched. Call get_data for the same data, without those options, and pass the "
-            "frame it returns; fix lists the frame's spec_id and content_version, and the "
-            "options, none when no record states them."
+            "frame it returns."
         ),
         data=("spec_id", "content_version", "options"),
     ),
     "op_spec_invalid": Row(
-        message=(
-            "The arguments to {name} do not form an operation it runs. Correct the argument "
-            "fix names, when it names one, and retry."
+        template=(
+            "The arguments to {name} do not form an operation it runs. Correct them and retry."
         ),
         prevalidated=True,
     ),
     "stat_var_unresolved": Row(
-        message=(
-            "{name} needs one StatVar, and the frame holds several or none it can use. "
-            "Filter the frame to one stat_var first; fix lists the ones it holds."
+        template=(
+            "{name} needs one measure, and the frame holds several or none it can use. "
+            "Filter the frame to one stat_var first."
         ),
         data=("distinct_stat_vars",),
     ),
     "role_ambiguous": Row(
-        message=(
-            "A column {name} names is not one the frame groups by. Name one of the frame's "
-            "columns; fix lists them."
+        template=(
+            "A column {name} names is not one the frame groups by. Name one of the frame's columns."
         ),
         data=("columns", "available"),
     ),
@@ -291,24 +311,23 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "fewer columns."
     ),
     "unit_heterogeneous": Row(
-        message=(
-            "The frame {name} reads holds several units. Pin one, or filter the frame to "
-            "one unit first; fix lists them."
+        template=(
+            "The frame holds several units. Pin one with unit, or filter the "
+            "frame to one unit first."
         ),
         data=("units", "pinned_unit"),
         arguments=("unit",),
     ),
     "facet_heterogeneous": Row(
-        message=(
-            "The frame {name} reads holds several values of a facet, such as the "
-            "measurement method. Filter it to one first; fix lists them."
+        template=(
+            "The frame holds several values of a facet, such as the "
+            "measurement method. Filter it to one first."
         ),
         data=("axis", "values"),
     ),
     "coverage_insufficient": Row(
-        message=(
-            "Too few cells of the grid {name} groups over hold a value. Group by fewer "
-            "columns, or narrow the frame; fix lists the coverage and its floor."
+        template=(
+            "Too few cells of the grid hold a value. Group by fewer columns, or narrow the frame."
         ),
         data=(
             "realised_coverage_fraction",
@@ -322,18 +341,17 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "non_finite_result": (
         "{name} overflowed to a value that is not finite. The same frame gives the same result."
     ),
-    "frame_not_held": f"A frame {{name}} reads is not held. {_FETCH_AGAIN}",
-    "frame_expired": f"A frame {{name}} reads has aged out. {_FETCH_AGAIN}",
+    "frame_not_held": f"A frame passed to {{name}} is not held. {_FETCH_AGAIN}",
+    "frame_expired": f"A frame passed to {{name}} has aged out. {_FETCH_AGAIN}",
     "mixed_time_grain": (
-        "The frame {name} reads mixes period grains, such as years and months, so no "
+        "The frame mixes period grains, such as years and months, so no "
         "operation can read its periods."
     ),
-    "comparison_periods_disjoint": "The two frames {name} combines share no period.",
+    "comparison_periods_disjoint": "The two frames passed to {name} share no period.",
     "growth_gap_year": Row(
-        message=(
-            "No entity has a value at both ends of the window {name} reads. Set "
-            "window_start and window_end to years the frame holds; fix lists the entities "
-            "missing each end and a window that holds values."
+        template=(
+            "No entity has a value at both ends of the window. Set "
+            "window_start and window_end to years the frame holds."
         ),
         data=(
             "window_start",
@@ -347,14 +365,14 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         arguments=("window_start", "window_end"),
     ),
     "cross_frame_unit_mismatch": Row(
-        message="The two frames {name} combines are in different units; fix lists them.",
+        template="The two frames passed to {name} are in different units.",
         data=("left", "right"),
     ),
     "cross_frame_unit_unbound": (
-        "One frame {name} combines states a unit and the other states none."
+        "One frame passed to {name} states a unit and the other states none."
     ),
     "cross_frame_facet_mismatch": (
-        "The two frames {name} combines read one StatVar under different facet values."
+        "The two frames passed to {name} read one StatVar under different facet values."
     ),
     "share_of_grain_mismatch": (
         "The part and the whole share no period, so {name} has nothing to divide."
@@ -365,9 +383,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "filter_unit_conversion_unsupported": (
         "A unit predicate cannot apply to a frame whose units are converted."
     ),
-    "share_of_zero_denominator": (
-        "The whole sums to zero in a period, so the share {name} computes is undefined."
-    ),
+    "share_of_zero_denominator": ("The whole sums to zero in a period, so the share is undefined."),
     "share_of_key_unknown": (
         "The denominator mapping of {name} covers only some of the part's key columns."
     ),
@@ -379,40 +395,35 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "compare_no_key_matched": _UNPAIRED,
     "sum_of_no_key_matched": _UNPAIRED,
     "quotient_of_side_unit_unsupported": (
-        "A side of the ratio {name} computes is already a share, a growth rate or a ratio."
+        "A side of the ratio is already a share, a growth rate or a ratio."
     ),
     "composed_unit_sum_unsupported": Row(
-        message=(
-            "{name} would add values whose unit is a ratio, and ratios do not add; fix "
-            "lists the unit."
-        ),
+        template=("{name} would add values whose unit is a ratio, and ratios do not add."),
         data=("unit",),
     ),
     "join_output_collision": (
-        "Both frames {name} joins hold the same StatVar, unit and facets, so the joined "
+        "Both frames passed to {name} hold the same StatVar, unit and facets, so the joined "
         "rows cannot be told apart."
     ),
     "join_no_common_key_columns": (
-        "The frames {name} joins share no column to join on. Name the key columns."
+        "The frames passed to {name} share no column to join on. Name the key columns."
     ),
     "derived_input_unusable": (
         "{name} reads a result whose rows hold spans of periods, which it cannot read "
         "over a window."
     ),
     "derived_input_unrecoverable": (
-        f"A result {{name}} reads cannot be computed again. {_FETCH_AGAIN}"
+        f"A result passed to {{name}} cannot be computed again. {_FETCH_AGAIN}"
     ),
     "derived_input_ordinal": (
         "{name} reads rank positions, which have no ratio or growth. Pass the frame the rank read."
     ),
     "place_levels_mixed": Row(
-        message=(
+        template=(
             "{name} would pool places or parties that contain one another, such as a region "
             "and its countries, or a group total and its members. Filter the frame to one "
             "place level or one kind of party first, or set place_level where {name} takes "
-            "it; fix lists the levels, and the filters, party kinds or place_level that "
-            "keep one. Where a whole total sits beside members it may hold, fix lists the "
-            "total, its class, the count of members beside it and some of them."
+            "it."
         ),
         data=(
             "column",
@@ -425,17 +436,16 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "member_count",
             "example_members",
         ),
-        capped=(("example_members", _EXAMPLE_MEMBERS),),
         arguments=("place_level",),
     ),
     "rolling_anchor_unresolved": (
-        "The latest period {name} counts from is not established. Name the window's years."
+        "The latest period the window counts from is not established. Name the window's years."
     ),
     "rolling_grain_unsupported": (
         "{name} counts from the latest period only over yearly data. Name the window's years."
     ),
     "rolling_reanchor_unavailable": (
-        "A result {name} reads cannot be computed again under the latest period. Name "
+        "A result passed to {name} cannot be computed again under the latest period. Name "
         "the window's years."
     ),
     "rolling_populations_differ": (
@@ -447,19 +457,15 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "snapshot_revoked": _LOST,
     "recipe_not_found": _LOST,
     "spec_not_found": _LOST,
-    "recipe_frozen": f"A result {{name}} reads can never be computed again. {_FETCH_AGAIN}",
-    "recipe_not_migrated": (
-        "A result {name} reads cannot be computed again yet. Repeat the call later."
-    ),
+    "recipe_frozen": f"A result passed to {{name}} can never be computed again. {_FETCH_AGAIN}",
+    "recipe_not_migrated": ("A result passed to {name} cannot be computed again yet. {retry}"),
     "breakdown_label_ambiguous": Row(
-        message="A filter value names several codes of its column. Pass the code; fix lists them.",
+        template="A filter value names several codes of its column. Pass the code of the one meant.",
         data=("column", "value", "candidates"),
     ),
-    "caller_over_share": (
-        "Too many of this caller's requests are running. Wait, then repeat the call."
-    ),
+    "caller_over_share": ("Too many of this caller's requests are running. {retry}"),
     "several_members": (
-        "A frame {name} reads names a dataset of several readings. Fetch one reading with "
+        "A frame passed to {name} names a dataset of several readings. Fetch one reading with "
         "get_data and pass that frame."
     ),
     "verify_not_permitted": "{name} cannot run this check for this caller.",
@@ -489,14 +495,14 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
     # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
-        "A frame {name} reads cannot be read with the same rows: it was fetched with an "
+        "A frame passed to {name} cannot be read with the same rows: it was fetched with an "
         "option no read carries, or it is no longer held and no record states how to "
         "build it again, or the rebuild was refused. Call get_data for the same data and "
         "pass the frame it returns."
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(
-        message="{name} cannot reach the service that answers it.", prevalidated=True
+        template="{name} cannot reach the service that answers it.", prevalidated=True
     ),
     "binding_invalid": (
         "The chart names a column the frame does not hold, or a value the frame does not "
@@ -523,13 +529,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
     # card's `/description/gaps`: the fault is DFO's, no corrected call mends it, and the
     # same call meets it again, so `do_not_retry`.
     "schema_invalid": Row(
-        message=(
+        template=(
             "The chart service refused a value {name} drew from this call's arguments. "
-            "Correct the argument fix names, or change the call, and repeat it."
+            "Correct the argument, or change the call, and repeat it."
         ),
         prevalidated=True,
         minted=Row(
-            message=(
+            template=(
                 "The chart service could not store what {name} drew. The fault is on DFO's "
                 "side, not in the call's arguments, so the same call meets it again."
             ),
@@ -558,10 +564,9 @@ _PLACE_LEVEL_VERBS = ("rank", "aggregate", "share_of")
 _VERB_ROWS: dict[tuple[str, str], Row] = {
     **{
         (verb, "role_ambiguous"): Row(
-            message=(
+            template=(
                 "A column {name} names is not one the frame groups by. Name one of the "
-                "frame's columns; fix lists them. Where fix names retry_without, leave "
-                "that argument out instead."
+                "frame's columns."
             ),
             data=("columns", "available", "retry_without"),
             arguments=("place_level",),
@@ -570,11 +575,7 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
     },
     # `ToolRefusal.share_units_differ`: a share of two units is a quotient.
     ("share_of", "cross_frame_unit_mismatch"): Row(
-        message=(
-            "The two frames {name} combines are in different units; fix lists them. Where "
-            "fix names operation quotient, repeat the call with that operation to divide one "
-            "by the other."
-        ),
+        template=("The two frames passed to {name} are in different units."),
         data=("left", "right", "operation", "numerator", "denominator"),
         arguments=("operation",),
     ),
@@ -583,26 +584,21 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
 
 # The row an op of `OP_ARGUMENTS` answers a code with when the child's row names an
 # argument the op does not take (`row_of`): the child's data less those arguments, and a
-# message naming none of them. A macro's refusal adds `fix.verb`, the verb to call
-# directly for what the macro cannot express.
+# message naming none of them. A macro's message names the verb to call directly for
+# what the macro cannot express (`_instead`), the one its refusal's `fix.verb` holds.
 _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
     "unit_heterogeneous": (
-        "The frame {name} reads holds several units. Filter it to one unit first{instead}; "
-        "fix lists them.",
+        "The frame holds several units. Filter it to one unit first{instead}.",
         ("units", "pinned_unit"),
     ),
     "coverage_insufficient": (
-        "Too few cells of the grid {name} groups over hold a value. Narrow the "
-        "frame{instead}; fix lists the coverage and its floor.",
+        "Too few cells of the grid hold a value. Narrow the frame{instead}.",
         ("realised_coverage_fraction", "floor", "skipped_cell_count", "breakdown_columns"),
     ),
     "place_levels_mixed": (
         "{name} would pool places or parties that contain one another, such as a region "
         "and its countries, or a group total and its members. Filter the frame to one "
-        "place level or one kind of party first{instead}; fix lists the levels, and the "
-        "filters or party kinds that keep one. Where a whole total sits beside members it "
-        "may hold, fix lists the total, its class, the count of members beside it and "
-        "some of them.",
+        "place level or one kind of party first{instead}.",
         (
             "column",
             "types",
@@ -615,9 +611,8 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
     "growth_gap_year": (
-        "No entity has a value at both ends of the window {name} reads. Filter the frame "
-        "to entities that hold both ends{instead}; fix lists the entities missing each "
-        "end and a window that holds values.",
+        "No entity has a value at both ends of the window. Filter the frame "
+        "to entities that hold both ends{instead}.",
         (
             "entity_count",
             "missing_start",
@@ -628,32 +623,40 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "role_ambiguous": (
         "A column {name} names is not one the frame groups by. Name one of the frame's "
-        "columns{instead}; fix lists them.",
+        "columns{instead}.",
         ("columns", "available"),
     ),
     "cross_frame_unit_mismatch": (
-        "The two frames {name} combines are in different units. Filter both to one "
-        "unit{instead}; fix lists them.",
+        "The two frames passed to {name} are in different units. Filter both to one unit{instead}.",
         ("left", "right", "numerator", "denominator"),
     ),
 }
 
 
+# The verb a caller calls directly for the call each macro states, which the macro's
+# refusal names in `fix.verb` (`harness.public_mcp.tools.steps.macros`).
+DIRECT_VERBS: Mapping[str, str] = MappingProxyType(
+    {
+        "top_n": "rank",
+        "change_over": "growth",
+        "total_by": "aggregate",
+        "share_of_total": "share_of",
+    }
+)
+
+
 def _instead(op: str) -> str:
-    return ", or call the verb fix.verb names directly" if op in MACROS else ""
+    return f", or call {DIRECT_VERBS[op]} directly" if op in MACROS else ""
 
 
 # The ops whose own row of a code words it in their own arguments.
 _OP_OVERRIDES: dict[tuple[str, str], str] = {
     ("chart", "growth_gap_year"): (
-        "No entity has a value at both ends of the window {name} reads. Set window to "
-        "years the frame holds; fix lists the entities missing each end and a window that "
-        "holds values."
+        "No entity has a value at both ends of the window. Set window to years the frame holds."
     ),
     ("share_of_total", "cross_frame_unit_mismatch"): (
-        "The part and the whole {name} divides are in different units, so neither is a "
-        "share of the other. Filter the frame to one unit first, or call the verb fix.verb "
-        "names directly; fix lists the units."
+        "The part and the whole are in different units, so neither is a "
+        f"share of the other. Filter the frame to one unit first{_instead('share_of_total')}."
     ),
 }
 
@@ -661,7 +664,7 @@ _OP_OVERRIDES: dict[tuple[str, str], str] = {
 OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
         (op, code): Row(
-            message=_OP_OVERRIDES.get((op, code), message.replace("{instead}", _instead(op))),
+            template=_OP_OVERRIDES.get((op, code), message.replace("{instead}", _instead(op))),
             data=data,
         )
         for op in OP_ARGUMENTS
@@ -672,7 +675,7 @@ OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
 
 def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     return {
-        code: entry if isinstance(entry, Row) else Row(message=entry)
+        code: entry if isinstance(entry, Row) else Row(template=entry)
         for code, entry in messages.items()
     }
 
@@ -684,45 +687,42 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
 # are in `_CHART_WINDOW_ROWS`.
 _CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
     ("write_component", "rolling_replay_pending"): Row(
-        message=(
+        template=(
             "The latest period of the series this chart shows could not be worked out yet, "
-            "in time or because the data service is not ready. Repeat the call after "
-            "retry_after_s."
+            "in time or because the data service is not ready. {retry}"
         )
     ),
     ("write_component", "rolling_replay_refused"): Row(
-        message=(
+        template=(
             "The latest period of the series this chart shows could not be worked out, so "
             "{name} did not draw it."
         )
     ),
     ("write_component", "rolling_replay_not_configured"): Row(
-        message=(
+        template=(
             "This deployment cannot work out the latest period of the series a chart shows, "
             "so {name} did not draw it."
         )
     ),
     ("write_component", "title_quotes_rolling_period"): Row(
-        message=(
+        template=(
             "The title names a period the chart worked out from the latest data, and the "
             "chart will move past it when newer data arrives. Give {name} a title that "
-            "leaves that period out; fix lists the period. When the chart was already stored, "
-            "fix also lists its component_id and write_token: call {name} with them and the "
-            "new title to patch it."
+            "leaves that period out."
         ),
         data=("period", "component_id", "write_token"),
     ),
     ("write_component", "rolling_select_needs_new_frame"): Row(
-        message=(
+        template=(
             "The series now selected have another latest period than the chart's data was "
             "computed for, so {name} cannot change it in place. Call {name} without "
             "component_id to draw a new chart."
         )
     ),
     ("write_component", "relative_period_on_closed_window"): Row(
-        message=(
+        template=(
             "This data is defined to end at a stated year, so a period counted back from "
-            "the latest data would never move on it; fix lists that year. Call get_data "
+            "the latest data would never move on it. Call get_data "
             'again with a scope window {"kind": "range", "start_year": Y} and no end_year '
             "(for a frame an analysis verb made, run the steps again on that new get_data "
             "frame), then pass that frame to {name} without component_id, since a revise "
@@ -753,8 +753,8 @@ WINDOW_UNREAD_CODES = frozenset(
 _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
     **{
         (CHART_WINDOW, code): Row(
-            message=(
-                "The data the result {name} reads is no longer held, so the period it was "
+            template=(
+                "The data behind the result passed to {name} is no longer held, so the period it was "
                 "fetched for cannot be read. Name the window's years in place of a period "
                 "counted back from the latest data. Otherwise run the steps again on a new "
                 "get_data frame and pass the frame that returns."
@@ -763,15 +763,15 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
         for code in sorted(WINDOW_UNREAD_CODES)
     },
     (CHART_WINDOW, "frame_unavailable"): Row(
-        message=(
-            "A frame {name} reads is not held, or nothing stored says what period it was "
+        template=(
+            "A frame passed to {name} is not held, or nothing stored says what period it was "
             "fetched for. Name the window's years in place of a period counted back from the "
             "latest data. Otherwise call get_data again for the same data, repeat the steps "
             "that made the frame, and pass the frame that returns."
         )
     ),
     (CHART_WINDOW, "frame_integrity_failed"): Row(
-        message=(
+        template=(
             "A stored object that states the period the frame was fetched for failed its "
             "integrity check. Name the window's years in place of a period counted back from "
             "the latest data. Otherwise call get_data again for the same data, repeat the "
@@ -779,8 +779,8 @@ _CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
         )
     ),
     (CHART_WINDOW, "recipe_not_found"): Row(
-        message=(
-            "dfo-apis holds no recipe of the result {name} reads, so the period its data was "
+        template=(
+            "dfo-apis holds no recipe of the result passed to {name}, so the period its data was "
             "fetched for cannot be read. Name the window's years in place of a period counted "
             "back from the latest data. Otherwise run the steps again on a new get_data frame "
             "and pass the frame that returns."
@@ -835,13 +835,23 @@ def row_of(child: str, code: str, *, name: str) -> Row | None:
     return OP_ROWS[(name, code)]
 
 
-def public_message(child: str, code: str, *, name: str) -> str:
+def public_message(
+    child: str,
+    code: str,
+    *,
+    name: str,
+    mode: RetryMode | None = None,
+    retry_after_s: float | None = None,
+) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
-    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged."""
+    child tool `child` with: its row (`row_of`), else `UNMAPPED`, logged. A row that
+    defers to the retry mode states `mode` and `retry_after_s` in words (`retry_sentence`)."""
     row = row_of(child, code, name=name)
     if row is None:
         logger.warning("no public message for %s refusing %s", child, code)
-    return (UNMAPPED if row is None else row.message).replace("{name}", name)
+    if row is None:
+        return _worded(UNMAPPED, name=name, mode=mode, wait=retry_after_s)
+    return row.worded(name=name, mode=mode, wait=retry_after_s)
 
 
 # ----------------------------------------------------------------------------
@@ -849,6 +859,7 @@ def public_message(child: str, code: str, *, name: str) -> str:
 
 # The `fix` keys a public tool writes itself, which no row's data names.
 RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
+_FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 _TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
 # A platform limit's name, such as `MAX_TABLE_ROWS`.
 _LIMIT = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -931,7 +942,7 @@ def narrowed(
         upstream_code=upstream_code
         if isinstance(upstream_code, str) and _TOKEN.match(upstream_code)
         else None,
-        data=MappingProxyType({key: _capped(row, key, fix[key]) for key in keys if key in fix}),
+        data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
         argument=argument,
         limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
         diagnostics=_diagnostics(fix, detail=detail),
@@ -948,12 +959,6 @@ def _diagnostics(fix: Mapping[str, Any], *, detail: object) -> Mapping[str, str]
     return MappingProxyType(
         {key: value for key, value in stated.items() if isinstance(value, str) and value}
     )
-
-
-def _capped(row: Row | None, key: str, value: Any) -> Any:
-    """`value`, the child's `fix[key]`, cut to the items `row.capped` allows for it."""
-    cap = dict(row.capped).get(key) if row is not None else None
-    return value[:cap] if cap is not None and isinstance(value, list) else value
 
 
 def public_envelope(
@@ -984,43 +989,480 @@ def public_envelope(
             argument = set_by
     mode = row.retry_mode if row is not None and row.retry_mode is not None else child.retry_mode
     envelope: dict[str, Any] = {"code": child.code, "retry_mode": mode.value}
-    # A row that states a mode of its own other than waiting drops the child's wait.
-    waits = row is None or row.retry_mode in (None, RetryMode.RETRY_AFTER_DELAY)
-    if child.retry_after_s is not None and waits:
+    # A wait means something only to a caller told to wait and repeat: under any other
+    # mode, the row's or the child's, the envelope drops it, as the message never states it.
+    if child.retry_after_s is not None and mode is RetryMode.RETRY_AFTER_DELAY:
         envelope["retry_after_s"] = child.retry_after_s
-    envelope["message"] = (
-        public_message(child.tool, child.code, name=name)
+    wait = envelope.get("retry_after_s")
+    message = (
+        public_message(child.tool, child.code, name=name, mode=mode, retry_after_s=wait)
         if row is None
-        else row.message.replace("{name}", name)
+        else row.worded(name=name, mode=mode, wait=wait)
     )
-    if row is not None and row.listed is not None:
-        envelope["message"] += _listed_sentence(row.listed, child.data)
-    fix = {key: value for key, value in child.data.items() if row is None or key in row.data}
+    carried = {key: value for key, value in child.data.items() if row is None or key in row.data}
+    fix = _whole_lists(row, dict(carried))
     if argument is not None:
         fix["argument"] = argument
+        message += _argument_sentence(argument, message)
+    dropped = frozenset(carried) - frozenset(fix)
+    message += _data_sentences(row, fix, dropped=dropped, name=name)
+    # A wait the envelope keeps is stated even where the row's text does not ask for it
+    # (`{retry}`): `/mcp` shows a model the message alone. The row's own words say what
+    # to repeat, so the sentence adds the wait alone. A zero wait states nothing.
+    if wait is not None and wait > 0 and row is not None and "{retry}" not in row.template:
+        message += f" Wait {wait_words(wait)} first."
+    envelope["message"] = message
     envelope["fix"] = fix
     return envelope
 
 
-def _listed_sentence(listed: tuple[str, str, str], data: Mapping[str, Any]) -> str:
-    """How much of a list the child cuts its refusal's fix holds: all of it, some of a
-    known count, or the first items of a count the child did not state. A list that may
-    leave out the one meant says how to narrow the name."""
-    items_key, count_key, cut_key = listed
-    items = data.get(items_key)
-    if not isinstance(items, list):
+# ----------------------------------------------------------------------------
+# The values a public refusal states
+#
+# `/mcp` shows a model a refusal's message alone, so the message states every value its
+# `fix` holds: `public_envelope` writes each one after the row's message, through the
+# phrases below, and no row's message names `fix`.
+
+
+_ARGUMENT_SENTENCE = " The argument concerned is {argument}."
+
+
+def _argument_sentence(argument: str, message: str) -> str:
+    """The sentence naming `argument`, the caller's argument a refusal concerns; empty
+    when `message` already names it."""
+    if re.search(rf"(?<![\w.]){re.escape(argument)}(?!\w)", message):
         return ""
-    shown = len(items)
-    count = data.get(count_key)
-    narrow = (
-        " The one meant may not be listed: narrow the name, for example by adding its "
-        "country or type, and retry."
+    return _ARGUMENT_SENTENCE.format(argument=argument)
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count:,} {noun}{'' if count == 1 else 's'}"
+
+
+def _literal(value: Any) -> str:
+    """`value` as a caller types it: a string as it is, a whole number as a word, and
+    anything else as compact JSON."""
+    if isinstance(value, str):
+        return value
+    if _count(value) is not None:
+        return str(value)
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def _unit(value: Any) -> str:
+    """A unit as it reads, followed by the form a unit argument takes when that differs:
+    "current prices, US dollars ({"currency":"USD","prices":"current"})"."""
+    literal = _literal(value)
+    try:
+        label = unit_reading(value).label
+    except (TypeError, ValueError):
+        return literal
+    return literal if not label or label == literal else f"{label} ({literal})"
+
+
+def _candidate(value: Any) -> str:
+    """A candidate a name or a label matches: its label, then its type and its id, the
+    `entity` a call takes where the child states one, else its `dcid`."""
+    if not isinstance(value, Mapping):
+        return _literal(value)
+    ref = value.get("entity") or value.get("dcid")
+    named = [_literal(value[key]) for key in ("type",) if value.get(key)]
+    named += [_literal(ref)] if ref else []
+    shown = [_literal(v) for k, v in value.items() if k not in ("label", "type", "entity", "dcid")]
+    label = _literal(value["label"]) if value.get("label") else None
+    inner = ", ".join([*named, *shown])
+    if label is None:
+        return inner
+    return f"{label} ({inner})" if inner else label
+
+
+def _listing(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
+    """`items` as an English list, split by semicolons when an item holds a comma."""
+    if any("," in item for item in items):
+        return "; ".join(items)
+    return joined(items, conjunction=conjunction)
+
+
+def _values(value: Any, *, each: Any = _literal) -> str:
+    items = value if isinstance(value, list | tuple) else [value]
+    return _listing([each(item) for item in items])
+
+
+# The lists a child cuts to a few items, or may pass on long, each as its items' key, the
+# key of the count of them all, and the key of the flag saying the child cut it. A
+# public refusal names no part of a list: it keeps a list the count shows whole, of at
+# most `LISTED_MOST` items, and drops any other (`_whole_lists`), and its message
+# states the count.
+_CUT_LISTS: tuple[tuple[str, str, str | None], ...] = (
+    ("left_members", "left_member_count", None),
+    ("right_members", "right_member_count", None),
+    ("example_members", "member_count", None),
+    ("candidates", "candidate_count", "truncated"),
+)
+
+
+LISTED_MOST = 8
+
+
+def _whole_lists(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
+    """`fix` without each list of `_CUT_LISTS` the row counts that is not whole: its
+    count is not stated, it holds fewer items than its count, it is marked cut, or it
+    holds more than `LISTED_MOST`."""
+    if row is None:
+        return fix
+    for items_key, count_key, cut_key in _CUT_LISTS:
+        if items_key not in fix or count_key not in row.data:
+            continue
+        items, count = fix[items_key], _count(fix.get(count_key))
+        whole = (
+            isinstance(items, list | tuple)
+            and count == len(items) <= LISTED_MOST
+            and (cut_key is None or fix.get(cut_key) is not True)
+        )
+        if not whole:
+            del fix[items_key]
+    return fix
+
+
+def _counted(subject: str, items: Any, count: Any, noun: str) -> str:
+    """`subject` with its `count` of `noun`, and the items when the list is whole."""
+    total = _count(count)
+    if isinstance(items, list | tuple) and items:
+        return f" {subject} holds {_plural(len(items), noun)}: {_values(items)}."
+    return f" {subject} holds {_plural(total, noun)}." if total is not None else ""
+
+
+type _Writer = Callable[[Mapping[str, Any], str], str]
+
+
+def _members(side: str) -> _Writer:
+    return lambda d, _: _counted(
+        f"The {side} frame", d.get(f"{side}_members"), d.get(f"{side}_member_count"), "member"
     )
-    if isinstance(count, int) and not isinstance(count, bool) and count >= shown:
-        if count > shown or data.get(cut_key) is True:
-            return f" fix lists {shown} of the {count} that match.{narrow}"
-        return f" fix lists all {count}."
-    return f" fix lists the first {shown}, and more may match.{narrow}"
+
+
+def _columns(d: Mapping[str, Any], _: str) -> str:
+    said = ""
+    if "columns" in d:
+        said += f" The call reads {_values(d['columns'])}."
+    if "available" in d:
+        available = d["available"]
+        said += (
+            f" The frame's columns are {_values(available)}."
+            if available
+            else " The frame holds none it can read."
+        )
+    if "retry_without" in d:
+        said += f" Or leave {_literal(d['retry_without'])} out."
+    return said
+
+
+def _units(d: Mapping[str, Any], _: str) -> str:
+    said = f" The frame's units are {_values(d['units'], each=_unit)}." if "units" in d else ""
+    if "pinned_unit" in d:
+        pinned = _unit(d["pinned_unit"])
+        said += (
+            f" The unit pinned, {pinned}, is not among them."
+            if "units" in d
+            else f" The unit pinned is {pinned}."
+        )
+    return said
+
+
+def _facet(d: Mapping[str, Any], _: str) -> str:
+    axis = _literal(d["axis"]) if "axis" in d else "facet"
+    if "values" not in d:
+        return f" The values differ in {axis}."
+    return f" The frame holds these {axis} values: {_values(d['values'])}."
+
+
+def _share(value: Any) -> str:
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return printed(value, unit=_FRACTION).text
+    return _literal(value)
+
+
+def _coverage(d: Mapping[str, Any], _: str) -> str:
+    held, floor = d.get("realised_coverage_fraction"), d.get("floor")
+    if held is not None and floor is not None:
+        said = f" Only {_share(held)} of the cells hold a value, and {_share(floor)} must."
+    elif held is not None:
+        said = f" Only {_share(held)} of the cells hold a value."
+    elif floor is not None:
+        said = f" At least {_share(floor)} of the cells must hold a value."
+    else:
+        said = ""
+    if (skipped := _count(d.get("skipped_cell_count"))) is not None:
+        said += f" {_plural(skipped, 'cell')} {'is' if skipped == 1 else 'are'} empty."
+    return said
+
+
+def _breakdowns(d: Mapping[str, Any], _: str) -> str:
+    said = ""
+    if "breakdown_columns" in d:
+        said += (
+            f" The grid counts the breakdown columns {_values(d['breakdown_columns'])}, where an "
+            "empty cell can be expected: not every code has a value in every year."
+        )
+    if d.get("allow_sparse_breakdowns") is True:
+        said += " Set allow_sparse_breakdowns to true to count coverage without them."
+    return said
+
+
+def _entities(count: int) -> str:
+    return f"{count:,} {'entity' if count == 1 else 'entities'}"
+
+
+def _has(count: int) -> str:
+    return "has" if count == 1 else "have"
+
+
+def _window(d: Mapping[str, Any], _: str) -> str:
+    """The ends of a growth window no entity holds both of, and a window that holds
+    values at both ends."""
+    start = _literal(d["window_start"]) if "window_start" in d else None
+    end = _literal(d["window_end"]) if "window_end" in d else None
+    entities = _count(d.get("entity_count"))
+    lacking = []
+    if (gone := _count(d.get("missing_start"))) is not None:
+        lacking.append(
+            f"{gone:,} {_has(gone)} no value {f'in {start}' if start else 'at the start'}"
+        )
+    if (gone := _count(d.get("missing_end"))) is not None:
+        lacking.append(f"{gone:,} {_has(gone)} none {f'in {end}' if end else 'at the end'}")
+    said = ""
+    if start and end:
+        said += f" The window runs from {start} to {end}."
+    elif start:
+        said += f" The window runs from {start} onward."
+    elif end:
+        said += f" The window runs up to {end}."
+    if lacking:
+        head = (
+            f"Of {_entities(entities)} in the frame" if entities is not None else "Of the entities"
+        )
+        said += f" {head}, {' and '.join(lacking)}."
+    elif entities is not None:
+        said += f" The frame holds {_entities(entities)}."
+    suggested = d.get("suggested_window")
+    held = _count(d.get("suggested_window_entities"))
+    if isinstance(suggested, list | tuple) and len(suggested) == 2:
+        first, last = (_literal(year) for year in suggested)
+        said += f" A window from {first} to {last} holds values at both ends"
+        said += f" for {_entities(held)}." if held is not None else "."
+    elif suggested is not None:
+        said += f" A window that holds values: {_values(suggested)}."
+    elif held is not None:
+        holds = "holds" if held == 1 else "hold"
+        said += f" {_entities(held).capitalize()} {holds} values at both ends of another window."
+    return said
+
+
+# What each side of a two-frame call is called: a share's sides are its part and whole.
+_SIDE_NOUNS = {
+    "left": "left frame",
+    "right": "right frame",
+    "numerator": "numerator",
+    "denominator": "denominator",
+}
+_SHARE_SIDE_NOUNS = {"left": "part", "right": "whole", "numerator": "part", "denominator": "whole"}
+
+
+def _sides(d: Mapping[str, Any], name: str) -> str:
+    nouns = _SHARE_SIDE_NOUNS if name in ("share_of", "share_of_total") else _SIDE_NOUNS
+    sentences = (f" The {nouns[side]} is in {_unit(d[side])}." for side in nouns if side in d)
+    return "".join(dict.fromkeys(sentences))
+
+
+def _operation(d: Mapping[str, Any], _: str) -> str:
+    return f" Repeat the call with operation {_literal(d['operation'])} to divide one by the other."
+
+
+def _code_label(d: Mapping[str, Any], _: str) -> str:
+    """A label a filter value names several codes of, with those codes."""
+    value = _literal(d["value"]) if "value" in d else "The value"
+    column = f" in {_literal(d['column'])}" if "column" in d else ""
+    if "candidates" not in d:
+        return f" {value}{column} names several codes."
+    return f" {value}{column} names these codes: {_values(d['candidates'], each=_candidate)}."
+
+
+def _levels(d: Mapping[str, Any], _: str) -> str:
+    column = _literal(d["column"]) if "column" in d else "The column"
+    if "types" not in d:
+        return f" The column concerned is {column}."
+    if not d["types"]:
+        return f" The frame has no {column} column."
+    return f" {column} holds {_values(d['types'])}."
+
+
+def _filters(d: Mapping[str, Any], _: str) -> str:
+    kept = [
+        f"on {_literal(one.get('column'))} keeping {_values(one.get('values') or [])}"
+        if isinstance(one, Mapping)
+        else _literal(one)
+        for one in d["filters"]
+    ]
+    return f" To keep one, filter {', or '.join(kept)}." if kept else ""
+
+
+def _whole(d: Mapping[str, Any], _: str) -> str:
+    """A group total pooled beside parties it may hold, and those parties when the list
+    is whole (`_whole_lists`)."""
+    whole = _literal(d["whole_total"]) if d.get("whole_total") else "A group total"
+    kind = f" of the {_literal(d['whole_class'])} parties" if d.get("whole_class") else ""
+    said = f" {whole} is a group total{kind}"
+    members, count = d.get("example_members"), _count(d.get("member_count"))
+    if isinstance(members, list | tuple) and members:
+        beside = _values(members)
+    elif count is not None:
+        beside = f"{count:,} {'party' if count == 1 else 'parties'}"
+    else:
+        return f"{said}."
+    return f"{said}, and {beside} beside it may be part of it, so a sum would count them twice."
+
+
+def _stored_chart(d: Mapping[str, Any], name: str) -> str:
+    said = ""
+    if "component_id" in d:
+        said += f" The chart is stored as {_literal(d['component_id'])}."
+    if "write_token" in d:
+        said += f" Its write_token is {_literal(d['write_token'])}."
+    if said:
+        said += f" Call {name} with both and the new title to patch it."
+    return said
+
+
+def _matches(d: Mapping[str, Any], _: str) -> str:
+    """The entities a name matches: each, when the child lists them all, else their
+    count (`_whole_lists`) and how to narrow the name."""
+    items, count = d.get("candidates"), _count(d.get("candidate_count"))
+    if isinstance(items, list | tuple) and items:
+        return f" The name matches {_entities(len(items))}: {_values(items, each=_candidate)}."
+    counted = _entities(count) if count is not None else "several entities"
+    return (
+        f" The name matches {counted}. Narrow it, for example by adding its country or type, "
+        "and retry."
+    )
+
+
+# The sentence each data key is stated in. A writer states the keys of its entry it is
+# given: `_data_sentences` calls it when any of them is in a refusal's `fix` and not
+# stated before, or, for an entry whose first key is in `_FIRST_KEY_ONLY`, when that one
+# is. A key such an entry leaves is stated by a later entry.
+_PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
+    (("left_members", "left_member_count"), _members("left")),
+    (("right_members", "right_member_count"), _members("right")),
+    (("dcids",), lambda d, _: f" DFO holds nothing under {_values(d['dcids'])}."),
+    (
+        ("spec_id", "content_version"),
+        lambda d, _: (
+            " The frame is "
+            + " and ".join(
+                f"{key} {_literal(d[key])}" for key in ("spec_id", "content_version") if key in d
+            )
+            + "."
+        ),
+    ),
+    (
+        ("options",),
+        lambda d, _: (
+            f" It was fetched with the options {_values(d['options'])}."
+            if d["options"]
+            else " No record states how it was fetched."
+        ),
+    ),
+    (
+        ("distinct_stat_vars",),
+        lambda d, _: f" The frame holds these stat_var values: {_values(d['distinct_stat_vars'])}.",
+    ),
+    (("columns", "available", "retry_without"), _columns),
+    (("units", "pinned_unit"), _units),
+    (("axis", "values"), _facet),
+    (("realised_coverage_fraction", "floor", "skipped_cell_count"), _coverage),
+    (("breakdown_columns", "allow_sparse_breakdowns"), _breakdowns),
+    (
+        (
+            "window_start",
+            "window_end",
+            "entity_count",
+            "missing_start",
+            "missing_end",
+            "suggested_window",
+            "suggested_window_entities",
+        ),
+        _window,
+    ),
+    (("left", "right", "numerator", "denominator"), _sides),
+    (("operation",), _operation),
+    (("unit",), lambda d, _: f" The unit is {_unit(d['unit'])}."),
+    (("value", "column", "candidates"), _code_label),
+    (("candidates", "candidate_count", "truncated"), _matches),
+    (("column", "types"), _levels),
+    (
+        ("place_level",),
+        lambda d, _: f" Set place_level to {_literal(d['place_level'])} to keep one level.",
+    ),
+    (
+        ("member_kinds",),
+        lambda d, _: (
+            f" To compare or rank the members, keep the kinds {_values(d['member_kinds'])}."
+        ),
+    ),
+    (("filters",), _filters),
+    (("whole_total", "whole_class", "member_count", "example_members"), _whole),
+    (("period",), lambda d, _: f" The title names {_literal(d['period'])}."),
+    (("component_id", "write_token"), _stored_chart),
+    (("end_year",), lambda d, _: f" The data ends in {_literal(d['end_year'])}."),
+)
+
+
+# The keys whose entry of `_PHRASES` is written only when they are given: a label a
+# filter value names several codes with, whose column alone is a place-level column.
+_FIRST_KEY_ONLY = frozenset({"value"})
+
+
+def _data_sentences(
+    row: Row | None, fix: Mapping[str, Any], *, dropped: frozenset[str], name: str
+) -> str:
+    """The sentences stating each value of `fix` the row names, in the order of
+    `_PHRASES`. A list `_whole_lists` dropped is given as `None`, so its count, or that
+    there are several, is still stated."""
+    if row is None:
+        return ""
+    data = {key: fix.get(key) for key in row.data if key in fix or key in dropped}
+    said = ""
+    for keys, write in _PHRASES:
+        if keys[0] in _FIRST_KEY_ONLY and keys[0] not in data:
+            continue
+        given = {key: data.pop(key) for key in keys if key in data}
+        if given:
+            said += write(given, name)
+    for key, value in data.items():
+        if value is None:
+            continue
+        logger.warning("no phrase states %s", key)
+        said += f" {key}: {_literal(value)}."
+    return said
+
+
+def _unstated() -> list[tuple[str, str, str]]:
+    """Each row and data key no phrase states."""
+    phrased = {key for keys, _ in _PHRASES for key in keys}
+    return sorted(
+        (tool, code, key)
+        for (tool, code), row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()
+        for key in row.data
+        if key not in phrased
+    )
+
+
+if _unphrased := _unstated():
+    raise RuntimeError(f"no phrase states {_unphrased}")
 
 
 def stamped(
@@ -1032,12 +1474,17 @@ def stamped(
 ) -> dict[str, Any]:
     """`envelope`, a refusal a public tool or op answers, with `fix[kind]` naming it and
     `fix.accepted` listing its arguments, written first; an `argument` it does not
-    accept is dropped."""
+    accept is dropped, with the sentence `public_envelope` names it in."""
     fix = {
         key: value
         for key, value in (envelope.get("fix") or {}).items()
         if key not in ("tool", "op", "accepted")
     }
-    if fix.get("argument") not in (None, *accepted):
+    stamped_envelope = dict(envelope)
+    if (argument := fix.get("argument")) not in (None, *accepted):
         del fix["argument"]
-    return {**envelope, "fix": {kind: name, "accepted": list(accepted), **fix}}
+        if isinstance(message := envelope.get("message"), str):
+            stamped_envelope["message"] = message.replace(
+                _ARGUMENT_SENTENCE.format(argument=argument), "", 1
+            )
+    return {**stamped_envelope, "fix": {kind: name, "accepted": list(accepted), **fix}}

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
 from common.canonical import canonical_digest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 
 from harness.pipeline.surface.tool_surface import (
     ToolCallResult,

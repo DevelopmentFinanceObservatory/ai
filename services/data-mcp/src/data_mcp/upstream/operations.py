@@ -30,6 +30,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from common.http import default_sleep
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -106,9 +107,7 @@ class ResolvedOperation:
 
     `manifest_payload` is exactly what a synchronous (200) mint's own response body
     would have been -- the caller feeds it to `data_mcp.get_data.manifest.strip_manifest`
-    unchanged. `poll_attempts` and `elapsed_s` are forwarded into the digest (see
-    `data_mcp.get_data.digest.OperationPollNote`) so the model is told this mint
-    queued rather than ran inline, not left to infer it from timing alone.
+    unchanged. `operation_id`, `poll_attempts` and `elapsed_s` say how the poll went.
     """
 
     manifest_payload: dict[str, Any]
@@ -162,7 +161,7 @@ def _parse_operation_resource(
         return OperationResource.model_validate(payload)
     except ValidationError as exc:
         return _malformed_operation_response(
-            detail=f"the {context} did not match the operation envelope shape this service expects: {exc}"
+            detail=shape_mismatch_detail(context, exc, OperationResource)
         )
 
 
@@ -191,7 +190,7 @@ async def _poll_once(
         payload = response.json()
     except ValueError as exc:
         return _malformed_operation_response(
-            detail=f"the operation poll response body could not be parsed as JSON: {exc}"
+            detail=unparsed_detail("operation poll response body", exc)
         )
     return _parse_operation_resource(payload, context="operation poll response")
 

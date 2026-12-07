@@ -15,7 +15,6 @@ from data_mcp.skills import client as skills_client
 from data_mcp.skills import read_log as skill_read_log
 from data_mcp.skills.client import PAGE_CHARS
 from fastmcp.client.client import CallToolResult
-from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.skills_fixtures import (
@@ -31,6 +30,9 @@ from ..support.skills_fixtures import (
 )
 from ..support.upstream_client import SyncHandler, _problem_body, text_of
 
+# `SKILL.md` past its front matter, which `search` gives as the skill's description.
+_BODY = "# ODA concepts\n\nRead references/core-oda.md first.\n"
+
 
 async def _get_skill(handler: SyncHandler, skill_id: str = SKILL_ID) -> CallToolResult:
     return await call_tool(handler, "get_skill", {"skill_id": skill_id})
@@ -39,39 +41,21 @@ async def _get_skill(handler: SyncHandler, skill_id: str = SKILL_ID) -> CallTool
 # A served skill
 
 
-async def test_skill_md_renders_verbatim_then_the_file_list() -> None:
+async def test_skill_md_renders_verbatim_past_its_front_matter_then_the_file_list() -> None:
     requests: list[httpx2.Request] = []
 
     result = await _get_skill(serving_skill(requests=requests))
 
     assert [request.url.path for request in requests] == [f"/api/skills/{SKILL_ID}"]
     assert result.is_error is False
+    assert [block.type for block in result.content] == ["text"]
     assert text_of(result) == (
-        SKILL_MD
+        _BODY
         + "\n"
         + 'Files in this skill; read one with get_skill(skill_id="oda-concepts", path=…):\n'
         + "- references/core-oda.md (5.5 KB)\n"
         + "- references/donor-groupings.md (32 B)"
     )
-
-
-async def test_each_file_after_skill_md_rides_as_a_resource_link() -> None:
-    result = await _get_skill(serving_skill())
-
-    links = [block for block in result.content if isinstance(block, ResourceLink)]
-    assert [(str(link.uri), link.name, link.mime_type) for link in links] == [
-        (
-            "skill://oda-concepts/references/core-oda.md",
-            "references/core-oda.md",
-            "text/markdown",
-        ),
-        (
-            "skill://oda-concepts/references/donor-groupings.md",
-            "references/donor-groupings.md",
-            "text/markdown",
-        ),
-    ]
-    assert links[0].size == len(REFERENCES["references/core-oda.md"].encode())
 
 
 async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
@@ -110,7 +94,7 @@ async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_str
     result = await _get_skill(serving_skill(content_text=content_text))
 
     assert not result.is_error
-    assert text_of(result).startswith(content_text.rstrip("\n"))
+    assert text_of(result).startswith("# ODA concepts\n")
     assert result.structured_content is None
 
 
@@ -132,7 +116,7 @@ async def test_an_unreadable_entry_warns_once_naming_the_tool_and_that_the_text_
 async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
     result = await _get_skill(serving_skill(references={}))
 
-    assert text_of(result) == SKILL_MD
+    assert text_of(result) == _BODY
     assert len(result.content) == 1
 
 
@@ -145,9 +129,11 @@ async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call() -> 
 
     result = await _get_skill(serving_skill(content_text=content_text, references={}))
 
+    # The page leaves the front matter out, and its offsets count it in.
     page_end = PAGE_CHARS
+    body_start = content_text.index("---\n", 4) + 4
     assert text_of(result) == (
-        content_text[:page_end]
+        content_text[body_start:page_end]
         + f"\nThis page ends at character {page_end:,} of {len(content_text):,}. Read the rest "
         + f'with get_skill(skill_id="oda-concepts", path="SKILL.md", offset={page_end}, '
         + f'digest="{digest_of(content_text)}").'
@@ -211,7 +197,7 @@ async def test_a_reference_is_served_verbatim_from_the_resources_door() -> None:
 async def test_skill_md_itself_is_accepted() -> None:
     result = await _read(serving_skill(), path="SKILL.md")
 
-    assert text_of(result) == SKILL_MD
+    assert text_of(result) == _BODY
 
 
 async def test_a_long_file_pages_by_its_digest_to_the_end_skipping_nothing() -> None:

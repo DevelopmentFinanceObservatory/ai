@@ -98,6 +98,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
+from common.mcp.echoed_text import quoted_value
 from common.mcp.refusal import RetryMode
 from data_mcp.search.scope import ScopeEntry
 from pydantic import ValidationError
@@ -1605,7 +1606,8 @@ async def apply_stored_choice(
         for entry in moved_choices(reading.scope, switched.after, switched=choice.axis)
     ]
     lead = (
-        f'The user chose to count "{reading.text or reading.sentence or pin}" as {label}'
+        f"The user chose to count "
+        f"{quoted_value(reading.text or reading.sentence or pin, cap=False)} as {label}"
         f"{f' in place of {held.label}' if held is not None else ''}. Search counted it again "
         f"as {switched.spec_id}, and its data was fetched for you below, once for each way the "
         "answer fetched it. Answer the user's last "
@@ -1681,7 +1683,8 @@ async def _apply_other_count(
     )
     held = f" in place of {reading.counted_as}" if reading.counted_as else ""
     lead = (
-        f'The user chose to count "{reading.text or reading.sentence or spec_id}" as {label}'
+        f"The user chose to count "
+        f"{quoted_value(reading.text or reading.sentence or spec_id, cap=False)} as {label}"
         f"{held}. Search names that count as {option_id}, and its data was fetched for you "
         "below, once for each way the answer fetched it. Answer the user's last question "
         "again from these figures and say what the change did to them. Search and plan are "

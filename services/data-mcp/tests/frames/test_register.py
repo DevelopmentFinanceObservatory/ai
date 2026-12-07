@@ -695,8 +695,8 @@ async def test_a_cache_hit_with_a_recorded_row_count_over_the_ceiling_refuses_be
     assert outcome.refusal is not None
     assert outcome.refusal.code == ToolErrorCode.OVER_CEILING
     assert outcome.refusal.fix["detail"] == (
-        f"stored frame has {_LOWERED_MAX_FRAME_ROWS + 1} rows, over this service's "
-        f"{_LOWERED_MAX_FRAME_ROWS}-row ceiling"
+        f"the stored frame holds {_LOWERED_MAX_FRAME_ROWS + 1:,} rows, over the "
+        f"{_LOWERED_MAX_FRAME_ROWS:,} this service reads"
     )
     assert row_budget().high_water == 0
 

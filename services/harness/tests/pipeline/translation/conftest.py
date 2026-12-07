@@ -24,8 +24,8 @@ from typing import Any
 
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult

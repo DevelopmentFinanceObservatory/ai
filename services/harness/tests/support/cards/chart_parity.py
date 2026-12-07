@@ -36,6 +36,7 @@ from typing import Any
 
 import httpx2
 from analysis_mcp.runner import verbs
+from common.mcp.meta_keys import REFUSAL_META_KEY
 from data_mcp.definitions.holder import get_store as get_definition_store
 from data_mcp.definitions.identity import verify_write
 from data_mcp.definitions.protocol import StoredDefinition
@@ -291,7 +292,9 @@ class Surfaces:
         result = await self.client.call_tool(
             "chart", {"frame_ref": held.ref, **arguments}, raise_on_error=False
         )
-        refused = (result.structured_content or {}).get("code") if result.is_error else None
+        # `/mcp` carries a refusal's envelope in `_meta` and its message as the text.
+        envelope = (result.meta or {}).get(REFUSAL_META_KEY) or {}
+        refused = envelope.get("code") if result.is_error else None
         if result.is_error:
             assert refused is not None, result.content
         return outcome(self._writes(start), held.view, refused)

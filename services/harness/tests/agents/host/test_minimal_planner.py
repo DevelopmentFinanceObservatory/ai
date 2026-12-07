@@ -16,8 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from evals.planner_entry import entry, validate
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from google.genai import types
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
@@ -113,6 +112,8 @@ from harness.turn.slots.keys import (
 from testkit.harness.scripted_genai import ScriptedGenai, reply, text_part
 from testkit.harness.translating import translated
 from testkit.harness.turn_driver import unconnected_store
+
+from evals.planner_entry import entry, validate
 
 from ...support.agents.minimal_planner import (
     _ASK,

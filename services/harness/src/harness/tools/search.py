@@ -6,6 +6,7 @@ import logging
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, Protocol
 
+from common.mcp.warning_audience import for_model
 from data_mcp.search.tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 
 from harness.pipeline.contracts import ResolverError
@@ -30,9 +31,31 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Skills a search result names, as shown to the model, as data-mcp's search
-# digest shows them; the rest are counted.
+# Skills a search result names, as shown to the model; the rest are counted.
 _SKILLS_SHOWN = 5
+
+# Beside the skills a result names: load them in the same response as `fetch`,
+# which costs no extra model call.
+SKILLS_NOTE = (
+    "Load the relevant ones with get_skill alongside fetch, so you have more context "
+    "before formulating your reply."
+)
+
+
+def _model_reading(reading: dict[str, Any]) -> dict[str, Any]:
+    """`reading` as the model reads it: a copy holding only the warnings a model reads
+    (`common.mcp.warning_audience.for_model`). The stored reading keeps every
+    warning, which harness code reads. A part Search refused, `unsupported` or
+    `no_data` it could not read (`category` `unresolved`), keeps only the warnings
+    that explain a refusal, as data-mcp's search digest shows it; a `no_data` part
+    read as `unsupported` here keeps its `category` `absent` and is no refusal."""
+    if not reading.get("warnings"):
+        return reading
+    status, category = reading.get("status"), reading.get("category")
+    refused = (status == "unsupported" and category != "absent") or (
+        status == "no_data" and category == "unresolved"
+    )
+    return {**reading, "warnings": for_model(reading["warnings"], refused=refused)}
 
 
 class Resolver(Protocol):
@@ -189,7 +212,11 @@ def build_search(ctx: ToolContext) -> FunctionType:
         `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
         label; no_data or unsupported: with warnings and, for no_data, its
-        `category` (unresolved or absent) and a `reason` code saying why; a part refused because search could not
+        `category` (unresolved or absent) and a `reason` code saying why; a
+        part refused because an entity's words could mean several places or
+        parties lists each such entity under `ambiguous_entities`, with its
+        `text`, `role` and the `label` and `dcid` of each candidate; a part
+        refused because search could not
         apply a phrase of it adds those phrases as `unbound_qualifiers` and,
         as `flagged_match`, the sentence of the match it found without
         them, which answers a broader question), a part worth one more search with the user's words says so in `retry_with_text`, what
@@ -267,11 +294,14 @@ def build_search(ctx: ToolContext) -> FunctionType:
         else:
             offer_text_retries(call.state, parts, readings, tied=tied)
         add_next_steps(readings)
-        found: dict[str, Any] = {"kind": digest.get("kind") or "resolution", "parts": readings}
+        found: dict[str, Any] = {
+            "kind": digest.get("kind") or "resolution",
+            "parts": [_model_reading(reading) for reading in readings],
+        }
         if not readings:
             if digest.get("status") is not None:
                 found["status"] = digest["status"]
-            found["warnings"] = [w.get("message") for w in digest.get("warnings") or []]
+            found["warnings"] = [w.get("message") for w in for_model(digest.get("warnings") or [])]
             # A catalogue answer's reading and the documentation of each source it named.
             found.update({key: digest[key] for key in ("reading", "sources") if key in digest})
         # `graph_envelope`'s `skills`: every skill the result names, as
@@ -279,6 +309,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
         skills = digest.get("skills") or []
         if skills:
             found["skills"] = skills[:_SKILLS_SHOWN]
+            found["skills_note"] = SKILLS_NOTE
             if len(skills) > _SKILLS_SHOWN:
                 found["more_skills"] = len(skills) - _SKILLS_SHOWN
         return found

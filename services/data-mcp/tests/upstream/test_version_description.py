@@ -19,10 +19,10 @@ from data_mcp.get_data import mint
 from data_mcp.get_data.digest import summed_family
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.statistics_digest import render_get_data_digest
-from data_mcp.upstream.version_description import VersionDescription
+from data_mcp.upstream.version_description import VersionDescription, party_kinds
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from ..support.get_data_digest import _frame_ref, _manifest_payload, _series
+from ..support.get_data_digest import _manifest_payload, _series
 from ..support.get_data_tool import (
     Handler,
     _call_get_data,
@@ -49,7 +49,6 @@ def _render(description: VersionDescription) -> str:
     manifest = strip_manifest(_manifest_payload())
     return render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         description=description,
@@ -88,31 +87,26 @@ def _without_cite_text() -> dict[str, Any]:
 # Rendering
 
 
-def test_the_worked_example_renders_its_citation_latest_period_and_unknowns() -> None:
+def test_the_worked_example_renders_its_citation_alone() -> None:
     vector = _vector("description-worked-example")
     digest = _render(VersionDescription.model_validate(vector))
 
     sections = digest.split("\n\n")
-    assert (
-        "Source: OECD Creditor Reporting System (CRS) via ONE DFO, retrieved 2026-09-28; "
-        "latest period 2024."
-    ) in sections
+    assert "Source: OECD Creditor Reporting System (CRS) via ONE DFO, retrieved 2026-09-28." in (
+        sections
+    )
     for source in vector["sources"]:
         assert digest.count(source["label"]) == 1
-    assert (
-        "Not known: measure definition, source release, source downloaded at mint, "
-        "source pipeline, estimated values, provisional values."
-    ) in sections
     assert _MANIFEST_CITATION_LINE not in sections
-    assert not [s for s in sections if s.startswith(("Steps:", "Caveats:"))]
+    assert not [s for s in sections if s.startswith(("Steps:", "Caveats:", "Not known:"))]
 
 
-def test_a_versions_steps_render_as_their_sentences() -> None:
+def test_a_versions_steps_are_left_out() -> None:
     vector = _vector("description-source-pipeline-steps")
     digest = _render(VersionDescription.model_validate(vector))
 
-    step_text = " ".join(step["text"] for step in vector["steps"])
-    assert f"Steps: {step_text}" in digest.split("\n\n")
+    assert vector["steps"]
+    assert not [s for s in digest.split("\n\n") if s.startswith("Steps:")]
 
 
 def test_a_versions_caveats_render_as_their_sentences() -> None:
@@ -122,20 +116,19 @@ def test_a_versions_caveats_render_as_their_sentences() -> None:
     sections = digest.split("\n\n")
     assert (
         "Source: ONE DFO, computed 2026-10-11 from Gross ODA disbursements and "
-        "Gross national income; latest period 2024."
+        "Gross national income."
     ) in sections
     assert f"Caveats: {vector['caveats'][0]['text']}" in sections
     assert not [s for s in sections if s.startswith("Not known:")]
 
 
-def test_caveats_past_the_cap_are_counted() -> None:
+def test_every_caveat_is_printed() -> None:
     vector = _vector("description-computed-quotient")
     vector["caveats"] = [{**vector["caveats"][0], "text": f"Caveat {n}."} for n in range(7)]
     digest = _render(VersionDescription.model_validate(vector))
 
-    assert (
-        "Caveats: Caveat 0. Caveat 1. Caveat 2. Caveat 3. Caveat 4. 2 more caveats not shown."
-    ) in digest.split("\n\n")
+    caveats = " ".join(f"Caveat {n}." for n in range(7))
+    assert f"Caveats: {caveats}" in digest.split("\n\n")
 
 
 def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
@@ -155,7 +148,6 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
     description = VersionDescription.model_validate(_summed(_vector("description-worked-example")))
     digest = render_get_data_digest(
         manifest=manifest,
-        frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
         series_stats=series_stats,
@@ -165,14 +157,78 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
         ),
     )
 
-    assert digest.splitlines()[0].startswith(
-        "Retrieved Gross disbursements to Nigeria for health for "
-    )
-    assert digest.splitlines()[0].endswith(
-        "with its StatVars summed into one total series per recipient."
-    )
-    assert "\n\nSummed total of Gross disbursements to Nigeria for health · " in digest
-    assert "Steps: Summed 2 variables: ODA grants and ODA loans." in digest.split("\n\n")
+    lead = digest.split("\n\n")[0]
+    assert lead.startswith("Gross disbursements to Nigeria for health for ")
+    assert lead.endswith(", summed over its measures into one total per recipient.")
+    assert "Steps:" not in digest
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        pytest.param(
+            {
+                "numerator": {"ref": "USDollar", "label": "US dollars"},
+                "denominator": {"stat_var": "Count_Person", "label": "population"},
+            },
+            id="per-capita",
+        ),
+        pytest.param(
+            {
+                "numerator": {"currency": "USD", "prices": "current", "label": "US dollars"},
+                "denominator": {"ref": "USDollar", "label": "US dollars"},
+            },
+            id="converted-numerator",
+        ),
+        pytest.param(
+            {"currency": "EUR", "prices": "current", "label": "euros"}, id="currency-alone"
+        ),
+    ],
+)
+def test_a_description_parses_whatever_shape_its_unit_takes(unit: dict[str, Any]) -> None:
+    """The pinned schema allows unit sides with no `ref` (`unit_side`, `simple_unit`);
+    the description still reads, title and citation included."""
+    vector = _vector("description-worked-example")
+    vector["about"] = {**vector.get("about", {}), "unit": unit}
+    del vector["freshness"], vector["steps"]
+
+    description = VersionDescription.model_validate(vector)
+
+    assert description.title == vector["title"]
+    assert description.cite.text == vector["cite"]["text"]
+
+
+def test_a_flow_roles_party_kinds_are_read_and_a_role_without_them_reads_none() -> None:
+    vector = _vector("description-worked-example")
+    example = {"ref": "DACCountriesTotal", "label": "DAC countries", "at_mint": True}
+    vector["about"] = {
+        **vector.get("about", {}),
+        "varies": [
+            {
+                "property": {"ref": "financingProvider", "label": "provider"},
+                "count": 88,
+                "more": 86,
+                "party_kinds": {
+                    "party": 74,
+                    "total": 14,
+                    "residual": 0,
+                    "example_total": example,
+                },
+            },
+            {"property": {"ref": "financingRecipient", "label": "recipient"}, "count": None},
+            {"property": {"ref": "crsPurpose", "label": "sector"}, "count": 19},
+        ],
+    }
+    description = VersionDescription.model_validate(vector)
+
+    kinds = party_kinds(description, "financingProvider")
+    assert kinds is not None
+    assert (kinds.party, kinds.total, kinds.residual) == (74, 14, 0)
+    assert kinds.example_total is not None
+    assert kinds.example_total.label == "DAC countries"
+    assert party_kinds(description, "financingRecipient") is None
+    assert party_kinds(description, "crsPurpose") is None
+    assert party_kinds(description, "observationAbout") is None
 
 
 # The read, through `get_data`
@@ -278,7 +334,7 @@ async def test_the_read_is_keyed_by_dfo_apis_pair_not_the_frames(
 
     assert result.is_error is False
     assert paths == [f"/api/datasets/{spec_id}/cv_1/description"]
-    assert "; latest period 2024." in text_of(result)
+    assert "via ONE DFO, retrieved 2026-09-28." in text_of(result)
 
 
 def _gapped_title(vector: dict[str, Any]) -> dict[str, Any]:
@@ -380,7 +436,9 @@ async def test_a_summed_result_reports_the_family_its_frame_summed(
     assert result.structured_content["summed_stat_var_count"] == count
     assert result.structured_content["summed_stat_var_label"] == label
     acknowledgement = text_of(result).splitlines()[0]
-    assert acknowledgement.endswith("summed into one total series per entity.") is frame_summed
+    assert acknowledgement.endswith("summed over its measures into one total per recipient.") is (
+        frame_summed
+    )
     assert f"dcid:{stored.spec_id}" not in acknowledgement
     if frame_summed and label is None:
-        assert acknowledgement.startswith("Retrieved the OECD DAC2a family ")
+        assert acknowledgement.startswith("The OECD DAC2a family ")

@@ -24,10 +24,11 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common.materialisation.frame_name import frame_ref_for
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import JevSettings, jev_settings, start_next_line
-from common.moves.rules import MOVES_META_KEY, frame_moves
+from common.moves.rules import frame_moves
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.frames.parse import frame_from_parquet_bytes

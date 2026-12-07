@@ -18,34 +18,11 @@ from typing import Any, Literal, Protocol
 
 from common.mcp.refusal import RetryMode
 
-# The tool result `_meta` key under which write_component and
-# describe_component carry the platform's resolved revision to clients. MCP
-# hosts keep `_meta` out of the model's context.
-RESOLVED_PAYLOAD_META_KEY = "org.one.dfo/resolved_payload"
-
-# The tool result `_meta` key under which an app client's write_component and
-# describe_component result carries the values its view binds. The renderer
-# page merges them into the view's state (`theme.renderer_html`).
-VIEW_STATE_META_KEY = "org.one.dfo/view_state"
-
-# The tool result `_meta` key under which `/mcp`'s `describe` carries the view shell a
-# component's read returned in `structuredContent`, which `/mcp` drops from a tool
-# that declares no view. The renderer page draws it when a re-read's result has no
-# view of its own (`theme.renderer_html`).
-VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
-
 # The key under which a describe_frame view or a create's reply names the
 # version its frame_ref asked for and the one built in its place, when the
 # platform no longer holds the one asked for and the call set
 # `rebuild_lost_frames`.
 FRAME_NOTE_KEY = "frame_note"
-
-# The tool result `_meta` key under which write_component carries the period
-# members the platform's write reply states (`period_members`). The harness reads
-# them for the website's cards; they stay out of `content` and
-# `structuredContent`, so no model reads them. describe_component passes the
-# platform's read body to the model whole and carries none here.
-PERIOD_META_KEY = "org.one.dfo/period"
 
 # The members of a platform write or read reply that `period_members` reads.
 PERIOD_KEYS: tuple[str, ...] = (

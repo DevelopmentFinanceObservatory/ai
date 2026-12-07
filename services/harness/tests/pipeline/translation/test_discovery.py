@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.definitions.memory import InMemoryDefinitionStore
 from data_mcp.definitions.protocol import DefinitionStoreUnavailable
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.graph_wire import CodeNode

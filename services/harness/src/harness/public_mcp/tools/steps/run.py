@@ -35,17 +35,19 @@ and the steps that finished return whatever the deadline cut. Nothing is retried
 call owns every step: a call cancelled while steps wait or run cancels them all, so no
 step starts after the call has ended.
 
-`render_plan` writes the answer: one line per step, the whole digest of each returned
-step that ran, followed by the `Next:` line of the frame it returned when the plan runs
+`render_plan` writes the answer: a block per returned step that ran, `[id]`, its
+digest, the frame it returned and the `Next:` line of that frame when the plan runs
 with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts reads
 behind them shared and bounded by `plan_reads`). A step that ran and is not returned
-names its warning codes on its line, with the caveats its digest lists or, for a chart,
-the caveats its card states. A plan with a step that did not end `ok` is an error whose
-envelope is the last line. Each non-ok step's entry carries its code, retry mode and
-`fix`: a refusal's; a skipped step's, to resend it with the steps it reads; a cut step's,
-to narrow its frame or send it again later. `completed` maps each finished step to its
-handle: a chart's `{component_id, write_token}`, another step's frame, null for a step
-that returned neither.
+prints one line with its digest's lead, its frame and the caveats its digest lists. A
+plan with a step that did not end `ok` is an error: one line per such step with its
+entry's whole message, and a closing line saying which steps to resend. Its envelope
+rides in `structuredContent`, which `/mcp` moves into `_meta`, out of a model's view.
+Each non-ok step's entry carries its code, retry
+mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it reads; a
+cut step's, to narrow its frame or send it again later. `completed` maps each finished
+step to its handle: a chart's `{component_id, write_token}`, another step's frame, null
+for a step that returned neither.
 
 The executor notes each write as it goes to the child
 (`harness.public_mcp.ops.executor.note_write`): a create, or a patch of the component it
@@ -71,8 +73,9 @@ refused step's, else the first refused step's, else `steps_not_run` (`_coded`). 
 left out of `fix.resend` is `do_not_retry`, saying why, and keeps the step's own
 diagnosis as `upstream` (`_held_back`). A step reading a chart step as a frame is
 refused with the plan (`validate_plan`), since a chart returns no frame.
-`_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}` for hosts
-and the eval, `expansion` naming the analysis verbs the step ran.
+`_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion, handle}` for
+hosts and the eval, `expansion` naming the analysis verbs the step ran and `handle` the
+frame pair or the `{component_id, revision}` it made.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
@@ -82,22 +85,25 @@ A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per s
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
-from analysis_mcp.digest.shared import LEAD_CHARS, result_warnings
+from analysis_mcp.digest.shared import LEAD_CHARS
 from common.apis.move_facts import MoveFacts
 from common.materialisation.records.record_verdict import RecordVerdict
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import COMPONENT_META_KEY, RESULT_CAVEATS_META_KEY, STEPS_META_KEY
 from common.mcp.refusal import (
     RetryMode,
     internal_error_message,
     log_unexpected_error,
     refusal_meta,
 )
+from common.reading.lists import joined
+from common.reading.waits import wait_words
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -109,6 +115,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
+from presentation_mcp.tools import current_view_support
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import VERBS, Catalogue
@@ -122,10 +129,11 @@ from harness.public_mcp.ops.executor import (
 )
 from harness.public_mcp.ops.refusals import stamped
 from harness.public_mcp.server.admission import AdmissionCost, ToolCost
+from harness.public_mcp.tools.chart.reply import STEP_NOT_SHOWN, show_instruction
+from harness.public_mcp.tools.steps.labels import resolve_labels
 from harness.public_mcp.tools.steps.validate import (
     GOAL,
     MAX_STEPS,
-    PROBLEM_CHARS,
     RUN_STEPS,
     FrameArgument,
     Plan,
@@ -138,6 +146,10 @@ from harness.public_mcp.tools.steps.validate import (
 logger = logging.getLogger(__name__)
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
+# What a plan's answer closes with when a step's text names a write token: a chart
+# step's line marks its token private and has no room to say what that means
+# (`chart.reply._step_lead`), and anyone who sees a token can revise its chart.
+TOKENS_LINE = "Keep write tokens out of replies."
 # The codes `write_component` answers only before a write is stored, so a refusal with
 # one of them wrote nothing. They are the rows of `refusals._PRESENTATION_MESSAGES`,
 # every code presentation-mcp's tools answer, less those a lost reply or a failing
@@ -171,18 +183,24 @@ _PRE_WRITE_CODES = frozenset(
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
-# The `_meta` key listing every step's account.
-STEPS_META_KEY = "dfo/steps"
-# How many of a step's caveats its line shows, each capped as its digest caps it.
-_CAVEATS_SHOWN = 3
 
 type StepState = Literal["ok", "refused", "skipped", "not_run"]
 _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
-# The move facts over the frame a pair names, `None` when unknown, or the verdict of a
-# `spec_` frame's record read that refuses before any facts are read. The macros and
-# `chart` both read them through `harness.public_mcp.tools.steps.macros.stated_facts`.
-type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | RecordVerdict | None]]
+
+@dataclass(frozen=True, slots=True)
+class FrameNotHeld:
+    """dfo-apis holds no frame under the pair a step names: its snapshot or derived
+    manifest answers 404."""
+
+
+# The move facts over the frame a pair names, `None` when unknown, the verdict of a
+# `spec_` frame's record read that refuses before any facts are read, or `FrameNotHeld`.
+# The macros and `chart` both read them through
+# `harness.public_mcp.tools.steps.macros.stated_facts`.
+type FactsOf = Callable[
+    [Mapping[str, str]], Awaitable[MoveFacts | RecordVerdict | FrameNotHeld | None]
+]
 
 # The move facts each step of the plan running now stated over the frame it produced,
 # by that frame's pair (`step_facts`), `None` outside a plan.
@@ -217,8 +235,8 @@ class _LineReads:
     per frame, at most `CONCURRENCY` at once, as the plan's admission allows."""
 
     gate: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(CONCURRENCY))
-    reads: dict[tuple[str, str], asyncio.Task[MoveFacts | RecordVerdict | None]] = field(
-        default_factory=dict
+    reads: dict[tuple[str, str], asyncio.Task[MoveFacts | RecordVerdict | FrameNotHeld | None]] = (
+        field(default_factory=dict)
     )
 
 
@@ -231,14 +249,14 @@ def plan_reads(facts_of: FactsOf) -> FactsOf:
     `next_lines` renders one plan's lines, and as it is otherwise. A line that stops
     waiting leaves the read to the others that wait on it."""
 
-    async def read(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | None:
+    async def read(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | FrameNotHeld | None:
         shared = _LINE_READS.get()
         if shared is None:
             return await facts_of(frame)
         pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
         if pair not in shared.reads:
 
-            async def bounded() -> MoveFacts | RecordVerdict | None:
+            async def bounded() -> MoveFacts | RecordVerdict | FrameNotHeld | None:
                 async with shared.gate:
                     return await facts_of(frame)
 
@@ -334,7 +352,8 @@ class StepResult:
 
     def account(self) -> dict[str, Any]:
         """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
-        analysis verbs it ran, and leaves out the reads and writes, which are no ops."""
+        analysis verbs it ran, and leaves out the reads and writes, which are no ops. Its
+        `handle` is what a finished step made (`_account_handle`)."""
         result = self.result
         return {
             "id": self.id,
@@ -342,6 +361,7 @@ class StepResult:
             "state": self.state,
             "code": None if result is None else result.code,
             "expansion": [] if result is None else [t for t in result.expansion if t in VERBS],
+            "handle": None if result is None or not result.ok else _account_handle(result),
         }
 
 
@@ -381,6 +401,8 @@ async def run_plan(
                     return
                 result.started = True
                 arguments = _resolved(step, plan.frames[index], results)
+                if not isinstance(arguments, OpResult):
+                    arguments = await resolve_labels(step["op"], arguments, executor)
                 if isinstance(arguments, OpResult):
                     outcome = arguments
                 else:
@@ -488,63 +510,119 @@ def render_plan(
     catalogue: Catalogue,
     next_of: Mapping[str, str] | None = None,
 ) -> ToolResult:
-    """The answer to a plan that ran: a line per step, the whole digest of each
-    returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
-    and, when a step did not end `ok`, an error whose envelope, also the last line,
-    carries a top level derived from the steps to resend alone (`_resend_ids`,
-    `_coded`, `_resend_guidance`), each finished step's handle as `completed`
-    (`_handle`), and an entry for each other step with its own refusal. A step's
-    refusal is its op's own (`_public_refusal`)."""
+    """The answer to a plan that ran. Each returned step that ran prints as a block,
+    `[id]`, its digest, its frame line and its `Next:` line in `next_of`, by step id. A
+    step that ran and is not returned prints one line, its digest's lead, frame and
+    caveats (`_ok_line`). A plan with a step that did not end `ok` is an error: it opens
+    with the count of each state, prints one line per step that did not end `ok` with
+    its entry's message (`_failed_line`), and closes with the line saying which steps
+    to resend (`_resend_guidance`). Its envelope, with a top level derived from the
+    steps to resend alone (`_resend_ids`, `_coded`), each finished step's handle as
+    `completed` (`_handle`) and an entry for each other step with its own refusal, rides
+    in `structuredContent`, which `/mcp` moves into `_meta`
+    (`harness.public_mcp.server.middleware.shape_result`), so a model reads each step's
+    message on its line alone. A step's refusal is its op's own (`_public_refusal`). An
+    answer closes with one line saying how to show the charts its steps left not shown
+    yet, and to keep write tokens out of replies where a step names one (`_closing`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
-    counts = {state: sum(r.state == state for r in results) for state in _STATES}
-    head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
-    lines = [
-        head,
-        *(
-            _step_line(result, refusals[result.id], returned=result.id in plan.returns)
-            for result in results
-        ),
+    ok_lines = [
+        _ok_line(result)
+        for result in results
+        if result.state == "ok" and result.id not in plan.returns
     ]
-    blocks = ["\n".join(lines)]
-    blocks.extend(
-        f"[{step}] {outcome.op}:\n{outcome.text}"
-        + (f"\n\n{next_of[step]}" if step in next_of else "")
-        for step, outcome in _returned(plan, results)
-    )
+    blocks = [
+        _block(step, outcome, next_of.get(step)) for step, outcome in _returned(plan, results)
+    ]
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
+    closing = _closing(results)
     if all(r.state == "ok" for r in results):
-        return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
+        text = "\n\n".join([*(["\n".join(ok_lines)] if ok_lines else []), *blocks, *closing])
+        return ToolResult(content=[TextContent(type="text", text=text)], meta=meta)
     resend = _resend_ids(plan, results, refusals)
     coded = _coded(results, resend)
     code = _code_of(coded) if coded is not None else "steps_not_run"
     completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
+    reads_finished = {
+        r.id: any(results[i].state == "ok" for i in _indexes(plan, index))
+        for index, r in enumerate(results)
+    }
     entries = {
         r.id: _held_back(
             _summary(r, refusals[r.id], reads=sorted(plan.deps[index])),
             result=r,
             resend=resend,
-            reads_finished=any(results[i].state == "ok" for i in _indexes(plan, index)),
+            reads_finished=reads_finished[r.id],
         )
         for index, r in enumerate(results)
         if r.state != "ok"
     }
-    guidance = _resend_guidance(results, resend, entries, completed=bool(completed))
+    guidance = _resend_guidance(
+        results, resend, entries, reads_finished=any(reads_finished[step] for step in resend)
+    )
     envelope = {
         "code": code,
         **guidance,
         **({"completed": completed} if completed else {}),
         "steps": list(entries.values()),
     }
-    blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
+    counts = {state: sum(r.state == state for r in results) for state in _STATES}
+    head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
+    lines = [head, *ok_lines, *(_failed_line(r, entries[r.id]) for r in results if r.state != "ok")]
+    text = "\n\n".join(["\n".join(lines), *blocks, guidance["message"], *closing])
     upstream = _upstream_code_of(coded) if coded is not None else None
     meta.update(refusal_meta(code=code, upstream_code=upstream))
     return ToolResult(
-        content=[TextContent(type="text", text="\n\n".join(blocks))],
+        content=[TextContent(type="text", text=text)],
         structured_content=envelope,
         meta=meta,
         is_error=True,
     )
+
+
+def _closing(results: Sequence[StepResult]) -> list[str]:
+    """The line a plan's answer closes with, as a list of none or one: how to show a
+    chart a step left not shown yet, on this client (`chart.reply.show_instruction`),
+    and `TOKENS_LINE` where a step's text names a write token."""
+    sentences = []
+    if any(_not_shown(r) for r in results):
+        sentences.append(show_instruction(current_view_support()))
+    if any(_names_token(r) for r in results):
+        sentences.append(TOKENS_LINE)
+    return [" ".join(sentences)] if sentences else []
+
+
+def _not_shown(result: StepResult) -> bool:
+    """Whether the step drew a chart its line says is not shown yet."""
+    outcome = result.result
+    if result.state != "ok" or outcome is None or outcome.component is None:
+        return False
+    return STEP_NOT_SHOWN in outcome.text.split("\n", 1)[0]
+
+
+def _names_token(result: StepResult) -> bool:
+    """Whether the step's text names the write token of the component it wrote, as a
+    chart create's does (`chart.reply._step_lead`)."""
+    outcome = result.result
+    if result.state != "ok" or outcome is None or outcome.component is None:
+        return False
+    token = outcome.component.get("write_token")
+    return bool(token) and f"write_token={token}" in outcome.text
+
+
+def _block(step: str, outcome: OpResult, next_line: str | None) -> str:
+    """A returned step's block: `[id]`, its digest, the frame it returned and its
+    `Next:` line."""
+    parts = [f"[{step}]", outcome.text.strip()]
+    if outcome.frame_ref is not None:
+        parts.append(_frame_text(outcome.frame_ref))
+    if next_line:
+        parts.append(next_line)
+    return "\n".join(part for part in parts if part)
+
+
+def _frame_text(frame: Mapping[str, str]) -> str:
+    return frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
 
 
 def _coded(results: Sequence[StepResult], resend: Collection[str]) -> StepResult | None:
@@ -560,33 +638,41 @@ def _resend_guidance(
     resend: Sequence[str],
     entries: Mapping[str, Mapping[str, Any]],
     *,
-    completed: bool,
+    reads_finished: bool,
 ) -> dict[str, Any]:
     """The top level of a failed plan, derived from the steps to send again, `resend`,
     alone: `do_not_retry` when none can be, the resent steps' retry mode when they share
     one, else `correct_and_retry`, with the largest `retry_after_s` of their entries
     when one has a delay; `fix` names `resend`, and `"steps": "fewer"` when the deadline
-    cut a step and more than one is resent, so they go over more than one call. Each
-    step's own code, retry mode, wait and `fix` stay in its entry (`_summary`)."""
+    cut a step and more than one is resent, so they go over more than one call. Its
+    `message` is the answer's closing line: which steps to resend, with each finished
+    step's frame in place of its id when a resent step `reads_finished` steps, how long
+    to wait, and which steps are left out.
+    Each step's own code, retry mode, wait and `fix` stay in its entry (`_summary`)."""
     left = [r.id for r in results if r.state != "ok" and r.id not in resend]
     fewer = len(resend) > 1 and any(r.state == "not_run" for r in results)
+    delays = [
+        delay
+        for step in resend
+        if (delay := entries.get(step, {}).get("retry_after_s")) is not None and delay > 0
+    ]
     if resend:
-        message = (
-            f"run_steps: resend {', '.join(resend)}, each as its entry in steps says"
-            + (
-                ", with the handles in completed in place of the ids of finished steps not resent"
-                if completed
-                else ""
-            )
-            + ("; the deadline passed, so send fewer steps per call." if fewer else ".")
+        lines = "its line says" if len(resend) == 1 else "their lines say"
+        finished = (
+            ", with each finished step's frame, printed on its line, in place of its id"
+            if reads_finished
+            else ""
         )
+        message = f"Resend {joined(resend)}{finished}, corrected as {lines}."
+        if fewer:
+            message += " The deadline passed, so send fewer steps per call."
+        if delays:
+            message += f" Wait {wait_words(max(delays))} first."
     else:
-        message = "run_steps: no step is resent."
+        message = "No step can be resent as it stands."
     if left:
-        message += (
-            f" {', '.join(left)} {'is' if len(left) == 1 else 'are'} not resent and need "
-            "your judgement; each entry in steps says why."
-        )
+        verb = "is" if len(left) == 1 else "are"
+        message += f" {joined(left)} {verb} not resent; each line says why."
     modes = {entries[step].get("retry_mode") for step in resend if step in entries}
     if not resend:
         mode = RetryMode.DO_NOT_RETRY.value
@@ -599,11 +685,6 @@ def _resend_guidance(
         "message": message,
         "fix": {"resend": list(resend), **({"steps": "fewer"} if fewer else {})},
     }
-    delays = [
-        delay
-        for step in resend
-        if (delay := entries.get(step, {}).get("retry_after_s")) is not None
-    ]
     if delays:
         guidance["retry_after_s"] = max(delays)
     return guidance
@@ -652,6 +733,16 @@ def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
         mode = (refusal or {}).get("retry_mode")
         return mode not in (None, RetryMode.DO_NOT_RETRY.value)
     return result.state in ("skipped", "not_run")
+
+
+def _account_handle(outcome: OpResult) -> dict[str, Any] | None:
+    """What a finished step made, as `_meta["dfo/steps"]` names it: the
+    `{component_id, revision}` of the component a chart wrote or read, else the frame
+    pair it returned, `None` for neither. The write token stays out."""
+    component = (outcome.meta or {}).get(COMPONENT_META_KEY)
+    if outcome.component is not None and isinstance(component, Mapping):
+        return dict(component)
+    return None if outcome.frame_ref is None else dict(outcome.frame_ref)
 
 
 def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
@@ -709,40 +800,50 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
     return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
-def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool) -> str:
-    """One step's line: how it ended, and for a step that ran its lead (`_lead`), with
-    the caveats its digest lists and those its warnings state in words when the answer
-    does not carry that digest."""
+def _ok_line(result: StepResult) -> str:
+    """A step that ran and is not returned: `- {id} ({op}): {lead}. Frame: ...`, with
+    every caveat its digest lists and its warnings state in words before the frame, so
+    the frame pair ends the line."""
     outcome = result.result
-    if result.state == "ok" and outcome is not None:
-        line = f"- {result.id} {result.op} ok: {_lead(outcome)}"
-        caveats = [
-            *result_warnings(outcome.text),
-            *(f"{w.code}: {w.detail}" for w in outcome.warnings if w.detail),
-        ]
-        if not returned and caveats:
-            shown = " | ".join(caveats[:_CAVEATS_SHOWN])
-            more = len(caveats) - _CAVEATS_SHOWN
-            line += f" · caveats: {shown}" + (f" (+{more} more)" if more > 0 else "")
-        return line
-    if result.state == "refused" and outcome is not None:
-        message = str((refusal or {}).get("message") or "")[:PROBLEM_CHARS]
-        return f"- {result.id} {result.op} refused ({outcome.code}): {message}"
-    return f"- {result.id} {result.op} {result.state}: {result.reason}"
+    assert outcome is not None
+    line = f"- {result.id} ({result.op}): {_lead(outcome)}"
+    caveats = [
+        *map(str, (outcome.meta or {}).get(RESULT_CAVEATS_META_KEY) or ()),
+        *(w.detail for w in outcome.warnings if w.detail),
+    ]
+    if caveats:
+        line += f" Caveats: {' | '.join(caveats)}."
+    if outcome.frame_ref is not None:
+        line += f" {_frame_text(outcome.frame_ref)}"
+    return line
+
+
+def _failed_line(result: StepResult, entry: Mapping[str, Any]) -> str:
+    """A step that did not end `ok`: `- {id} ({op}) {state}: {message}`, the whole
+    message its entry in the envelope carries, since the model reads no envelope, the
+    code left to the envelope. A refused step held back from the resend states its own
+    refusal before why it is held back (`_held_back`)."""
+    message = str(entry.get("message") or result.reason)
+    own = (entry.get("upstream") or {}).get("message")
+    if own and own != message:
+        message = f"{own} {message}"
+    return f"- {result.id} ({result.op}) {result.state}: {message}"
 
 
 def _lead(outcome: OpResult) -> str:
-    """A finished step's line: its digest's first line, its frame, and the codes of its
-    warnings (`harness.public_mcp.ops.executor.OpResult.warnings`)."""
-    text = outcome.text
-    parts = [text.strip().split("\n", 1)[0][:LEAD_CHARS]]
-    if outcome.frame_ref is not None:
-        frame = outcome.frame_ref
-        parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")
-    codes = list(dict.fromkeys(warning.code for warning in outcome.warnings))
-    if codes:
-        parts.append(f"warnings: {', '.join(codes)}")
-    return " · ".join(part for part in parts if part)
+    """A finished step's lead: its digest's first line, ending in a full stop, or in
+    " ..." where it is cut. A line past `LEAD_CHARS` is cut at a word, so a cut figure
+    reads as cut. A chart's first line is kept as the chart wrote it:
+    `chart.reply._step_lead` already bounds it the same way, cutting only what the
+    chart shows, since its handles and the clause naming the call that shows it can
+    pass `LEAD_CHARS` on their own."""
+    first = outcome.text.strip().split("\n", 1)[0]
+    if outcome.component is not None:
+        return first
+    if len(first) > LEAD_CHARS:
+        return f"{first[:LEAD_CHARS].rsplit(' ', 1)[0].rstrip(':.,; ')} ..."
+    first = first.rstrip(":. ")
+    return f"{first}." if first else ""
 
 
 def _code_of(result: StepResult) -> str:
@@ -855,7 +956,7 @@ def _summary(
             }
         )
         if refusal.get("message"):
-            out["message"] = str(refusal["message"])[:PROBLEM_CHARS]
+            out["message"] = str(refusal["message"])
     if result.reason:
         out["reason"] = result.reason
     if result.may_have_written:
@@ -886,7 +987,7 @@ async def run_steps(
     ops = [op for op in handlers if op in catalogue.ops]
     plan, problems = validate_plan(arguments, catalogue=catalogue, ops=ops)
     if problems:
-        return steps_invalid(problems, catalogue)
+        return steps_invalid(problems)
     deadline = current_call_deadline() or CallDeadline.after(deadline_s)
     with use_call_deadline(deadline):
         results = await run_plan(plan, handlers=handlers, executor=executor, deadline=deadline)

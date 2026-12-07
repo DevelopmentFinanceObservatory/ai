@@ -47152,6 +47152,131 @@
       "status": 200
     }
   ],
+  "POST /api/graph/nodes  {\"dcids\":[\"country/KEN\"]}": [
+    {
+      "headers": {
+        "content-type": "application/json"
+      },
+      "json": {
+        "nodes": [
+          {
+            "built_from": {
+              "code_index": "b5ae886bb4d91a6bc37b57dbae8f9b45b458a3ed3ced74999f91abc6aec47a7e"
+            },
+            "country": {
+              "contained_in": [
+                {
+                  "label": "Eastern Africa",
+                  "ref": "EasternAfrica"
+                },
+                {
+                  "label": "Sub-Saharan Africa",
+                  "ref": "SubSaharanAfrica"
+                },
+                {
+                  "label": "Africa",
+                  "ref": "africa"
+                }
+              ],
+              "membership": null
+            },
+            "description": null,
+            "gaps": [],
+            "kind": "country",
+            "label": "Kenya",
+            "links": {},
+            "ref": "country/KEN",
+            "types": [
+              "Country"
+            ]
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "headers": {
+        "content-type": "application/json"
+      },
+      "json": {
+        "nodes": [
+          {
+            "built_from": {
+              "code_index": "b5ae886bb4d91a6bc37b57dbae8f9b45b458a3ed3ced74999f91abc6aec47a7e"
+            },
+            "country": {
+              "contained_in": [
+                {
+                  "label": "Eastern Africa",
+                  "ref": "EasternAfrica"
+                },
+                {
+                  "label": "Sub-Saharan Africa",
+                  "ref": "SubSaharanAfrica"
+                },
+                {
+                  "label": "Africa",
+                  "ref": "africa"
+                }
+              ],
+              "membership": null
+            },
+            "description": null,
+            "gaps": [],
+            "kind": "country",
+            "label": "Kenya",
+            "links": {},
+            "ref": "country/KEN",
+            "types": [
+              "Country"
+            ]
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "headers": {
+        "content-type": "application/json"
+      },
+      "json": {
+        "nodes": [
+          {
+            "built_from": {
+              "code_index": "b5ae886bb4d91a6bc37b57dbae8f9b45b458a3ed3ced74999f91abc6aec47a7e"
+            },
+            "country": {
+              "contained_in": [
+                {
+                  "label": "Eastern Africa",
+                  "ref": "EasternAfrica"
+                },
+                {
+                  "label": "Sub-Saharan Africa",
+                  "ref": "SubSaharanAfrica"
+                },
+                {
+                  "label": "Africa",
+                  "ref": "africa"
+                }
+              ],
+              "membership": null
+            },
+            "description": null,
+            "gaps": [],
+            "kind": "country",
+            "label": "Kenya",
+            "links": {},
+            "ref": "country/KEN",
+            "types": [
+              "Country"
+            ]
+          }
+        ]
+      },
+      "status": 200
+    }
+  ],
   "POST /api/graph/nodes  {\"dcids\":[\"country/USA\",\"EuropeanUnionInstitutions\",\"country/DEU\",\"country/FRA\",\"country/JPN\",\"country/GBR\",\"country/TWN\",\"country/SAU\",\"country/ITA\",\"country/TUR\",\"country/KOR\",\"country/CAN\"]}": [
     {
       "headers": {

@@ -17,6 +17,7 @@ import httpx2
 import pytest
 from analysis_mcp.digest import header
 from analysis_mcp.digest.header import render_summary_digest
+from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner import tree as runner_tree
@@ -36,9 +37,10 @@ from common.materialisation.rendering import record_bare_read
 from common.materialisation.store import FrameIntegrityError
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.meta_keys import DIGEST_LISTS_META_KEY, MOVES_META_KEY, RESULT_CAVEATS_META_KEY
 from common.mcp.refusal import SERVICE_FAILURE
 from common.moves.jev import jev_settings, start_next_line
-from common.moves.rules import MOVES_META_KEY, NEXT_LINE_PREFIX, frame_moves
+from common.moves.rules import NEXT_LINE_PREFIX, frame_moves
 from common.reading.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.service.call_limit import CallDeadline, use_call_deadline
 from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
@@ -1146,17 +1148,20 @@ async def test_a_gone_frame_sent_with_no_rebuild_names_get_data_and_no_rebuild(
 async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    body = _recorded_ready()
+    # A recorded aggregate of more than one row, so its result has moves to name.
+    body = _recorded_ready("aggregate")
+    assert body["summary"]["rows"] > 1
     _install(httpx2.Response(200, json=body))
     result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
 
     summary = VerbSummary.parse(body["summary"])
     assert result.is_error is False
     assert result.structured_content == summary.verb_result().model_dump(mode="json")
-    text, _, line = result.content[0].text.rpartition("\n\n")
-    assert line.startswith(NEXT_LINE_PREFIX)
-    assert text.endswith(f"execution_identity: {summary.execution_identity.canonical_string()}")
-    assert f"spec_id={summary.spec_id}, content_version={summary.content_version}" in text
+    assert result.content[0].text.rpartition("\n\n")[2].startswith(NEXT_LINE_PREFIX)
+    assert (result.structured_content["spec_id"], result.structured_content["content_version"]) == (
+        summary.spec_id,
+        summary.content_version,
+    )
 
 
 async def test_a_failure_building_the_moves_leaves_the_reply_and_logs_one_warning(
@@ -1277,7 +1282,7 @@ def _paired_call() -> Awaitable[Any]:
             _FULL_RANK,
             _rank_per_period_facts,
             _rank_call,
-            "rank: reporter by (raw value), window (no window), per_period=True",
+            "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
             (
                 'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
                 'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
@@ -1287,7 +1292,7 @@ def _paired_call() -> Awaitable[Any]:
             bound_summary(_FULL_RANK),
             _rank_per_period_facts,
             _rank_call,
-            "rank: reporter by (raw value), window (no window), per_period=True",
+            "Ranked in each of 3 periods, 2019 to 2021. The latest, 2021:",
             (
                 'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
                 'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
@@ -1297,22 +1302,20 @@ def _paired_call() -> Awaitable[Any]:
             recorded_summary("compare", members=2),
             _donor_compare_facts,
             _paired_call,
-            "compare: 2 paired member(s), 4 (member, period) cell(s)",
+            "recipient by recipient, 2021 to 2022: 2 recipients paired.",
             (
-                'Next: growth(frame_ref={ref}, window_start="2021", window_end="2022", '
-                'entity_by=["financingRecipient"], change="relative") · '
-                "also: aggregate, compare, filter, write_component"
+                # A difference offers no relative growth (`output_shape._kept_calls`).
+                "Next: aggregate, compare, filter, write_component"
             ),
         ),
         (
             recorded_summary("compare", members=40),
             _wide_compare_facts,
             _paired_call,
-            "compare: 40 paired member(s), 480 (member, period) cell(s)",
+            "recipient by recipient, 2011 to 2022: 40 recipients paired.",
             (
-                'Next: growth(frame_ref={ref}, window_start="2011", window_end="2022", '
-                'entity_by=["financingRecipient"], change="relative") · '
-                "also: aggregate, compare, filter, write_component"
+                # A difference offers no relative growth (`output_shape._kept_calls`).
+                "Next: aggregate, compare, filter, write_component"
             ),
         ),
     ],
@@ -1344,9 +1347,6 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     text = result.content[0].text
     body, _, rendered = text.rpartition("\n\n")
     assert opening in body.split("\n\n")[0]
-    assert body.endswith(
-        f"execution_identity: {VerbSummary.parse(summary).execution_identity.canonical_string()}"
-    )
     ref = json.dumps(
         {"spec_id": summary["spec_id"], "content_version": summary["content_version"]},
         separators=(",", ":"),
@@ -1371,7 +1371,8 @@ async def test_the_moves_meta_carries_the_facts_the_summary_states(
     store: InMemoryMaterialisationStore,
 ) -> None:
     """The result's moves carry the move facts the summary states, so a later op in the
-    same process reads them without asking dfo-apis."""
+    same process reads them without asking dfo-apis, less the calls the result rules
+    out (`analysis_mcp.summary.output_shape`)."""
     facts = _donor_compare_facts()
     summary = recorded_summary("compare", members=2)
     _install(
@@ -1384,12 +1385,22 @@ async def test_the_moves_meta_carries_the_facts_the_summary_states(
 
     carried = frame_moves(result.meta)
     assert carried is not None
-    assert carried.facts == MoveFacts.model_validate(facts)
+    stated = MoveFacts.model_validate(facts)
+    # A difference keeps no relative `growth`: a relative change of a gap misreads.
+    kept = tuple(
+        call
+        for call in stated.calls
+        if not (call.verb == "growth" and call.arguments.get("change") == "relative")
+    )
+    assert len(kept) < len(stated.calls)
+    assert carried.facts == stated.model_copy(update={"calls": kept})
 
 
-async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
+async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_not_the_digest(
     store: InMemoryMaterialisationStore,
 ) -> None:
+    """The StatVars a summed read added up are ids the model cannot use, so they ride in
+    the structured result alone."""
     summed = [{"spec_id": _SPEC, "content_version": _DATASET_CV, "count": 1598}]
     _install(
         httpx2.Response(200, json={**_recorded_ready("aggregate"), "stat_vars_summed": summed})
@@ -1402,9 +1413,7 @@ async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_dige
     assert result.structured_content["stat_vars_summed"] == summed
     body, _, line = result.content[0].text.rpartition("\n\n")
     assert line.startswith(NEXT_LINE_PREFIX)
-    head, _, identity = body.rpartition("\n\n")
-    assert head.endswith(f"summed: {_SPEC}, {_DATASET_CV} added up over 1,598 StatVars.")
-    assert identity.startswith("frame reference:")
+    assert "summed" not in body
 
 
 # A `reporters_summed` warning as dfo-apis' analysis answer states it.
@@ -1447,7 +1456,8 @@ async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digest
     store: InMemoryMaterialisationStore, verb: str, call: Callable[[], Any]
 ) -> None:
     """The answer's `warnings` hold whichever step they were raised in, so every
-    verb's result carries them, and its digest names them after its heading."""
+    verb's result carries them, and its digest states each by its message, once, after
+    its heading, the code left to the structured result."""
     _install(httpx2.Response(200, json={**_recorded_ready(verb), "warnings": [_REPORTERS_SUMMED]}))
 
     result = await call()
@@ -1457,18 +1467,59 @@ async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digest
     assert [warning["code"] for warning in result.structured_content["warnings"]] == [
         "reporters_summed"
     ]
-    sections = result.content[0].text.split("\n\n")
-    assert "reporters_summed" in sections[1]
-    assert sum("reporters_summed" in section for section in sections) == 1
+    lines = result.content[0].text.split("\n")
+    at = lines.index("Read before using these figures:")
+    assert lines[at + 1] == f"  - {_REPORTERS_SUMMED['message']}"
+    assert all(line.startswith("  ") for line in lines[1:at])
+    assert not any(line.startswith("  ") for line in lines[at + 2 : at + 3])
+    assert sum(_REPORTERS_SUMMED["message"] in line for line in lines) == 1
+    assert "reporters_summed" not in result.content[0].text
+
+
+@pytest.mark.parametrize("caveats", [["A facet the engine chose."], []], ids=["stated", "none"])
+async def test_the_caveats_a_digest_lists_reach_meta_beside_it(
+    store: InMemoryMaterialisationStore, caveats: list[str]
+) -> None:
+    """The caveats a result states, as the digest lists them under `warnings:`, ride in
+    `_meta` too, where a `run_steps` step line reads them; a result stating none
+    carries no key."""
+    body = _recorded_ready("aggregate")
+    summary = body["summary"]
+    _install(
+        httpx2.Response(
+            200,
+            json={
+                **body,
+                "summary": {**summary, "bounded": {**summary["bounded"], "warnings": caveats}},
+            },
+        )
+    )
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.is_error is False, result.content
+    meta = result.meta or {}
+    if caveats:
+        assert meta[RESULT_CAVEATS_META_KEY] == caveats
+        assert "warnings:\n  - A facet the engine chose." in result.content[0].text
+    else:
+        assert RESULT_CAVEATS_META_KEY not in meta
 
 
 async def test_a_warning_code_this_service_does_not_name_is_kept(
     store: InMemoryMaterialisationStore,
 ) -> None:
+    """A warning whose code no audience names shows by its message; a harness-only one
+    stays in the result and leaves the digest (`common.mcp.warning_audience`)."""
     added = {"code": "a_code_the_catalogue_adds", "severity": "info", "message": "Added."}
+    harness_only = {"code": "origin_catalogue_stale", "severity": "info", "message": "Stale."}
     _install(
         httpx2.Response(
-            200, json={**_recorded_ready("aggregate"), "warnings": [added, _REPORTERS_SUMMED]}
+            200,
+            json={
+                **_recorded_ready("aggregate"),
+                "warnings": [added, harness_only, _REPORTERS_SUMMED],
+            },
         )
     )
 
@@ -1477,11 +1528,13 @@ async def test_a_warning_code_this_service_does_not_name_is_kept(
     assert result.structured_content is not None
     assert [warning["code"] for warning in result.structured_content["warnings"]] == [
         "a_code_the_catalogue_adds",
+        "origin_catalogue_stale",
         "reporters_summed",
     ]
     text = result.content[0].text
-    assert "a_code_the_catalogue_adds" in text
-    assert "reporters_summed" in text
+    assert "  - Added." in text
+    assert f"  - {_REPORTERS_SUMMED['message']}" in text
+    assert "Stale." not in text
 
 
 async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(
@@ -1571,22 +1624,13 @@ def _compare_of_purposes() -> dict[str, Any]:
         pytest.param(
             _aggregate_by_purpose,
             lambda: verbs.aggregate(frame_ref=_FRAME, aggregation="sum"),
-            [
-                f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220)",
-                f"{_BREAKDOWN}=agriculture",
-            ],
+            [f"  {_PEACE}: ", "  agriculture: "],
             id="group key",
-        ),
-        pytest.param(
-            _rank_excluding_purposes,
-            lambda: verbs.rank(frame_ref=_FRAME, rank_by=["donor"]),
-            [f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220), {_BREAKDOWN}=agriculture"],
-            id="exclusion",
         ),
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
-            [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
+            [f"{_PEACE} minus agriculture (right minus left)"],
             id="compare difference",
         ),
     ],
@@ -1598,10 +1642,9 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     call: Callable[[], Awaitable[Any]],
     shown: list[str],
 ) -> None:
-    """A dcid cell of a breakdown column reads as its label with the dcid after it,
-    which a filter or a select still binds, and a label cell as it is. The digest is
-    rendered once with no labels and once with them, and the nodes read is bounded by
-    its own short timeout."""
+    """A dcid cell of a breakdown column reads as its label alone, and a label cell as
+    it is. The digest is rendered once with no labels and once with them, and the
+    nodes read is bounded by its own short timeout."""
     renders = _count_renders(monkeypatch)
     runner = _install(
         httpx2.Response(200, json=answer()), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE}
@@ -1613,8 +1656,25 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     text = result.content[0].text
     for line in shown:
         assert line in text
-    assert runner.node_reads == [_CELLS]
+    assert [sorted(read) for read in runner.node_reads] == [sorted(_CELLS)]
     assert renders == [None, None]
+
+
+async def test_an_exclusion_names_no_cell_so_it_reads_no_label(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """An exclusion counts the cells it leaves out and names none, so the digest reads
+    no label for them."""
+    runner = _install(
+        httpx2.Response(200, json=_rank_excluding_purposes()),
+        nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE},
+    )
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
+
+    assert result.is_error is False, result.content
+    assert _PEACE not in result.content[0].text
+    assert runner.node_reads == []
 
 
 def _rank_of_recipients(
@@ -1657,7 +1717,7 @@ async def test_a_rank_over_no_place_or_party_role_reads_no_names(
     result = await verbs.rank(frame_ref=_FRAME, rank_by=[column])
 
     assert result.is_error is False, result.content
-    assert f"#1 {column}={cells[0]}:" in result.content[0].text
+    assert f"  1. {cells[0]}: " in result.content[0].text
     assert runner.node_reads == []
 
 
@@ -1670,16 +1730,17 @@ _PLACES = {
 async def test_a_rank_digest_names_each_place_it_ranks(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    """A place cell of a role column reads as the place's name with its dcid after
-    it, from one nodes read for the whole digest."""
+    """A place cell of a role column reads as the place's name, from one nodes read for
+    the whole digest."""
     runner = _install(httpx2.Response(200, json=_rank_of_recipients()), nodes=_PLACES)
 
     result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
 
     assert result.is_error is False, result.content
     text = result.content[0].text
-    assert "#1 financingRecipient=Ukraine (country/UKR)" in text
-    assert "#2 financingRecipient=United Kingdom (country/GBR)" in text
+    assert "  1. Ukraine: " in text
+    assert "  2. United Kingdom: " in text
+    assert "country/UKR" not in text
     assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
@@ -1695,8 +1756,8 @@ async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
 
     assert result.is_error is False, result.content
     text = result.content[0].text
-    assert "#1 financingRecipient=country/UKR:" in text
-    assert "#2 financingRecipient=country/GBR:" in text
+    assert "  1. country/UKR: " in text
+    assert "  2. country/GBR: " in text
     assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
@@ -1727,8 +1788,7 @@ async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cu
 
     assert result.is_error is False, result.content
     text = result.content[0].text
-    assert f"stat_var_crsPurpose={_PEACE} (CRSPurposeCode15220)" in text
-    assert "financingRecipient=country/UKR" in text
+    assert f"  1. {_PEACE}, country/UKR: " in text
 
 
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(
@@ -1748,9 +1808,9 @@ def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     renders: list[None] = []
     render = header._render_summary_digest
 
-    def counted(summary: VerbSummary, *, heading: str | None, **rest: bool) -> str:
+    def counted(summary: VerbSummary, **rest: bool) -> str:
         renders.append(None)
-        return render(summary, heading=heading, **rest)
+        return render(summary, **rest)
 
     monkeypatch.setattr(header, "_render_summary_digest", counted)
     return renders
@@ -1805,7 +1865,10 @@ async def test_an_exclusion_reason_the_tools_do_not_declare_is_named_in_the_dige
     assert result.is_error is False, result.content
     assert result.structured_content is not None
     assert result.structured_content["exclusions"] == summary["exclusions"]
-    assert "a_reason_dfo_apis_added, a_side_it_added" in result.content[0].text
+    assert (
+        "On the a_side_it_added side, 2 donor values are left out (a_reason_dfo_apis_added)."
+        in result.content[0].text
+    )
 
 
 @pytest.mark.parametrize(
@@ -3721,32 +3784,28 @@ async def test_a_merged_form_sends_and_replies_as_its_own_tool(
 
 
 @pytest.mark.parametrize(
-    ("merged", "verb", "public", "heading"),
-    [
-        (verbs.compare, "sum_of", True, 'compare operation="sum": '),
-        (verbs.compare, "sum_of", False, "sum_of: "),
-        (verbs.share_of, "quotient_of", True, 'share_of operation="quotient": '),
-        (verbs.share_of, "quotient_of", False, "quotient_of: "),
-    ],
-    ids=["sum-public", "sum-harness", "quotient-public", "quotient-harness"],
+    ("merged", "verb"),
+    [(verbs.compare, "sum_of"), (verbs.share_of, "quotient_of")],
+    ids=["sum", "quotient"],
 )
-async def test_a_merged_form_heads_its_digest_with_the_tool_its_caller_can_see(
-    store: InMemoryMaterialisationStore,
-    merged: Callable[..., Any],
-    verb: str,
-    public: bool,
-    heading: str,
+async def test_a_merged_form_reads_the_same_under_either_tool_name(
+    store: InMemoryMaterialisationStore, merged: Callable[..., Any], verb: str
 ) -> None:
-    _install(httpx2.Response(200, json=_recorded_ready(verb)))
+    """A merged form's digest names no tool, so a public caller and the harness read
+    the same text."""
     arguments = (
         {"frame_ref": _FRAME, "right_frame_ref": _DERIVED, "operation": "sum"}
         if verb == "sum_of"
         else {"frame_ref": _FRAME, "denominator_frame_ref": _DERIVED, "operation": "quotient"}
     )
-    result = await merged(**arguments, rolling_follows_tree=public)
-
-    assert result.is_error is False, _text(result)
-    assert _text(result).startswith(heading)
+    texts = []
+    for public in (True, False):
+        _install(httpx2.Response(200, json=_recorded_ready(verb)))
+        result = await merged(**arguments, rolling_follows_tree=public)
+        assert result.is_error is False, _text(result)
+        texts.append(_text(result))
+    assert texts[0] == texts[1]
+    assert verb not in texts[0]
 
 
 _CONVERTED = {"base": "dcid:USDollar", "price_basis": "constant", "base_year": 2022}
@@ -3869,3 +3928,19 @@ def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.Mo
     jev_settings.cache_clear()
 
     assert jev_settings().dfo_jev_api_key is None
+
+
+@pytest.mark.parametrize(
+    ("in_process", "lists"),
+    [(True, DigestLists(lines="counts")), (False, None)],
+    ids=["in-process", "over-mcp"],
+)
+def test_only_an_in_process_call_sets_how_a_digest_prints_its_lists(
+    monkeypatch: pytest.MonkeyPatch, in_process: bool, lists: DigestLists | None
+) -> None:
+    """Studio's in-process call may ask for counts; an MCP request carrying the same
+    key prints every list whole."""
+    monkeypatch.setattr(pipeline, "in_process_call", lambda: in_process)
+    monkeypatch.setattr(pipeline, "call_meta", lambda: {DIGEST_LISTS_META_KEY: {"lines": "counts"}})
+
+    assert pipeline._digest_lists() == lists

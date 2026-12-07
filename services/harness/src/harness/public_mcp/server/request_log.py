@@ -9,7 +9,7 @@ import re
 from collections.abc import Sequence
 from typing import Any, override
 
-from common.mcp.refusal import REFUSAL_META_KEY
+from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.service.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
 from common.service.logging import JSON_FIELDS
 from common.telemetry.tracing import EventLevel, RequestSpan, current_trace_id, use_request_span

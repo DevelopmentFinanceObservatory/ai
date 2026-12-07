@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TypedDict
 
 from analysis_mcp.digest.aggregate import render_aggregate_digest
 from analysis_mcp.digest.compare import render_compare_digest, render_sum_of_digest
@@ -46,7 +45,6 @@ from analysis_mcp.summary.models import (
 from common.mcp.echoed_text import MAX_LABEL_CHARS
 from common.reading.breakdown_labels import NO_LABELS, CellLabels
 from dfo_analysis_engine.artifact import Exclusion
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
@@ -55,35 +53,15 @@ from .digest_facts import facts
 from .paired_frames import recorded_summary
 
 
-def render_full_summary_digest(
-    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
-) -> str:
+def render_full_summary_digest(summary: VerbSummary, *, labels: CellLabels = NO_LABELS) -> str:
     """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
     text the budget gate (`test_digest_budget.py`) measures."""
     token = cell_label.set(labels.label)
     try:
-        return _render_verb_digest(summary, heading=heading)
+        return _render_verb_digest(summary)
     finally:
         cell_label.reset(token)
 
-
-_EI = ExecutionIdentity(
-    engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
-)
-
-
-# The identity block every rendered digest is given.
-class Identity(TypedDict):
-    op_spec_hash: str
-    content_version: str
-    execution_identity: ExecutionIdentity
-
-
-IDENTITY: Identity = {
-    "op_spec_hash": "ops_" + "a" * 32,
-    "content_version": "ocv_" + "b" * 32,
-    "execution_identity": _EI,
-}
 
 # The single ceiling every corpus case's digest must stay under. Generous
 # relative to the committed baseline's actual measurements -- this catches a
@@ -139,7 +117,6 @@ def _digest_kwargs(
         "group_by": group_by,
         "aggregation": aggregation,
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -230,7 +207,6 @@ def _growth_digest_kwargs(result: GrowthFacts) -> dict:
         "window_end": "2023",
         "entity_by": ("reporter",),
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -292,7 +268,6 @@ def _compare_result(
 def _compare_digest_kwargs(result: CompareFacts) -> dict:
     return {
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -374,7 +349,6 @@ def _sum_of_digest_kwargs(
     )
     return {
         "result": facts(SumOfFacts, period_sums=sums, left_out=left_out, **fields),
-        **IDENTITY,
     }
 
 
@@ -410,9 +384,6 @@ def _paired_digest_kwargs(verb: str, *, members: int) -> dict:
         "result": summary.result,
         "verb": verb,
         "on": summary.parameters["on"],
-        "op_spec_hash": summary.spec_id,
-        "content_version": summary.content_version,
-        "execution_identity": summary.execution_identity,
         "exclusions": summary.exclusions,
     }
 
@@ -485,7 +456,6 @@ def quotient_of_result(
 def _quotient_of_digest_kwargs(result: QuotientOfFacts) -> dict:
     return {
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -596,7 +566,6 @@ def _rank_digest_kwargs(result: RankFacts) -> dict:
     return {
         "rank_by": ("reporter",),
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -668,7 +637,6 @@ def share_of_result(period_shares: tuple[PeriodShare, ...], **overrides: object)
 def _share_of_digest_kwargs(result: ShareOfFacts) -> dict:
     return {
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -723,7 +691,6 @@ def _join_result(matched_keys: tuple[MatchedKey, ...], **overrides: object) -> J
 def _join_digest_kwargs(result: JoinFacts) -> dict:
     return {
         "result": result,
-        **IDENTITY,
     }
 
 
@@ -749,7 +716,10 @@ JOIN_CASES: tuple[CorpusCase, ...] = (
                 _matched_keys(1),
                 left_dropped_key_count=3,
                 right_dropped_key_count=2,
-                warnings=("3 left-side and 2 right-side key(s) had no match on the other side.",),
+                warnings=(
+                    "3 left-side and 2 right-side key(s) had no match on the other side and "
+                    "were dropped (inner join).",
+                ),
             )
         ),
         render=render_join_digest,
@@ -783,9 +753,8 @@ def _filter_result(
 
 def _filter_digest_kwargs(result: FilterFacts) -> dict:
     return {
-        "predicate_count": 1,
+        "predicates": [{"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0}],
         "result": result,
-        **IDENTITY,
     }
 
 

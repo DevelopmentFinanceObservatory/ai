@@ -3,24 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
-from dfo_analysis_engine.artifact import Exclusion, Interval, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_analysis_engine.place_type import party_roles_on
-from dfo_analysis_engine.time_grain import span_label
+from common.reading.figures import Printed, UnitReading, printed, share, total, unit_reading
+from common.reading.role_nouns import role_nouns
+from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from dfo_client_contract.analysis_summary import LIST_CAP
 
 from analysis_mcp.digest.shared import (
-    ORIGIN_ROLES,
-    OTHER_MEMBER_NOUNS,
-    absent_clause,
+    column_nouns,
+    counted,
+    counts_only,
     finish_sections,
-    format_number,
     key_text,
+    printed_values,
     result_warnings_block,
-    rows,
-    truncation_note,
-    unit_text,
+    span_text,
+    unit_of,
+    whole_ranking_kept,
 )
 from analysis_mcp.summary.models import (
     BlockRanks,
@@ -30,211 +31,331 @@ from analysis_mcp.summary.models import (
     PooledParties,
     RankBlock,
     RankFacts,
+    RankTotals,
     check_rank_blocks,
     ranks_by_block,
 )
 
-# What a rank's pooled party count calls the parties of a role: the origin roles' members,
-# the destination role's recipients, and `parties` for any other role.
-_POOLED_NOUNS: dict[str, str] = {
-    **dict.fromkeys(ORIGIN_ROLES, "providers"),
-    **dict.fromkeys(party_roles_on("destination"), "recipients"),
-}
+_ENTRIES = ("entry", "entries")
+# A coverage fraction reads as a per cent: 0.0412 is 4.12%.
+_FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 
-def _pooled_clause(pooled: Bounded[PooledParties]) -> str:
-    """`, pooling up to 3 recipients`: the most parties of each role a rank's kept value
-    pools, each count a maximum; empty when no entry is shown."""
-    parts = [
-        f"up to {entry.count} {_POOLED_NOUNS.get(entry.role, OTHER_MEMBER_NOUNS[1])}"
-        for entry in pooled.shown
-    ]
-    return f", pooling {' and '.join(parts)}" if parts else ""
+def _pooled_sentence(pooled: Bounded[PooledParties]) -> str:
+    """`Each value adds up to 3 recipients.`: the most parties of each role a rank's
+    value pools; empty when no entry is shown."""
+    parts = [f"{entry.count} {role_nouns(entry.role)[1]}" for entry in pooled.shown]
+    return f"Each value adds up to {' and '.join(parts)}." if parts else ""
 
 
-_RANK_ORDER_SELECTION = f"kept the first {LIST_CAP} in rank order, rank 1 first"
+def _nouns(rank_by: Sequence[str]) -> tuple[str, str]:
+    return column_nouns(rank_by[0]) if len(rank_by) == 1 else _ENTRIES
 
 
-def _rank_time_line(
-    time: Time | None, *, per_period: bool, periods_in_window: Bounded[str]
-) -> str | None:
-    """`time: rows are labelled {label}; real periods span {start} to {end}...`
-    for an `Interval`, where `{label}` is the one `time_period`
-    every collapsed row carries (`span_label(periods_in_window)`, as
-    the analysis runner's `rank` stamps it). `None` for a plain `Observation` or an
-    absent `time`.
+def _window_text(result: RankFacts) -> str:
+    """`2024`, or `summed over 2020 to 2024` for a value reduced over several periods."""
+    start, end = result.window_start, result.window_end
+    if start is None or end is None:
+        return ""
+    if start == end:
+        return start
+    reduced = {"sum": "summed", "mean": "averaged"}.get(result.aggregation or "", "")
+    return f"{reduced} over {span_text(start, end)}" if reduced else span_text(start, end)
 
-    `per_period=True` states which periods were ranked, since each
-    row carries the period it was ranked in: each of them, or, when the list is
-    cut, how many and the first and the latest. `None` when `periods_in_window`
-    is empty, which a real call never has but a hand-built `RankFacts` in a
-    test may.
+
+class _Totals(NamedTuple):
+    """A block's totals as its totals line prints them; None where the block states
+    none. `ranked` is the whole each rank's share divides by."""
+
+    kept: Printed | None
+    ranked: Printed | None
+
+
+def _printed_totals(
+    totals: RankTotals, *, kept: int, listed: Sequence[Printed] | None, unit: UnitReading
+) -> _Totals:
+    """The kept and ranked totals of a block keeping `kept` ranks, as printed figures.
+
+    `listed` holds the printed values of the ranks whose lines the digest prints, or
+    None when it prints none. When it holds every kept rank, the kept total is their
+    `total`, so it adds up the figures above it; otherwise no reader can sum it, and it
+    prints from the stated value. When every rank is kept, the two totals are one: a
+    missing kept total reads as the ranked one, and the ranked total prints as the
+    kept total does.
     """
-    shown = periods_in_window.shown
-    if not shown:
-        return None
-    if per_period:
-        ranked = (
-            ", ".join(shown)
-            if periods_in_window.complete
-            else f"{periods_in_window.count:,}, {shown[0]} to {shown[-1]}"
+    every_kept = totals.ranked_count is not None and totals.ranked_count <= kept
+    kept_value = totals.kept_total
+    if kept_value is None and every_kept:
+        kept_value = totals.ranked_total
+    kept_figure = None
+    if kept_value is not None:
+        kept_figure = printed(kept_value, unit=unit)
+        if listed and len(listed) == kept and (summed := total(listed)).amount is not None:
+            kept_figure = summed
+    ranked_figure = None
+    if totals.ranked_total is not None:
+        ranked_figure = (
+            kept_figure
+            if every_kept and kept_figure is not None
+            else printed(totals.ranked_total, unit=unit)
         )
-        return (
-            f"time: each row's time_period is the period it was ranked in; periods ranked: {ranked}"
-        )
-    if not isinstance(time, Interval):
-        return None
-    # The first and the latest period bound the label however the list is cut.
-    text = (
-        f"time: rows are labelled {span_label(shown)}; real periods span {time.start} to {time.end}"
-    )
-    return text + absent_clause(time)
+    return _Totals(kept_figure, ranked_figure)
 
 
-def _rank_line(
-    rank: EntityRank,
+def _shares_of(values: Sequence[Printed], whole: Printed | None) -> tuple[str, ...] | None:
+    """Each of `values` as a per cent of `whole`; None when `whole` is None or reads
+    zero, or a value reads no value."""
+    if whole is None or not whole.amount or any(value.amount is None for value in values):
+        return None
+    return tuple(share(value, whole).text for value in values)
+
+
+def _rank_lines(
+    ranks: Sequence[EntityRank],
+    values: Mapping[float, Printed],
     *,
+    whole: Printed | None,
     private: frozenset[tuple[str, str]],
     within: frozenset[str] = frozenset(),
-) -> str:
-    """One entity's rank, value, rows and coverage, its key less the `within`
-    columns its partition's heading names."""
-    own = tuple(pair for pair in rank.entity_key if pair[0] not in within)
-    return (
-        f"  #{rank.rank} {key_text(own, private=private)}: {format_number(rank.value)} "
-        f"[{rows(rank.row_count)}, coverage={rank.coverage_fraction:.0%}]"
+) -> list[str]:
+    """One line per rank, `n. Label: figure (share)`, each value as `values` prints it,
+    and its share of `whole`, the ranked total as the totals line prints it, when the
+    block's shares read as shares of the whole (`RankTotals.shares_read`)."""
+    shares = _shares_of([values[rank.value] for rank in ranks], whole)
+    lines = []
+    for at, rank in enumerate(ranks):
+        own = tuple(pair for pair in rank.entity_key if pair[0] not in within)
+        line = f"  {rank.rank}. {key_text(own, private=private)}: {values[rank.value].text}"
+        if shares:
+            line += f" ({shares[at]})"
+        lines.append(line)
+    return lines
+
+
+def _listed(
+    ranks: Sequence[EntityRank], totals: RankTotals, *, kept: int, unit: UnitReading
+) -> tuple[dict[float, Printed], _Totals]:
+    """`ranks` printed, and the block's totals as they print beside every line."""
+    values = printed_values([rank.value for rank in ranks], unit=unit)
+    figures = _printed_totals(
+        totals, kept=kept, listed=[values[rank.value] for rank in ranks], unit=unit
     )
+    return values, figures
 
 
-def _partitioned_rank_block(
+def _whole(totals: RankTotals, figures: _Totals) -> Printed | None:
+    """The figure each rank's share divides by, or None when shares do not read."""
+    return figures.ranked if totals.shares_read else None
+
+
+def _totals_line(totals: RankTotals, figures: _Totals, *, kept: int, nouns: tuple[str, str]) -> str:
+    """What the kept ranks and every rank add up to: `These 10 total US$2.72 billion, 76.4%
+    of the US$3.56 billion total across all 74 providers.`, or, with a negative rank,
+    each total and how many are negative. The share is `share` of the printed kept total
+    over the printed ranked total. With one total stated, the line states it alone;
+    empty when the block states neither."""
+    these = f"These {kept:,} total {figures.kept.text}" if figures.kept is not None else ""
+    ranked = figures.ranked
+    if ranked is None or totals.ranked_count is None or totals.ranked_count <= kept:
+        return f"{these}." if these else ""
+    every = counted(totals.ranked_count, nouns)
+    if figures.kept is not None and totals.shares_read and ranked.amount:
+        return f"{these}, {share(figures.kept, ranked).text} of the {ranked.text} total across all {every}."
+    negative = totals.negative_count or 0
+    net = f" net, {negative:,} of them negative" if negative else ""
+    every_line = f"All {every} total {ranked.text}{net}."
+    return f"{these}. {every_line}" if these else every_line
+
+
+def _heading(result: RankFacts, *, nouns: tuple[str, str], ascending: bool) -> str:
+    """The ranking's opening sentence: `Top 10 of 74 providers, 2024:`, or with no limit
+    `74 providers in rank order, 2024:`."""
+    window = _window_text(result)
+    tail = f", {window}" if window else ""
+    ranked = result.entity_ranks.count
+    if result.limit is not None:
+        end = "Bottom" if ascending else "Top"
+        return f"{end} {result.kept_rank_count:,} of {counted(ranked, nouns)}{tail}:"
+    order = "lowest first" if ascending else "in rank order"
+    return f"{counted(ranked, nouns)} {order}{tail}:"
+
+
+def _partitioned_heading(
+    result: RankFacts, *, partition_by: Sequence[str], nouns: tuple[str, str], ascending: bool
+) -> str:
+    """`Top 5 providers within each recipient, 2024:`: a ranking within partitions, its
+    limit applying to each."""
+    window = _window_text(result)
+    tail = f", {window}" if window else ""
+    within = f"within each {joined_columns(partition_by)}"
+    if result.limit is not None:
+        end = "Bottom" if ascending else "Top"
+        return f"{end} {result.limit:,} {nouns[1]} {within}{tail}:"
+    order = "lowest first" if ascending else "in rank order"
+    return f"{nouns[1][:1].upper()}{nouns[1][1:]} {order} {within}{tail}:"
+
+
+def _shown_sentence(shown: int, kept: int, *, nouns: tuple[str, str]) -> str:
+    """`20 of 25 providers shown, in rank order.`: the head of a ranking whose kept ranks
+    outrun the lines a digest prints; empty when every kept rank shows."""
+    if shown >= kept:
+        return ""
+    return f"{shown} of {counted(kept, nouns)} shown, in rank order. The data holds the rest."
+
+
+def _single_block(
+    result: RankFacts,
+    block: RankBlock,
+    ranks: Sequence[EntityRank],
+    *,
+    nouns: tuple[str, str],
+    unit: UnitReading,
+    private: frozenset[tuple[str, str]],
+    ascending: bool,
+) -> list[str]:
+    values, figures = _listed(ranks, block, kept=block.count, unit=unit)
+    lines = _rank_lines(ranks, values, whole=_whole(block, figures), private=private)
+    sections = [_heading(result, nouns=nouns, ascending=ascending)]
+    keep_lines = not counts_only() or (
+        result.limit is not None
+        and len(ranks) == block.count
+        and whole_ranking_kept(block.count, lines)
+    )
+    if not keep_lines:
+        sections[0] = f"{sections[0].removesuffix(':')}."
+        figures = _printed_totals(block, kept=block.count, listed=None, unit=unit)
+    else:
+        sections.extend(lines)
+        if shown := _shown_sentence(len(ranks), block.count, nouns=nouns):
+            sections.append(f"  {shown}")
+    if totals := _totals_line(block, figures, kept=block.count, nouns=nouns):
+        sections.append(f"  {totals}")
+    return sections
+
+
+def _partitioned_block(
     ranks: Sequence[EntityRank],
     block: RankBlock,
     *,
     partition_by: Sequence[str],
+    nouns: tuple[str, str],
+    unit: UnitReading,
     private: frozenset[tuple[str, str]],
-) -> str:
-    """`block`, ranked within the partitions `partition_by` names, as one block per
-    partition it shows under its key, holding its shown `ranks`, the `LIST_CAP`
-    lines shared across partitions (`dfo_client_contract.analysis_summary.preview_counts`). A partition shown in
-    part says how many it holds, and the partitions past the cap are named with
-    their counts, up to `LIST_CAP` of them."""
+) -> list[str]:
+    """`block`, ranked within the partitions `partition_by` names: one heading per
+    partition with its shown ranks under it, the `LIST_CAP` lines shared across
+    partitions. A block with more partitions than the summary lists prints none of
+    them: it counts the ranks across the partitions, which are (partition, entity)
+    pairs and not distinct entities, and names the next move. A caller asking for
+    counts gets the partition count alone."""
     within = frozenset(partition_by)
     groups: dict[KeyPairs, list[EntityRank]] = {}
     for rank in ranks:
         key = tuple(pair for pair in rank.entity_key if pair[0] in within)
         groups.setdefault(key, []).append(rank)
-    lines = [f"{block.count} ranked entit(y/ies) in {block.partition_count} partition(s):"]
+    partition_nouns = _nouns(partition_by)
+    if counts_only():
+        return [f"{counted(block.partition_count, partition_nouns)}."]
+    if _partitions_past_cap(block):
+        return [
+            f"{counted(block.count, ('rank', 'ranks'))} across "
+            f"{counted(block.partition_count, partition_nouns)}, too many to list here. "
+            f"Filter the {partition_nouns[1]} to the ones wanted, "
+            "or chart the ranking as a table."
+        ]
+    lines = [f"{counted(block.partition_count, partition_nouns)}:"]
     for partition in block.partitions:
         group = groups.get(partition.key, [])
-        lines.append(
-            f"  {key_text(partition.key, private=private)} "
-            f"({len(group)} of {partition.count} shown):"
+        heading = key_text(partition.key, private=private)
+        shown = f", {len(group)} of {partition.count} shown" if len(group) < partition.count else ""
+        lines.append(f"  {heading}{shown}:")
+        values, figures = _listed(group, partition, kept=partition.count, unit=unit)
+        lines.extend(
+            "  " + line
+            for line in _rank_lines(
+                group,
+                values,
+                whole=_whole(partition, figures),
+                private=private,
+                within=within,
+            )
         )
-        lines.extend("  " + _rank_line(rank, private=private, within=within) for rank in group)
-    omitted = block.omitted_partitions
-    if omitted.count:
-        named = "; ".join(
-            f"{key_text(partition.key, private=private)} ({partition.count} ranked)"
-            for partition in omitted.shown
-        )
-        more_count = omitted.count - len(omitted.shown)
-        more = f"; and {more_count} more" if more_count > 0 else ""
-        lines.append(f"  ... {omitted.count} partitions not shown: {named}{more}.")
-    if len(ranks) < block.count:
-        lines.append(
-            "  ... the result frame holds every entry; read it by the frame reference below."
-        )
-    return "\n".join(lines)
+        if totals := _totals_line(partition, figures, kept=partition.count, nouns=nouns):
+            lines.append(f"    {totals}")
+    return lines
 
 
-def _rank_block(
-    ranks: Sequence[EntityRank],
-    block: RankBlock,
-    *,
-    private: frozenset[tuple[str, str]],
-    partition_by: Sequence[str] = (),
-) -> str:
-    """`block`'s shown `ranks`, already in rank order, as a `_rank_line`-per-entity
-    block under its count: the collapse mode's own single block, or one
-    period's own ranking when ranked per period. Ranked within partitions, the
-    lines are shared across them (`_partitioned_rank_block`)."""
-    if partition_by:
-        return _partitioned_rank_block(ranks, block, partition_by=partition_by, private=private)
-    lines = [_rank_line(rank, private=private) for rank in ranks]
-    text = "\n".join([f"{block.count} ranked entit(y/ies):", *lines])
-    return text + truncation_note(ranks, block.count, selection=_RANK_ORDER_SELECTION)
+def _partitions_past_cap(block: RankBlock) -> bool:
+    """Whether `block` ranks within more partitions than its summary lists."""
+    return block.omitted_partitions.count > 0
 
 
-def _rank_blocks(
+def _per_period(
     result: RankFacts,
     blocks: BlockRanks,
     *,
+    nouns: tuple[str, str],
+    unit: UnitReading,
     private: frozenset[tuple[str, str]],
     partition_by: Sequence[str],
-) -> str:
-    """Every shown block of `result`, each beside its shown ranks
-    (`summary.ranks_by_block`): one ranking, or one per period, each capped and
-    truncation-noted alike, under its period's heading. Ranked per period over more
-    periods than the summary shows, a last line counts the periods left out. Ranks per
-    period of more than `LIST_CAP` shown lines show the latest period's alone, the
-    others by their headings (`_latest_rank_block`)."""
-    if not result.per_period:
-        block, ranks = blocks[0]
-        return _rank_block(ranks, block, private=private, partition_by=partition_by)
+    ascending: bool,
+) -> list[str]:
+    """A ranking per period: one block per period headed `2023, top 10 of 74
+    providers:`, its lines two spaces in. A ranking over more periods, or more lines,
+    than a digest shows prints its latest period's block alone, headed `Top 10 of 74
+    providers:`, after the count of periods."""
+    periods = result.periods_in_window
+    end = "bottom" if ascending else "top"
     if not blocks:
-        # A limit that keeps no rank leaves no period to head: the count line a
-        # ranking overall of no ranks renders.
-        return "0 ranked entit(y/ies):"
-    shown_blocks = result.rank_blocks
-    if len(result.entity_ranks.shown) > LIST_CAP:
-        return _latest_rank_block(
-            blocks, shown_blocks.count, private=private, partition_by=partition_by
-        )
-    texts = []
-    for block, ranks in blocks:
-        text = _rank_block(ranks, block, private=private, partition_by=partition_by)
-        texts.append(f"{block.time_period}:\n  " + text.replace("\n", "\n  "))
-    if not shown_blocks.complete:
-        texts.append(
-            f"... {shown_blocks.count - len(shown_blocks.shown):,} more periods not shown "
-            f"(kept the first and the latest {shown_blocks.cap - 1}); the frame holds every "
-            "period's ranks"
-        )
-    return "\n".join(texts)
-
-
-def _rank_block_heading(block: RankBlock) -> str:
-    """A per-period block's headings with no rank lines under them: its period, and
-    its count line as a block shown in full opens with it."""
-    partitions = f" in {block.partition_count} partition(s)" if block.partitions else ""
-    return f"{block.time_period}:\n  {block.count} ranked entit(y/ies){partitions}:"
-
-
-def _latest_rank_block(
-    blocks: BlockRanks,
-    period_count: int,
-    *,
-    private: frozenset[tuple[str, str]],
-    partition_by: Sequence[str],
-) -> str:
-    """Ranks per period showing more than the `LIST_CAP` lines a digest shows: a heading
-    with its counts for each earlier period, the first and the latest up to `LIST_CAP`
-    periods in all, then the latest period's block in full, and the count of the
-    periods left out of both."""
-    *earlier, (latest, latest_ranks) = blocks
-    if len(earlier) > LIST_CAP - 1:
-        earlier = [earlier[0], *earlier[len(earlier) - (LIST_CAP - 2) :]]
-    lines = [_rank_block_heading(block) for block, _ in earlier]
-    text = _rank_block(latest_ranks, latest, private=private, partition_by=partition_by)
-    lines.append(f"{latest.time_period}:\n  " + text.replace("\n", "\n  "))
-    lines.append("... ranks shown for the latest period only; the frame holds every period's ranks")
-    left_out = period_count - len(earlier) - 1
-    if left_out:
+        return [f"No {nouns[1]} were ranked."]
+    span = span_text(periods.shown[0], periods.shown[-1]) if periods.shown else ""
+    shown_blocks = list(blocks)
+    lines = []
+    latest_only = not result.rank_blocks.complete or len(result.entity_ranks.shown) > LIST_CAP
+    if latest_only:
+        shown_blocks = shown_blocks[-1:]
+        latest = shown_blocks[0][0].time_period
         lines.append(
-            f"... {left_out:,} more periods not shown (kept the first and the latest "
-            f"{len(earlier)}); the frame holds every period's ranks"
+            f"Ranked in each of {counted(periods.count, ('period', 'periods'))}, {span}. "
+            f"The latest, {latest}:"
         )
-    return "\n".join(lines)
+    else:
+        lines.append(f"Ranked in each period, {span}:")
+    for block, ranks in shown_blocks:
+        # The latest block alone follows a heading that names its period, and a
+        # partitioned block counts its ranks per partition.
+        of = f" of {block.ranked_count:,}" if block.ranked_count is not None else ""
+        head = "" if partition_by else f"{end} {block.count:,}{of} {nouns[block.count != 1]}"
+        if latest_only:
+            head = head[:1].upper() + head[1:]
+        else:
+            head = f"{block.time_period}, {head}" if head else block.time_period
+        if head:
+            lines.append(f"{head}." if counts_only() and not partition_by else f"{head}:")
+        if partition_by:
+            lines.extend(
+                "  " + line
+                for line in _partitioned_block(
+                    ranks,
+                    block,
+                    partition_by=partition_by,
+                    nouns=nouns,
+                    unit=unit,
+                    private=private,
+                )
+            )
+            continue
+        if counts_only():
+            figures = _printed_totals(block, kept=block.count, listed=None, unit=unit)
+        else:
+            values, figures = _listed(ranks, block, kept=block.count, unit=unit)
+            # `_rank_lines` indents each line under the block's head.
+            lines.extend(_rank_lines(ranks, values, whole=_whole(block, figures), private=private))
+            if shown := _shown_sentence(len(ranks), block.count, nouns=nouns):
+                lines.append(f"  {shown}")
+        if totals := _totals_line(block, figures, kept=block.count, nouns=nouns):
+            lines.append(f"  {totals}")
+    return lines
 
 
 def render_rank_digest(
@@ -242,78 +363,71 @@ def render_rank_digest(
     rank_by: Sequence[str],
     result: RankFacts,
     partition_by: Sequence[str] = (),
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
+    ascending: bool = False,
     derived: Mapping[str, object] | None = None,
     exclusions: Sequence[Exclusion] = (),
     time: Time | None = None,
 ) -> str:
-    """Render `result` (the `RankFacts` the analysis runner's reply
-    states) into the digest text a successful `rank` tool call returns.
+    """Render `result` (the `RankFacts` the analysis runner's reply states) into the
+    digest text a successful `rank` tool call returns.
 
-    `result.per_period=True` renders one block per period, not one
-    ranking overall. Each entity's own `value` is the measured
-    value (`EntityRank.value`), not the rank position the output *frame*'s
-    own column carries with no `limit`; `derived_note` states that
-    distinction when `derived["ordinal"]` is set.
-
-    `result.limit` adds the kept and ranked counts to the header, and the rank
-    block lists the entries the output frame holds. A caller who wants the
-    entries past the limit drops `limit`. `partition_by` names the columns the
-    ranking was split by in the header, and the limit is then per partition.
+    The heading names how many ranks the limit kept of how many were ranked, in the
+    nouns of the ranked column. Each line is `n. Label: figure`, with its share of the
+    ranked total when the block states one that reads as a share of the whole, and a
+    totals line closes the block (`_totals_line`). Each entity's `value` is the measured
+    value, not the rank position the output frame's own column carries with no `limit`;
+    `derived_note` states that distinction when `derived["ordinal"]` is set.
 
     Raises:
         ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
     blocks = ranks_by_block(result)
     check_rank_blocks(blocks, partition_by=partition_by)
-    reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
-    if result.window_start is None:
-        window_text = "(no window)"
-    elif result.window_start == result.window_end:
-        window_text = result.window_start
-    else:
-        window_text = f"{result.window_start}..{result.window_end}"
-    within = f" within each {', '.join(partition_by)}" if partition_by else ""
-    header = f"rank: {', '.join(rank_by)}{within} by {reduction_text}, window {window_text}"
-    if result.per_period:
-        header += ", per_period=True"
-    if result.limit is not None:
-        scopes = [" per partition"] if partition_by else []
-        if result.per_period:
-            scopes.append(" per period")
-        scope = "".join(scopes)
-        counted = "rows" if result.per_period else "entities"
-        header += (
-            f", limit {result.limit}{scope} (kept {result.kept_rank_count} of "
-            f"{result.entity_ranks.count} ranked {counted})"
-        )
-    header += _pooled_clause(result.pooled_parties)
-
-    # Each block shows the head of its ranks. The ranks within the limit come in
-    # the order the caller asked for (`ascending`, or its default) within each
-    # period, so the head is what a caller asking for "the 20 lowest" or "the 20
-    # highest" wants. The largest magnitudes would show the far end of the
-    # ranking from rank 1.
+    nouns = _nouns(rank_by)
+    unit = unit_of(result.resolved_unit, derived)
     private = frozenset(result.private_parties)
-    ranks_block = _rank_blocks(result, blocks, private=private, partition_by=partition_by)
-
-    unit_line = f"unit: {unit_text(result.resolved_unit)}"
-    coverage_line = f"overall coverage: {result.overall_coverage_fraction:.1%}"
-
-    sections = [header, ranks_block, unit_line, coverage_line]
+    if result.per_period:
+        sections = _per_period(
+            result,
+            blocks,
+            nouns=nouns,
+            unit=unit,
+            private=private,
+            partition_by=partition_by,
+            ascending=ascending,
+        )
+    elif partition_by:
+        block, ranks = blocks[0]
+        heading = _partitioned_heading(
+            result, partition_by=partition_by, nouns=nouns, ascending=ascending
+        )
+        lines = _partitioned_block(
+            ranks, block, partition_by=partition_by, nouns=nouns, unit=unit, private=private
+        )
+        if counts_only() or _partitions_past_cap(block):
+            # No partition prints: the count follows the heading on its line.
+            sections = [f"{heading.removesuffix(':')}. {lines[0]}", *lines[1:]]
+        else:
+            sections = [heading, *lines]
+    else:
+        block, ranks = blocks[0]
+        sections = _single_block(
+            result, block, ranks, nouns=nouns, unit=unit, private=private, ascending=ascending
+        )
+    if pooled := _pooled_sentence(result.pooled_parties):
+        sections.append(pooled)
+    if result.overall_coverage_fraction < 1:
+        sections.append(
+            f"The ranked values cover "
+            f"{printed(result.overall_coverage_fraction, unit=_FRACTION).text} of the data."
+        )
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
-    time_line = _rank_time_line(
-        time, per_period=result.per_period, periods_in_window=result.periods_in_window
-    )
     return finish_sections(
-        sections,
-        exclusions=exclusions,
-        time_line=time_line,
-        derived=derived,
-        op_spec_hash=op_spec_hash,
-        content_version=content_version,
-        execution_identity=execution_identity,
+        sections, exclusions=exclusions, time=time, derived=derived, units=(unit,)
     )
+
+
+def joined_columns(columns: Sequence[str]) -> str:
+    """The partition columns in their nouns: `recipient`, or `recipient and sector`."""
+    return " and ".join(column_nouns(column)[0] for column in columns)

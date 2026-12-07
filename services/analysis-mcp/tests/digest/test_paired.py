@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest.header import render_summary_digest
-from analysis_mcp.digest.paired import _paired_label
+from analysis_mcp.digest.paired import _paired_names
 from analysis_mcp.opspec.models import tool_arguments, turn_on
 from analysis_mcp.runner import verbs
 from analysis_mcp.summary.checks import VerbSummary
@@ -91,6 +91,10 @@ async def _frames(
     return aid, gdp
 
 
+_AID = AID.removeprefix("dcid:")
+_GDP = GDP.removeprefix("dcid:")
+
+
 def _text(result: ToolResult) -> str:
     assert result.is_error is False, result.content
     (content,) = result.content
@@ -109,19 +113,19 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
     assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("sum_of", ON)
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
-    assert text.startswith(
-        "sum_of: 2 paired member(s), 2 (member, period) cell(s) both sides report"
-    )
-    assert "financingRecipient=country/ETH:\n  2021: 4 + 100 = 104\n" in text
-    assert (
-        "members left out: 1 of the left side with no partner (financingRecipient=country/GHA); "
-        "1 of the right side with no partner (observationAbout=country/NGA); "
-        "1 paired but sharing no period (financingRecipient=country/KEN)"
-    ) in text
-    # GDP is the right side, so its one-sided pair is named under its own column.
-    assert "pairs left out: only the right reports observationAbout=country/ETH 2023 (1)" in text
-    # The left-out lines name every member the exclusions record, so no block repeats them.
-    assert "exclusions" not in text
+    # The left-out lines name every member the exclusions record, so nothing follows
+    # them but the pairing.
+    assert text.splitlines() == [
+        f"{_AID} plus {_GDP}, recipient by recipient, 2021 to 2022: 2 recipients paired.",
+        "  country/ETH:",
+        "    2021: US$104",
+        "    2022: US$115",
+        "Left out, on the left with no partner: country/GHA.",
+        "Left out, on the right with no partner: country/NGA.",
+        "Left out, paired but sharing no period: country/KEN.",
+        "Only the right side has data for some periods of country/ETH (1 period).",
+        "The two sides measure different things in every cell.",
+    ]
     assert result.structured_content is not None
     content = result.structured_content
     assert (content["dropped_key_count"], content["right_dropped_key_count"]) == (2, 2)
@@ -138,24 +142,21 @@ async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
     assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("compare", ON)
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
-    assert text.startswith(
-        "compare: 2 paired member(s), 2 (member, period) cell(s) both sides report"
-    )
-    assert "financingRecipient=country/ETH:\n  2021: 100 -> 4 (delta -96)\n" in text
-    assert "pairs left out: only the left reports observationAbout=country/ETH 2023 (1)" in text
+    assert text.splitlines()[:4] == [
+        f"{_AID} minus {_GDP} (right minus left), recipient by recipient, 2021 to 2022: "
+        "2 recipients paired.",
+        "  country/ETH:",
+        "    2021: -US$96.0",
+        "    2022: -US$105.0",
+    ]
+    assert "Only the left side has data for some periods of country/ETH (1 period)." in text
 
 
 @pytest.mark.parametrize(
     ("call", "label"),
     [
-        (
-            verbs.compare,
-            f"difference in {AID}, {PROVIDER}={UK} minus {PROVIDER}={US}, member by member",
-        ),
-        (
-            verbs.sum_of,
-            f"sum of {AID}, {PROVIDER}={US} plus {PROVIDER}={UK}, member by member",
-        ),
+        (verbs.compare, f"{UK} minus {US} (right minus left), recipient by recipient, "),
+        (verbs.sum_of, f"{US} plus {UK}, recipient by recipient, "),
     ],
     ids=["compare", "sum_of"],
 )
@@ -175,8 +176,8 @@ async def test_two_donors_of_one_frame_paired_by_recipient_are_named_in_the_labe
         )
     )
 
-    assert re.search(rf"\nstat_var \S+: {re.escape(label)}\n", text), text
-    assert "financingRecipient=country/ETH:\n" in text
+    assert text.startswith(label)
+    assert "\n  country/ETH:\n" in text
 
 
 _GBR = {"donor": "dcid:GBR"}
@@ -191,8 +192,8 @@ _MEMBER = {"member": "member"}
 def _labels(result: PairedFacts) -> tuple[str, str]:
     """`result`'s compare and sum_of labels, paired by `_MEMBER`."""
     return (
-        _paired_label(result, summed=False, on=_MEMBER),
-        _paired_label(result, summed=True, on=_MEMBER),
+        _paired_names(result, summed=False, on=_MEMBER).label,
+        _paired_names(result, summed=True, on=_MEMBER).label,
     )
 
 
@@ -269,9 +270,7 @@ def _one_side_narrowed_bodies(
 
 
 _KENYA_ALONE: tuple[Rows, Rows] = ({"country/KEN": {"2021": 4.0}}, {"country/KEN": {"2021": 100.0}})
-_X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
-_EACH = "each cell pairs one StatVar from each side"
-_NEVER = f"{_EACH}, never the same one"
+_X3 = "X0, X1, and X2"
 
 
 @pytest.mark.parametrize(
@@ -285,8 +284,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            "difference in dcid:X0, donor=dcid:FRA minus donor=dcid:GBR",
-            "sum of dcid:X0, donor=dcid:GBR plus donor=dcid:FRA",
+            "dcid:FRA minus dcid:GBR (right minus left)",
+            "dcid:GBR plus dcid:FRA",
             id="all-1",
         ),
         pytest.param(
@@ -297,8 +296,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"difference in each of {_X3}, donor=dcid:FRA minus donor=dcid:GBR",
-            f"sum of each of {_X3}, donor=dcid:GBR plus donor=dcid:FRA",
+            "dcid:FRA minus dcid:GBR (right minus left)",
+            "dcid:GBR plus dcid:FRA",
             id="all-3",
         ),
         pytest.param(
@@ -309,9 +308,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            "difference in each of 250 StatVars (dcid:X0 and 249 more), "
-            "donor=dcid:FRA minus donor=dcid:GBR",
-            "sum of each of 250 StatVars (dcid:X0 and 249 more), donor=dcid:GBR plus donor=dcid:FRA",
+            "dcid:FRA minus dcid:GBR (right minus left)",
+            "dcid:GBR plus dcid:FRA",
             id="all-250",
         ),
         pytest.param(
@@ -322,10 +320,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR_KEN,
                 right_entities=_FRA_TZA,
             ),
-            "difference in dcid:X0, (donor=dcid:FRA, recipient=dcid:TZA) minus "
-            "(donor=dcid:GBR, recipient=dcid:KEN)",
-            "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) plus "
-            "(donor=dcid:FRA, recipient=dcid:TZA)",
+            "dcid:FRA, dcid:TZA minus dcid:GBR, dcid:KEN (right minus left)",
+            "dcid:GBR, dcid:KEN plus dcid:FRA, dcid:TZA",
             id="all-two-columns",
         ),
         pytest.param(
@@ -336,8 +332,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_GBR,
             ),
-            "difference in dcid:X0",
-            "sum of dcid:X0",
+            "Right minus left",
+            "Left plus right",
             id="all-no-entity-differing",
         ),
         pytest.param(
@@ -348,8 +344,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_NEVER}",
-            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_NEVER}",
+            f"{_X3} (dcid:FRA) minus {_X3} (dcid:GBR) (right minus left)",
+            f"{_X3} (dcid:GBR) plus {_X3} (dcid:FRA)",
             id="crossed",
         ),
         pytest.param(
@@ -360,8 +356,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            "dcid:Y0 (donor=dcid:FRA) minus dcid:X0 (donor=dcid:GBR)",
-            "dcid:X0 (donor=dcid:GBR) plus dcid:Y0 (donor=dcid:FRA)",
+            "Y0 (dcid:FRA) minus X0 (dcid:GBR) (right minus left)",
+            "X0 (dcid:GBR) plus Y0 (dcid:FRA)",
             id="none",
         ),
         pytest.param(
@@ -372,8 +368,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities={},
                 right_entities={},
             ),
-            "dcid:Y0 minus dcid:X0",
-            "dcid:X0 plus dcid:Y0",
+            "Y0 minus X0 (right minus left)",
+            "X0 plus Y0",
             id="none-no-entity-differing",
         ),
         pytest.param(
@@ -384,10 +380,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_EACH}, the same one "
-            "in 3 of 8 cells",
-            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_EACH}, the same one "
-            "in 3 of 8 cells",
+            f"{_X3} (dcid:FRA) minus {_X3} (dcid:GBR) (right minus left)",
+            f"{_X3} (dcid:GBR) plus {_X3} (dcid:FRA)",
             id="some",
         ),
         pytest.param(
@@ -398,8 +392,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            "dcid:X0 (donor=dcid:FRA) minus dcid:X0 (donor=dcid:GBR)",
-            "dcid:X0 (donor=dcid:GBR) plus dcid:X0 (donor=dcid:FRA)",
+            "X0 (dcid:FRA) minus X0 (dcid:GBR) (right minus left)",
+            "X0 (dcid:GBR) plus X0 (dcid:FRA)",
             id="unstated",
         ),
         pytest.param(
@@ -410,8 +404,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_EACH}",
-            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_EACH}",
+            f"{_X3} (dcid:FRA) minus {_X3} (dcid:GBR) (right minus left)",
+            f"{_X3} (dcid:GBR) plus {_X3} (dcid:FRA)",
             id="unstated-3",
         ),
         pytest.param(
@@ -422,10 +416,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR_KEN,
                 right_entities=_FRA,
             ),
-            "difference in dcid:X0, (donor=dcid:FRA, not narrowed to one recipient) minus "
-            "(donor=dcid:GBR, recipient=dcid:KEN)",
-            "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) plus "
-            "(donor=dcid:FRA, not narrowed to one recipient)",
+            "dcid:FRA, all recipients minus dcid:GBR, dcid:KEN (right minus left)",
+            "dcid:GBR, dcid:KEN plus dcid:FRA, all recipients",
             id="all-one-sided-column",
         ),
         pytest.param(
@@ -436,10 +428,8 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR_KEN,
                 right_entities=_FRA,
             ),
-            "dcid:Y0 (donor=dcid:FRA, not narrowed to one recipient) minus "
-            "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN)",
-            "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN) plus "
-            "dcid:Y0 (donor=dcid:FRA, not narrowed to one recipient)",
+            "Y0 (dcid:FRA, all recipients) minus X0 (dcid:GBR, dcid:KEN) (right minus left)",
+            "X0 (dcid:GBR, dcid:KEN) plus Y0 (dcid:FRA, all recipients)",
             id="none-one-sided-column",
         ),
     ],
@@ -447,13 +437,11 @@ _NEVER = f"{_EACH}, never the same one"
 def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell_pairs(
     result: PairedFacts, difference: str, summed: str
 ) -> None:
-    """The label names each entity column on which the sides differ, one side alone
-    holding it included, whatever the StatVars, and reads StatVar sameness from the
-    engine's `same_stat_var_cell_count` alone: every cell, none (sides of equal
-    StatVar lists paired crosswise included), or some. Named per side, the verb's
-    operation joins the sides and no side reads as a sum over its StatVars. A result
-    that does not state the count reads per side and never as a difference in one
-    StatVar."""
+    """The label names each side by the entity cells on which the sides differ, one
+    side alone holding a column included, and reads StatVar sameness from the engine's
+    `same_stat_var_cell_count` alone: when every cell pairs one StatVar with itself no
+    StatVar is named; when none or some do (sides of equal StatVar lists paired
+    crosswise included), or the result does not say, each side names its StatVars."""
     assert _labels(result) == (difference, summed)
 
 
@@ -462,42 +450,43 @@ def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell
     [
         pytest.param(
             lambda: donor_bodies("compare", {US: {"country/KEN": 6.0}, UK: _TWO_RECIPIENTS}),
-            f"difference in {AID}, {PROVIDER}={UK} minus {PROVIDER}={US}",
+            f"{UK} minus {US} (right minus left), recipient by recipient",
             id="compare-one-recipient-on-one-side",
         ),
         pytest.param(
             lambda: donor_bodies("sum_of", {US: {"country/KEN": 6.0}, UK: _TWO_RECIPIENTS}),
-            f"sum of {AID}, {PROVIDER}={US} plus {PROVIDER}={UK}",
+            f"{US} plus {UK}, recipient by recipient",
             id="sum_of-one-recipient-on-one-side",
         ),
         pytest.param(
             lambda: paired_bodies("compare", _KENYA_ALONE),
-            f"{AID} minus {GDP}",
+            f"{AID.removeprefix('dcid:')} minus {GDP.removeprefix('dcid:')} (right minus left), "
+            "recipient by recipient",
             id="compare-one-member-a-side",
         ),
         pytest.param(
             lambda: paired_bodies("sum_of", _KENYA_ALONE),
-            f"{AID} plus {GDP}",
+            f"{AID.removeprefix('dcid:')} plus {GDP.removeprefix('dcid:')}, recipient by recipient",
             id="sum_of-one-member-a-side",
         ),
         pytest.param(
             lambda: _crossed_bodies("compare", on={RECIPIENT: PROVIDER}),
-            f"difference in {AID}, ({PROVIDER}={US}) minus ({RECIPIENT}=country/KEN)",
+            f"{US} minus country/KEN (right minus left), recipient by recipient",
             id="compare-crossed",
         ),
         pytest.param(
             lambda: _crossed_bodies("sum_of", on={PROVIDER: RECIPIENT}),
-            f"sum of {AID}, ({RECIPIENT}=country/KEN) plus ({PROVIDER}={US})",
+            f"country/KEN plus {US}, provider by provider",
             id="sum_of-crossed",
         ),
         pytest.param(
             lambda: _one_side_narrowed_bodies("compare", on={RECIPIENT: PROVIDER}),
-            f"difference in {AID}, ({RECIPIENT}=each member) minus ({RECIPIENT}=country/KEN)",
+            "each recipient minus country/KEN (right minus left), recipient by recipient",
             id="compare-key-alone",
         ),
         pytest.param(
             lambda: _one_side_narrowed_bodies("sum_of", on={PROVIDER: RECIPIENT}),
-            f"sum of {AID}, ({RECIPIENT}=country/KEN) plus ({RECIPIENT}=each member)",
+            "country/KEN plus each recipient, provider by provider",
             id="sum_of-key-alone",
         ),
     ],
@@ -515,7 +504,7 @@ def test_a_paired_label_never_names_a_key_column(
     _, bounded = bodies()
     digest = render_summary_digest(VerbSummary.parse(bounded))
 
-    assert f": {label}, member by member\n" in digest
+    assert digest.startswith(f"{label}, ")
 
 
 @pytest.mark.parametrize("same", [8, 0], ids=["all", "none"])
@@ -534,9 +523,10 @@ def test_a_paired_label_names_both_donors_and_grows_by_digits_alone_past_five_st
         )[0]
 
     labels = {count: label(count) for count in (1, 3, 25, 250)}
-    assert all("donor=dcid:FRA" in text and "donor=dcid:GBR" in text for text in labels.values())
-    # One digit more on each side's count and on each "more" count.
-    assert len(labels[250]) - len(labels[25]) == (2 if same else 4)
+    assert all("dcid:FRA" in text and "dcid:GBR" in text for text in labels.values())
+    # Past five StatVars each side counts them, so 250 adds one digit a side over 25; a
+    # pairing of every cell with itself names none.
+    assert len(labels[250]) - len(labels[25]) == (0 if same else 2)
 
 
 @pytest.mark.parametrize(
@@ -555,7 +545,7 @@ def test_a_paired_label_names_both_donors_and_grows_by_digits_alone_past_five_st
 @pytest.mark.parametrize(
     ("rows", "members", "cells"), [(MANY, 30, 60), (WIDE, 40, 480)], ids=["many", "wide"]
 )
-async def test_a_paired_digest_shows_one_budget_of_cells_and_counts_the_rest(
+async def test_a_paired_digest_counts_its_cells_past_the_list_cap(
     store: InMemoryMaterialisationStore,
     verb: str,
     call: Callable[..., Awaitable[ToolResult]],
@@ -567,12 +557,13 @@ async def test_a_paired_digest_shows_one_budget_of_cells_and_counts_the_rest(
 
     text = _text(await call(aid, gdp))
 
-    assert text.startswith(
-        f"{verb}: {members} paired member(s), {cells} (member, period) cell(s) both sides report\n"
-    )
-    shown = [line for line in text.split("\n") if re.match(r"  \d{4}: ", line)]
-    assert len(shown) == LIST_CAP
-    assert f"... {cells - LIST_CAP} more cell(s) not shown" in text
+    nouns = ("sums", "plus") if verb == "sum_of" else ("differences", "minus")
+    lines = text.splitlines()
+    assert lines[0].endswith(f": {members} recipients paired.")
+    assert f" {nouns[1]} " in lines[0]
+    # Too many cells to print, so they are counted by what they vary by.
+    assert not any(re.match(r" +\d{4}: ", line) for line in lines)
+    assert lines[1].startswith(f"{cells} {nouns[0]}, by recipient ({members}) and period (")
     assert len(text) <= CEILING
 
 

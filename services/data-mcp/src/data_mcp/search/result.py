@@ -1,4 +1,5 @@
-"""The parts of a successful `search` result, and where each one rides.
+"""The parts of a successful `search` result, and where each one rides. The `_meta`
+keys named here are declared in `common.mcp.meta_keys`.
 
 A success result carries three things:
 
@@ -32,18 +33,3 @@ asked for it.
 """
 
 from __future__ import annotations
-
-# The result `_meta` key under which `search` carries the upstream envelope.
-SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
-
-# The result `_meta` key under which `search` carries the documentation of the
-# sources a catalogue answer names, `{ref: digest}`.
-SEARCH_DOCUMENTS_META_KEY = "org.one.dfo/search_documents"
-
-# The result `_meta` key under which `search` carries the refusal code of each
-# named source whose read a retry would not change, `{ref: code}`.
-SEARCH_REFUSED_META_KEY = "org.one.dfo/search_refused"
-
-# The request `_meta` key under which a caller sends `search` the conversation
-# it searches in (`data_mcp.search.tool.SearchContext`).
-SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"

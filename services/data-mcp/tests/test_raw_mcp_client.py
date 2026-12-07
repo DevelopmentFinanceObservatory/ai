@@ -5,7 +5,7 @@ through, but it discovers resources through `resources/list` alone -- the same
 path the harness's MCP client uses (see `export/artifact_resource.py`'s module docstring) -- so it
 cannot prove the templated URI is reachable by anything at all. This
 module drives a raw `mcp.ClientSession` over streamable HTTP instead, the way a
-client that already holds a URI (from a `get_data` result's resource link) would.
+client that already holds a URI (from a `get_data` result's manifest) would.
 """
 
 from __future__ import annotations
@@ -28,12 +28,14 @@ from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
 from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from .support.get_data_tool import (
+    NODES_PATH,
     _manifest_response,
     _stored_definition,
+    not_held_nodes,
     stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
 )
 
@@ -49,6 +51,8 @@ def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str
             return httpx2.Response(200, json=snapshot_payload)
         if request.method == "GET" and request.url.path == "/api/skills":
             return httpx2.Response(200, json={"skills": [], "warnings": []})
+        if request.method == "POST" and request.url.path == NODES_PATH:
+            return not_held_nodes(request)
         raise AssertionError(f"unexpected call to {request.method} {request.url.path}")
 
     return handler
@@ -116,12 +120,11 @@ async def test_raw_client_session_walks_the_whole_artifact_surface() -> None:
         ]
 
         tool_result = await session.call_tool("get_data", {"spec_id": stored.spec_id})
-        assert isinstance(tool_result.content[0], TextContent)
-        resource_link = next(
-            block for block in tool_result.content if isinstance(block, ResourceLink)
-        )
+        assert [type(block) for block in tool_result.content] == [TextContent]
+        assert tool_result.structured_content is not None
+        (artifact,) = tool_result.structured_content["artifacts"]
 
-        read_result = await session.read_resource(resource_link.uri)
+        read_result = await session.read_resource(artifact["resource_uri"])
 
     assert len(read_result.contents) == 1
     content = read_result.contents[0]

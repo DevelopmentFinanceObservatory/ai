@@ -3,6 +3,7 @@ states."""
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 from typing import Any
@@ -12,6 +13,7 @@ from analysis_mcp.summary.checks import VerbSummary
 from analysis_mcp.summary.output_shape import output_shape
 from common.apis.move_facts import MOVE_FACTS_VERSION, MoveFacts
 from common.moves.rules import tier_one_line, valid_moves
+from dfo_client_contract import rule
 
 from ..support.runner_replay import recorded_replies
 
@@ -99,9 +101,10 @@ def test_the_line_copies_the_calls_the_summary_states_under_its_frame() -> None:
         {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}, separators=(",", ":")
     )
 
+    # The donor role holds 2 donors, so the rank keeps 2.
     assert tier_one_line(valid_moves(output_shape(summary))) == (
         f'Next: rank(frame_ref={ref}, rank_by=["donor"], aggregation="sum", '
-        'window_start="2021", window_end="2021", limit=10) · '
+        'window_start="2021", window_end="2021", limit=2) · '
         f'growth(frame_ref={ref}, window_start="2020", window_end="2021", '
         'entity_by=["donor"], change="relative") · '
         "also: aggregate, compare, share_of, filter, write_component"
@@ -263,3 +266,61 @@ def test_recorded_results_render_the_calls_their_facts_state() -> None:
             assert (move.verb, arguments) in running
             copied += 1
     assert copied
+
+
+def _rank_vector(name: str, *, limit: int | None = None, header_only: bool = False) -> Any:
+    """spec-kit's `analysis-summary` vector `name`, its limit set to `limit` when given,
+    and stated as a header alone when `header_only`."""
+    [vector] = [v for v in rule("analysis-summary")["vectors"] if v["name"] == name]
+    wire = copy.deepcopy(vector["bounded"])
+    if limit is not None:
+        wire["parameters"]["limit"] = limit
+        wire["bounded"]["limit"] = limit
+    if header_only:
+        del wire["bounded"]
+        wire |= {"detail_omitted": {"code": "summary_over_budget"}, "warnings": []}
+    return wire
+
+
+@pytest.mark.parametrize(
+    ("wire", "kept"),
+    [
+        pytest.param(lambda: _rank_vector("rank-limit"), True, id="limit-keeps-25-of-32"),
+        pytest.param(lambda: _rank_vector("rank", limit=40), False, id="limit-past-every-rank"),
+        pytest.param(lambda: _rank_vector("rank"), False, id="no-limit"),
+        pytest.param(
+            lambda: _rank_vector("rank-limit", header_only=True), True, id="header-only-limit"
+        ),
+    ],
+)
+def test_a_rank_frame_is_kept_by_limit_only_when_its_limit_left_ranks_out(
+    wire: Any, kept: bool
+) -> None:
+    """A frame a limit cut holds only the top ranks, so a sum or share over it is no
+    whole; a limit past every rank keeps the whole frame."""
+    assert output_shape(VerbSummary.parse(wire())).kept_by_limit is kept
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param({"change": "relative"}, id="stated-relative"),
+        pytest.param({}, id="change-unstated"),
+    ],
+)
+def test_a_compare_difference_offers_no_relative_growth(arguments: dict[str, str]) -> None:
+    """A relative change of a difference reads a deeper fall as a rise, so the move
+    facts of a difference drop a relative `growth`, `growth`'s default included."""
+    [vector] = [v for v in rule("analysis-summary")["vectors"] if v["name"] == "compare"]
+    wire = copy.deepcopy(vector["bounded"])
+    growth = {
+        "verb": "growth",
+        "arguments": {"window_start": "1990", "window_end": "2019", **arguments},
+        "code": None,
+    }
+    wire["move_facts"]["calls"] = [growth]
+
+    facts = output_shape(VerbSummary.parse(wire)).move_facts
+
+    assert facts is not None
+    assert facts.calls == ()

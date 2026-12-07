@@ -93,7 +93,7 @@ async def test_a_relative_window_reaches_the_runner_as_given_and_the_digest_name
     assert "rolling" not in request["tree"]["arguments"]
     assert not {"rolling", "anchor_roots"} & set(request)
     text = result.content[0].text
-    assert text.startswith("growth: 2015..2024")
+    assert text.startswith("The value went from US$15.0 in 2015 to US$24.0 in 2024")
     assert (
         "Rolling: the latest year is 2024, the newest year at least half of the series "
         "counted hold; latest-9 is 2015, latest is 2024."
@@ -128,7 +128,7 @@ async def test_a_combination_of_rolling_frames_computes_both_under_one_latest_ye
     gdp = await _held(store, "dcid:GDP", range(2010, 2026))
     oda_growth = await verbs.growth(frame_ref=oda, window_start=_NINE_BACK, window_end=_LATEST)
     gdp_growth = await verbs.growth(frame_ref=gdp, window_start=_NINE_BACK, window_end=_LATEST)
-    assert "growth: 2016..2025" in gdp_growth.content[0].text
+    assert " in 2016 to US$25.0 in 2025" in gdp_growth.content[0].text
     gdp_pair = _pair(gdp_growth.structured_content)
 
     result = await verbs.compare(

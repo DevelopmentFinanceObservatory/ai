@@ -20,8 +20,8 @@ from collections.abc import (
 from datetime import datetime
 from typing import Any, NamedTuple, cast
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from pydantic import JsonValue
 
 from harness.agents.planner.submit.alignment.bases import (

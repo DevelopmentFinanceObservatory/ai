@@ -27,6 +27,7 @@ from collections.abc import Collection, Iterator, Mapping
 from datetime import datetime
 from typing import Any, Literal, cast
 
+from common.mcp.echoed_text import quoted_value
 from pydantic import ConfigDict, Field
 
 from harness.cards.plan_card import display as plan_display
@@ -438,7 +439,7 @@ class PlanRecord(StrictModel):
             approval = f"approved revision {self.approved_revision[:_REVISION_CHARS]}"
         yield (
             f"Plan {self.revision[:_REVISION_CHARS]} ({approval}), status {self.status.value}: "
-            f'"{self.question}"'
+            f"{quoted_value(self.question, cap=False)}"
         )
         for period in self.periods:
             yield f"period {period.start}-{period.end}, {period_basis(period)}"
@@ -449,11 +450,15 @@ class PlanRecord(StrictModel):
             if ask.outputs:
                 accounts.append(f"answered by {', '.join(ask.outputs)}")
             if ask.declined is not None:
-                part = f' "{ask.not_computed}"' if ask.outputs and ask.not_computed else ""
+                part = (
+                    f" {quoted_value(ask.not_computed, cap=False)}"
+                    if ask.outputs and ask.not_computed
+                    else ""
+                )
                 accounts.append(f"not computed{part} [{ask.declined.value}]")
             if ask.dropped:
                 accounts.append("removed by the user's amendment")
-            yield f'- {number} "{ask.ask}": {"; ".join(accounts)}'
+            yield f"- {number} {quoted_value(ask.ask, cap=False)}: {'; '.join(accounts)}"
         if self.declined:
             yield "not computed, the system cannot do it:"
         for decline in self.declined:

@@ -375,12 +375,8 @@ class ToolRefusal:
         return cls(
             code=ToolErrorCode.FRAME_NOT_HELD,
             message=(
-                f"No result held for spec_id={spec_id!r}, content_version={content_version!r}. "
-                "This store is up -- the pair just isn't reachable from here: never registered "
-                "(call get_data with this spec_id, or produce a fresh verb result and use its "
-                "own reference), fabricated (invented rather than copied verbatim from a prior "
-                "tool response), or aged out of this store's own retention policy. Produce a "
-                "fresh result and retry with its reference."
+                f"No frame has spec_id {spec_id}, content_version {content_version}. Use a "
+                "pair a get_data or run_steps result printed, or call get_data again."
             ),
             fix={"spec_id": spec_id, "content_version": content_version},
         )

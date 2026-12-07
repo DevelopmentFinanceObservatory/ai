@@ -14,7 +14,7 @@ from fastmcp.tools.base import ToolResult
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as SchemaError
 
-from harness.public_mcp.catalogue import CHART, Catalogue, discriminator, frame_pair, trim
+from harness.public_mcp.catalogue import CHART, Catalogue, discriminator, frame_pair
 from harness.public_mcp.ops.refusals import stamped
 
 RUN_STEPS = "run_steps"
@@ -43,8 +43,6 @@ _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 
 # the first `LEAD_CHARS` of its digest's first line, within which a digest header names
 # what must reach it.
 PROBLEM_CHARS = 300
-# How many failing ops' schemas a `steps_invalid` refusal shows.
-_SCHEMAS_SHOWN = 2
 
 
 # ----------------------------------------------------------------------------
@@ -223,8 +221,8 @@ def _checked_step(
             _problem("op", f"{op!r} is not an op this server runs", step=where, code=OP_UNKNOWN)
         )
         return step, problems
-    # Every problem of a step whose op this server runs names the op, so the refusal
-    # shows its signature beside each.
+    # Every problem of a step whose op this server runs names the op, so a reader of
+    # the refusal's envelope knows which op's schema each failed.
     for found in problems:
         found["op"] = op
     if args is None and "frame_ref" in sent:
@@ -393,24 +391,17 @@ def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
     return path, message
 
 
-def steps_invalid(problems: list[Problem], catalogue: Catalogue) -> ToolResult:
-    """The `steps_invalid` refusal of a plan: every problem with its op's signature, and
-    the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
-    failing: list[str] = []
-    for problem in problems:
-        op = problem.get("op")
-        if isinstance(op, str) and op in catalogue.schemas:
-            problem["signature"] = catalogue.signature(op)
-            if op not in failing:
-                failing.append(op)
+def steps_invalid(problems: list[Problem]) -> ToolResult:
+    """The `steps_invalid` refusal of a plan: every problem, one line each. An op's
+    signature is in the listing and its full input schema in `describe("op:<name>")`,
+    so the refusal repeats neither."""
     lines = "\n".join(f"{_where(p)}: {p['say']}" for p in problems)
-    fix = {
-        "problems": problems,
-        "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
-    }
+    noun = "problem" if len(problems) == 1 else "problems"
     return refusal_result(
         code="steps_invalid",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message=f"The plan was not run: {len(problems)} problem(s).\n{lines}",
-        fix=stamped({"fix": fix}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS)["fix"],
+        message=f"The plan was not run: {len(problems)} {noun}.\n{lines}",
+        fix=stamped(
+            {"fix": {"problems": problems}}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS
+        )["fix"],
     )

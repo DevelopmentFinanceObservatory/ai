@@ -3,24 +3,25 @@
 The server publishes the tools, forwards each call with the
 caller's type attached, and returns the reply unchanged, with one exception.
 A write_component or describe_component result also carries the platform's
-resolved revision in its `_meta` under `RESOLVED_PAYLOAD_META_KEY`. Its
-`content` leads with the text projection, or a one-line delta for a revise
-that changed only presentation fields. A client that declared the MCP Apps
-extension, or whose capabilities the server cannot see (`_view_support`),
-gets the projection without its data table, and a Prefab shell as
-`structuredContent` in place of the model vocabulary: the component's layout
-and labels without its data. The data rides in `_meta` under
-`VIEW_STATE_META_KEY`, which the renderer page merges into the shell's state,
-so the view needs no further call. A client that declared nothing about
-the extension (`ViewSupport.UNDECLARED`) cannot draw the view, and gets a
-line or bar chart as a PNG `ImageContent` block (`_chart_image`) after the
-payload and before the write token, unless `include_projection` is `none`
-or the chart's value axis is logarithmic.
+resolved revision in its `_meta` under `RESOLVED_PAYLOAD_META_KEY`, and the
+reply's payload under `COMPONENT_REPLY_META_KEY`. Its `content` leads with the
+text projection (`projection.text_projection`): one line naming the component, its
+pin and what it shows, then a summary of its values, the same for every client; a
+revise that changed only presentation fields gets a one-line delta instead. No
+success carries `structuredContent` (`tools.SHELL_IN_STRUCTURED_CONTENT`). A client
+that declared the MCP Apps extension, or whose capabilities the server cannot see
+(`tools.current_view_support`), gets a Prefab shell in `_meta` under
+`VIEW_SHELL_META_KEY`, the component's layout and labels without its data, and the
+data under `VIEW_STATE_META_KEY`; the renderer page lifts the shell into place and
+merges the data into its state, so the view needs no further call. A client that
+declared nothing about the extension (`ViewSupport.UNDECLARED`) cannot draw the view,
+and a write_component it sends gets a line or bar chart as a PNG `ImageContent` block
+after the projection, unless `include_projection` is `none` or the chart's value axis
+is logarithmic.
 The component id the platform mints lets any call describe the component.
-Revising it also needs the write token the create returned. A create's
-result carries the token on the last line of its `content`, and at the top
-level of `structuredContent` when that is the model vocabulary, and never in
-`_meta` or a Prefab shell. The server never asks who is calling.
+Revising it also needs the write token the create returned, which the create's
+result carries in `_meta` under `COMPONENT_REPLY_META_KEY` alone, never in `content`
+or a Prefab shell. The server never asks who is calling.
 The assembler validates intents and answers with typed refusals.
 The server owns two behaviours of its own: the safety net, which turns an
 unexpected exception into an `internal_error` refusal instead of a raw
@@ -33,12 +34,12 @@ tool-less instead.
 
 Refusals leave as MCP error results (`isError: true`) in the envelope
 data-mcp and analysis-mcp answer with: `structuredContent` is `{code, retry_mode, message, fix}`,
-with `retry_after_s` when the refusal names a
-wait, and `content` is `common.mcp.refusal.refusal_text` of it. write_component
-and describe_component send a client `_view_support` answers as an MCP Apps
-host a one-line Prefab notice view in `structuredContent` instead. Every
-refusal also carries its code in `_meta` (`common.mcp.refusal.refusal_meta`),
-where the harness's combined server reads it.
+with `retry_after_s` when the refusal names a wait, and `content` is
+`common.mcp.refusal.refusal_text` of its message. Every refusal also carries its
+envelope in `_meta` (`common.mcp.refusal_result.refusal_result`), where the harness's
+combined server reads it. write_component and describe_component send a client
+`current_view_support` answers as an MCP Apps host a one-line Prefab notice view in
+`_meta` under `VIEW_SHELL_META_KEY` beside it.
 """
 
 from __future__ import annotations

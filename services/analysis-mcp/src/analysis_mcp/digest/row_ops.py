@@ -3,135 +3,181 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
+from common.reading.figures import UnitReading, unit_reading
+from common.reading.figures import printed as printed_figure
+from common.reading.lists import joined
 from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_client_contract.analysis_summary import NAMED_CAP
+from dfo_frame_grammar.grammar import UnitCell
 
 from analysis_mcp.digest.shared import (
-    MAGNITUDE_SELECTION,
-    artifact_sections,
-    derived_note,
-    format_number,
-    identity_block,
+    axes_text,
+    cell_name,
+    column_nouns,
+    counted,
+    cut_list_sentence,
+    dropped_line_covers,
+    finish_sections,
     key_text,
+    list_prints,
+    printed,
     result_warnings_block,
-    time_line,
-    truncation_note,
-    unit_text,
 )
-from analysis_mcp.summary.models import FilterFacts, FilterRowSummary, JoinFacts, MatchedKey
+from analysis_mcp.summary.models import FilterFacts, JoinFacts
 
-
-def _matched_key_line(matched: MatchedKey) -> str:
-    key_words = key_text(matched.key)
-    return (
-        f"  {key_words} [{matched.time_period}]: left={format_number(matched.left_value)}, "
-        f"right={format_number(matched.right_value)}"
-    )
+_ROWS = ("row", "rows")
+_MATCHES = ("matched member", "matched members")
+_THRESHOLD_WORDS = {
+    "gt": "above",
+    "gte": "at least",
+    "lt": "below",
+    "lte": "at most",
+    "eq": "equal to",
+    "ne": "other than",
+}
 
 
 def render_join_digest(
     *,
     result: JoinFacts,
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
     derived: Mapping[str, object] | None = None,
     exclusions: Sequence[Exclusion] = (),
     time: Time | None = None,
 ) -> str:
-    """Render `result` (the `JoinFacts` the analysis runner's reply
-    states) into the digest text a successful `join` tool call returns."""
-    join_keys_text = (
-        ", ".join(
-            left if left == right else f"{left}={right}"
-            for left, right in zip(
-                result.join_keys.shown, result.right_key_columns.shown, strict=True
+    """Render `result` (the `JoinFacts` the analysis runner's reply states) into the
+    digest text a successful `join` tool call returns: what the sides were joined on,
+    how many members matched and were dropped, all on the first line ahead of what the
+    matches vary by, so a step line that keeps only the start of the first line keeps
+    them, then the matches when the list is whole. The engine's own warning of the dropped keys
+    (`_dropped_warning`) is left out, since the first line states them."""
+    keys = result.join_keys
+    columns = list(keys.shown)
+    nouns = [column_nouns(column)[0] for column in columns]
+    if keys.count > len(columns):
+        nouns.append(f"{keys.count - len(columns):,} more")
+    on = f"{joined(nouns)} and period" if nouns else "period"
+    matched = result.matched_keys
+    listed = list_prints(matched)
+    axes = "" if listed else axes_text(columns, by_period=True)
+    head = f"Joined on {on}: {counted(matched.count, _MATCHES)}"
+    left, right = result.left_dropped_key_count, result.right_dropped_key_count
+    if left or right:
+        head += f"; {left:,} on the left only and {right:,} on the right only are dropped"
+    head += "."
+    if axes:
+        head += f" The matches vary {axes}; top_n ranks them and chart draws them."
+    elif not listed:
+        head += " top_n ranks the matches and chart draws them."
+    sections = [head]
+    if listed:
+        left_values = printed(
+            [entry.left_value for entry in matched.shown],
+            unit=unit_reading(result.left_resolved_unit),
+        )
+        right_values = printed(
+            [entry.right_value for entry in matched.shown],
+            unit=unit_reading(result.right_resolved_unit),
+        )
+        sections.extend(
+            f"  {key_text(entry.key)}, {entry.time_period}: left "
+            f"{left_values[entry.left_value]}, right {right_values[entry.right_value]}"
+            for entry in matched.shown
+        )
+    if warnings := [w for w in result.warnings if w != _dropped_warning(left, right)]:
+        sections.append(result_warnings_block(warnings))
+    return finish_sections(
+        sections,
+        exclusions=[
+            exclusion
+            for exclusion in exclusions
+            if not dropped_line_covers(exclusion, zero_counted=False)
+        ],
+        time=time,
+        derived=derived,
+        units=(
+            unit_reading(result.left_resolved_unit),
+            unit_reading(result.right_resolved_unit),
+        ),
+    )
+
+
+def _dropped_warning(left: int, right: int) -> str:
+    """The warning the engine raises for keys one side of an inner join lacks
+    (`dfo_analysis_engine.engine.join`), word for word, which the digest states as its
+    dropped sentence."""
+    return (
+        f"{left} left-side and {right} right-side key(s) "
+        "had no match on the other side and were dropped (inner join)."
+    )
+
+
+def _predicate_text(predicate: Mapping[str, Any], *, unit: UnitReading) -> str:
+    """One predicate in words: `the value is at least US$100 million`, `the provider is
+    Germany or France`, `the place is a Country`."""
+    column = str(predicate.get("column", ""))
+    noun = "value" if column == "value" else column_nouns(column)[0]
+    match predicate.get("kind"):
+        case "ordered_threshold":
+            value = predicate.get("value")
+            shown = (
+                printed_figure(float(value), unit=unit).text
+                if column == "value" and isinstance(value, int | float)
+                else str(value)
             )
-        )
-        or "(none -- time_period only)"
-    )
-    if not result.join_keys.complete:
-        join_keys_text += f" and {result.join_keys.count - len(result.join_keys.shown)} more"
-    header = (
-        f"join: on {join_keys_text} + time_period, {result.matched_keys.count} matched key(s) "
-        f"({result.left_dropped_key_count} left-only, {result.right_dropped_key_count} "
-        "right-only, dropped)"
-    )
-
-    # `JoinFacts` holds the keys the digest shows, ties broken to the earlier key.
-    shown = result.matched_keys.shown
-    count = result.matched_keys.count
-    lines = [_matched_key_line(matched) for matched in shown]
-    matches_block = "\n".join([f"{count} matched key(s):", *lines])
-    matches_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
-
-    left_unit_text = unit_text(result.left_resolved_unit)
-    right_unit_text = unit_text(result.right_resolved_unit)
-    unit_line = f"left unit: {left_unit_text}, right unit: {right_unit_text}"
-
-    sections = [header, matches_block, unit_line]
-    if result.warnings:
-        sections.append(result_warnings_block(result.warnings))
-    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_line(time)))
-    note = derived_note(derived)
-    if note is not None:
-        sections.append(note)
-    sections.append(
-        identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
-        )
-    )
-    return "\n\n".join(sections)
-
-
-def _filter_row_line(summary: FilterRowSummary) -> str:
-    key_words = key_text(summary.row_key)
-    unit_words = unit_text(summary.unit)
-    return f"  {key_words}: {format_number(summary.value)} [{unit_words}]"
+            return f"the {noun} is {_THRESHOLD_WORDS.get(str(predicate.get('op')), '')} {shown}"
+        case "category_match":
+            values = [str(value) for value in predicate.get("values") or ()]
+            listed = (
+                joined([cell_name(column, value) for value in values], conjunction="or")
+                if len(values) <= NAMED_CAP
+                else f"one of {len(values)} values"
+            )
+            return f"the {noun} is {listed}"
+        case "place_level":
+            return f"the place is a {predicate.get('level')}"
+    return f"the {noun} passes the filter"
 
 
 def render_filter_digest(
     *,
-    predicate_count: int,
+    predicates: Sequence[Mapping[str, Any]] = (),
     result: FilterFacts,
-    op_spec_hash: str,
-    content_version: str,
-    execution_identity: ExecutionIdentity,
     derived: Mapping[str, object] | None = None,
     exclusions: Sequence[Exclusion] = (),
     time: Time | None = None,
 ) -> str:
-    """Render `result` (the `FilterFacts` the analysis runner's reply
-    states) into the digest text a successful `filter` tool call returns."""
-    header = (
-        f"filter: {predicate_count} predicate(s) applied, {result.kept_row_count}/"
-        f"{result.total_row_count} row(s) kept ({result.dropped_row_count} dropped)"
-    )
-
-    # Magnitude, not positional: `kept_row_summaries` is ordered by the
-    # frame grammar's grain order, not a criterion the caller stated. A
-    # predicate filters by a threshold, not by magnitude, so there is no
-    # caller-stated ordering to preserve here. `FilterFacts` holds the rows the
-    # summary shows.
-    shown = result.kept_row_summaries.shown
-    count = result.kept_row_summaries.count
-    lines = [_filter_row_line(summary) for summary in shown]
-    rows_block = "\n".join([f"{count} kept row(s):", *lines])
-    rows_block += truncation_note(shown, count, selection=MAGNITUDE_SELECTION)
-
-    sections = [header, rows_block]
-    sections.extend(artifact_sections(exclusions=exclusions, time_line=time_line(time)))
-    note = derived_note(derived)
-    if note is not None:
-        sections.append(note)
-    sections.append(
-        identity_block(
-            op_spec_hash=op_spec_hash,
-            content_version=content_version,
-            execution_identity=execution_identity,
+    """Render `result` (the `FilterFacts` the analysis runner's reply states) into the
+    digest text a successful `filter` tool call returns: `Kept 12 of 90 rows where the
+    value is at least US$100 million:`, then the rows when the list is whole, else their
+    count and what they vary by."""
+    rows = result.kept_row_summaries
+    by_unit: dict[UnitCell | None, list[float]] = {}
+    for row in rows.shown:
+        by_unit.setdefault(row.unit, []).append(row.value)
+    units = {cell: unit_reading(cell) for cell in by_unit}
+    # A threshold reads in the kept rows' unit only when they share one.
+    unit = next(iter(units.values())) if len(units) == 1 else unit_reading(None)
+    where = joined([_predicate_text(predicate, unit=unit) for predicate in predicates])
+    head = f"Kept {result.kept_row_count:,} of {counted(result.total_row_count, _ROWS)}"
+    head += f" where {where}" if where else ""
+    sections: list[str] = []
+    if list_prints(rows) and rows.count:
+        sections.append(f"{head}:")
+        values = {cell: printed(group, unit=units[cell]) for cell, group in by_unit.items()}
+        sections.extend(
+            f"  {key_text(row.row_key)}: {values[row.unit][row.value]}" for row in rows.shown
         )
+    else:
+        sections.append(f"{head}.")
+        if rows.count:
+            columns = list(dict.fromkeys(column for row in rows.shown for column, _ in row.row_key))
+            sections.append(cut_list_sentence(rows.count, _ROWS, columns=columns))
+    return finish_sections(
+        sections,
+        exclusions=[exclusion for exclusion in exclusions if exclusion.reason != "predicate"],
+        time=time,
+        derived=derived,
+        units=tuple(units.values()) or (unit,),
     )
-    return "\n\n".join(sections)

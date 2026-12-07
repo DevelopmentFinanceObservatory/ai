@@ -12,9 +12,10 @@ from typing import Any, override
 
 import httpx2
 import pytest
+from common.mcp.meta_keys import MOVES_META_KEY
 from common.moves import jev as jev_
 from common.moves.jev import JevSettings
-from common.moves.rules import MOVES_META_KEY, NEXT_LINE_LOG, FrameMoves, Move, moves_taker
+from common.moves.rules import NEXT_LINE_LOG, FrameMoves, Move, moves_taker
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.logging import JSON_FIELDS
 from fastmcp import Client, FastMCP

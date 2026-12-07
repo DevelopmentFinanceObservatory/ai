@@ -9,7 +9,8 @@ from typing import Any
 
 from fastmcp.tools import ToolResult
 
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, refusal_meta, refusal_text
+from common.mcp.meta_keys import REFUSAL_META_KEY
+from common.mcp.refusal import RetryMode, refusal_meta, refusal_text
 
 
 def refusal_result(
@@ -25,21 +26,27 @@ def refusal_result(
     structured_content: Mapping[str, Any] | None = None,
     meta_extra: Mapping[str, Any] | None = None,
 ) -> ToolResult:
-    """The `ToolResult` of a refusal: an error whose `content` is `refusal_text`.
+    """The `ToolResult` of a refusal: an error whose `content` is `refusal_text`, the
+    message alone.
 
     `structured_content` is `{code, retry_mode, message, fix}`, then `retry_after_s`
     and `upstream_code` when set, then `structured_extra`, which raises `ValueError` when it holds one of those keys. A caller whose
     `structuredContent` is another shape, such as a view, passes it whole as
     `structured_content`; it then carries none of those fields. Passing both raises
-    `ValueError`. `meta` is `refusal_meta` of `code` and `upstream_code`, with
-    `meta_extra` added to the refusal's entry; `meta_extra` holding `code` or
-    `upstream_code` raises `ValueError`.
+    `ValueError`. `meta` is `refusal_meta` of `code` and `upstream_code`, the
+    envelope's `retry_mode` and `fix`, and `retry_after_s` when set, so a reader has
+    the envelope whatever `structuredContent` holds, with `meta_extra` added to the
+    refusal's entry; `meta_extra` holding one of those keys raises `ValueError`.
     """
     if structured_content is not None and structured_extra is not None:
         raise ValueError("pass structured_content or structured_extra, not both")
-    if meta_extra and {"code", "upstream_code"} & meta_extra.keys():
-        raise ValueError("meta_extra cannot carry code or upstream_code")
+    stated = {"code", "upstream_code", "retry_mode", "fix", "retry_after_s"}
+    if meta_extra and stated & meta_extra.keys():
+        raise ValueError("meta_extra cannot carry a key of the refusal's envelope")
     meta = refusal_meta(code=code, upstream_code=upstream_code)
+    meta[REFUSAL_META_KEY] |= {"retry_mode": retry_mode.value, "fix": fix} | (
+        {} if retry_after_s is None else {"retry_after_s": retry_after_s}
+    )
     if meta_extra:
         meta[REFUSAL_META_KEY] |= meta_extra
     if structured_content is None:
@@ -53,14 +60,7 @@ def refusal_result(
             | dict(structured_extra or {})
         )
     return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=code,
-            retry_mode=retry_mode.value,
-            fix=fix,
-            retry_after_s=retry_after_s,
-            preamble=preamble,
-        ),
+        content=refusal_text(message, preamble=preamble),
         structured_content=dict(structured_content),
         meta=meta,
         is_error=True,

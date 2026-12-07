@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from data_mcp.search.answer import render_answer
 from data_mcp.search.digest import render_digest
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
@@ -34,11 +35,12 @@ def test_captured_envelope_renders_to_the_pinned_digest() -> None:
     carries the counts, `served_count` and the spec-level `data_date_range` the
     recorded item stated.
 
-    `render_digest` states the measure and its StatVar count beside the
-    spec_id, naming no member. The rendered-digest assertion below
-    pins what the digest produces from this envelope, so a later change to
-    sentence, coverage, StatVar or facet-option rendering shows up here as a
-    diff against real bytes, not just against a hand-authored corpus case.
+    `render_digest` states the measure beside the spec_id, naming no member and
+    no count. The read elects no source, so the digest names every source and
+    method it could be narrowed to. The rendered-digest assertion below pins what
+    the digest produces from this envelope, so a later change to sentence,
+    coverage or facet-option rendering shows up here as a diff against real bytes,
+    not just against a hand-authored corpus case.
     """
     envelope = _load_captured_envelope()
 
@@ -61,16 +63,14 @@ def test_captured_envelope_renders_to_the_pinned_digest() -> None:
         '"Total population in Guatemala, since 2010, according to World Development '
         'Indicators, Wikidata Population, and Subnational Demographics Stats."  '
         "[spec_ed5b608a610cdc5a4bc703cf7d1bc2d0]\n"
-        "confidence high · 27 observations, since 2010 · has data\n"
-        "Measure: Total population · 1 StatVar.\n"
-        "observationAbout Guatemala (country/GTM)\n"
-        "provenance options for get_data: dc/base/WorldDevelopmentIndicators "
-        "(WorldDevelopmentIndicators), dc/base/Subnational_Demographics_Stats "
-        "(Subnational_Demographics_Stats), dc/base/WikidataPopulation "
-        "(WikidataPopulation).\n"
-        "measurementMethod options for get_data: WorldBankSubnationalPopulationEstimate "
-        "(World Bank Subnational Population Estimates.), WikidataPopulation "
-        "(WikidataPopulation)."
+        "Confidence high\n"
+        "Measure: Total population.\n"
+        "Sources: WorldDevelopmentIndicators (dc/base/WorldDevelopmentIndicators); "
+        "Subnational_Demographics_Stats (dc/base/Subnational_Demographics_Stats); "
+        "WikidataPopulation (dc/base/WikidataPopulation).\n"
+        "Methods: World Bank Subnational Population Estimates "
+        "(WorldBankSubnationalPopulationEstimate); WikidataPopulation.\n"
+        'get_data fetches one with scope.facets {"provenance": {"ref": "<dcid>"}}.'
     )
 
 
@@ -86,39 +86,81 @@ def test_captured_aid_envelope_names_the_elected_measure_and_its_sibling() -> No
         "\"France's gross disbursements to Kenya for official development assistance, "
         '1978 to 2024. Current US dollars · OECD DAC2a."  '
         "[spec_85bd3b844a3a080e524ee49dfd344bba]\n"
-        "confidence medium · 47 observations · has data\n"
-        "Measure: gross disbursements (official development assistance) · 1 StatVar.\n"
+        "Confidence medium\n"
+        "Measure: gross disbursements (official development assistance).\n"
         "Counted as gross disbursements; other counts: net disbursements "
-        "[spec_c67524ce5da3bfd4d94994a76c560b28].\n"
-        "destination Kenya (country/KEN) · origin France (country/FRA)\n"
-        "source OECD DAC2A (fallback) · unit US Dollar (fallback)\n"
-        "provenance options for get_data: provenance/OECDDAC2A (OECD DAC2A).\n"
-        "unit options for get_data: CurrencyUSD (US Dollar).\n\n"
+        "[spec_c67524ce5da3bfd4d94994a76c560b28].\n\n"
         "No aid type was named, so the answer covers official development assistance.\n\n"
         "no time_text was given; the answer was resolved across every period with data.\n\n"
-        "Skills for these results; get_skill loads one by id:\n"
+        "Skills for these results; load the relevant ones with `get_skill` alongside"
+        " `get_data`, so you have more context before formulating your reply:\n"
         "- oda-dac2a: Context for working with the OECD DAC2A table, ODA disbursements by "
         "donor and recipient country or region. Covers its measures, multilateral agencies "
         "reporting…"
     )
 
 
+_POINTER = 'To see what DFO holds and how each dataset is made, call `describe` with ref "sources".'
+
+
 def test_captured_congo_to_congo_refusal_lists_each_ambiguous_entity_by_number() -> None:
     """`resolve_aid_congo_to_congo.json` is a real dev `entity_ambiguous` refusal with two
     groups sharing the text "Congo" (its `comment` says how it was recorded). The digest
     keeps the groups apart by number and role and names each candidate's dcid, so a model
-    can resend the right row with the dcid the user picks.
+    can resend the right row with the dcid the user picks. Search's own sentence, which
+    names the candidates without a dcid, is left out.
     """
     envelope = _load_captured_envelope("definitions/resolve_aid_congo_to_congo.json")
 
     assert render_digest(envelope) == (
-        "The ask could not be resolved (reason: entity_ambiguous).\n\n"
-        '"Congo" (from) and "Congo" (to) each match more than one entity: "Congo [DRC]" '
-        'and "Congo [Republic]". Be more specific.\n\n'
-        'Entity 1, "Congo" (from), could mean: Congo [DRC] (country/COD, country); '
-        "Congo [Republic] (country/COG, country).\n\n"
-        'Entity 2, "Congo" (to), could mean: Congo [DRC] (country/COD, country); '
-        "Congo [Republic] (country/COG, country).\n\n"
-        "Ask the user which one each entity means, then resend its row with the chosen "
-        "candidate's dcid as `dcid`, keeping its `text` and `role`."
+        'Entity 1, "Congo" (provider), could mean Congo [DRC] (country/COD) '
+        "or Congo [Republic] (country/COG).\n\n"
+        'Entity 2, "Congo" (recipient), could mean Congo [DRC] (country/COD) '
+        "or Congo [Republic] (country/COG).\n\n"
+        "Ask the user which one each entity means, then resend each entity with the chosen "
+        "dcid as `dcid`, keeping its `text` and `role`."
     )
+
+
+def test_captured_congo_refusal_of_one_entity_asks_which_one_the_user_means() -> None:
+    """`resolve_oda_congo_one.json` is a real `entity_ambiguous` refusal with one group
+    (its `comment` says how it was recorded): no number, the role as the noun for the
+    side's members, and no reason code."""
+    envelope = _load_captured_envelope("definitions/resolve_oda_congo_one.json")
+
+    digest = render_digest(envelope, sources_pointer=_POINTER)
+
+    assert digest == (
+        '"Congo" (recipient) could mean Congo [DRC] (country/COD) '
+        "or Congo [Republic] (country/COG).\n\n"
+        "Ask the user which one they mean, then resend that entity with the chosen dcid as "
+        "`dcid`, keeping its `text` and `role`."
+    )
+    assert render_answer(envelope)["parts"][0]["status"] == "no_data"
+
+
+def test_captured_unmatched_variable_ends_with_the_exit_and_the_pointer() -> None:
+    """`resolve_lighthouses_malawi.json` is a real `variable_not_resolved` refusal that
+    offers nothing nearby (its `comment` says how it was recorded)."""
+    envelope = _load_captured_envelope("definitions/resolve_lighthouses_malawi.json")
+
+    digest = render_digest(envelope, sources_pointer=_POINTER)
+
+    assert "(reason:" not in digest
+    assert digest.split("\n\n") == [
+        'Could not match "number of lighthouses" to a supported indicator. Try a different '
+        "wording or a related indicator.",
+        f"If no wording fits, tell the user DFO does not hold this. {_POINTER}",
+    ]
+
+
+def test_captured_skill_of_an_equivalent_reading_is_not_listed() -> None:
+    """`resolve_gdp_per_capita_east_africa.json` elects World Development Indicators,
+    which names no skill, while its `skills` map carries `imf-weo` for an equivalent
+    reading on the IMF WEO that no digest renders (its `comment` says how it was
+    recorded)."""
+    envelope = _load_captured_envelope("definitions/resolve_gdp_per_capita_east_africa.json")
+
+    assert "imf-weo" in envelope["skills"]
+    assert "imf-weo" not in render_digest(envelope)
+    assert "skills" not in render_answer(envelope)

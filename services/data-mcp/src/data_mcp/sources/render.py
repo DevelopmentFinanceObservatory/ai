@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.reading.lists import joined
+
 from data_mcp.search.answer import scope_place, scope_sources
 
 # The `kind`s of a scope source whose documentation the `sources` tool reads, and
@@ -12,7 +14,7 @@ from data_mcp.search.answer import scope_place, scope_sources
 DOCUMENTED_SOURCE_KINDS = frozenset({"dataset", "provenance"})
 PUBLISHER_SOURCE_KIND = "source"
 
-# The most sources a catalogue answer reads and renders; the rest are counted.
+# The most sources a catalogue answer reads and renders; the rest are named, unread.
 MAX_NAMED_SOURCES = 8
 
 # The marker `refused` holds for a named source that was never read: its `kind`
@@ -24,9 +26,9 @@ def named_sources(
     envelope: Mapping[str, Any],
     documents: Mapping[str, str],
     refused: Mapping[str, str] | None = None,
-) -> tuple[list[dict[str, Any]], int]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The first `MAX_NAMED_SOURCES` of a catalogue answer's `scope_sources`, each
-    with what `documents` holds for it, and how many more the scope names.
+    with what `documents` holds for it, and the rest the scope names, unread.
 
     A `dataset` or `provenance` with an entry carries it as `documentation`, a
     publisher (`source`) as `datasets`, the catalogue's lines for it
@@ -52,7 +54,7 @@ def named_sources(
             shown.append({**source, "refused": code})
         else:
             shown.append({**source, "unread": True})
-    return shown, len(sources) - len(shown)
+    return shown, list(sources[MAX_NAMED_SOURCES:])
 
 
 def holding_sentence(shown: Sequence[Mapping[str, Any]]) -> str:
@@ -69,9 +71,11 @@ def holding_sentence(shown: Sequence[Mapping[str, Any]]) -> str:
     return f"DFO holds {', '.join(held)}." if held else ""
 
 
-def holding_question(shown: Sequence[Mapping[str, Any]], more: int, *, subject: str = "it") -> str:
+def holding_question(
+    shown: Sequence[Mapping[str, Any]], rest: Sequence[Mapping[str, Any]], *, subject: str = "it"
+) -> str:
     """`what it holds from them`, or `from it` for one named source."""
-    pronoun = "it" if len(shown) + more == 1 else "them"
+    pronoun = "it" if len(shown) + len(rest) == 1 else "them"
     return f"what {subject} holds from {pronoun}"
 
 
@@ -131,10 +135,12 @@ def unlisted_sentence(shown: Sequence[Mapping[str, Any]]) -> str | None:
     )
 
 
-def catalogue_tail(shown: Sequence[Mapping[str, Any]], more: int, *, pointer: str) -> str:
+def catalogue_tail(
+    shown: Sequence[Mapping[str, Any]], rest: Sequence[Mapping[str, Any]], *, pointer: str
+) -> str:
     """What follows the sources a catalogue answer names: the ones unread, the
-    ones refused, the publishers with no datasets, how many more were named and
-    left unread, then `pointer`. The summaries name no tool, so `pointer`, the
+    ones refused, the publishers with no datasets, the rest it named and left
+    unread, then `pointer`. The summaries name no tool, so `pointer`, the
     caller's own wording, is where a reader learns to read a full document."""
     sentences = [
         sentence
@@ -142,7 +148,7 @@ def catalogue_tail(shown: Sequence[Mapping[str, Any]], more: int, *, pointer: st
             unread_sentence(shown),
             refused_sentence(shown),
             unlisted_sentence(shown),
-            more_sentence(more),
+            rest_sentence(rest),
         )
         if sentence
     ]
@@ -159,11 +165,13 @@ def _unread_phrase(source: Mapping[str, Any]) -> str:
     return named
 
 
-def more_sentence(more: int) -> str | None:
-    """How many named sources past the shown ones went unread, or `None`."""
-    if not more:
+def rest_sentence(rest: Sequence[Mapping[str, Any]]) -> str | None:
+    """The named sources past the shown ones, each by label and ref, which went
+    unread, or `None`."""
+    if not rest:
         return None
-    return f"The question named {more} more {'source' if more == 1 else 'sources'}, not read here."
+    named = joined([f"{source['label']} [{source['ref']}]" for source in rest])
+    return f"The question also named {named}, not read here, {_unknown(len(rest))}."
 
 
 def _named_sentence(envelope: Mapping[str, Any], *, with_sources: bool) -> str:
@@ -174,9 +182,7 @@ def _named_sentence(envelope: Mapping[str, Any], *, with_sources: bool) -> str:
         names.append(place["label"])
     if with_sources:
         sources = scope_sources(envelope)
-        names.extend(source["label"] for source in sources[:MAX_NAMED_SOURCES])
-        if (left := len(sources) - MAX_NAMED_SOURCES) > 0:
-            names.append(f"{left} more the question named")
+        names.extend(source["label"] for source in sources)
     return f" It named {', '.join(names)}." if names else ""
 
 
@@ -226,7 +232,7 @@ def _render_catalogue(
     it named when it named any, each followed by its documentation or, for a
     publisher, its datasets (`named_sources`), then the ones nothing could be
     read for."""
-    shown, more = named_sources(envelope, documents, refused)
+    shown, rest = named_sources(envelope, documents, refused)
     if not shown:
         return (
             f"Search read this question as asking what data DFO holds, so it resolved no "
@@ -234,9 +240,9 @@ def _render_catalogue(
         )
     holding = holding_sentence(shown)
     opening = (
-        f"{holding} Search read the question as asking {holding_question(shown, more)}"
+        f"{holding} Search read the question as asking {holding_question(shown, rest)}"
         if holding
-        else "Search read the question as asking " + holding_question(shown, more, subject="DFO")
+        else "Search read the question as asking " + holding_question(shown, rest, subject="DFO")
     )
     blocks = [f"{opening}, so it resolved no parts.{named}"]
     blocks.extend(
@@ -244,5 +250,5 @@ def _render_catalogue(
         for source in shown
         if "documentation" in source or "datasets" in source
     )
-    blocks.append(catalogue_tail(shown, more, pointer=sources_pointer))
+    blocks.append(catalogue_tail(shown, rest, pointer=sources_pointer))
     return "\n\n".join(blocks)

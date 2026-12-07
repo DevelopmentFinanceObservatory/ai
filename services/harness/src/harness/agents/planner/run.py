@@ -76,8 +76,8 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from common.telemetry.tracing import current_trace_id
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from google.genai import Client, types
 from pydantic import ValidationError
 from pydantic_ai import RunContext

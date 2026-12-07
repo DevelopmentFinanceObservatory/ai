@@ -28,7 +28,6 @@ from data_mcp.upstream.client import UpstreamClient
 from data_mcp.upstream.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
-from mcp.types import ResourceLink
 from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 from ..support.upstream_client import SyncHandler, _client, _problem_body, _settings, text_of
@@ -187,38 +186,50 @@ async def test_an_export_answers_the_public_link_and_the_file_facts(
         "licences": facts["licences"],
         "pinned": True,
     }
-    (link,) = [block for block in result.content if isinstance(block, ResourceLink)]
-    assert (str(link.uri), link.mime_type, link.size) == (url, facts["media_type"], 48213)
+    assert [block.type for block in result.content] == ["text"]
     digest = text_of(result)
     assert url in digest
     (columns,) = [line for line in digest.splitlines() if line.startswith("Columns:")]
-    assert ("_label" in columns) == frame["spec_id"].startswith("spec_")
+    assert ("_label column beside" in columns) == frame["spec_id"].startswith("spec_")
 
 
-async def test_the_digest_states_the_file_facts_in_order() -> None:
-    """File name, format, rows and columns, size, link, citation, each licence, how long the
-    file is kept, then the columns it holds."""
-    result = await _call(_door([]), {"frame_ref": DERIVED})
+@pytest.mark.parametrize(
+    ("frame", "bundle", "file_line", "columns_line"),
+    [
+        (
+            DERIVED,
+            False,
+            "File: oda-ghana.csv (1,240 rows, 14 columns, 47.1 KB)",
+            "Columns: as the computed result holds them, with no _label columns.",
+        ),
+        (
+            FETCHED,
+            True,
+            "File: oda-ghana.zip (CSV in a zip with README.md, datapackage.json and "
+            "CITATION.cff; 1,240 rows, 14 columns, 47.1 KB)",
+            "Columns: one row per observation, with a _label column beside each code.",
+        ),
+    ],
+    ids=["derived-file", "fetched-bundle"],
+)
+async def test_the_digest_states_the_file_its_link_citation_licences_and_columns(
+    frame: dict[str, str], bundle: bool, file_line: str, columns_line: str
+) -> None:
+    """The file with its shape and size, the link, the citation, each licence, then the
+    columns it holds. The hash and the frame stay in `structuredContent`."""
+    result = await _call(_door([]), {"frame_ref": frame, "bundle": bundle})
 
-    lines = text_of(result).splitlines()
-    labels = [line.split(":", 1)[0] for line in lines if not line.startswith("- ")]
-    assert labels == [
-        "File",
-        "Format",
-        "Rows and columns",
-        "Size",
-        "SHA-256",
-        "Link",
-        "Citation",
-        "Licences",
-        "Kept",
-        "Frame",
-        "Columns",
-    ]
-    licence_lines = [line for line in lines if line.startswith("- ")]
-    assert lines.index(licence_lines[0]) == labels.index("Licences") + 1
-    assert len(licence_lines) == 2
-    assert f"SHA-256: {'f' * 64}" in lines
+    assert text_of(result) == "\n".join(
+        [
+            file_line,
+            f"Link: {SITE}/api/datasets/exports/{EXPORT_ID} (no key needed, no expiry)",
+            "Citation: OECD (2026), Creditor Reporting System.",
+            "Licences:",
+            "- OECD CRS: OECD Terms and Conditions (https://www.oecd.org/terms)",
+            "- World Bank WDI: licence not stated",
+            columns_line,
+        ]
+    )
 
 
 async def test_no_signed_url_reaches_the_result() -> None:
@@ -244,7 +255,7 @@ async def test_a_bare_spec_id_exports_the_version_the_platform_resolves() -> Non
     resolved = {"spec_id": FETCHED["spec_id"], "content_version": NEWEST}
     assert result.structured_content is not None
     assert result.structured_content["frame_ref"] == resolved
-    assert f"Frame: {FETCHED['spec_id']} at content_version {NEWEST}" in text_of(result)
+    assert NEWEST not in text_of(result)
 
 
 async def test_the_pair_a_bare_export_names_exports_on_a_later_call() -> None:
@@ -391,7 +402,7 @@ async def test_a_refused_prepare_maps_to_the_envelope(
         assert envelope["retry_after_s"] == retry_after_s
     if fix is not None:
         assert envelope["fix"] == fix
-    assert json.loads(text_of(result).rsplit("\n\n", 1)[1])["code"] == code
+    assert text_of(result) == envelope["message"]
 
 
 @pytest.mark.parametrize(
@@ -481,11 +492,8 @@ async def test_a_frame_fetched_with_options_exports_the_dataset_version_its_mint
         result.structured_content["exported_frame_ref"],
     ) == (held, FETCHED)
     digest = text_of(result)
-    assert f"Frame: {held['spec_id']} at content_version {held['content_version']}" in digest
-    assert (
-        f"Exported version: {FETCHED['spec_id']} at content_version {FETCHED['content_version']}"
-        in digest
-    )
+    assert held["content_version"] not in digest
+    assert FETCHED["content_version"] not in digest
 
 
 class _UnreadableMintRecords(InMemoryMaterialisationStore):

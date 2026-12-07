@@ -53,6 +53,7 @@ from common.materialisation.records.mint_record import DEFAULT_MINT_OPTIONS, Min
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
 from common.materialisation.trace import MaterialisationTrace
+from common.mcp.meta_keys import COMPONENT_REPLY_META_KEY, RESOLVED_PAYLOAD_META_KEY
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
@@ -180,7 +181,6 @@ from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from presentation_mcp.assembler.contract import RESOLVED_PAYLOAD_META_KEY
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -6096,10 +6096,9 @@ async def test_a_patch_naming_a_create_only_field_is_refused_before_any_write() 
 
 class _TokenIssuingPlatform:
     """A presentation-mcp client stand-in that behaves like the platform on
-    write tokens: a create returns a fresh `cmw_` token top-level in its
-    structured content (and on the last line of its text, as the real tool
-    does), and a revise is refused unless it presents that component's
-    token."""
+    write tokens: a create returns a fresh `cmw_` token in the payload its `_meta`
+    carries (`COMPONENT_REPLY_META_KEY`), as the real tool does, and a revise is
+    refused unless it presents that component's token."""
 
     def __init__(self) -> None:
         self.tokens: dict[str, str] = {}
@@ -6109,7 +6108,7 @@ class _TokenIssuingPlatform:
 
     def _result(
         self,
-        body: dict[str, Any],
+        body: dict[str, Any] | None,
         *,
         text: list[str] | None = None,
         meta: dict[str, Any] | None = None,
@@ -6129,10 +6128,8 @@ class _TokenIssuingPlatform:
             "revision": revision,
             "fact_summary": {},
         }
-        text = [json.dumps(body)]
         if token is not None:
             body["write_token"] = token
-            text.append(f"Keep this write_token with the component_id.\nwrite_token: {token}")
         envelope = resolved_revision(
             "stat_card",
             component_id=component_id,
@@ -6140,7 +6137,17 @@ class _TokenIssuingPlatform:
             frame_ref=REF_A,
             title="Aid to Kenya",
         )
-        return self._result(body, text=text, meta={RESOLVED_PAYLOAD_META_KEY: envelope})
+        return self._component(body, meta={RESOLVED_PAYLOAD_META_KEY: envelope})
+
+    def _component(
+        self, body: dict[str, Any], *, meta: dict[str, Any] | None = None
+    ) -> SimpleNamespace:
+        """A component reply as presentation-mcp answers one: a lead in `content` and
+        `body` in `_meta` alone."""
+        lead = f"Stat card (`{body['component_id']}`, revision {body['revision']})."
+        return self._result(
+            None, text=[lead], meta={**(meta or {}), COMPONENT_REPLY_META_KEY: body}
+        )
 
     async def call_tool(
         self,
@@ -6156,7 +6163,7 @@ class _TokenIssuingPlatform:
             return self._result(copy.deepcopy(VIEW["view"]))
         if tool == "describe_component":
             component_id = arguments["component_id"]
-            return self._result(
+            return self._component(
                 {
                     "component_id": component_id,
                     "revision": self.revisions[component_id],
@@ -6275,10 +6282,13 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     assert "cmw_" not in json.dumps(
         [(record.args, record.result) for record in records], default=str
     )
-    # `McpExecutor` took the token off every result, content text included,
-    # before any reader downstream of `McpExecutor` saw it.
+    # `McpExecutor` took the token off every result before any reader downstream of
+    # `McpExecutor` saw it.
     assert "cmw_" not in json.dumps(
-        [(r.structured_content, [block.text for block in r.content]) for r in platform.results]
+        [
+            (r.structured_content, r.meta, [block.text for block in r.content])
+            for r in platform.results
+        ]
     )
 
     reloaded = await StudioStore(

@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from harness.agents.planner.submit.pins import statement
 from harness.cards.plan_card.display import choice_id, shown_decisions
 from harness.cards.records.text import SearchReading

@@ -43,13 +43,11 @@ _WRITE_TOKEN_DESCRIPTION = (
 )
 
 _INCLUDE_PROJECTION_DESCRIPTION = (
-    "Whether the reply leads with a Markdown table of the component's data. "
+    "Whether the reply leads with a summary of the component's values. "
     "auto sends it on a create and on an edit, except an edit whose patch "
     "changes only title, scale, or range, which gets one line naming what "
-    "changed. A client drawing the component as an interactive view gets the "
-    "lead without the table, as does one the server cannot identify. full "
-    "always sends the table. none leaves it out, and withholds the chart "
-    "image from a client that cannot draw the view."
+    "changed. full sends what auto sends. none leaves it out, and withholds "
+    "the chart image from a client that cannot draw the view."
 )
 
 _FRAME_REF_DESCRIPTION = (
@@ -84,12 +82,13 @@ _DESCRIBE_REVISION_DESCRIPTION = (
 )
 
 _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION = (
-    "Whether the reply leads with a Markdown table of the component's data. "
-    "auto sends it, except to a client that draws the component as an "
-    "interactive view, or one the server cannot identify, which gets that "
-    "lead without the table. full always sends the table. none leaves it "
-    "out, and withholds the chart image from a client that cannot draw the "
-    "view."
+    "Whether the reply leads with a summary of the component's values. "
+    "auto and full send it; none leaves it out."
+)
+
+_DESCRIBE_ATTACH_IMAGE_DESCRIPTION = (
+    "Whether a client that does not draw views also gets the chart as a PNG, as a "
+    "write_component reply does."
 )
 
 # Kept in step with apis' presentation path-parameter checks. `refusals.py` compiles
@@ -262,8 +261,8 @@ def describe_frame_schema(*, release: Mapping[str, Any]) -> dict[str, Any]:
 def describe_component_schema() -> dict[str, Any]:
     """The advertised `inputSchema` for `describe_component`.
 
-    The schema has a fixed shape: `component_id`, `revision`, and
-    `include_projection` are this service's own scalars. FastMCP parses
+    The schema has a fixed shape: `component_id`, `revision`,
+    `include_projection` and `attach_image` are this service's own scalars. FastMCP parses
     incoming arguments against `describe_component`'s permissive function
     signature, so `minLength`/`pattern`/`minimum` here serve the client as
     documentation.
@@ -288,6 +287,11 @@ def describe_component_schema() -> dict[str, Any]:
                 "enum": ["auto", "full", "none"],
                 "default": "auto",
                 "description": _DESCRIBE_INCLUDE_PROJECTION_DESCRIPTION,
+            },
+            "attach_image": {
+                "type": "boolean",
+                "default": False,
+                "description": _DESCRIBE_ATTACH_IMAGE_DESCRIPTION,
             },
         },
         "required": ["component_id"],

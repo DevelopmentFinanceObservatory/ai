@@ -48,11 +48,20 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.stores.holder import get_store as get_frame_store
 from common.mcp import refusal as refusal_module
+from common.mcp.meta_keys import (
+    COMPONENT_META_KEY,
+    DECLARED,
+    HARNESS_ONLY,
+    REFUSAL_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+    VIEW_SHELL_META_KEY,
+    VIEW_STATE_META_KEY,
+)
 from common.mcp.refusal import RetryMode, internal_error_message, refusal_meta
 from common.moves import jev as jev_
 from common.moves import rules as next_moves
 from common.moves.jev import JevSettings, jev_settings
-from common.moves.rules import MOVES_META_KEY, FrameMoves
+from common.moves.rules import FrameMoves
 from common.reading.breakdown_labels import CellLabels
 from common.service import auth as mcp_auth
 from common.service.call_limit import EXTERNAL_CALL_LIMIT_S
@@ -74,9 +83,9 @@ from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
 from data_mcp.refusals import codes as refusals_codes
 from data_mcp.refusals import refusal as refusals_refusal
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.skills import resources as skills_resources
+from data_mcp.skills.client import frontmatter_block
 from data_mcp.skills.extension import SKILLS_EXTENSION_ID
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.client import UpstreamClient
@@ -127,14 +136,8 @@ from opentelemetry.util._once import Once
 from presentation_mcp import server
 from presentation_mcp.assembler import holder
 from presentation_mcp.assembler.client import PlatformAssembler
-from presentation_mcp.assembler.contract import (
-    RESOLVED_PAYLOAD_META_KEY,
-    VIEW_SHELL_META_KEY,
-    VIEW_STATE_META_KEY,
-    ChartLimits,
-)
+from presentation_mcp.assembler.contract import ChartLimits
 from presentation_mcp.assembler.refusals import WRITE_TOKEN_HEADER
-from presentation_mcp.projection.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.views import theme
 from pydantic import BaseModel, field_validator
 from pydantic import ValidationError as PydanticValidationError
@@ -409,10 +412,10 @@ async def test_mcp_with_no_release_admitted_serves_everything_but_chart(
     assert listed == set(PUBLIC_TOOLS) - {"chart"}
     assert ran.is_error is False
     assert charted.is_error is True
-    [problem] = (charted.structured_content or {})["fix"]["problems"]
+    [problem] = _refusal_of(charted)["fix"]["problems"]
     assert problem["code"] == "op_unknown"
-    assert (described.structured_content or {})["code"] == "op_unknown"
-    assert "chart" not in (described.structured_content or {})["fix"]["ops"]
+    assert _refusal_of(described)["code"] == "op_unknown"
+    assert "chart" not in _refusal_of(described)["fix"]["ops"]
 
 
 async def test_the_parent_mounts_the_three_children_and_serves_only_the_public_tools() -> None:
@@ -457,7 +460,7 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
         assert direct.is_error is True
         assert combined.is_error is True
         assert combined.content == direct.content
-    assert '"code":"request_invalid"' in pairs[0][1].content[0].text
+    assert envelope_of(pairs[0][1])["code"] == "request_invalid"
 
 
 def _one_step(op: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -471,43 +474,6 @@ def _also_serve(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
     builds next, beside its own tools, each costing one slot and one token."""
     served = {**PUBLIC_TOOLS, **dict.fromkeys(names, UNIT_TOOL_COST)}
     monkeypatch.setattr(combined_mcp, "PUBLIC_TOOLS", served)
-
-
-@REVISIONS
-async def test_a_success_through_the_combined_server_carries_only_the_digest(
-    mode: str,
-    revision: str,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with running_lifespan(app):
-        handles = await seed_fixture_store(get_frame_store())
-        arguments = {
-            "frame_ref": handles.plain_single_unit,
-            "aggregation": "sum",
-            "group_by": ["reporter"],
-        }
-        async with Client(DIRECT[1], mode=mode) as client:
-            direct = await client.call_tool("aggregate", arguments)
-        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
-            assert client.protocol_version == revision
-            combined = await client.call_tool("run_steps", _one_step("aggregate", arguments))
-
-    # The child writes the digest and its moves; `run_steps` returns the digest whole,
-    # followed by its line.
-    assert direct.structured_content is not None
-    assert MOVES_META_KEY in (direct.meta or {})
-    assert combined.is_error is False
-    assert combined.structured_content is None
-    assert MOVES_META_KEY not in (combined.meta or {})
-    [direct_text], [combined_text] = direct.content, combined.content
-    assert isinstance(direct_text, mt.TextContent) and isinstance(combined_text, mt.TextContent)
-    body, _, line = combined_text.text.rpartition("\n\n")
-    assert body.endswith(f"\n\n[s] aggregate:\n{direct_text.text}")
-    assert line.startswith("Next: ")
 
 
 async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
@@ -599,43 +565,224 @@ async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
     assert json.loads(result.content[0].text) == {"count": 1}
 
 
-async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
+# An MCP Apps host declares the UI extension among its client capabilities.
+_APPS_HOST = [advertise(UI_EXTENSION_ID, {"mimeTypes": [UI_MIME_TYPE]})]
+
+
+# The three clients a success is shaped for: each protocol revision, and an MCP Apps host.
+PROFILES = pytest.mark.parametrize(
+    ("mode", "extensions"),
+    [("legacy", None), ("2026-07-28", None), ("2026-07-28", _APPS_HOST)],
+    ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
+)
+
+# Search's reading of a question that asks what DFO holds, which names no part to register.
+_CATALOGUE_ANSWER = {
+    "schema_version": 1,
+    "kind": "catalogue",
+    "query_echo": {"entry_path": "parsed", "extract_skipped": False},
+    "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
+    "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
+}
+# A frame the platform describes and draws, and a component it holds.
+_DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
+_HELD_COMPONENT = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+_EXPORT_ID = "exp_" + "a" * 32
+
+
+def _drawing_platform() -> type[Any]:
+    """The recorded release's platform, describing `_DRAWN_FRAME`, minting `cmp_1`, and
+    holding every component it is asked for as a line chart."""
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
+            {"name": "financingProvider", "values": ["country/DEU"], "total_count": 1},
+        ],
+        "coverage": ["2015", "2024"],
+        "series_count": 1,
+    }
+
+    class _Platform(recorded_release_platform()):
+        async def get_frame_view(self, **_: Any) -> dict[str, Any]:
+            return view
+
+        @override
+        async def get_component(self, *, component_id: str, revision: int | None) -> dict[str, Any]:
+            return {
+                "component_id": component_id,
+                "revision": revision or 1,
+                "stored_intent": {"type": "line_chart", "frame_ref": _DRAWN_FRAME},
+                "fact_summary": {},
+                "resolved_payload": resolved_revision(
+                    "line_chart", component_id=component_id, revision=revision or 1
+                ),
+            }
+
+    return _Platform
+
+
+@asynccontextmanager
+async def _serving_every_tool(
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
+) -> AsyncIterator[tuple[Any, dict[str, tuple[str, dict[str, Any]]]]]:
+    """The harness app, under a running lifespan, on which each call it yields succeeds:
+    dfo-apis answers search, one mint, its snapshot and an export, the analysis fixture
+    frames are held, and the platform draws charts and holds components."""
+    manifest, frame = minted_with_a_scalar_rank_by()
+    spec_id = manifest["definition"]["spec_id"]
+    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
+    pair = {"spec_id": spec_id, "content_version": manifest["content_version"]}
+    snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
+    digest = "sha256:" + "d" * 64
+
+    async def materialise(**_: Any) -> MaterialisationOutcome:
+        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
+        return dataclasses.replace(outcome, frame_ref=ref)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path.startswith("/api/skills"):
+            return skills_api(request)
+        if path == "/api/search/resolve":
+            return httpx2.Response(200, json=_CATALOGUE_ANSWER)
+        if path == "/api/datasets":
+            return httpx2.Response(200, json=manifest)
+        if path == snapshot:
+            entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
+            return httpx2.Response(200, json={"artifacts": [entry]})
+        if path == "/api/datasets/exports":
+            facts = {
+                "export_id": _EXPORT_ID,
+                "url_path": f"/api/datasets/exports/{_EXPORT_ID}",
+                "file_name": "oda.csv",
+                "media_type": "text/csv",
+                "format": "csv",
+                "bundle": False,
+                "bytes": 100,
+                "rows": 2,
+                "columns": 3,
+                "sha256": "f" * 64,
+                "frame": pair,
+                "citation": "OECD (2026).",
+                "licences": [],
+                "pinned": True,
+            }
+            return httpx2.Response(200, json=facts)
+        return httpx2.Response(404, json={})
+
+    monkeypatch.setattr(mint, "materialise_and_register", materialise)
+    monkeypatch.setattr(server, "PlatformAssembler", _drawing_platform())
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with running_lifespan(app):
+        identity = manifest["definition"]["identity"]
+        definitions = InMemoryDefinitionStore()
+        await definitions.put_many(
+            [
+                StoredDefinition(
+                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
+                )
+            ]
+        )
+        set_store(definitions)
+        await get_frame_store().put_mint_record(
+            MintRecord(frame=ref, dataset=ref, options={}, artifact_digest=digest)
+        )
+        handles = await seed_fixture_store(get_frame_store())
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        )
+        aggregate = {
+            "frame_ref": handles.plain_single_unit,
+            "aggregation": "sum",
+            "group_by": ["reporter"],
+        }
+        chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
+        calls = {
+            "search": ("search", {"parts": [{"variable": "what data do you have"}]}),
+            "get_data": ("get_data", {"spec_id": spec_id}),
+            "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
+            "export_data": ("export_data", {"frame_ref": pair}),
+            "run_steps": ("run_steps", _one_step("aggregate", aggregate)),
+            "run_steps chart step": ("run_steps", _one_step("chart", chart)),
+            "chart": ("chart", chart),
+            "describe component": ("describe", {"ref": _HELD_COMPONENT}),
+            "describe op": ("describe", {"ref": "op:chart"}),
+            "describe frame": ("describe", {"ref": _DRAWN_FRAME}),
+        }
+        try:
+            yield app, calls
+        finally:
+            client_holder.set_client(None)
+
+
+def _refusal_of(result: Any) -> dict[str, Any]:
+    """The refusal envelope a public result carries in `_meta`."""
+    return (result.meta or {})[REFUSAL_META_KEY]
+
+
+def _is_json_payload(text: str) -> bool:
+    """Whether `text` parses as a JSON object or array."""
+    try:
+        return isinstance(json.loads(text), dict | list)
+    except ValueError:
+        return False
+
+
+# How many times the first text block of each success naming a write token names it: a
+# chart's create once, in its answer's first line, and a plan returning a chart step
+# once, in the chart's answer it returns.
+_NAMES_A_TOKEN = {"chart": 1, "run_steps chart step": 1}
+_SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
+
+
+@PROFILES
+@pytest.mark.parametrize(
+    "call",
+    [
+        "search",
+        "get_data",
+        "get_skill",
+        "export_data",
+        "run_steps",
+        "run_steps chart step",
+        "chart",
+        "describe component",
+        "describe op",
+        "describe frame",
+    ],
+)
+async def test_every_public_success_carries_model_text_and_host_meta_alone(
+    call: str,
+    mode: str,
+    extensions: Any,
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """data-mcp answers `search`'s envelope in `_meta`, which the harness reads; an
-    outside client gets the digest and the rest of `_meta`."""
+    """No text block of a success is a JSON payload, no success carries
+    `structuredContent`, a write token appears once in the first text block of a chart
+    create alone (`_NAMES_A_TOKEN`), and `_meta` holds only keys a host reads
+    (`common.mcp.meta_keys.DECLARED` less `HARNESS_ONLY`)."""
+    async with _serving_every_tool(monkeypatch, running_lifespan, pg_database_url) as (
+        app,
+        calls,
+    ):
+        tool, arguments = calls[call]
+        transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
+        async with Client(transport, mode=mode, extensions=extensions) as client:
+            result = await client.call_tool(tool, arguments, raise_on_error=False)
 
-    def enveloped() -> ToolResult:
-        return ToolResult(
-            content="digest",
-            meta={SEARCH_ENVELOPE_META_KEY: {"parts": []}, "org.one.dfo/other": 1},
-        )
-
-    data_server.mcp.tool(enveloped)
-    _also_serve(monkeypatch, "enveloped")
-    try:
-        app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-        results = []
-        async with running_lifespan(app):
-            for path in (DIRECT[0], COMBINED):
-                async with Client(_reach(app, mounted_mcp_transport, path)) as client:
-                    results.append(await client.call_tool("enveloped", {}))
-    finally:
-        data_server.mcp.local_provider.remove_tool("enveloped")
-    direct, combined = results
-
-    assert direct.meta is not None
-    assert direct.meta[SEARCH_ENVELOPE_META_KEY] == {"parts": []}
-    assert combined.meta is not None
-    assert SEARCH_ENVELOPE_META_KEY not in combined.meta
-    assert combined.meta["org.one.dfo/other"] == 1
-
-
-# An MCP Apps host declares the UI extension among its client capabilities.
-_APPS_HOST = [advertise(UI_EXTENSION_ID, {"mimeTypes": [UI_MIME_TYPE]})]
+    texts = [block.text for block in result.content if isinstance(block, mt.TextContent)]
+    assert result.is_error is False, texts
+    assert [text for text in texts if _is_json_payload(text)] == []
+    assert result.structured_content is None
+    tokens = [len(re.findall(r"\bcmw_[\w-]+", text)) for text in texts]
+    named = _NAMES_A_TOKEN.get(call, 0)
+    assert tokens == [named] + [0] * (len(texts) - 1)
+    allowed = set(DECLARED) - HARNESS_ONLY | {_SERVER_INFO_KEY}
+    assert set(result.meta or {}) <= allowed, sorted(set(result.meta or {}) - allowed)
 
 
 @REVISIONS
@@ -747,14 +894,10 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """write_component's result keeps the view's layout in `structuredContent`
-    and the values it binds in `_meta`, and finishes inside the
-    `EXTERNAL_CALL_LIMIT_S` the combined server allows a call.
-
-    The content differs in one line on 2025-11-25: the combined server
-    answers that revision's requests without a session, so presentation-mcp
-    cannot see the host's capabilities and says so in its rowless notice.
-    """
+    """write_component's result keeps the view's layout and the values it binds in
+    `_meta`, with no `structuredContent`, drops the `_meta` keys only the harness
+    reads, answers with the text it answers directly, and finishes inside the
+    `EXTERNAL_CALL_LIMIT_S` the combined server allows a call."""
     _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
@@ -767,19 +910,20 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
 
     assert elapsed < EXTERNAL_CALL_LIMIT_S
     assert combined.is_error is False
-    assert combined.structured_content is not None
-    assert combined.structured_content == direct.structured_content
+    assert combined.structured_content is None
+    assert direct.structured_content is None
     assert combined.meta is not None
+    assert combined.meta[VIEW_SHELL_META_KEY]
     assert combined.meta[VIEW_STATE_META_KEY]
-    assert combined.meta[RESOLVED_PAYLOAD_META_KEY]["component_id"] == "cmp_1"
-    assert _without_server_info(combined.meta) == _without_server_info(direct.meta)
-    notice = UNKNOWN_HOST_ROWLESS_NOTICE if revision == "2025-11-25" else ROWLESS_NOTICE
-    direct_text = [block.text for block in direct.content]
-    assert ROWLESS_NOTICE in direct_text[0]
-    assert [block.text for block in combined.content] == [
-        direct_text[0].replace(ROWLESS_NOTICE, notice),
-        *direct_text[1:],
-    ]
+    assert combined.meta[COMPONENT_META_KEY] == {"component_id": "cmp_1", "revision": 1}
+    assert direct.meta is not None
+    assert direct.meta[RESOLVED_PAYLOAD_META_KEY]["component_id"] == "cmp_1"
+    assert _without_server_info(combined.meta) == {
+        key: value
+        for key, value in _without_server_info(direct.meta).items()
+        if key not in HARNESS_ONLY
+    }
+    assert [block.text for block in combined.content] == [block.text for block in direct.content]
 
 
 @REVISIONS
@@ -804,16 +948,20 @@ async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
     assert charted.is_error is True
     envelope = envelope_of(charted)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("transient_unavailable", "chart")
-    assert charted.structured_content is not None
-    assert charted.structured_content["message"] == public_message(
-        "describe_component", "transient_unavailable", name="chart"
+    assert (envelope["retry_mode"], envelope.get("retry_after_s")) == ("retry_after_delay", None)
+    assert charted.structured_content is None
+    assert _refusal_of(charted)["message"] == public_message(
+        "describe_component",
+        "transient_unavailable",
+        name="chart",
+        mode=RetryMode.RETRY_AFTER_DELAY,
     )
     texts = [block.text for block in charted.content if isinstance(block, mt.TextContent)]
     assert not re.search(r"\bdescribe_component\b", "\n".join(texts))
 
 
 @REVISIONS
-async def test_a_view_tools_refusal_passes_the_combined_server_whole(
+async def test_a_view_tools_refusal_reaches_a_client_without_its_view(
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
@@ -821,7 +969,10 @@ async def test_a_view_tools_refusal_passes_the_combined_server_whole(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """The refusal's notice view stays in `structuredContent` for the host to draw."""
+    """A refusal reaches a client with no `structuredContent`, a view tool's notice view
+    included, its text as the child wrote it, and its envelope in `_meta`: the child's
+    `structuredContent` envelope under the entry the child's `_meta` states
+    (`harness.public_mcp.server.admission.envelope_in_meta`)."""
     _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments = {"intent": {"title": "Aid"}, "component_id": "cmp_9"}
@@ -832,13 +983,17 @@ async def test_a_view_tools_refusal_passes_the_combined_server_whole(
         )
 
     assert combined.is_error is True
-    assert combined.structured_content is not None
-    assert "cmp_9" in json.dumps(combined.structured_content)
-    assert (combined.content, combined.structured_content) == (
-        direct.content,
-        direct.structured_content,
-    )
-    assert _without_server_info(combined.meta) == _without_server_info(direct.meta)
+    assert direct.structured_content is not None
+    assert combined.structured_content is None
+    assert combined.content == direct.content
+    served, written = _without_server_info(combined.meta), _without_server_info(direct.meta)
+    assert served[REFUSAL_META_KEY] == {
+        **direct.structured_content,
+        **written[REFUSAL_META_KEY],
+    }
+    assert {k: v for k, v in served.items() if k != REFUSAL_META_KEY} == {
+        k: v for k, v in written.items() if k != REFUSAL_META_KEY
+    }
 
 
 @REVISIONS
@@ -897,14 +1052,10 @@ def _reread_of(content: Any) -> dict[str, Any]:
 
 
 def _pin(result: Any) -> tuple[str, int]:
-    """The component id and revision a chart's or component read's payload names, as
-    `view_hydration.js` reads them from `content`."""
-    for block in result.content:
-        if isinstance(block, mt.TextContent) and block.text.startswith("{"):
-            payload = json.loads(block.text)
-            if "component_id" in payload and "revision" in payload:
-                return payload["component_id"], payload["revision"]
-    raise AssertionError("no payload names a component")
+    """The component id and revision a chart's or component read's `_meta` names, as
+    `view_hydration.js` reads them."""
+    pin = (result.meta or {})[COMPONENT_META_KEY]
+    return pin["component_id"], pin["revision"]
 
 
 async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
@@ -1755,9 +1906,11 @@ async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_type
         "observationAbout_type",
         "financingProvider_party_kind",
         "financingRecipient_party_kind",
-        "party, residual, or total",
     ):
         assert named in description, named
+    # Each party kind a filter can read is named as a word.
+    for kind in ("party", "residual", "total"):
+        assert re.search(rf"\b{kind}\b", description), kind
 
 
 async def test_no_step_takes_the_harness_rolling_arguments() -> None:
@@ -1865,10 +2018,10 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
         "fix": {"tool": "explode"},
     }
     message = internal_error_message(subject="explode")
-    assert combined.content[0].text.startswith(f"{message}\n\n")
-    assert combined.structured_content is not None
-    assert combined.structured_content["message"] == message
-    replied = combined.content[0].text + json.dumps(combined.structured_content)
+    assert combined.content[0].text == message
+    assert combined.structured_content is None
+    assert _refusal_of(combined)["message"] == message
+    replied = combined.content[0].text + json.dumps(combined.meta)
     assert _KNOWN_TRACE_ID not in replied
     _assert_no_secret(replied)
     _assert_logged_under(caplog, _KNOWN_TRACE_ID)
@@ -1916,8 +2069,9 @@ async def test_a_resource_read_that_raises_fails_with_no_trace_id_and_none_of_it
 
 
 def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None:
-    """data-mcp, analysis-mcp and the combined server render the envelope
-    through one helper, so one set of fields gives one text."""
+    """data-mcp, analysis-mcp and the combined server render a refusal through one
+    helper, so one set of fields gives one text: the message alone, the envelope left
+    to `_meta`."""
     message = "The frame failed its integrity check."
     fix = {"frame_ref": UNHELD_FRAME}
     data = refusals_refusal.to_tool_result(
@@ -1940,13 +2094,7 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
     )
 
     texts = [result.content[0].text for result in (data, analysis, combined)]
-    assert texts[0] == (
-        f"{message}\n\n"
-        '{"code":"frame_integrity_failed","retry_mode":"do_not_retry",'
-        f'"fix":{{"frame_ref":{json.dumps(UNHELD_FRAME, separators=(",", ":"))}}}}}'
-    )
-    assert texts[1] == texts[0]
-    assert texts[2] == texts[0]
+    assert texts == [message] * 3
 
 
 @REVISIONS
@@ -2175,8 +2323,8 @@ async def test_a_stalled_search_is_stopped_at_the_limit_on_the_combined_server_a
 
     assert stopped.is_error is True
     assert stopped.content[0].text.startswith(
-        f"search did not finish within the {LIMIT_S:g}s this server allows a call, so the "
-        "call was stopped. Repeat it unchanged after 5s."
+        f"search did not finish within the {LIMIT_S:g} seconds this server allows a call, so the "
+        "call was stopped. Repeat it unchanged after 5 seconds."
     )
     assert envelope_of(stopped) == _stopped_envelope("search")
     assert LIMIT_S <= stopped_after < LIMIT_S + 1.0
@@ -2201,8 +2349,8 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
             await client.read_resource(_ARTIFACT_URI)
 
     assert str(raised.value) == (
-        f"service_unavailable: reading this resource did not finish within the {LIMIT_S:g}s "
-        "this server allows a request, so it was stopped. Read it again after 5s."
+        f"service_unavailable: reading this resource did not finish within the {LIMIT_S:g} seconds "
+        "this server allows a request, so it was stopped. Read it again after 5 seconds."
     )
     assert stalled_upstream.cancelled == [f"/api/datasets/spec_{'5' * 32}/cv_1"]
 
@@ -2235,7 +2383,7 @@ async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
     assert envelope_of(stopped) == _stopped_envelope("get_data")
     assert stalled_upstream.cancelled == ["/api/datasets"]
     assert len(empty_mint_ledger._held) == 1
-    assert repeated.structured_content is not None
+    assert repeated.structured_content is None
     assert envelope_of(repeated)["code"] == "service_unavailable"
     assert envelope_of(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
 
@@ -2512,7 +2660,7 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
     assert started_when_refused == ["first", "second"]
     assert refused.content[0].text.startswith(
         "This server is already running as many calls as it runs at once (2). Repeat the "
-        "call unchanged after 5s."
+        "call unchanged after 5 seconds."
     )
     assert envelope_of(refused) == {
         "code": "rate_limited",
@@ -2695,7 +2843,7 @@ async def test_a_resource_read_over_the_in_flight_cap_fails_at_once(
 
     assert str(refused.value) == (
         "rate_limited: This server is already running as many calls as it runs at once (1). "
-        "Read the resource again after 5s."
+        "Read the resource again after 5 seconds."
     )
     assert refused_after < LIMIT_S
 
@@ -2915,9 +3063,9 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp names its code `code` in `structuredContent`, and an MCP
-    Apps host gets a notice view there instead. The span and the log line name
-    the code either way: the platform's `not_found` is the caller's to correct,
+    """A presentation-mcp refusal reaches a client, an MCP Apps host or not, with its
+    code in `_meta` and no `structuredContent`. The span and the log line name the code
+    either way: the platform's `not_found` is the caller's to correct,
     and `transient_unavailable`, a platform the assembler could not reach, is
     the server's failure."""
     _also_serve(monkeypatch, "write_component", "describe_component")
@@ -2942,7 +3090,8 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
 
     for result in (revised, described):
         assert result.is_error is True
-        assert ("code" in (result.structured_content or {})) is not apps_host
+        assert result.structured_content is None
+        assert "code" in _refusal_of(result)
     assert langfuse_observations == [
         (
             "combined mcp tools/call write_component",
@@ -3853,7 +4002,9 @@ async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
     assert reference.text == SKILL_REFERENCE_MD
     assert loaded.is_error is False
     assert isinstance(loaded.content[0], mt.TextContent)
-    assert loaded.content[0].text.startswith(SKILL_MD)
+    # `get_skill` reads past the front matter; the resource serves the file whole.
+    body = SKILL_MD[len(frontmatter_block(SKILL_MD) or "") :].lstrip("\n")
+    assert loaded.content[0].text.startswith(body)
 
 
 @REVISIONS
@@ -4145,7 +4296,7 @@ async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
     assert (refused.value.code, refused.value.message) == (
         INTERNAL_ERROR,
         "rate_limited: This server is already running as many calls as it runs at once (1). "
-        "Repeat the request after 5s.",
+        "Repeat the request after 5 seconds.",
     )
 
 
@@ -4182,9 +4333,9 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
     assert all(isinstance(outcome, MCPError) for outcome in outcomes)
     assert sorted(str(outcome) for outcome in outcomes) == [
         "rate_limited: This server is already running as many calls as it runs at once (1). "
-        "List the resources again after 5s.",
-        f"service_unavailable: listing resources did not finish within the {LIMIT_S:g}s this "
-        f"server allows it, so it was stopped. List them again after {DEADLINE_RETRY_AFTER_S:g}s.",
+        "List the resources again after 5 seconds.",
+        f"service_unavailable: listing resources did not finish within the {LIMIT_S:g} seconds this "
+        f"server allows it, so it was stopped. List them again after {DEADLINE_RETRY_AFTER_S:g} seconds.",
     ]
     assert started == ["list"]
     assert LIMIT_S <= answered_after < LIMIT_S * 4
@@ -4257,8 +4408,8 @@ async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.Mon
 
     assert (stopped.value.code, stopped.value.message) == (
         INTERNAL_ERROR,
-        "service_unavailable: skills/list did not finish within the 0.05s this server allows "
-        f"it, so it was stopped. Repeat it after {DEADLINE_RETRY_AFTER_S:g}s.",
+        "service_unavailable: skills/list did not finish within the 0.05 seconds this server allows "
+        f"it, so it was stopped. Repeat it after {DEADLINE_RETRY_AFTER_S:g} seconds.",
     )
     assert in_flight.count == 0
 
@@ -4451,6 +4602,9 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
 
     digest, _, line = result.content[0].text.rpartition("\n\n")
     assert line.startswith("Next: ")
+    # The public parent writes the frame line after the digest data-mcp rendered.
+    digest, _, frame = digest.rpartition("\n\n")
+    assert frame.startswith("Frame: spec_id=")
     label_free = digest.removesuffix(f"\n\n{_LABELLED}")
     assert label_free != digest
     [body] = sent

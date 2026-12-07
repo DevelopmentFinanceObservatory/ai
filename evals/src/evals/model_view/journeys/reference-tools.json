@@ -1,0 +1,78 @@
+{
+  "name": "reference-tools",
+  "note": "The reference tools on one frame and one chart: describe a measure, a frame and a component, load a skill, export a CSV.",
+  "steps": [
+    {
+      "id": "search",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "GDP growth",
+            "entities": [
+              {
+                "text": "Kenya"
+              }
+            ],
+            "time": "2015 to 2022"
+          }
+        ],
+        "raw_query": "Kenya GDP growth 2015 to 2022"
+      }
+    },
+    {
+      "id": "data",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "${search.spec_id}",
+        "goal": "Kenya GDP growth 2015 to 2022"
+      }
+    },
+    {
+      "id": "measure",
+      "tool": "describe",
+      "args": {
+        "ref": "dcid:GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
+      },
+      "note": "The measure as the get_data digest names it."
+    },
+    {
+      "id": "frame",
+      "tool": "describe",
+      "args": {
+        "ref": "${data.frame}"
+      }
+    },
+    {
+      "id": "skill",
+      "tool": "get_skill",
+      "args": {
+        "skill_id": "oda-dac2a"
+      }
+    },
+    {
+      "id": "export",
+      "tool": "export_data",
+      "args": {
+        "frame_ref": "${data.frame}",
+        "format": "csv"
+      }
+    },
+    {
+      "id": "chart",
+      "tool": "chart",
+      "args": {
+        "frame_ref": "${data.frame}",
+        "recipe": "trend",
+        "title": "Kenya GDP growth"
+      }
+    },
+    {
+      "id": "component",
+      "tool": "describe",
+      "args": {
+        "ref": "${chart.component_id}"
+      }
+    }
+  ]
+}

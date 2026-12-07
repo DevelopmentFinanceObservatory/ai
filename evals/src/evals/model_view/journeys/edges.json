@@ -1,0 +1,94 @@
+{
+  "name": "edges",
+  "note": "Answers that are not data: a search with no match, an ambiguous place and its resolution, and refusals from get_data and run_steps.",
+  "steps": [
+    {
+      "id": "nodata",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "number of lighthouses",
+            "entities": [
+              {
+                "text": "Malawi"
+              }
+            ],
+            "time": "1850"
+          }
+        ],
+        "raw_query": "number of lighthouses in Malawi in 1850"
+      },
+      "note": "A landlocked country and a year before any source: no data."
+    },
+    {
+      "id": "ambiguous",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "ODA",
+            "entities": [
+              {
+                "text": "Congo",
+                "role": "to"
+              }
+            ],
+            "time": "2022"
+          }
+        ],
+        "raw_query": "ODA to Congo in 2022"
+      },
+      "note": "Congo names two countries, so the search should return candidates."
+    },
+    {
+      "id": "resolved",
+      "tool": "search",
+      "args": {
+        "parts": [
+          {
+            "variable": "ODA",
+            "entities": [
+              {
+                "text": "Congo",
+                "role": "to",
+                "dcid": "country/COD"
+              }
+            ],
+            "time": "2022"
+          }
+        ],
+        "raw_query": "ODA to Congo in 2022"
+      },
+      "note": "Resends the ambiguous row with the first candidate's dcid, Congo [DRC] (country/COD)."
+    },
+    {
+      "id": "baddata",
+      "tool": "get_data",
+      "args": {
+        "spec_id": "spec_00000000000000000000000000000000"
+      },
+      "note": "A spec_id of the right shape that no search minted."
+    },
+    {
+      "id": "badsteps",
+      "tool": "run_steps",
+      "args": {
+        "steps": [
+          {
+            "id": "top",
+            "op": "top_n",
+            "args": {
+              "frame_ref": {
+                "spec_id": "spec_00000000000000000000000000000000",
+                "content_version": "cv_00000000000000000000000000000000"
+              },
+              "by": "financingProvider"
+            }
+          }
+        ]
+      },
+      "note": "A frame no result returned; the refusal is the point."
+    }
+  ]
+}

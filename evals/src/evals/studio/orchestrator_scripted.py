@@ -43,12 +43,12 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.apis.models import StatedScopeEntry, StatedScopeReading
-from data_mcp.search.answer import render_answer
-from data_mcp.search.result import (
+from common.mcp.meta_keys import (
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SEARCH_REFUSED_META_KEY,
 )
+from data_mcp.search.answer import render_answer
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from google.genai import types

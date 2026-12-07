@@ -10,8 +10,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, override
 
+from common.mcp.meta_keys import REFUSAL_META_KEY
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
 from common.mcp.refusal_result import refusal_result
+from common.reading.waits import wait_words
 from common.service.call_limit import EXTERNAL_CALL_MARGIN_S
 from common.telemetry.tracing import use_request_span
 from data_mcp.upstream.deadline import (
@@ -148,14 +150,33 @@ def refusal(
 ) -> ToolResult:
     """A refusal the parent writes itself, built by
     `common.mcp.refusal_result.refusal_result` as the children's `to_tool_result` build
-    theirs."""
-    return refusal_result(
-        code=code,
-        retry_mode=retry_mode,
-        message=message,
-        fix=fix,
-        retry_after_s=retry_after_s,
+    theirs, in its public form (`envelope_in_meta`)."""
+    return envelope_in_meta(
+        refusal_result(
+            code=code,
+            retry_mode=retry_mode,
+            message=message,
+            fix=fix,
+            retry_after_s=retry_after_s,
+        )
     )
+
+
+def envelope_in_meta(result: ToolResult) -> ToolResult:
+    """`result`, a refusal, as a public parent answers it: with no `structuredContent`,
+    and its envelope in `_meta` under `REFUSAL_META_KEY`.
+
+    A `structuredContent` holding the envelope, with `code` and `retry_mode`, is merged
+    under the entry `_meta` already states, whose keys win: its `code` is the one every
+    reader takes. Any other `structuredContent`, such as presentation-mcp's notice view,
+    is dropped, and the entry `_meta` states stands alone. The content is kept as it
+    is: the refusal's message alone (`common.mcp.refusal.refusal_text`), so a model
+    reads only the message."""
+    meta = dict(result.meta or {})
+    structured = result.structured_content
+    if isinstance(structured, Mapping) and "code" in structured and "retry_mode" in structured:
+        meta[REFUSAL_META_KEY] = {**structured, **(meta.get(REFUSAL_META_KEY) or {})}
+    return ToolResult(content=result.content, meta=meta or None, is_error=True)
 
 
 def external_deadline_s(call_limit_s: float) -> float:
@@ -232,7 +253,7 @@ class InFlightSlots:
         return MCPError(
             code=INTERNAL_ERROR,
             message=f"rate_limited: {self.full_prose()} {retry} after "
-            f"{_IN_FLIGHT_RETRY_AFTER_S:g}s.",
+            f"{wait_words(_IN_FLIGHT_RETRY_AFTER_S)}.",
         )
 
     @contextmanager
@@ -275,7 +296,7 @@ class InFlightLimit(Middleware):
                 code="rate_limited",
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=f"{self._slots.full_prose()} Repeat the call unchanged after "
-                f"{_IN_FLIGHT_RETRY_AFTER_S:g}s.",
+                f"{wait_words(_IN_FLIGHT_RETRY_AFTER_S)}.",
                 fix={"max_in_flight": self._slots.max_in_flight},
                 retry_after_s=_IN_FLIGHT_RETRY_AFTER_S,
             )
@@ -291,7 +312,7 @@ class InFlightLimit(Middleware):
         if not self._slots.fits():
             raise ResourceError(
                 f"rate_limited: {self._slots.full_prose()} Read the resource again after "
-                f"{_IN_FLIGHT_RETRY_AFTER_S:g}s."
+                f"{wait_words(_IN_FLIGHT_RETRY_AFTER_S)}."
             )
         with self._slots.slot():
             return await call_next(context)
@@ -350,8 +371,8 @@ def _extension_method_stopped(method: str) -> MCPError:
         code=INTERNAL_ERROR,
         message=(
             f"service_unavailable: {method} did not finish within the "
-            f"{_SKILLS_READ_LIMIT_S:g}s this server allows it, so it was stopped. "
-            f"Repeat it after {DEADLINE_RETRY_AFTER_S:g}s."
+            f"{_SKILLS_READ_LIMIT_S:g} seconds this server allows it, so it was stopped. "
+            f"Repeat it after {wait_words(DEADLINE_RETRY_AFTER_S)}."
         ),
     )
 
@@ -383,7 +404,7 @@ class ToolCallRateLimit(Middleware):
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=(
                     "This server is receiving more calls than it accepts across all of "
-                    f"its callers. Repeat the call unchanged after {retry_after_s:.1f}s."
+                    f"its callers. Repeat the call unchanged after {wait_words(retry_after_s)}."
                 ),
                 fix={},
                 retry_after_s=retry_after_s,
@@ -430,9 +451,9 @@ class CallLimit(Middleware):
             code="service_unavailable",
             retry_mode=RetryMode.RETRY_AFTER_DELAY,
             message=(
-                f"{name} did not finish within the {self._limit_s:g}s this server allows "
+                f"{name} did not finish within the {self._limit_s:g} seconds this server allows "
                 f"a call, so the call was stopped. Repeat it unchanged after "
-                f"{DEADLINE_RETRY_AFTER_S:g}s."
+                f"{wait_words(DEADLINE_RETRY_AFTER_S)}."
             ),
             fix={"tool": name, "limit_s": self._limit_s},
             retry_after_s=DEADLINE_RETRY_AFTER_S,
@@ -450,8 +471,8 @@ class CallLimit(Middleware):
         logger.warning("combined mcp: resource read stopped at the %gs call limit", self._limit_s)
         raise ResourceError(
             f"service_unavailable: reading this resource did not finish within the "
-            f"{self._limit_s:g}s this server allows a request, so it was stopped. Read it "
-            f"again after {DEADLINE_RETRY_AFTER_S:g}s."
+            f"{self._limit_s:g} seconds this server allows a request, so it was stopped. Read it "
+            f"again after {wait_words(DEADLINE_RETRY_AFTER_S)}."
         )
 
     @override
@@ -469,8 +490,8 @@ class CallLimit(Middleware):
         raise MCPError(
             code=INTERNAL_ERROR,
             message=f"service_unavailable: listing resources did not finish within the "
-            f"{_SKILLS_READ_LIMIT_S:g}s this server allows it, so it was stopped. List them "
-            f"again after {DEADLINE_RETRY_AFTER_S:g}s.",
+            f"{_SKILLS_READ_LIMIT_S:g} seconds this server allows it, so it was stopped. List them "
+            f"again after {wait_words(DEADLINE_RETRY_AFTER_S)}.",
         )
 
     async def _within_limit[T](

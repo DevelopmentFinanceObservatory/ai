@@ -21,6 +21,13 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
+from common.mcp.meta_keys import (
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
+from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
 from common.telemetry.mcp_middleware import call_meta
 from fastmcp.tools import ToolResult
@@ -38,14 +45,8 @@ from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.protocol import StoredDefinition
 from data_mcp.definitions.writes import put_definitions, stored_definition
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
-from data_mcp.search.answer import render_answer
+from data_mcp.search.answer import render_answer, withheld_warning_codes
 from data_mcp.search.digest import render_digest
-from data_mcp.search.result import (
-    SEARCH_CONTEXT_META_KEY,
-    SEARCH_DOCUMENTS_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
-)
 from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
 from data_mcp.settings import Settings
 from data_mcp.sources.tool import named_source_documents, never_readable_sources
@@ -540,7 +541,7 @@ def _request_context() -> object | None:
 def _unusable_envelope(exc: Exception) -> ToolResult:
     return to_tool_result(
         ToolRefusal.upstream_response_unusable(
-            detail=f"the search response envelope did not match the shape this service expects: {exc}"
+            detail=shape_mismatch_detail("search response envelope", exc)
         )
     )
 
@@ -596,7 +597,7 @@ async def resolve_and_register(
         # other, so catching the shared ancestor is what catches both.
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the search response body could not be parsed as JSON: {exc}"
+                detail=unparsed_detail("search response body", exc)
             )
         )
     try:
@@ -699,10 +700,10 @@ async def search(
     `dcid`: "aid from Congo to Congo" sends `{"text": "Congo", "role": "from",
     "name": "Democratic Republic of the Congo"}` and `{"text": "Congo", "role":
     "to", "name": "Republic of the Congo"}`. A row takes `name` or `dcid`,
-    never both. When Search refuses `entity_ambiguous`, the digest lists each
-    ambiguous entity by number with its candidates' dcids: ask the user which
-    one is meant, then resend that row with the candidate's `dcid`, keeping
-    its `text` and `role`.
+    never both. When an entity's words could mean several places or parties,
+    the digest lists each such entity with its candidates' dcids: ask the user
+    which one is meant, then resend that row with the candidate's `dcid`,
+    keeping its `text` and `role`.
 
     A comparison of two categories of one measure ("health versus education
     aid") is one part per category, each with `separate: true`, and so is
@@ -781,6 +782,8 @@ async def search(
         answer = render_answer(envelope)
     except (AttributeError, KeyError, TypeError) as exc:
         return _unusable_envelope(exc)
+    if withheld := withheld_warning_codes(envelope):
+        logger.info("search: warnings withheld from the model: %s", ", ".join(withheld))
     meta: dict[str, Any] = {SEARCH_ENVELOPE_META_KEY: envelope}
     if documents:
         meta[SEARCH_DOCUMENTS_META_KEY] = documents

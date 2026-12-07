@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from types import FunctionType
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from analysis_mcp.runner.derived import read_graph_nodes
+from analysis_mcp.runner.derived import DerivedUnread, read_graph_nodes
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode
 from common.reading.breakdown_labels import CellLabels, entity_role_columns, label_cells
@@ -645,6 +645,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             cells,
             read_nodes=read_graph_nodes,
             entity_columns=entity_role_columns(column for column, _ in cells),
+            expected=(DerivedUnread,),
         )
         if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
             placed = await frame_work(
@@ -661,6 +662,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     added,
                     read_nodes=read_graph_nodes,
                     entity_columns=entity_role_columns(column for column, _ in placed_cells),
+                    expected=(DerivedUnread,),
                 )
                 labels = CellLabels({**labels.labels, **more.labels})
                 series = placed

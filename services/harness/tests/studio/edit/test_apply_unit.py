@@ -25,10 +25,10 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis.errors import LiveApisError
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.memory import InMemoryDefinitionStore
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from dfo_frame_grammar import Frame
 from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import FrameColumns

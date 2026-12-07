@@ -428,6 +428,13 @@ eval-planner-entry-record *args: _check-env _check-apis
 eval-planner-entry-push run: _check-env
     uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.langfuse_store push "$@"
 
+# No model. `capture --url <base> --journeys all --out <dir> [--profile all]` runs the
+# journeys in evals/src/evals/model_view/journeys/ against <base>/mcp/ with
+# MCP_API_TOKEN from {{ENV_FILE}}; `diff <before> <after>` compares two captures.
+# Record what a public MCP client's model reads from each tool call
+model-view *ARGS: _check-env
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.model_view "$@"
+
 # ── Quality ──────────────────────────────────────────
 
 # Lint (no fixes) + format check, across the whole workspace

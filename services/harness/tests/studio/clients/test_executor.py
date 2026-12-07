@@ -30,6 +30,16 @@ import mcp.types as mt
 import pytest
 from analysis_mcp.runner.derived import DerivedUnread
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import (
+    COMPONENT_REPLY_META_KEY,
+    PERIOD_META_KEY,
+    RESOLVED_PAYLOAD_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SESSION_META_KEY,
+    TAGS_META_KEY,
+    USER_META_KEY,
+)
 from common.mcp.refusal import RetryMode
 from common.reading.period_note import period_note
 from common.service.caller import (
@@ -54,7 +64,6 @@ from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.manifest import Manifest
 from data_mcp.search import tool as search_tool
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.tool import SearchContext
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
@@ -116,13 +125,7 @@ from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_mcp_server
 from presentation_mcp import tools
-from presentation_mcp.assembler.contract import (
-    PERIOD_META_KEY,
-    RESOLVED_PAYLOAD_META_KEY,
-    Caller,
-    Ceiling,
-    Refusal,
-)
+from presentation_mcp.assembler.contract import Caller, Ceiling, Refusal
 from pydantic import TypeAdapter, ValidationError
 from testkit.clock import FakeClock, until
 
@@ -442,10 +445,24 @@ def _tool_result(body: dict[str, Any], *, meta: dict[str, Any] | None = None) ->
     return SimpleNamespace(is_error=False, structured_content=body, content=[], meta=meta)
 
 
+def _component_result(
+    body: dict[str, Any], *, meta: dict[str, Any] | None = None
+) -> SimpleNamespace:
+    """A `write_component` or `describe_component` result, as presentation-mcp answers
+    one: `body` in `_meta` under `COMPONENT_REPLY_META_KEY` beside `meta`, and no
+    `structuredContent`."""
+    return SimpleNamespace(
+        is_error=False,
+        structured_content=None,
+        content=[],
+        meta={**(meta or {}), COMPONENT_REPLY_META_KEY: body},
+    )
+
+
 def _write_result(envelope: dict[str, Any] | None) -> SimpleNamespace:
-    """A `write_component` result, with the model vocabulary in structured
-    content and the resolved revision (when given) in `_meta`."""
-    return _tool_result(
+    """A `write_component` result, with the payload and the resolved revision (when
+    given) in `_meta`."""
+    return _component_result(
         {"component_id": "cmp_1", "revision": 1, "fact_summary": {}},
         meta=None if envelope is None else {RESOLVED_PAYLOAD_META_KEY: envelope},
     )
@@ -600,7 +617,7 @@ async def test_the_wire_window_is_the_platforms_or_the_periods_the_chart_draws(
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     written = _write_result(envelope_for(frame_ref))
     if platform_window is not None:
-        written.structured_content["fact_summary"] = {"window": platform_window}
+        written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {"window": platform_window}
     scripted_presentation_client([written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -728,21 +745,18 @@ async def test_a_fetch_that_states_no_frame_ref_logs_which_spec_was_read_by_its_
     assert spec_id in warned[0].getMessage()
 
 
-async def test_the_executor_moves_a_creates_write_token_off_the_result(
+async def test_the_executor_reads_a_creates_body_and_write_token_from_meta(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
-    """The token rides beside the component on the outcome, for the
-    recorder to store, and is gone from the result's structured content,
-    its content text and the component."""
+    """presentation-mcp carries a create's payload and its token in `_meta` alone, with
+    no `structuredContent` and only model text in `content`. The token rides beside
+    the component on the outcome, for the recorder to store, and is not in the
+    component or the result's own `_meta`."""
     frame_ref = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
     envelope = resolved_revision("line_chart", component_id="cmp_1", frame_ref=frame_ref)
     written = _write_result(envelope)
-    written.structured_content["write_token"] = "cmw_secret"
-    vocabulary = SimpleNamespace(type="text", text='{"component_id":"cmp_1"}')
-    written.content = [
-        vocabulary,
-        SimpleNamespace(type="text", text="Keep this write_token.\nwrite_token: cmw_secret"),
-    ]
+    written.meta[COMPONENT_REPLY_META_KEY]["write_token"] = "cmw_secret"
+    written.content = [SimpleNamespace(type="text", text="Line chart (`cmp_1`, revision 1).")]
     scripted_presentation_client([written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -750,9 +764,10 @@ async def test_the_executor_moves_a_creates_write_token_off_the_result(
 
     result = await executor(tool="write_component", args={"intent": {"type": "line_chart"}})
 
+    assert written.structured_content is None
     assert result["write_token"] == "cmw_secret"
-    assert "write_token" not in written.structured_content
-    assert written.content == [vocabulary]
+    assert "cmw_" not in json.dumps(written.meta)
+    assert result["component"]["component_id"] == "cmp_1"
     assert "cmw_" not in json.dumps(result["component"])
 
 
@@ -822,7 +837,7 @@ async def test_a_revise_is_held_to_the_basis_the_stored_revision_resolved(
     envelope = resolved_revision("stat_card", component_id="cmp_1", frame_ref=frame_ref)
     latest = envelope["component"]["change"]["basis"][1]
     relative = [{"anchor": "latest", "offset": -1}, {"anchor": "latest", "offset": 0}]
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -857,7 +872,7 @@ async def test_a_revise_stating_a_new_basis_is_held_to_the_basis_it_resolved(
     envelope = resolved_revision(
         "stat_card", component_id="cmp_1", frame_ref=frame_ref, title="Aid in 2024"
     )
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -892,7 +907,7 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
         "start": {"anchor": "latest", "offset": -5},
         "end": {"anchor": "latest", "offset": 0},
     }
-    stored = _tool_result(
+    stored = _component_result(
         {
             "component_id": "cmp_1",
             "revision": 1,
@@ -907,7 +922,9 @@ async def test_a_revise_changing_only_the_select_is_held_to_the_window_it_resolv
         meta={RESOLVED_PAYLOAD_META_KEY: envelope},
     )
     written = _write_result(envelope)
-    written.structured_content["fact_summary"] = {"window": {"start": "2018", "end": "2023"}}
+    written.meta[COMPONENT_REPLY_META_KEY]["fact_summary"] = {
+        "window": {"start": "2018", "end": "2023"}
+    }
     client = scripted_presentation_client([stored, written])
     store = ProvenanceStore()
     store.put(conversation=current_conversation_id.get(), manifest={}, **frame_ref)
@@ -1101,7 +1118,7 @@ def _drawn_on_f() -> ProvenanceStore:
 
 
 def _written_on_f(component_id: str, *, revision: int = 1) -> SimpleNamespace:
-    return _tool_result(
+    return _component_result(
         {"component_id": component_id, "revision": revision, "fact_summary": {}},
         meta={
             RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -1487,7 +1504,7 @@ async def test_a_card_on_a_retrieval_served_under_another_pair_restores_by_eithe
     }
 
     def written(component_id: str) -> SimpleNamespace:
-        return _tool_result(
+        return _component_result(
             {"component_id": component_id, "revision": 1, "fact_summary": {}},
             meta={
                 RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -1571,7 +1588,7 @@ async def test_a_rolling_recreate_on_a_fresh_executor_states_the_first_draws_sou
     written_on = moves[(redraw_frame["spec_id"], redraw_frame["content_version"])]
     scripted_presentation_client(
         [
-            _tool_result(
+            _component_result(
                 {"component_id": component_id, "revision": 1, "fact_summary": {}},
                 meta={
                     RESOLVED_PAYLOAD_META_KEY: resolved_revision(
@@ -2215,7 +2232,7 @@ async def test_the_period_members_reach_the_card_frames_alone(
         meta[PERIOD_META_KEY] = meta_period
     scripted_presentation_client(
         [
-            _tool_result(
+            _component_result(
                 {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **body_period},
                 meta=meta,
             )
@@ -2655,7 +2672,10 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     candidates = {
         "variable_text": "GDP",
         "status": "candidates",
-        "candidates": {"specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {}}]},
+        # A skill reaches the digest only where a spec the result shows names it.
+        "candidates": {
+            "specs": [{"spec_id": "spec_" + "c" * 32, "resolved": {"skills": ["oda-measures"]}}]
+        },
     }
     nearest = {"spec_id": "spec_" + "d" * 32, "resolved": {}}
     no_data = {
@@ -3239,7 +3259,9 @@ def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
     payload = resolved_revision(
         "line_chart", component_id="cmp_1", revision=revision, frame_ref=_PARITY_FRAME
     )
-    return ToolResult(structured_content=body, meta={RESOLVED_PAYLOAD_META_KEY: payload})
+    return ToolResult(
+        content=[], meta={RESOLVED_PAYLOAD_META_KEY: payload, COMPONENT_REPLY_META_KEY: body}
+    )
 
 
 @contextmanager
@@ -3248,9 +3270,9 @@ def _turn_session() -> Iterator[None]:
     call's `_meta` (`common.telemetry.tracing.turn_call_meta`), as a turn segment on the
     Langfuse backend holds them."""
     meta = {
-        telemetry.SESSION_META_KEY: "sess-1",
-        telemetry.USER_META_KEY: "user-1",
-        telemetry.TAGS_META_KEY: ["studio"],
+        SESSION_META_KEY: "sess-1",
+        USER_META_KEY: "user-1",
+        TAGS_META_KEY: ["studio"],
     }
     token = otel_context.attach(otel_context.set_value(telemetry._turn_call_meta_key(), meta))
     try:

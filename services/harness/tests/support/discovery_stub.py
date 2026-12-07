@@ -34,10 +34,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.describe.digest import render_describe_digest
 from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
 from data_mcp.search.answer import render_answer
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream.graph_wire import (
     CountryNode,

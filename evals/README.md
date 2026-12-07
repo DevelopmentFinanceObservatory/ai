@@ -7,11 +7,12 @@ credential and **never run in CI**. CI's gates use no model: the service
 `evals` is a uv workspace member. Its code lives in `evals/src/evals/` and its tests in
 `evals/tests/`, and every command runs through `uv run --package evals python -m evals.<module>`.
 
-| Package               | What it holds                                                   |
-| --------------------- | --------------------------------------------------------------- |
-| `evals.studio`        | the studio eval (harness-studio-orchestrator-v1)                |
-| `evals.planner_entry` | the planner eval (harness-planner-entry-v1)                     |
-| `evals.tools`         | `evals.tools.ask`, the CLI behind `just ask` and `just ask-dev` |
+| Package               | What it holds                                                            |
+| --------------------- | ------------------------------------------------------------------------ |
+| `evals.studio`        | the studio eval (harness-studio-orchestrator-v1)                         |
+| `evals.planner_entry` | the planner eval (harness-planner-entry-v1)                              |
+| `evals.tools`         | `evals.tools.ask`, the CLI behind `just ask` and `just ask-dev`          |
+| `evals.model_view`    | what a public MCP client's model reads, call by call (`just model-view`) |
 
 `evals.studio` evals the studio's HTTP surface with its own runner. Its deterministic
 contract layer runs in CI (`evals/tests/studio/test_studio_orchestrator_eval.py`), its judged

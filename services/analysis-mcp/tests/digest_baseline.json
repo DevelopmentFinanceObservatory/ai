@@ -2,343 +2,343 @@
   "cases": [
     {
       "id": "capped_25_groups",
-      "digest_chars": 1125
+      "digest_chars": 95
     },
     {
       "id": "capped_30_groups",
-      "digest_chars": 1125
+      "digest_chars": 95
     },
     {
       "id": "compare_2000_stat_vars_per_side",
-      "digest_chars": 686
+      "digest_chars": 141
     },
     {
       "id": "compare_capped_25_periods",
-      "digest_chars": 1207
+      "digest_chars": 148
     },
     {
       "id": "compare_on_capped_30_members_14_unmatched",
-      "digest_chars": 2067
+      "digest_chars": 417
     },
     {
       "id": "compare_on_capped_40_members_12_periods",
-      "digest_chars": 1389
+      "digest_chars": 311
     },
     {
       "id": "compare_on_one_member_three_left_out",
-      "digest_chars": 1034
+      "digest_chars": 511
     },
     {
       "id": "compare_single_period",
-      "digest_chars": 569
+      "digest_chars": 137
     },
     {
       "id": "empty_group_by",
-      "digest_chars": 418
+      "digest_chars": 16
     },
     {
       "id": "filter_capped_25_rows",
-      "digest_chars": 1871
+      "digest_chars": 140
     },
     {
       "id": "filter_empty_result",
-      "digest_chars": 266
+      "digest_chars": 48
     },
     {
       "id": "filter_single_row",
-      "digest_chars": 338
+      "digest_chars": 81
     },
     {
       "id": "five_groups",
-      "digest_chars": 508
+      "digest_chars": 132
     },
     {
       "id": "frame_pair_fat",
-      "digest_chars": 384
+      "digest_chars": 51
     },
     {
       "id": "frame_pair_lean",
-      "digest_chars": 384
+      "digest_chars": 51
     },
     {
       "id": "growth_capped_25_entities",
-      "digest_chars": 1585
+      "digest_chars": 161
     },
     {
       "id": "growth_single_entity",
-      "digest_chars": 369
+      "digest_chars": 140
     },
     {
       "id": "join_capped_25_keys",
-      "digest_chars": 1388
+      "digest_chars": 142
     },
     {
       "id": "join_single_key",
-      "digest_chars": 391
+      "digest_chars": 94
     },
     {
       "id": "join_with_dropped_keys",
-      "digest_chars": 474
+      "digest_chars": 150
     },
     {
       "id": "max_min_groups",
-      "digest_chars": 364
+      "digest_chars": 70
     },
     {
       "id": "quotient_of_capped_25_keys",
-      "digest_chars": 1659
+      "digest_chars": 120
     },
     {
       "id": "quotient_of_keyed_dropped_key_and_zero_denominator",
-      "digest_chars": 1026
+      "digest_chars": 275
     },
     {
       "id": "quotient_of_unkeyed_periods_left_out",
-      "digest_chars": 811
+      "digest_chars": 342
     },
     {
       "id": "rank_capped_25_entities",
-      "digest_chars": 1428
+      "digest_chars": 604
     },
     {
       "id": "rank_limit_10_of_25_entities",
-      "digest_chars": 1005
+      "digest_chars": 286
     },
     {
       "id": "rank_single_entity",
-      "digest_chars": 349
+      "digest_chars": 80
     },
     {
       "id": "share_of_capped_25_periods",
-      "digest_chars": 1270
+      "digest_chars": 217
     },
     {
       "id": "share_of_single_period",
-      "digest_chars": 616
+      "digest_chars": 87
     },
     {
       "id": "single_group",
-      "digest_chars": 384
+      "digest_chars": 51
     },
     {
       "id": "sparse_coverage",
-      "digest_chars": 632
+      "digest_chars": 247
     },
     {
       "id": "sum_of_2000_stat_vars_per_side",
-      "digest_chars": 704
+      "digest_chars": 121
     },
     {
       "id": "sum_of_capped_25_periods_25_left_only",
-      "digest_chars": 2808
+      "digest_chars": 188
     },
     {
       "id": "sum_of_on_capped_30_members_14_unmatched",
-      "digest_chars": 2100
+      "digest_chars": 390
     },
     {
       "id": "sum_of_on_capped_40_members_12_periods",
-      "digest_chars": 1349
+      "digest_chars": 284
     },
     {
       "id": "sum_of_on_one_member_three_left_out",
-      "digest_chars": 991
+      "digest_chars": 489
     },
     {
       "id": "sum_of_single_period",
-      "digest_chars": 600
+      "digest_chars": 143
     },
     {
       "id": "vector_aggregate_by_reporter",
-      "digest_chars": 1220
+      "digest_chars": 108
     },
     {
       "id": "vector_aggregate_by_year",
-      "digest_chars": 1241
+      "digest_chars": 80
     },
     {
       "id": "vector_aggregate_daily",
-      "digest_chars": 563
+      "digest_chars": 112
     },
     {
       "id": "vector_aggregate_over_budget",
-      "digest_chars": 303
+      "digest_chars": 100
     },
     {
       "id": "vector_aggregate_ties",
-      "digest_chars": 1189
+      "digest_chars": 108
     },
     {
       "id": "vector_compare",
-      "digest_chars": 1376
+      "digest_chars": 140
     },
     {
       "id": "vector_compare_daily",
-      "digest_chars": 1423
+      "digest_chars": 151
     },
     {
       "id": "vector_compare_stat_var_changes",
-      "digest_chars": 1111
+      "digest_chars": 574
     },
     {
       "id": "vector_filter",
-      "digest_chars": 2933
+      "digest_chars": 155
     },
     {
       "id": "vector_growth",
-      "digest_chars": 1857
+      "digest_chars": 376
     },
     {
       "id": "vector_growth_annual",
-      "digest_chars": 682
+      "digest_chars": 228
     },
     {
       "id": "vector_join",
-      "digest_chars": 1703
+      "digest_chars": 207
     },
     {
       "id": "vector_join_ties",
-      "digest_chars": 1697
+      "digest_chars": 207
     },
     {
       "id": "vector_paired_compare_crossed_stat_vars",
-      "digest_chars": 912
+      "digest_chars": 296
     },
     {
       "id": "vector_paired_compare_same_stat_vars",
-      "digest_chars": 1517
+      "digest_chars": 198
     },
     {
       "id": "vector_paired_compare_unmatched",
-      "digest_chars": 2067
-    },
-    {
-      "id": "vector_paired_compare_wide",
-      "digest_chars": 1389
-    },
-    {
-      "id": "vector_paired_sum_of_some_stat_vars",
-      "digest_chars": 925
-    },
-    {
-      "id": "vector_paired_sum_of_unmatched",
-      "digest_chars": 2100
-    },
-    {
-      "id": "vector_quotient_of_keyed",
-      "digest_chars": 2670
-    },
-    {
-      "id": "vector_quotient_of_keyed_daily",
-      "digest_chars": 1857
-    },
-    {
-      "id": "vector_quotient_of_unkeyed",
-      "digest_chars": 1208
-    },
-    {
-      "id": "vector_rank",
-      "digest_chars": 1451
-    },
-    {
-      "id": "vector_rank_daily_window",
-      "digest_chars": 581
-    },
-    {
-      "id": "vector_rank_limit",
-      "digest_chars": 1770
-    },
-    {
-      "id": "vector_rank_partitioned_deep",
-      "digest_chars": 1740
-    },
-    {
-      "id": "vector_rank_partitioned_many",
-      "digest_chars": 2938
-    },
-    {
-      "id": "vector_rank_partitioned_per_period",
-      "digest_chars": 2930
-    },
-    {
-      "id": "vector_rank_partitioned_per_period_monthly",
-      "digest_chars": 2020
-    },
-    {
-      "id": "vector_rank_party_totals",
-      "digest_chars": 736
-    },
-    {
-      "id": "vector_rank_party_totals_long_keys",
       "digest_chars": 426
     },
     {
+      "id": "vector_paired_compare_wide",
+      "digest_chars": 321
+    },
+    {
+      "id": "vector_paired_sum_of_some_stat_vars",
+      "digest_chars": 309
+    },
+    {
+      "id": "vector_paired_sum_of_unmatched",
+      "digest_chars": 399
+    },
+    {
+      "id": "vector_quotient_of_keyed",
+      "digest_chars": 497
+    },
+    {
+      "id": "vector_quotient_of_keyed_daily",
+      "digest_chars": 340
+    },
+    {
+      "id": "vector_quotient_of_unkeyed",
+      "digest_chars": 109
+    },
+    {
+      "id": "vector_rank",
+      "digest_chars": 558
+    },
+    {
+      "id": "vector_rank_daily_window",
+      "digest_chars": 98
+    },
+    {
+      "id": "vector_rank_limit",
+      "digest_chars": 554
+    },
+    {
+      "id": "vector_rank_partitioned_deep",
+      "digest_chars": 640
+    },
+    {
+      "id": "vector_rank_partitioned_many",
+      "digest_chars": 182
+    },
+    {
+      "id": "vector_rank_partitioned_per_period",
+      "digest_chars": 271
+    },
+    {
+      "id": "vector_rank_partitioned_per_period_monthly",
+      "digest_chars": 242
+    },
+    {
+      "id": "vector_rank_party_totals",
+      "digest_chars": 171
+    },
+    {
+      "id": "vector_rank_party_totals_long_keys",
+      "digest_chars": 162
+    },
+    {
       "id": "vector_rank_per_period",
-      "digest_chars": 1965
+      "digest_chars": 689
     },
     {
       "id": "vector_rank_per_period_daily",
-      "digest_chars": 1566
+      "digest_chars": 205
     },
     {
       "id": "vector_rank_pooled_recipients",
-      "digest_chars": 619
+      "digest_chars": 136
     },
     {
       "id": "vector_rank_private",
-      "digest_chars": 1786
+      "digest_chars": 616
     },
     {
       "id": "vector_rank_private_partitioned",
-      "digest_chars": 3635
+      "digest_chars": 173
     },
     {
       "id": "vector_share_of_keyed",
-      "digest_chars": 3579
+      "digest_chars": 558
     },
     {
       "id": "vector_share_of_keyed_monthly",
-      "digest_chars": 1215
+      "digest_chars": 502
     },
     {
       "id": "vector_share_of_keyed_review",
-      "digest_chars": 3220
+      "digest_chars": 1919
     },
     {
       "id": "vector_share_of_keyed_ties",
-      "digest_chars": 2863
+      "digest_chars": 173
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 1366
+      "digest_chars": 279
     },
     {
       "id": "vector_sum_of",
-      "digest_chars": 3827
+      "digest_chars": 311
     },
     {
       "id": "vector_sum_of_monthly",
-      "digest_chars": 3912
+      "digest_chars": 323
     },
     {
       "id": "vector_sum_of_two_donors",
-      "digest_chars": 774
+      "digest_chars": 269
     },
     {
       "id": "wide_band_100000_groups",
-      "digest_chars": 1217
+      "digest_chars": 100
     },
     {
       "id": "wide_band_1000_groups",
-      "digest_chars": 1131
+      "digest_chars": 98
     },
     {
       "id": "wide_band_25_groups",
-      "digest_chars": 1100
+      "digest_chars": 95
     },
     {
       "id": "with_warnings",
-      "digest_chars": 442
+      "digest_chars": 108
     }
   ]
 }

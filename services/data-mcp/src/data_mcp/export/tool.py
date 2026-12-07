@@ -46,6 +46,7 @@ from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import record_bare_read
+from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -53,7 +54,7 @@ from common.service.call_limit import (
     current_call_deadline,
 )
 from fastmcp.tools import ToolResult
-from mcp.types import ResourceLink, TextContent
+from mcp.types import TextContent
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, with_config
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
@@ -126,9 +127,9 @@ def _size(n: int) -> str:
     return f"{n / (1024 * 1024):.1f} MB"
 
 
-def _licence_line(licence: ExportLicence) -> str:
+def _licence_terms(licence: ExportLicence) -> str:
     terms = licence.licence or "licence not stated"
-    return f"- {licence.label}: {terms}{f' ({licence.url})' if licence.url else ''}"
+    return f"{terms}{f' ({licence.url})' if licence.url else ''}"
 
 
 async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] | ToolRefusal:
@@ -183,35 +184,30 @@ def _record_refusal(spec_id: str, content_version: str, read: RecordVerdict) -> 
             )
 
 
-def _render_digest(facts: ExportFacts, *, url: str, frame_ref: dict[str, str]) -> str:
-    """The digest: file, format, shape, size, hash, link, citation, licences, how long the
-    file is kept, the frame and the stored version exported, and which columns the file
-    holds."""
-    file_format = _FORMAT_NAMES[facts.format]
+def _render_digest(facts: ExportFacts, *, url: str) -> str:
+    """The digest: the file with its shape and size, its link, the citation, the licence
+    of each source, and the columns the file holds. The frame, the stored version and
+    the file's hash stay in `structuredContent`."""
+    shape = f"{facts.rows:,} rows, {facts.columns:,} columns, {_size(facts.bytes)}"
     if facts.bundle:
-        file_format += " in a zip with README.md, datapackage.json and CITATION.cff"
-    lines = [
-        f"File: {facts.file_name}",
-        f"Format: {file_format}",
-        f"Rows and columns: {facts.rows:,} rows, {facts.columns:,} columns",
-        f"Size: {_size(facts.bytes)}",
-        f"SHA-256: {facts.sha256}",
-        f"Link: {url}",
-        f"Citation: {facts.citation}",
-        "Licences:",
-        *(_licence_line(licence) for licence in facts.licences),
-        "Kept: permanently. The link needs no key and does not expire.",
-        f"Frame: {frame_ref['spec_id']} at content_version {frame_ref['content_version']}",
-    ]
-    if facts.frame != frame_ref:
-        lines.append(
-            f"Exported version: {facts.frame['spec_id']} at content_version "
-            f"{facts.frame['content_version']}, the stored version the frame was fetched from"
+        shape = (
+            f"{_FORMAT_NAMES[facts.format]} in a zip with README.md, datapackage.json and "
+            f"CITATION.cff; {shape}"
         )
+    lines = [
+        f"File: {facts.file_name} ({shape})",
+        f"Link: {url} (no key needed, no expiry)",
+        f"Citation: {facts.citation}",
+    ]
+    if len(facts.licences) == 1:
+        lines.append(f"Licence: {_licence_terms(facts.licences[0])}")
+    elif facts.licences:
+        lines.append("Licences:")
+        lines += [f"- {licence.label}: {_licence_terms(licence)}" for licence in facts.licences]
     if facts.frame["spec_id"].startswith(_DERIVED_PREFIX):
-        lines.append("Columns: the derived frame's own. Code labels come with fetched frames only.")
+        lines.append("Columns: as the computed result holds them, with no _label columns.")
     else:
-        lines.append("Columns: the long layout, with a _label column beside each code.")
+        lines.append("Columns: one row per observation, with a _label column beside each code.")
     return "\n".join(lines)
 
 
@@ -314,7 +310,7 @@ async def export_data(
     except ValidationError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
-                detail=f"the export response did not match the shape this service expects: {exc}"
+                detail=shape_mismatch_detail("export response", exc, ExportFacts)
             )
         )
     if not content_version:
@@ -344,18 +340,8 @@ async def export_data(
         "frame_ref": named,
         "exported_frame_ref": facts.frame,
     }
-    link = ResourceLink(
-        type="resource_link",
-        uri=url,
-        name=facts.file_name,
-        mime_type=facts.media_type,
-        size=facts.bytes,
-    )
     return ToolResult(
-        content=[
-            TextContent(type="text", text=_render_digest(facts, url=url, frame_ref=named)),
-            link,
-        ],
+        content=[TextContent(type="text", text=_render_digest(facts, url=url))],
         structured_content=structured,
         is_error=False,
     )

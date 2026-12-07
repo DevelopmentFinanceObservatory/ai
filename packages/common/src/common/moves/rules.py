@@ -53,13 +53,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from common.apis.move_facts import MoveFacts, MoveRole, StatedCall
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import MOVES_META_KEY
 
 # How the line begins. Studio's hand-back drops lines starting with it.
 NEXT_LINE_PREFIX = "Next: "
 # The message of the one log line `next_line` writes per call.
 NEXT_LINE_LOG = "next_line"
-# The `_meta` key a service's result carries its frame's moves under (`moves_meta`).
-MOVES_META_KEY = "org.one.dfo/moves"
 
 # How `get_data` and every frame-producing verb describe their `goal` parameter.
 GOAL_DESCRIPTION = "What the user wants to find out."
@@ -96,14 +95,21 @@ class FrameFacts:
 
     Attributes:
         frame_ref: The frame's `{spec_id, content_version}` pair.
-        rows: The frame's row count. A frame of no rows admits no move.
+        rows: The frame's row count. A frame of one row or none admits no move.
         move_facts: The move facts dfo-apis states over the frame, `None` when it states
             none, which leaves only the moves its rows allow.
+        summarised: The result's text states every series' first, latest, lowest and
+            highest values and its change over the frame's periods, so a `growth` over
+            all of them and a `rank` over the last one would only restate it.
+        kept_by_limit: The frame holds the entities a rank kept under its limit, so a
+            sum or share over them would read as one over every entity.
     """
 
     frame_ref: FrameRef
     rows: int
     move_facts: MoveFacts | None
+    summarised: bool = False
+    kept_by_limit: bool = False
 
 
 @dataclass(frozen=True)
@@ -143,17 +149,20 @@ class Move:
 def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     """The moves the verb layer runs on the frame `facts` describe, in tier-one order.
 
-    A frame of no rows admits no move, and `filter` and `write_component` need only rows.
-    Every other move reads the frame's move facts, so a frame with none admits only
-    those two.
+    A frame of one row or none admits no move, and `filter` and `write_component` need
+    only rows. Every other move reads the frame's move facts, so a frame with none admits
+    only those two.
 
     `rank` and `growth` come from the calls the engine states (`MoveFacts.calls`), each
     checked over the frame with its exact arguments; a call that refuses is left out.
     No complete call sums: a `rank` is a complete call, with `limit` added, only when
     its ranked role is the only role holding more than one value and the frame holds one
     StatVar in one unit with uniform facets, so each entity holds one row in the year it
-    ranks and any `aggregation` it states adds nothing. A `rank` that runs on a role of
-    several values otherwise is named. A `growth` that runs is a complete call.
+    ranks and any `aggregation` it states adds nothing. Its `limit` is `RANK_LIMIT`, or
+    the ranked role's count when that is smaller. A `rank` that runs on a role of
+    several values otherwise is named. A `growth` that runs is a complete call. On a
+    `summarised` frame a complete `growth` from the first period to the last, and a
+    complete `rank` over the last period alone, are left out.
 
     The other verbs are named from the stated facts. A sum or share of the values means
     something only when they add up: one StatVar in one unit with uniform facets, no
@@ -168,9 +177,10 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     no calls and no sum's verdict, so the line holds no complete call, and `aggregate`
     and `share_of` are named from the stated roles, periods and measure alone: `aggregate`
     when the values add up and a role holds more than one value or the frame more than
-    one period, `share_of` when they add up.
+    one period, `share_of` when they add up. A `kept_by_limit` frame offers neither
+    `aggregate` nor `share_of`.
     """
-    if facts.rows <= 0:
+    if facts.rows <= 1:
         return ()
     named = {"filter": Move("filter"), CHART: Move(CHART)}
     stated = facts.move_facts
@@ -193,25 +203,46 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     runs = [call for call in stated.stated_calls if call.code is None]
     ranks = [call for call in runs if call.verb == "rank" and _ranks_plural(call, roles, plural)]
     if ranks and len(plural) == 1 and one_measure:
-        complete.append(Move("rank", {"frame_ref": ref, **ranks[0].arguments, "limit": RANK_LIMIT}))
+        rank = ranks[0].arguments
+        if not (facts.summarised and _over_last_period(rank, stated)):
+            limit = min(RANK_LIMIT, plural[0].count)
+            complete.append(Move("rank", {"frame_ref": ref, **rank, "limit": limit}))
     elif ranks:
         named["rank"] = Move("rank")
     complete.extend(
         Move("growth", {"frame_ref": ref, **call.arguments})
         for call in runs
         if call.verb == "growth"
+        and not (facts.summarised and _over_every_period(call.arguments, stated))
     )
 
     # Unchecked facts give no sum's verdict, so the sums are named from the facts alone.
     checked = stated.checked is True
     pools = _pooling_sum_runs(stated, plural) if checked else bool(plural)
-    if adds_up and (multi_period or pools):
+    sums = adds_up and not facts.kept_by_limit
+    if sums and (multi_period or pools):
         named["aggregate"] = Move("aggregate")
     if plural or multi_period:
         named["compare"] = Move("compare")
-    if adds_up and (stated.sum_all is None or not checked):
+    if sums and (stated.sum_all is None or not checked):
         named["share_of"] = Move("share_of")
     return _in_order(complete, named)
+
+
+def _over_last_period(arguments: Mapping[str, Any], stated: MoveFacts) -> bool:
+    """Whether a stated call's window is the frame's last period alone."""
+    last = stated.periods.last
+    return last is not None and _window(arguments) == (last, last)
+
+
+def _over_every_period(arguments: Mapping[str, Any], stated: MoveFacts) -> bool:
+    """Whether a stated call's window runs from the frame's first period to its last."""
+    periods = stated.periods
+    return periods.first is not None and _window(arguments) == (periods.first, periods.last)
+
+
+def _window(arguments: Mapping[str, Any]) -> tuple[object, object]:
+    return arguments.get("window_start"), arguments.get("window_end")
 
 
 class OfferedMove(BaseModel):

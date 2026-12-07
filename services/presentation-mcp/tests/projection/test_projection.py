@@ -1,4 +1,5 @@
-"""Text projection tests, one per catalogue member, the bounds, and escaping.
+"""Text projection tests: one golden per catalogue member, the summary rules, the
+bounds, and escaping.
 
 Inputs are dfo-spec-kit's catalogue fixtures (`stub_assembler.resolved_revision`).
 Each fixture's projection is pinned whole in `fixtures/projection/<fixture>.txt`,
@@ -15,26 +16,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.reading.figures import SERIES_LINE_CAP
 from presentation_mcp.projection.card_facts import (
     card_facts,
     change_text,
     number_text,
     shared_unit,
     unit_text,
-    value_text,
+    value_reading,
 )
 from presentation_mcp.projection.projection import (
-    MAX_CELL_CHARS,
+    MAX_LABEL_CHARS,
     MAX_PROJECTION_BYTES,
-    MAX_ROWS,
-    MAX_TEXT_CHARS,
-    MAX_UNITS_BYTES,
-    MAX_VALUE_COLUMNS,
     PROJECTION_CUT_NOTICE,
-    ROWLESS_NOTICE,
     delta_projection,
-    describe,
+    drawn_text,
     text_projection,
+    values_unchanged,
     warning_texts,
 )
 
@@ -51,6 +49,7 @@ LINEAGE_ONLY_PAYLOADS = (
     "source_card_description",
     "note_narration_lineage",
 )
+ALL_PAYLOADS = (*MEMBERS, *COMPOSED_UNIT_PAYLOADS, *LINEAGE_ONLY_PAYLOADS)
 _GOLDEN = Path(__file__).parents[1] / "fixtures" / "projection"
 
 # Four bytes in UTF-8, so a clipped string is as large in bytes as it gets.
@@ -61,13 +60,24 @@ def _wide(length: int) -> str:
     return _WIDE * length
 
 
-@pytest.mark.parametrize("member", [*MEMBERS, *COMPOSED_UNIT_PAYLOADS, *LINEAGE_ONLY_PAYLOADS])
-def test_each_member_projects_to_its_pinned_markdown(member: str) -> None:
+@pytest.mark.parametrize("member", ALL_PAYLOADS)
+def test_each_member_projects_to_its_pinned_text(member: str) -> None:
     envelope = resolved_revision(member)
 
     projection = text_projection(envelope)
 
     assert projection == (_GOLDEN / f"{member}.txt").read_text(encoding="utf-8").rstrip("\n")
+
+
+@pytest.mark.parametrize("member", ALL_PAYLOADS)
+def test_no_projection_holds_a_table_a_clipped_word_or_the_models_title(member: str) -> None:
+    envelope = resolved_revision(member)
+
+    projection = text_projection(envelope)
+
+    assert not any(line.startswith("|") for line in projection.splitlines())
+    assert "…" not in projection
+    assert "written by the model" not in projection
 
 
 @pytest.mark.parametrize("member", MEMBERS)
@@ -76,76 +86,15 @@ def test_each_projection_is_stamped_and_cited(member: str) -> None:
 
     first, *_, last = text_projection(envelope).splitlines()
 
-    assert f"`{envelope['component_id']}`, revision {envelope['revision']}" in first
-    assert first.startswith(describe(envelope["component"]))
-    assert last == f"Source: {envelope['provenance']['citation']}"
+    assert f"(`{envelope['component_id']}`, revision {envelope['revision']})" in first
+    assert last == f"Source: {envelope['provenance']['citation'].rstrip('.')}."
 
 
-@pytest.mark.parametrize("member", ["line_chart", "bar_chart", "table"])
-def test_a_rowless_projection_puts_the_notice_in_place_of_the_data_table(member: str) -> None:
-    envelope = resolved_revision(member)
-    blocks = text_projection(envelope).split("\n\n")
-
-    rowless = text_projection(envelope, rowless_notice=ROWLESS_NOTICE)
-
-    assert rowless == f"{blocks[0]}\n\n{ROWLESS_NOTICE}\n\n{blocks[-1]}"
-    assert "| --- |" not in rowless
-
-
-@pytest.mark.parametrize("member", ["stat_card", "note_narration", "source_card"])
-def test_a_rowless_projection_keeps_every_other_body_whole(member: str) -> None:
-    envelope = resolved_revision(member)
-
-    assert text_projection(envelope, rowless_notice=ROWLESS_NOTICE) == text_projection(envelope)
-
-
-def test_a_rowless_projection_of_a_cut_payload_drops_the_cut_line() -> None:
-    envelope = _worst_series("line_chart", series=24, points=500)
-
-    rowless = text_projection(envelope, rowless_notice=ROWLESS_NOTICE)
-
-    assert ROWLESS_NOTICE in rowless
-    assert "Showing" not in rowless
-    assert len(rowless.encode()) <= MAX_PROJECTION_BYTES
-
-
-def test_warning_texts_clip_each_detail_unless_the_limit_is_none() -> None:
-    detail = "word " * 60
-    facts = card_facts({"provenance": {"warnings": [{"kind": "facet_axis", "detail": detail}]}})
-
-    (clipped,) = warning_texts(facts)
-    (whole,) = warning_texts(facts, limit=None)
-    (short,) = warning_texts(facts, limit=10)
-
-    assert clipped == f"facet axis: {detail.strip()[: MAX_TEXT_CHARS - 1]}…"
-    assert whole == f"facet axis: {detail}"
-    assert short == "facet axis: word word…"
-
-
-def test_warning_texts_count_the_rest_past_the_cap_unless_the_count_is_none() -> None:
-    warnings = [{"kind": "no_data", "detail": f"Gap {i}."} for i in range(5)]
+def test_every_warning_prints_whole() -> None:
+    warnings = [{"kind": "no_data", "detail": f"Gap {i}. " + "word " * 60} for i in range(5)]
     facts = card_facts({"provenance": {"warnings": warnings}})
 
-    capped = warning_texts(facts)
-    every = warning_texts(facts, count=None)
-
-    assert capped == ["no data: Gap 0.", "no data: Gap 1.", "no data: Gap 2.", "2 more warnings"]
-    assert every == [f"no data: Gap {i}." for i in range(5)]
-
-
-def test_every_line_chart_point_appears_in_its_period_row() -> None:
-    envelope = resolved_revision("line_chart")
-    projection = text_projection(envelope)
-
-    for point in envelope["component"]["series"][0]["points"]:
-        cell = point.get("status") or f"{point['value']:g}"
-        assert f"| {point['period']} | {cell} |" in projection
-
-
-def test_the_title_is_announced_as_the_models() -> None:
-    projection = text_projection(resolved_revision("line_chart"))
-
-    assert "Title, written by the model: Malaria grant disbursements to Ethiopia" in projection
+    assert warning_texts(facts) == [f"no data: {warning['detail']}" for warning in warnings]
 
 
 def test_narration_is_labelled_as_the_models_voice() -> None:
@@ -156,17 +105,16 @@ def test_narration_is_labelled_as_the_models_voice() -> None:
     assert f"Model narration: {envelope['component']['text']}" in projection
 
 
-def test_an_unknown_member_projects_its_description_and_footer_only() -> None:
+def test_an_unknown_member_projects_its_stamp_and_citation_only() -> None:
     envelope = resolved_revision("stat_card")
     envelope["component"] = {"type": "scatter_chart", "title": {"text": "Not drawn"}}
 
     projection = text_projection(envelope)
 
-    assert projection.splitlines()[0].startswith(
-        "A scatter\\_chart component, a type this server does not draw"
+    assert projection == (
+        f"Component (`{envelope['component_id']}`, revision {envelope['revision']}).\n"
+        "Source: OECD DAC via ONE DFO, retrieved 12 June 2026."
     )
-    assert "Not drawn" not in projection
-    assert projection.endswith("Source: OECD DAC via ONE DFO, retrieved 12 June 2026")
 
 
 def test_markdown_active_characters_in_payload_text_are_escaped() -> None:
@@ -176,27 +124,14 @@ def test_markdown_active_characters_in_payload_text_are_escaped() -> None:
 
     projection = text_projection(envelope)
 
-    assert "Title, written by the model: \\*\\*Aid\\*\\* \\| \\[link\\](x)" in projection
-    assert "| A\\|B | 441.9 |" in projection
+    assert "A\\|B: US$441.9 million." in projection
+    assert "Aid" not in projection
 
 
-def test_units_that_differ_are_named_per_series() -> None:
-    envelope = resolved_revision("bar_chart")
-    envelope["component"]["series"][1]["unit"] = "percent"
-
-    projection = text_projection(envelope)
-
-    assert (
-        "Units: Ethiopia: USD millions, constant 2023 prices; Ghana: percent; "
-        "Kenya: USD millions, constant 2023 prices."
-    ) in projection
-
-
-@pytest.mark.parametrize("member", ["stat_card", "bar_chart", "table"])
-def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str) -> None:
-    """A stat card's headline, a series point and a table row each read a value in
-    `RelativeChange` through its reading, so 0.3158 projects as "+31.6%", the one
-    decimal the analysis digest and the app view write."""
+@pytest.mark.parametrize("member", ["stat_card", "bar_chart"])
+def test_a_relative_growth_projects_in_per_cent(member: str) -> None:
+    """A stat card's headline and a bar's value read a value in `RelativeChange` as a
+    per cent through `common.reading.figures`, so 0.3158 reads "31.6%"."""
     envelope = resolved_revision(member)
     component = envelope["component"]
     if member == "stat_card":
@@ -205,23 +140,17 @@ def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str)
             "unit": "RelativeChange",
             "change": {"derivation": "difference", "basis": ["2020", "2022"], "value": 0.004},
         }
-    elif member == "bar_chart":
+    else:
         for one in component["series"]:
             one["unit"] = "RelativeChange"
             one["points"][0]["value"] = 0.3158
-    else:
-        component["rows"] = [
-            row | {"value": 0.3158, "unit": "RelativeChange"} for row in component["rows"]
-        ]
 
     projection = text_projection(envelope)
 
-    assert "+31.6%" in projection
-    assert "+31.58%" not in projection
-    assert "Relative change" in projection
-    assert "0.32" not in projection
+    assert "31.6%" in projection
+    assert "0.3158" not in projection
     if member == "stat_card":
-        assert "Change: +0.4 percentage points (difference, 2020 to 2022)." in projection
+        assert "Value: 31.6% in 2024, change +0.400 percentage points from 2020." in projection
 
 
 def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
@@ -229,74 +158,76 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("unit", "value", "computed", "text", "words"),
+    ("unit", "value", "computed", "first", "unit_line", "change"),
     [
         pytest.param(
             "RelativeChange",
             0.4,
             _step("s2", "compare", "RelativeChange"),
-            "40",
-            "percentage points",
+            "40.0",
+            "Values are in percentage points.",
+            "; change 0.",
             id="gap-between-two-growth-rates",
         ),
         pytest.param(
             "RelativeChange",
             0.004,
             _step("s2", "compare", "RelativeChange"),
-            "0.4",
-            "percentage points",
+            "0.400",
+            "Values are in percentage points.",
+            "; change 0.",
             id="small-gap-between-two-growth-rates",
         ),
         pytest.param(
             "Percent",
             5.0,
             _step("s2", "growth", "Percent", input="s1", params={"change": "absolute"}),
-            "5",
-            "percentage points",
+            "5.00",
+            "Values are in percentage points.",
+            "; change 0.",
             id="change-in-a-share",
         ),
         pytest.param(
             "SDG_PERCENT",
             5.0,
             _step("s2", "compare", "SDG_PERCENT"),
-            "5",
-            "percentage points",
+            "5.00",
+            "Values are in percentage points.",
+            "; change 0.",
             id="gap-between-two-sdg-shares",
         ),
         pytest.param(
             "dcid:Percent",
             5.0,
             _step("s2", "growth", "dcid:Percent", input="s1", params={"change": "absolute"}),
-            "5",
-            "percentage points",
+            "5.00",
+            "Values are in percentage points.",
+            "; change 0.",
             id="change-in-a-share-by-its-dcid-ref",
         ),
         pytest.param(
             "RelativeChange",
             0.4,
             _step("s2", "growth", "RelativeChange", input="s1", params={"change": "relative"}),
-            "+40%",
-            "Relative change",
+            "40.0%",
+            None,
+            "; change 0 percentage points.",
             id="relative-growth",
-        ),
-        pytest.param(
-            "US Dollar",
-            5.0,
-            _step("s2", "compare", "US Dollar"),
-            "5",
-            "US Dollar",
-            id="gap-in-dollars",
         ),
     ],
 )
 def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
-    unit: str, value: float, computed: dict[str, Any], text: str, words: str
+    unit: str,
+    value: float,
+    computed: dict[str, Any],
+    first: str,
+    unit_line: str | None,
+    change: str,
 ) -> None:
     """A described card's steps name the step that computed its values. A `compare` or
     an absolute `growth` of values in `RelativeChange` or a percent unit, `Percent` and
     `SDG_PERCENT` each with or without `dcid:`, is a difference, which reads in
-    percentage points, named once in the unit line; a relative growth reads in per
-    cent."""
+    percentage points, named once; a relative growth reads in per cent."""
     envelope = resolved_revision("line_chart_description")
     component = envelope["component"]
     for one in component["series"]:
@@ -310,46 +241,26 @@ def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
         _step("s4", "select", unit, input="s3"),
     ]
 
-    projection = text_projection(envelope)
+    lines = text_projection(envelope).splitlines()
 
-    assert f"| {text} |" in projection
-    assert f"Unit: {words}." in projection
-    assert "percentage points Relative change" not in projection
+    assert lines[1].startswith(f"Basic health care: first {first} (2010)")
+    assert lines[1].endswith(change)
+    if unit_line is None:
+        assert "Values are in percentage points." not in lines
+    else:
+        assert unit_line in lines
 
 
-def _points_card(member: str) -> dict[str, Any]:
-    """`member`, described as a `compare` of two relative growths, its values 0.4."""
-    envelope = resolved_revision(member)
+def test_a_points_stat_names_percentage_points_beside_its_value() -> None:
+    envelope = resolved_revision("stat_card")
     envelope["description"] = resolved_revision("line_chart_description")["description"]
     envelope["description"]["steps"] = [_step("s1", "compare", "RelativeChange")]
-    component = envelope["component"]
-    if member == "stat_card":
-        component |= {"value": 0.4, "unit": "RelativeChange"}
-        component.pop("change", None)
-    else:
-        component["rows"] = [
-            row | {"value": 0.4, "unit": "RelativeChange"} for row in component["rows"]
-        ]
-    return envelope
+    envelope["component"] |= {"value": 0.4, "unit": "RelativeChange"}
+    envelope["component"].pop("change", None)
 
+    projection = text_projection(envelope)
 
-def test_a_points_stat_and_table_name_percentage_points_as_their_unit() -> None:
-    """The unit words beside a points value come from its reading, so a stat reads
-    "**40** percentage points" and a table's unit line "percentage points", and in a
-    table mixing units each row's unit cell names its own reading's words."""
-    stat = text_projection(_points_card("stat_card"))
-    assert "Value: **40** percentage points, " in stat
-    assert "Relative change" not in stat
-
-    table = _points_card("table")
-    assert "Unit: percentage points." in text_projection(table)
-
-    rows = table["component"]["rows"]
-    table["component"]["rows"] = [rows[0], {**rows[0], "value": 441.9, "unit": "US Dollar"}]
-    mixed = text_projection(table)
-    assert "| 40 | percentage points |" in mixed
-    assert "| 441.9 | US Dollar |" in mixed
-    assert "Relative change" not in mixed
+    assert "Value: 40.0 percentage points in 2024." in projection
 
 
 _PER_HEAD = {
@@ -446,13 +357,13 @@ def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str)
         (0.0034, "US Dollar", None, "0.0034"),
     ],
 )
-def test_value_text_reads_per_cents_and_points_to_one_decimal(
+def test_a_value_reading_reads_per_cents_and_points_to_one_decimal(
     value: float, unit: object, points_of: str | None, text: str
 ) -> None:
     """A relative growth is a fraction, moved two places before rounding to one decimal,
     so 0.3158 reads "+31.6%"; points round alike; a value that rounds to zero reads "0"
     with no sign; a value in any other unit keeps its digits."""
-    assert value_text(value, unit, points_of=points_of) == text
+    assert value_reading(unit, points_of).text(value) == text
 
 
 @pytest.mark.parametrize(
@@ -496,7 +407,7 @@ def test_change_text_reads_the_change_in_the_headlines_terms(
         ([], None),
         ([_PER_HEAD, dict(_PER_HEAD)], "US Dollar per Total population"),
         ([_PER_HEAD, {**_PER_HEAD, "denominator": "Square Kilometer"}], None),
-        (["x" * MAX_CELL_CHARS + "a", "x" * MAX_CELL_CHARS + "b"], None),
+        (["x" * MAX_LABEL_CHARS + "a", "x" * MAX_LABEL_CHARS + "b"], None),
         ([{"currency": "USD", "magnitude": "units"}, {"currency": "USD"}], "USD"),
         ([_PER_HEAD, "US Dollar"], None),
         ([_DONOR_EUR, _RECIPIENT_EUR], None),
@@ -517,64 +428,85 @@ def test_shared_unit_compares_units_by_their_words(units: list[object], shared: 
     assert shared_unit(units) == shared
 
 
-def test_a_table_row_keeps_its_unit_whole_and_clips_its_other_cells() -> None:
-    envelope = resolved_revision("table")
-    rows = envelope["component"]["rows"]
-    key = next(iter(rows[0]["dimensions"]))
-    rows[0]["dimensions"][key] = "y" * (MAX_CELL_CHARS + 1)
-    rows[0]["unit"] = {**_PER_HEAD, "numerator": _CONSTANT_EUR}
-
-    projection = text_projection(envelope)
-
-    assert "| EUR, constant 2020 prices per Total population |" in projection
-    assert f"| {'y' * (MAX_CELL_CHARS - 1)}… |" in projection
-
-
-def test_warnings_and_a_partial_period_reach_the_footer() -> None:
+def test_warnings_and_a_partial_period_reach_the_summary() -> None:
     envelope = resolved_revision("line_chart")
     envelope["provenance"]["freshness"]["partial_period"] = True
     envelope["provenance"]["warnings"] = [
-        {"kind": "coverage_gap", "detail": "2018 is not reported."}
+        {"kind": "coverage_gap", "detail": f"{year} is not reported."} for year in range(2015, 2020)
     ]
 
-    projection = text_projection(envelope)
+    lines = text_projection(envelope).splitlines()
 
-    assert (
-        "Data through 2024; the card includes partial data; last refreshed 2026-06-12" in projection
-    )
-    assert "last period partial" not in projection
-    assert "Warning, coverage gap: 2018 is not reported." in projection
+    assert "The card includes partial data." in lines
+    for year in range(2015, 2020):
+        assert f"coverage gap: {year} is not reported." in lines
+
+
+def test_a_warning_reaches_the_summary_only_where_its_code_shows_to_the_model() -> None:
+    envelope = resolved_revision("line_chart")
+    envelope["provenance"]["warnings"] = [
+        {"kind": "provisional", "detail": "Harness only.", "code": "revision_unavailable"},
+        {"kind": "coverage_gap", "detail": "Model reads.", "code": "date_coverage_partial"},
+        {"kind": "coverage_gap", "detail": "No code."},
+    ]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "coverage gap: Model reads." in lines
+    assert "coverage gap: No code." in lines
+    assert not any("Harness only." in line for line in lines)
+
+
+def test_series_in_different_units_name_each_unit_that_prints_no_words() -> None:
+    envelope = resolved_revision("line_chart")
+    series = envelope["component"]["series"]
+    series.append({**series[0], "id": "per_head", "label": "Per person", "unit": _PER_HEAD})
+
+    lines = text_projection(envelope).splitlines()
+
+    (per_person,) = [line for line in lines if line.startswith("Per person:")]
+    assert per_person.endswith("; in US Dollar per Total population.")
+    assert not any(line.startswith("Values are in") for line in lines)
+
+
+def test_data_ending_before_the_drawn_window_says_where_it_ends() -> None:
+    envelope = resolved_revision("line_chart_description")
+    envelope["description"]["freshness"]["latest_period"] = "2023"
+
+    assert "Data through 2023." in text_projection(envelope).splitlines()
 
 
 @pytest.mark.parametrize(
-    ("partial_periods", "footer"),
+    ("partial_periods", "note"),
     [
         (
             [{"source": "provenance/OECDCreditorReportingSystem", "period": "2025"}],
-            "Data through 2024; 2025 is partial for OECD Creditor Reporting System (CRS).",
+            "2025 is partial for OECD Creditor Reporting System (CRS).",
         ),
         (
             [
                 {"source": "provenance/OECDCreditorReportingSystem", "period": "2025"},
                 {"source": "provenance/Other", "period": "2024"},
             ],
-            "Data through 2024; 2025 is partial for OECD Creditor Reporting System (CRS); "
+            "2025 is partial for OECD Creditor Reporting System (CRS); "
             "2024 is partial for provenance/Other.",
         ),
-        ([], "Data through 2024."),
-        (None, "Data through 2024."),
+        ([], None),
+        (None, None),
     ],
 )
 def test_a_described_card_names_the_source_and_period_its_description_marks_partial(
-    partial_periods: list[dict[str, str]] | None, footer: str
+    partial_periods: list[dict[str, str]] | None, note: str | None
 ) -> None:
     envelope = resolved_revision("line_chart_description")
     envelope["description"]["freshness"]["partial_periods"] = partial_periods
 
-    projection = text_projection(envelope)
+    lines = text_projection(envelope).splitlines()
 
-    assert footer in projection
-    assert "last period partial" not in projection
+    if note is None:
+        assert not any("partial" in line or "Data through" in line for line in lines)
+    else:
+        assert note in lines
 
 
 def test_a_non_https_source_url_is_left_out() -> None:
@@ -585,6 +517,144 @@ def test_a_non_https_source_url_is_left_out() -> None:
 
     assert "- OECD DAC, licence CC BY 4.0, retrieved 2026-06-12\n" in projection
     assert "http://" not in projection
+
+
+def _ranked_bar(*, limit: int, kept: int, order: str = "descending") -> dict[str, Any]:
+    """The catalogue's bar chart of three recipients, described as a ranking."""
+    envelope = resolved_revision("bar_chart")
+    description = copy.deepcopy(resolved_revision("line_chart_description")["description"])
+    description["title"] = "Net disbursements to Kenya for official development assistance, 2024"
+    description["about"]["drawn"]["period"] = {"start": "2024", "end": "2024", "grain": "year"}
+    description["steps"] = [
+        _step("s1", "retrieve", "USD"),
+        _step(
+            "s2",
+            "rank",
+            "USD",
+            input="s1",
+            params={"limit": limit, "order": order, "rank_by": ["financingProvider"]},
+            kept={"entities": kept},
+        ),
+    ]
+    envelope["description"] = description
+    return envelope
+
+
+@pytest.mark.parametrize(
+    ("limit", "kept", "order", "drawn"),
+    [
+        pytest.param(3, 3, "descending", " from the top 3 providers", id="top-n"),
+        pytest.param(3, 3, "ascending", " from the bottom 3 providers", id="bottom-n"),
+        pytest.param(10, 2, "descending", "", id="kept-differs-from-drawn"),
+    ],
+)
+def test_a_ranked_card_names_the_ranking_it_draws_whole(
+    limit: int, kept: int, order: str, drawn: str
+) -> None:
+    envelope = _ranked_bar(limit=limit, kept=kept, order=order)
+
+    assert drawn_text(envelope) == (
+        f"net disbursements to Kenya for official development assistance in 2024{drawn}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("title", "drawn"),
+    [
+        pytest.param("GDP growth in Kenya, 2015 to 2022", "GDP growth in Kenya, 2015 to 2022"),
+        pytest.param("Kenya GDP growth, 2015 to 2022", "Kenya GDP growth, 2015 to 2022"),
+        pytest.param("Gross disbursements, 2015 to 2022", "gross disbursements, 2015 to 2022"),
+    ],
+)
+def test_a_title_starts_lowercase_unless_it_opens_with_a_name_or_an_acronym(
+    title: str, drawn: str
+) -> None:
+    envelope = resolved_revision("line_chart_description")
+    envelope["description"]["title"] = title
+    envelope["description"]["about"]["fixed"] = [
+        {"property": {"ref": "observationAbout"}, "value": {"ref": "country/KEN", "label": "Kenya"}}
+    ]
+
+    assert drawn_text(envelope) == drawn
+
+
+def _many_series(member: str, count: int) -> dict[str, Any]:
+    envelope = resolved_revision(member)
+    template = envelope["component"]["series"][0]
+    envelope["component"]["series"] = [
+        {
+            **copy.deepcopy(template),
+            "id": f"s{i}",
+            "label": f"Provider {i}",
+            "points": [{**point, "value": 100.0 + i} for point in template["points"]],
+        }
+        for i in range(count)
+    ]
+    return envelope
+
+
+def test_more_series_than_the_cap_print_a_count_and_the_extremes() -> None:
+    envelope = _many_series("line_chart_description", SERIES_LINE_CAP + 6)
+
+    lines = text_projection(envelope).splitlines()
+
+    assert lines[1] == (
+        "14 sectors. Highest latest value: Provider 13, US$113.0 million. "
+        "Lowest: Provider 0, US$100.0 million."
+    )
+    assert not any(line.startswith("Provider") for line in lines)
+
+
+def test_bars_up_to_the_cap_each_print_largest_first() -> None:
+    envelope = _many_series("bar_chart", SERIES_LINE_CAP)
+
+    lines = text_projection(envelope).splitlines()
+
+    bars = [line.split(":")[0] for line in lines if line.startswith("Provider ")]
+    assert bars == [f"Provider {i}" for i in reversed(range(SERIES_LINE_CAP))]
+
+
+def test_bars_in_one_unit_print_at_one_exponent() -> None:
+    """Bars within ten times of the largest print at its scale word and the finest
+    exponent among them, so 45.0 beside 9.87 reads 45.00."""
+    envelope = _many_series("bar_chart", 2)
+    for one, value in zip(envelope["component"]["series"], (45.0, 9.87), strict=True):
+        one["points"] = [{**one["points"][0], "value": value}]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "Provider 0: US$45.00 million." in lines
+    assert "Provider 1: US$9.87 million." in lines
+
+
+def test_every_source_is_listed() -> None:
+    envelope = resolved_revision("source_card")
+    template = envelope["provenance"]["sources"][0]
+    sources = [{**template, "id": f"src_{i}", "name": f"Source {i}"} for i in range(7)]
+    envelope["provenance"]["sources"] = sources
+    envelope["component"]["source_refs"] = [source["id"] for source in sources]
+
+    projection = text_projection(envelope)
+
+    for i in range(7):
+        assert f"- Source {i}," in projection
+
+
+def test_the_cap_still_gives_each_series_a_line() -> None:
+    envelope = _many_series("line_chart_description", SERIES_LINE_CAP)
+
+    lines = text_projection(envelope).splitlines()
+
+    assert sum(line.startswith("Provider ") for line in lines) == SERIES_LINE_CAP
+
+
+def test_an_undescribed_card_counts_what_it_draws_past_three() -> None:
+    envelope = _many_series("bar_chart", 10)
+    envelope["component"]["category_axis"]["category_dimension"] = "financingProvider"
+
+    first = text_projection(envelope).splitlines()[0]
+
+    assert first.endswith("showing disbursements for 10 providers, 2024.")
 
 
 def test_a_delta_names_each_changed_field_and_is_stamped() -> None:
@@ -610,6 +680,23 @@ def test_a_delta_for_a_revise_that_changed_nothing_says_so() -> None:
     assert delta_projection(envelope, []) == (
         f"Nothing changed (`{envelope['component_id']}`, revision {envelope['revision']})."
     )
+
+
+@pytest.mark.parametrize(
+    ("component_type", "fields", "unchanged"),
+    [
+        ("line_chart", ["title", "scale"], True),
+        ("line_chart", ["window"], False),
+        ("table", ["scale"], False),
+        ("scatter_chart", ["title"], False),
+    ],
+)
+def test_only_presentation_fields_leave_the_values_unchanged(
+    component_type: str, fields: list[str], unchanged: bool
+) -> None:
+    changed = [{"field": field} for field in fields]
+
+    assert values_unchanged(component_type, changed) is unchanged
 
 
 # --- bounds -------------------------------------------------------------------
@@ -641,19 +728,6 @@ def _worst_footer(envelope: dict[str, Any]) -> dict[str, Any]:
     return envelope
 
 
-def test_the_measured_worst_line_chart_is_bounded_and_says_what_it_cut() -> None:
-    envelope = _worst_series("line_chart", series=24, points=500)
-
-    projection = text_projection(envelope)
-
-    assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    assert f"and {MAX_VALUE_COLUMNS} of 24 series" in projection
-    assert "the full data is in frame `spec_9f2e41a7c03b58d2a4c1f6b2e8d35790`" in projection
-    # The latest periods are the ones kept.
-    assert "| 1999 |" in projection
-    assert "| 1500 |" not in projection
-
-
 @pytest.mark.parametrize("member", ["line_chart", "bar_chart"])
 def test_the_largest_admissible_series_payload_is_bounded(member: str) -> None:
     envelope = _worst_series(member, series=50, points=500)
@@ -666,7 +740,7 @@ def test_the_largest_admissible_series_payload_is_bounded(member: str) -> None:
     projection = text_projection(envelope)
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    assert f"and {MAX_VALUE_COLUMNS} of 50 series" in projection
+    assert projection.splitlines()[1].startswith("50 ")
 
 
 def test_the_largest_admissible_entity_bar_chart_is_bounded() -> None:
@@ -675,40 +749,21 @@ def test_the_largest_admissible_entity_bar_chart_is_bounded() -> None:
     projection = text_projection(envelope)
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    assert "of 50 bars" in projection
-
-
-@pytest.mark.parametrize("series", [24, 50])
-def test_an_entity_bar_chart_whose_bars_differ_in_unit_is_bounded(series: int) -> None:
-    envelope = _worst_series("bar_chart", series=series, points=1)
-    component = envelope["component"]
-    component["value_axis"]["label"] = _wide(200)
-    component["category_axis"]["category_dimension"] = _wide(200)
-    for i, one in enumerate(component["series"]):
-        one["unit"] = f"{i}{_wide(199)}"
-
-    projection = text_projection(envelope)
-
-    assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    units = next(line for line in projection.splitlines() if line.startswith("Units: "))
-    assert len(units.encode()) <= MAX_UNITS_BYTES
-    assert units.endswith(f": 1{_wide(199)}.")
-    assert f"{MAX_ROWS} of {series} bars and the units of 2 of {MAX_ROWS} bars" in projection
-    assert projection.splitlines()[-1].startswith("Source: ")
+    assert projection.splitlines()[1].startswith(f"50 recipients. Highest value: 0{_wide(199)}")
 
 
 def test_a_projection_past_the_bound_is_cut_at_a_whole_line_and_says_so() -> None:
     envelope = resolved_revision("line_chart")
-    envelope["provenance"]["freshness"]["data_through"] = _wide(5000)
+    envelope["provenance"]["warnings"] = [{"kind": "provisional", "detail": _wide(5000)}]
 
     projection = text_projection(envelope)
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
     assert projection.endswith(f"\n\n{PROJECTION_CUT_NOTICE}")
-    assert projection.startswith(text_projection(resolved_revision("line_chart")).split("\n\n")[0])
+    assert projection.startswith(text_projection(resolved_revision("line_chart")).split("\n")[0])
 
 
-def test_the_largest_admissible_table_is_bounded_and_says_what_it_cut() -> None:
+def test_the_largest_admissible_table_is_bounded_and_holds_no_rows() -> None:
     envelope = _worst_footer(resolved_revision("table"))
     component = envelope["component"]
     dimensions = [f"d{i}" for i in range(30)]
@@ -733,20 +788,8 @@ def test_the_largest_admissible_table_is_bounded_and_says_what_it_cut() -> None:
     projection = text_projection(envelope)
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    assert "of 2,000 rows" in projection
-    assert f"and {MAX_VALUE_COLUMNS + 2} of 32 columns" in projection
-
-
-def test_a_short_table_keeps_every_row_up_to_the_row_cap() -> None:
-    envelope = resolved_revision("table")
-    rows = envelope["component"]["rows"]
-    envelope["component"]["rows"] = [
-        {**rows[0], "period": f"{2000 + i}"} for i in range(MAX_ROWS + 5)
-    ]
-
-    projection = text_projection(envelope)
-
-    assert f"Showing the first {MAX_ROWS} of {MAX_ROWS + 5} rows" in projection
+    assert "showing 2,000 rows by" in projection.splitlines()[0]
+    assert "123" not in projection
 
 
 def test_the_longest_narration_is_kept_whole_and_bounded() -> None:
@@ -777,4 +820,4 @@ def test_the_largest_admissible_source_card_is_bounded() -> None:
     projection = text_projection(envelope)
 
     assert len(projection.encode()) <= MAX_PROJECTION_BYTES
-    assert "Showing 5 of 20 sources" in projection
+    assert "more sources" not in projection

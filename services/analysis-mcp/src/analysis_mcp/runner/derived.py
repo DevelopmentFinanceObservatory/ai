@@ -132,20 +132,28 @@ def _derived_unread(answer: httpx2.Response | ToolRefusal) -> DerivedUnread:
 
 async def read_graph_nodes(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
     """The entries `POST /api/graph/nodes` answers for one batch of `dcids`
-    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`, or none when
-    the read failed, which is logged. A digest then names the cells by their values."""
+    (`common.reading.breakdown_labels.ReadNodes`) within `NODES_READ_TIMEOUT_S`. An
+    empty list means the graph holds none of them.
+
+    Raises:
+        DerivedUnread: the read failed: no answer in time, a non-2xx status, or a body
+            with no `nodes` list. `label_cells` counts the batch as unread (pass
+            `expected=(DerivedUnread,)`), so a caller can tell a failed read from an
+            empty one.
+    """
     answer = await runner_holder.get().post(
         NODES_PATH, {"dcids": dcids}, timeout_s=NODES_READ_TIMEOUT_S
     )
     if isinstance(answer, ToolRefusal) or not answer.is_success:
-        status = "no answer" if isinstance(answer, ToolRefusal) else answer.status_code
-        logger.warning("dfo-apis graph nodes read of %d dcids failed: %s", len(dcids), status)
-        return []
+        raise _derived_unread(answer)
     body = _json(answer)
     nodes = None if body is None else body.get("nodes")
     if not isinstance(nodes, list):
-        logger.warning("dfo-apis graph nodes answer holds no nodes list")
-        return []
+        raise DerivedUnread(
+            code=ToolErrorCode.UPSTREAM_ERROR.value,
+            retryable=True,
+            detail="dfo-apis graph nodes answer holds no nodes list",
+        )
     return [node for node in nodes if isinstance(node, Mapping)]
 
 

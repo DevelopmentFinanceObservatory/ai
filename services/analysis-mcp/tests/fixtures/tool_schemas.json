@@ -27,7 +27,7 @@
         },
         "allow_sparse_breakdowns": {
           "default": false,
-          "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal's fix names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
+          "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
           "type": "boolean"
         },
         "frame_ref": {
@@ -122,7 +122,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the unit to aggregate over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values."
+          "description": "Pins the unit to aggregate over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of the units a unit_heterogeneous refusal names."
         }
       },
       "required": [
@@ -542,7 +542,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the left side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "on": {
           "anyOf": [
@@ -640,7 +640,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the right side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "rolling_follows_tree": {
           "default": false,
@@ -1025,7 +1025,7 @@
             "anyOf": [
               {
                 "additionalProperties": false,
-                "description": "`column <op> value` over an ordered column: `value >= 1_000_000`, or\n`time_period >= \"2015\"`, comparing the period string lexically against\n`time_period`'s own zero-padded `YYYY`/`YYYY-MM`/`YYYY-MM-DD` forms,\nwhich sort in true chronological order at every grain. A coarser period\ncompares at its own start, not its own span, so a `\"2015\"` row satisfies\n`gt \"2014\"` but fails `gte \"2015-06\"`.\n\n`value` is a number against the numeric `value` column, or a string\nagainst `time_period` or any other column. A string against\n`time_period` must be a well-formed period string, checked here ahead\nof the engine; a string against any other column passes op-spec\nvalidation unchecked and reaches the engine's own type check instead.\nA `RelativeYear` is a `time_period` threshold the runner fills.",
+                "description": "`column <op> value` over an ordered column, `op` one of gt, gte, lt, lte, eq or\nne: `{\"column\": \"value\", \"op\": \"gte\", \"value\": 1_000_000}`, or\n`{\"column\": \"time_period\", \"op\": \"gte\", \"value\": \"2015\"}`, comparing the period\nstring lexically against `time_period`'s own zero-padded `YYYY`/`YYYY-MM`/\n`YYYY-MM-DD` forms, which sort in true chronological order at every grain. A\ncoarser period\ncompares at its own start, not its own span, so a `\"2015\"` row satisfies\n`gt \"2014\"` but fails `gte \"2015-06\"`.\n\n`value` is a number against the numeric `value` column, or a string\nagainst `time_period` or any other column. A string against\n`time_period` must be a well-formed period string, checked here ahead\nof the engine; a string against any other column passes op-spec\nvalidation unchecked and reaches the engine's own type check instead.\nA `RelativeYear` is a `time_period` threshold the runner fills.",
                 "properties": {
                   "column": {
                     "maxLength": 200,
@@ -1910,7 +1910,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the unit to compute over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values."
+          "description": "Pins the unit to compute over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of the units a unit_heterogeneous refusal names."
         },
         "window_end": {
           "anyOf": [
@@ -2384,7 +2384,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the left side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "rebuild_lost_frames": {
           "default": false,
@@ -2456,7 +2456,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the right side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "rolling_follows_tree": {
           "default": false,
@@ -2886,7 +2886,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the denominator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the denominator's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "frame_ref": {
           "additionalProperties": false,
@@ -2962,7 +2962,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the numerator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the numerator's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "rebuild_lost_frames": {
           "default": false,
@@ -3330,7 +3330,7 @@
         },
         "allow_sparse_breakdowns": {
           "default": false,
-          "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal's fix names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
+          "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
           "type": "boolean"
         },
         "anchor_key": {
@@ -3617,7 +3617,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the unit to rank over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values."
+          "description": "Pins the unit to rank over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of the units a unit_heterogeneous refusal names."
         },
         "window_end": {
           "anyOf": [
@@ -4308,7 +4308,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the denominator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the denominator's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "frame_ref": {
           "additionalProperties": false,
@@ -4384,7 +4384,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the numerator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the numerator's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "operation": {
           "default": "share",
@@ -4836,7 +4836,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the left side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "on": {
           "anyOf": [
@@ -4925,7 +4925,7 @@
               "type": "object"
             }
           ],
-          "description": "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+          "description": "Pins the right side's unit: one of the units a unit_heterogeneous refusal names, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
         "rolling_follows_tree": {
           "default": false,

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import (
     Mapping,
     Sequence,
@@ -14,12 +13,9 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 
-from analysis_mcp.digest import shared
-from data_mcp.get_data import digest as get_data_digest
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.agents.host.events import GraphEvent
-from harness.cards.charts import limits as model_facing_limits
 from harness.cards.plan_card import display as plan_display
 from harness.cards.plan_card import populations
 from harness.cards.plan_card import steps as steps_
@@ -75,28 +71,11 @@ logger = logging.getLogger(__name__)
 # characters. A larger plan folds steps first and loses decisions last
 # (`PlanRecord.render`).
 _HAND_BACK_CAP = 800
-# Characters of a step summary that hands back a limited ranking whole
-# (`_lists_kept_rows`): the digest's header, up to `_LIST_CAP` rank lines of
-# at most about 120 characters each (a key of two role columns, a value and
-# the `[N rows, coverage=]` tail), and its unit and coverage lines. A summary
-# that still passes it is trimmed to the first and last row instead of cut
-# mid-list.
+# Characters of a step summary that hands back a limited ranking: its heading, the rank
+# lines Studio's digest keeps (`harness.agents.host.surface.WHOLE_RANKING_LINE_CHARS`),
+# its totals and what it leaves out.
 _WHOLE_RANKING_CHARS = 3_000
 _PLAN_RECORD_CHARS = 2_000
-
-
-# Lines of a step summary addressed to a tool caller handling frame references
-# by hand: the frame reference and execution identity a digest ends with, and
-# the note on a mint that ran as a queued operation, by the prefixes their
-# renderers write them with.
-# The orchestrator charts the frames `plan_done` registers under ids and
-# fetches by a step's spec_id.
-_SUMMARY_NOISE = (
-    get_data_digest.FRAME_REFERENCE_PREFIX,
-    get_data_digest.OPERATION_POLL_PREFIX,
-    shared.FRAME_REFERENCE_PREFIX,
-    shared.EXECUTION_IDENTITY_PREFIX,
-)
 
 
 def _named_plan_step(revision: object, step_id: object, *, frame_ref: object) -> PlanStepRef | None:
@@ -109,12 +88,6 @@ def _named_plan_step(revision: object, step_id: object, *, frame_ref: object) ->
             "plan_done: step %s of frame %s carries no plan revision", step_id, frame_ref
         )
     return ref
-
-
-def _without_noise(summary: str) -> str:
-    """`summary` without its `_SUMMARY_NOISE` lines and the blank lines they leave."""
-    kept = "\n".join(line for line in summary.split("\n") if not line.startswith(_SUMMARY_NOISE))
-    return re.sub(r"\n{3,}", "\n\n", kept).strip()
 
 
 class StepSummary(NamedTuple):
@@ -148,135 +121,40 @@ class StepSummary(NamedTuple):
         )
 
 
-# The analysis tools whose digest (`analysis_mcp.digest.shared`) prints one line per
-# entity. A rank block keeps its first and last row, and the others keep the
-# count.
-_RANKING_TOOL = "rank"
-_COUNT_ONLY_TOOLS = ("aggregate", "growth", "filter", "join", "quotient_of", "share_of")
-# A block of lines opens with a heading that states its count, either leading
-# ("12 ranked entit(y/ies):") or in brackets (a keyed share's "[3 period(s)]").
-_COUNTED_HEADING = re.compile(r"^(\s*)(?:\d+ .*|.* \[\d+ period\(s\)\].*):$")
-# A block of more lines than this is trimmed.
-_LINES_KEPT_WHOLE = 4
-
-
-def _is_entry(line: str, *, under: int) -> bool:
-    """Whether `line` is a block line: indented deeper than its heading at
-    `under`, and other than the `... more entries not shown` note."""
-    text = line.lstrip()
-    return bool(text) and len(line) - len(text) > under and not text.startswith("...")
-
-
-def _counted_blocks(lines: list[str]) -> list[tuple[int, int, int]]:
-    """`(depth, start, end)` of each block of `lines` that opens with a
-    `_COUNTED_HEADING`: the heading's indent, and the slice of lines under it."""
-    blocks: list[tuple[int, int, int]] = []
-    index = 0
-    while index < len(lines):
-        heading = _COUNTED_HEADING.match(lines[index])
-        index += 1
-        if heading is None:
-            continue
-        depth = len(heading[1])
-        end = index
-        while end < len(lines) and _is_entry(lines[end], under=depth):
-            end += 1
-        blocks.append((depth, index, end))
-        index = end
-    return blocks
-
-
-def _lists_kept_rows(summary: StepSummary, blocks: list[tuple[int, int, int]]) -> bool:
-    """Whether `summary` is a ranking that ran with a `limit`, keeps no more
-    rows than a card draws, and whose one block of rank lines holds every row
-    the frame keeps. The digest lists at most `_LIST_CAP` rows, so a frame that
-    keeps more is not listed whole."""
-    if summary.tool != _RANKING_TOOL or summary.ranked_before_limit is None:
-        return False
-    if summary.rows is None or len(blocks) != 1:
-        return False
-    # With no release admitted no card can be drawn, so no ranking is handed back whole.
-    if (limits := model_facing_limits.held_limits()) is None:
-        return False
-    _, start, end = blocks[0]
-    return summary.rows <= limits.series_per_component and end - start >= summary.rows
-
-
-def _without_entity_lines(summary: StepSummary, *, whole_ranking: bool = True) -> str:
-    """`summary`'s digest with, when its tool prints one line per entity, each
-    block of more than `_LINES_KEPT_WHOLE` lines cut to its heading, which
-    states the count, and a line saying how many lines were left out. The
-    digest of any other tool is returned as it is.
-
-    A rank digest lists the rows its frame keeps. When the ranking ran with
-    a limit, keeps no more rows than a card draws and its one block lists
-    every one (`_lists_kept_rows`), all rows are handed back if
-    `whole_ranking`. Otherwise the block is cut to its first and last rows. A
-    digest prints at most `dfo_client_contract.analysis_summary.LIST_CAP` rows, so a frame that
-    keeps more rows than the block holds keeps the first row and the count, and
-    the marker says the last row is not listed. A limited rank digest with a
-    block for each period has its blocks replaced by one marker, since its
-    header states the kept and ranked counts, and a line per period can pass
-    `_HAND_BACK_CAP` and lose the unit, coverage and warning lines after them.
-    Any other rank digest with a block for each period, or of a frame whose row
-    count is unknown, has each block of more than `_LINES_KEPT_WHOLE` lines cut
-    to its count."""
-    if summary.tool != _RANKING_TOOL and summary.tool not in _COUNT_ONLY_TOOLS:
-        return summary.digest
-    lines = summary.digest.split("\n")
-    blocks = _counted_blocks(lines)
-    ranking = summary.tool == _RANKING_TOOL and summary.rows is not None and len(blocks) == 1
-    if summary.ranked_before_limit is not None and len(blocks) > 1:
-        first = blocks[0][1] - 2  # The period heading over the first count heading.
-        last = blocks[-1][2]
-        while last < len(lines) and lines[last].lstrip().startswith("..."):
-            last += 1
-        marker = f"({len(blocks)} period blocks left out; the header states the counts)"
-        return "\n".join([*lines[:first], marker, *lines[last:]])
-    whole = whole_ranking and _lists_kept_rows(summary, blocks)
-    kept: list[str] = []
-    cursor = 0
-    for depth, start, end in blocks:
-        kept += lines[cursor:start]
-        cursor = end
-        block = lines[start:end]
-        listed = len(block)
-        unlisted_rows = ranking and (summary.rows or 0) > listed
-        if ranking:
-            block = block[: summary.rows]
-        if (len(block) <= _LINES_KEPT_WHOLE and not unlisted_rows) or whole:
-            kept += block
-            continue
-        if not ranking:
-            edges = []
-        elif unlisted_rows:
-            edges = block[:1]
-        else:
-            edges = [block[0], block[-1]]
-        indent = " " * (depth + 2)
-        marker = f"{indent}({len(block) - len(edges)} lines left out)"
-        if unlisted_rows:
-            marker = (
-                f"{indent}({len(block) - len(edges)} lines left out; the digest lists "
-                f"{listed} of the frame's {summary.rows} rows, so its last row is not listed)"
-            )
-        kept += [*edges[:1], marker, *edges[1:]]
-    kept += lines[cursor:]
-    return "\n".join(kept)
-
-
 def _hand_back_text(summary: StepSummary) -> str:
-    """`summary` as the orchestrator reads it: without its noise lines and
-    entity lines, and within `_HAND_BACK_CAP` characters. A ranking handed back
-    whole has `_WHOLE_RANKING_CHARS` instead, and falls back to the first and
-    last row where it passes them."""
-    summary = summary._replace(digest=_without_noise(summary.digest))
-    text = _without_entity_lines(summary)
-    if _lists_kept_rows(summary, _counted_blocks(summary.digest.split("\n"))):
-        if len(text) <= _WHOLE_RANKING_CHARS:
+    """`summary` as the orchestrator reads it, within `_HAND_BACK_CAP` characters, or
+    `_WHOLE_RANKING_CHARS` for a ranking that ran with a limit. Studio's verb calls ask
+    each digest for its lists as counts (`harness.agents.host.surface.digest_lists_meta`),
+    so a digest arrives with its headings and totals, and a limited ranking keeps its
+    rank lines within that bound.
+
+    A digest past its bound, such as one stored with its lists whole before Studio asked
+    for counts, keeps its whole lines that fit and says how many lines with words it left
+    out, so no list reads as whole. A first line too long for the bound with that count
+    is cut at a word and closed with "…"."""
+    ranking = summary.tool == "rank" and summary.ranked_before_limit is not None
+    bound = _WHOLE_RANKING_CHARS if ranking else _HAND_BACK_CAP
+    digest = summary.digest
+    if len(digest) <= bound:
+        return digest
+    lines = digest.splitlines()
+    for kept in range(len(lines) - 1, 0, -1):
+        text = "\n".join([*lines[:kept], *_left_out(lines[kept:])])
+        if len(text) <= bound:
             return text
-        text = _without_entity_lines(summary, whole_ranking=False)
-    return text[:_HAND_BACK_CAP]
+    marker = _left_out(lines[1:])
+    room = bound - sum(len(line) + 1 for line in marker) - len("…")
+    first = lines[0][:room].rsplit(" ", 1)[0].rstrip(":.,; ")
+    return "\n".join([f"{first}…", *marker])
+
+
+def _left_out(lines: Sequence[str]) -> list[str]:
+    """The line counting `lines` a hand-back leaves out, blank lines not counted; none
+    when every one is blank."""
+    left = sum(1 for line in lines if line.strip())
+    if left == 0:
+        return []
+    return [f"{left} more {'line is' if left == 1 else 'lines are'} left out."]
 
 
 def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:

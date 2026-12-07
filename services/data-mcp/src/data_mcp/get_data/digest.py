@@ -14,11 +14,12 @@ grammar rides `structuredContent`, and `McpExecutor` merges it into the
 graph's typed refusal (`code`, `retry_mode`, `fix`), and that is what
 reaches the model.
 
-Scope for this module: the acknowledgement line, the coverage line, the
-components of a composite frame, any warnings that qualify that coverage, the period note, the frame reference, the citation
-line, the version description's steps, caveats and unknowns, per-series statistics, any dropped-role,
-remint-persistence, operation-poll, or degraded-frame notes, and any
-remaining manifest warnings.
+Scope for this module: the lead line that names the data and what it covers, the
+group totals and the split of a frame too wide to list series by series, the
+components of a composite frame, the source line and caveats, the partial and
+projected years worth stating, any dropped-role, remint-persistence or
+degraded-frame notes, and the warnings a model reads. The series lines are
+`data_mcp.get_data.statistics_digest`'s.
 
 Deliberately independent of `data_mcp.search.digest`: that module parses the Search
 API's resolve envelope (`resolved.coverage["kind"]`/`["has_data"]`, `.get()`
@@ -33,95 +34,56 @@ string). `render_get_data_digest` is the public entry point.
 from __future__ import annotations
 
 import itertools
-import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
-from common.apis.composite import ManifestComponent, year_spans, years_of
+from common.apis.composite import ManifestComponent, manifest_components, year_spans, years_of
 from common.apis.dcid import ENTITY_DCID_MARKER
-from common.apis.held_back import reached_held_back, served_window
-from common.materialisation.frame_ref import FrameRef
-from common.reading.held_note import held_lines, include_hint
-from common.reading.price_basis import price_basis_reading
+from common.apis.held_back import served_window
+from common.reading.breakdown_labels import BREAKDOWN_COLUMN_PREFIX
+from common.reading.figures import SERIES_LINE_CAP
+from common.reading.held_note import held_sentence, pertinent, reached_runs
+from common.reading.lists import joined
+from common.reading.periods import span_words
+from common.reading.role_nouns import role_nouns
 from dfo_analysis_engine.place_type import WHOLE_SIDE_POPULATIONS
 
 from data_mcp.get_data.manifest import (
     CitationModel,
+    CoverageDimension,
     CoverageModel,
-    DefinitionModel,
     Manifest,
     PartyTotalsLeftOut,
     SeriesStatisticsModel,
     WarningModel,
 )
-from data_mcp.upstream.version_description import VersionDescription
+from data_mcp.upstream.version_description import DescribedRef, VersionDescription, party_kinds
 
-# How the digest's frame reference line and operation poll note begin. Both
-# address a caller handling frame references by hand; `harness.graph` drops
-# lines starting with either from a plan step's summary.
-FRAME_REFERENCE_PREFIX = "Frame: spec_id="
-OPERATION_POLL_PREFIX = "Note: this mint exceeded the synchronous budget"
+# The digest carries statistics for up to this many series
+# (`common.reading.figures.SERIES_LINE_CAP`); past it, the lead and the split say what
+# the data covers instead (`split_line`).
+STATISTICS_SERIES_CAP = SERIES_LINE_CAP
 
-# The digest carries statistics for up to this many series; past it, only the
-# series count is reported. Matches the platform contract's own ceiling: a
-# wide frame (dozens of series across several units) has no single
-# meaningful summary, and a model holding forty sets of figures is likelier
-# to quote the wrong one than to reason across them.
-STATISTICS_SERIES_CAP = 8
-
-# At most this many manifest warnings are rendered individually; the rest
-# are only counted. A frame can carry more warnings than are worth reading
-# one by one, and a run-on trailer is as unreadable as no trailer at all.
-# This is one shared budget across coverage and non-coverage warnings together,
-# not a per-group cap: coverage warnings draw from it first, and whatever is
-# left over goes to the rest.
-_MANIFEST_WARNING_CAP = 5
-
-# At most this many entity dcids are named per role in the acknowledgement
-# line; the rest are only counted. Resolving a region can expand to dozens
-# of member dcids (e.g. "Africa" resolves to roughly 54 countries), and
-# naming all of them would let one role's breadth dominate the sentence.
-_ACKNOWLEDGEMENT_ENTITY_CAP = 8
+# At most this many entities are named in the lead line; past it the role's members are
+# counted instead ("54 places"). Resolving a region can expand to dozens of member dcids
+# (e.g. "Africa" resolves to roughly 54 countries), and naming all of them would let one
+# role's breadth dominate the sentence.
+_NAMED_ENTITY_CAP = 8
 
 # At most this many group totals are named per role in the line that says which apis
-# left out of the frame; the rest are only counted.
+# left out of the frame; past it they are only counted.
 _LEFT_OUT_TOTALS_CAP = 10
 
-# At most this many source labels are named in the citation line; the rest
-# are only counted. A frame merged across several providers carries one
-# source per provider, and naming all of them would let the citation line
-# grow with the frame instead of summarising it.
+# At most this many source labels are named in the citation line; past it they are
+# only counted. A frame merged across several providers carries one source per
+# provider, and naming all of them would let the citation line grow with the frame.
 _CITATION_SOURCE_CAP = 5
-
-# At most this many of a version description's steps, caveats and unknown members are
-# rendered; the rest are only counted. A description can carry 50 caveats and 100
-# gaps, and the digest names the leading few.
-_DESCRIPTION_STEP_CAP = 5
-_DESCRIPTION_CAVEAT_CAP = 5
-_DESCRIPTION_GAP_CAP = 6
-
-# The SDG/OECD price-basis unit-code family: current prices (`CU`) or
-# constant prices carrying an optional base year (`CON`, `CON_1999`),
-# a three-letter currency, and an optional magnitude suffix.
-SDG_PRICE_BASIS_RE = re.compile(
-    r"^SDG_(CU|CON(?:_(\d{4}))?)_(?P<currency>[A-Z]{3})(?:_(?P<magnitude>K|M|B))?$"
-)
-
-# This deployment's own current-price unit refs, read from
-# `search.engine.unit.refs._UNIT_REF_TABLE`.
-DEPLOYMENT_CURRENT_REFS = frozenset({"USD", "EUR", "GBP"})
-
-# This deployment's own constant-price unit refs, same source: a currency
-# and the base year it is constant against.
-DEPLOYMENT_CONSTANT_RE = re.compile(r"^Constant(?P<currency>[A-Z]{3})_(?P<year>\d{4})$")
-
-_MAGNITUDE_WORDS = {"K": "thousands", "M": "millions", "B": "billions"}
 
 # The manifest warning apis added, on versions stored before descriptions, when a
 # summed mint added more than one StatVar into the series it labels `dcid:<spec_id>`.
-# Its message carries the count of StatVars summed, so it renders outside
-# `_MANIFEST_WARNING_CAP`.
+# Its message carries the count of StatVars summed, and it renders beside the other
+# warnings at the end.
 STAT_VARS_SUMMED = "stat_vars_summed"
 
 # What the digest calls each component role apis composes a frame from.
@@ -135,23 +97,9 @@ _COMPONENT_NOUNS = {
 # The coverage dimension apis counts after every declared role column.
 _YEARS_DIMENSION = "years"
 
-# A reader's noun for each flow axis a role column can sit on; a role with no
-# axis (`observationAbout`) reads "entity".
-_GRAIN_NOUNS = {"origin": "provider", "destination": "recipient"}
-
-
-@dataclass(frozen=True, kw_only=True)
-class OperationPollNote:
-    """This call's own mint crossed apis' sync budget and ran as a queued
-    operation, polled to completion before this call returned. Built by
-    `get_data/tool.py` from `data_mcp.upstream.operations.ResolvedOperation`, whose own
-    docstring explains why the digest reports this rather than leaving it to be
-    inferred from how long the call took.
-    """
-
-    operation_id: str
-    poll_attempts: int
-    elapsed_s: float
+# The word that ties a count of a role's members to the data, by the role's flow axis:
+# "from 74 providers", "to 12 recipients", "for 54 places".
+_AXIS_PREPOSITIONS = {"origin": "from", "destination": "to"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -240,19 +188,39 @@ def family_name(summed: SummedFamily, citation: CitationModel) -> str:
         return summed.label
     sources = list(dict.fromkeys(source.label for source in citation.sources if source.label))
     if sources:
-        return f"the {_joined_with_cap(sources, _ACKNOWLEDGEMENT_ENTITY_CAP)} family"
+        return f"the {_named_or_counted(sources, _NAMED_ENTITY_CAP, 'sources')} family"
     return "the requested StatVar family"
 
 
-def breakdown_line(breakdown: BreakdownLevel, *, spec_id: str) -> str:
-    """How a breakdown frame's columns read: one series per code at the level, entity
-    and year, every row's `stat_var` the family ref."""
-    column = f"stat_var_{breakdown.code_system}"
+def breakdown_line(breakdown: BreakdownLevel, *, description: VersionDescription | None) -> str:
+    """What a step filters on to pick a breakdown frame's codes: the column holding each
+    row's code, written as a handle, with the codes named by `code_system_nouns`."""
+    singular, plural = code_system_nouns(breakdown, description)
+    held = singular if singular == "code" else f"{singular} code"
     return (
-        f"Summed within each {breakdown.code_system} code at level {breakdown.level}: "
-        f"{column} names the code each row's StatVars roll up to, and stat_var is "
-        f"dcid:{spec_id} on every row."
+        f"To pick {plural}, filter on the column `{BREAKDOWN_COLUMN_PREFIX}"
+        f"{breakdown.code_system}`, which holds each row's {held}."
     )
+
+
+def code_system_nouns(
+    breakdown: BreakdownLevel, description: VersionDescription | None
+) -> tuple[str, str]:
+    """The nouns for a breakdown's codes: the description's label for the property of
+    its code system ("sector"), else "code"."""
+    for entry in description.about.varies if description is not None else ():
+        if entry.property.ref == breakdown.code_system and (
+            label := _property_noun(entry.property)
+        ):
+            return label, _plural(label)
+    return "code", "codes"
+
+
+def _property_noun(prop: DescribedRef) -> str | None:
+    """A described property's label, `None` when it has none or apis labelled it by
+    its own dcid, which is no word for its members."""
+    label = prop.label
+    return label if label and label != prop.ref else None
 
 
 def split_coverage_warnings(
@@ -271,160 +239,350 @@ def split_coverage_warnings(
     return coverage_warnings, other_warnings
 
 
-def acknowledgement_line(
-    definition: DefinitionModel,
-    coverage: CoverageModel,
-    entity_labels: Mapping[str, str],
+def lead_line(
+    manifest: Manifest,
     *,
-    family: str | None,
-    breakdown: BreakdownLevel | None,
+    labels: Mapping[str, str],
+    description: VersionDescription | None,
+    unit: str | None,
+    family: str | None = None,
+    breakdown: BreakdownLevel | None = None,
 ) -> str:
-    """A factual line built only from the identity document and its own entities.
+    """The sentence naming what the data is and what it covers, such as "Net ODA to Kenya
+    in 2024, in US dollars, from 74 providers."
 
-    No prose source exists here the way `search`'s `rendered_sentence` does --
-    `StoredDefinition` carries only `{spec_id, schema_version, canonical_bytes}`
-    -- so this states only what the identity document itself says: what shape
-    was minted, and for whom. A summed mint instead names its `family`
-    (`family_name`) and says the family's StatVars were summed into one total series
-    per entity role, or, on a `breakdown` mint, into one series per entity role and code
-    at the breakdown's level. apis sums away the
-    StatVar axis and keeps every declared role column, a role the question
-    left open included, so the roles come from `coverage.dimensions`, one per
-    frame role column plus `years`, less a breakdown's `stat_var_<code_system>`
-    column, which the code names. The identity's `entities` hold only the
-    bound roles, keyed by flow axis, and its `open_roles` the axes it covers
-    every member of, each named "every <noun>" by the role column the response
-    declares on that axis (`creditor` on IDS, `financingProvider` on CRS), or by
-    `_GRAIN_NOUNS` when the response declares none.
+    The subject is the summed `family` when the frame summed one, else the description's
+    title, else its measure. Each place or party the identity binds that the description
+    does not state as fixed follows by its label in `labels` ("for Kenya, Tanzania, and
+    Uganda"). Then the years served (a requested range the source fell short of reads
+    "requested 2010 to 2023, but the source has 2012 to 2023"), `unit`, the label every
+    series shares, and a count of each role the identity leaves open
+    (`_role_count`). A summed frame says what it summed.
     """
-    identity = definition.identity
-    shape = identity.get("shape")
-    shape_id = shape.get("id") if isinstance(shape, Mapping) else None
+    identity = manifest.definition.identity
+    pieces = [_subject(description, family=family)]
+    fixed = {entry.value.ref for entry in description.about.fixed} if description else set()
+    if named := _bound_entities(manifest, labels=labels, fixed=fixed):
+        pieces[0] += f" for {named}"
+    if span := _span_text(manifest.coverage, identity.get("requested_window")):
+        pieces.append(span)
+    if unit:
+        pieces.append(f"in {unit}")
+    bound = _bound_roles(identity)
+    roles = _role_dimensions(manifest.coverage, breakdown=breakdown)
+    pieces.extend(
+        _role_count(dim, description)
+        for dim in roles
+        if dim.count > 1 and not _is_bound(dim, bound)
+    )
+    if family is not None:
+        grain = joined([role_nouns(dim.label, _stated_noun(dim))[0] for dim in roles]) or "place"
+        if breakdown is None:
+            pieces.append(f"summed over its measures into one total per {grain}")
+        else:
+            # The description names no level, so the level is left to the codes.
+            noun = code_system_nouns(breakdown, description)[0]
+            pieces.append(f"summed over its measures within each {noun}")
+    return ", ".join(pieces) + "."
+
+
+def _subject(description: VersionDescription | None, *, family: str | None) -> str:
     if family is not None:
         subject = family
-    elif isinstance(shape_id, str) and shape_id:
-        subject = shape_id
+    elif description is not None and description.title and "title" not in description.gaps:
+        subject = description.title
+    elif description is not None and description.about.measure and description.about.measure.label:
+        subject = description.about.measure.label
     else:
-        subject = "the requested data"
+        subject = "the data"
+    return subject[:1].upper() + subject[1:]
 
+
+def _bound_entities(
+    manifest: Manifest, *, labels: Mapping[str, str], fixed: set[str]
+) -> str | None:
+    """The places and parties the identity binds that are not in `fixed`, as words:
+    each role's members by label when it binds at most `_NAMED_ENTITY_CAP`, else their
+    count and noun ("54 places"), so no role is named by a sample of its members."""
+    entities = manifest.definition.identity.get("entities")
+    if not isinstance(entities, Mapping):
+        return None
+    parts: list[str] = []
+    seen: set[str] = set()
+    for role, dcids in entities.items():
+        if not isinstance(dcids, list):
+            continue
+        refs = [r for r in dcids if isinstance(r, str) and r not in fixed and r not in seen]
+        seen.update(refs)
+        if len(refs) > _NAMED_ENTITY_CAP:
+            parts.append(f"{len(refs)} {_bound_nouns(manifest.coverage, role)[1]}")
+        elif refs:
+            parts.extend(labels.get(r, r.removeprefix(ENTITY_DCID_MARKER)) for r in refs)
+    return joined(parts) or None
+
+
+def _bound_nouns(coverage: CoverageModel, role: str) -> tuple[str, str]:
+    """The nouns for the members of the role the identity binds as `role`, by its
+    coverage dimension's column or flow axis."""
+    for dim in coverage.dimensions:
+        if role in (dim.label, dim.axis):
+            return role_nouns(dim.label, _stated_noun(dim))
+    return role_nouns(role)
+
+
+def _bound_roles(identity: Mapping[str, Any]) -> set[str]:
+    """The roles, by flow axis or column, the identity binds to entities."""
     entities = identity.get("entities")
-    pieces = []
-    if isinstance(entities, Mapping):
-        for role, dcids in entities.items():
-            if isinstance(dcids, list) and dcids:
-                pieces.append(f"{role} {render_dcids(dcids, entity_labels)}")
-    open_roles = identity.get("open_roles")
-    if isinstance(open_roles, list):
-        axis_labels = {dim.axis: dim.label for dim in coverage.dimensions if dim.axis}
-        pieces.extend(
-            f"every {axis_labels.get(role) or _GRAIN_NOUNS.get(role, role)}" for role in open_roles
-        )
-    scope_text = " · ".join(pieces)
-
-    line = f"Retrieved {subject} for {scope_text}" if scope_text else f"Retrieved {subject}"
-    if family is None:
-        return f"{line}."
-    code_column = None if breakdown is None else f"stat_var_{breakdown.code_system}"
-    nouns = dict.fromkeys(
-        _GRAIN_NOUNS.get(dim.axis or "", "entity")
-        for dim in coverage.dimensions
-        if dim.label not in (_YEARS_DIMENSION, code_column)
-    )
-    grain = " and ".join(nouns) or "entity"
-    if breakdown is None:
-        return f"{line}, with its StatVars summed into one total series per {grain}."
-    return (
-        f"{line}, with its StatVars summed into one series per {grain} and "
-        f"{breakdown.code_system} code at level {breakdown.level}."
-    )
+    if not isinstance(entities, Mapping):
+        return set()
+    return {role for role, dcids in entities.items() if isinstance(dcids, list) and dcids}
 
 
-def render_dcids(dcids: Sequence[Any], entity_labels: Mapping[str, str]) -> str:
-    names = [dcid if not isinstance(dcid, str) else entity_labels.get(dcid, dcid) for dcid in dcids]
-    return _joined_with_cap([str(name) for name in names], _ACKNOWLEDGEMENT_ENTITY_CAP)
+def _is_bound(dim: CoverageDimension, bound: set[str]) -> bool:
+    return dim.label in bound or (dim.axis is not None and dim.axis in bound)
 
 
-def _joined_with_cap(items: Sequence[str], cap: int) -> str:
-    """Comma-join `items`, naming at most `cap` and summarising the rest.
-
-    Shared by every digest line whose item count can grow with the frame
-    rather than with what the model needs to know, so the line's length
-    stays bounded instead of tracking frame breadth.
-    """
-    shown = items[:cap]
-    remainder = len(items) - len(shown)
-    text = ", ".join(shown)
-    if remainder <= 0:
-        return text
-    return f"{text}, and {remainder} more" if text else f"{remainder} more"
-
-
-def manifest_held_lines(manifest: Manifest) -> list[str]:
-    """The partial and projected years the frame holds or left out that its
-    window reaches, one data line each (`common.reading.held_note.held_lines`), with one
-    line, after them, naming the window member that serves the years left out
-    (`include_hint`, over `common.apis.held_back.reached_held_back`)."""
-    dumped = manifest.model_dump(mode="json")
-    lines = held_lines([dumped])
-    if hint := include_hint(reached_held_back(dumped.get("coverage") or {})):
-        lines.append(hint)
-    return lines
-
-
-def coverage_line(coverage: CoverageModel, definition: DefinitionModel) -> str:
-    row_word = "row" if coverage.rows == 1 else "rows"
-    pieces = [f"{coverage.rows} {row_word}"]
-    dims_text = ", ".join(f"{dim.count} {dim.label}" for dim in coverage.dimensions)
-    if dims_text:
-        pieces.append(dims_text)
+def _span_text(coverage: CoverageModel, requested_window: object) -> str:
+    """The years served as words, naming a requested range the source fell short of.
+    Only a `range` request names years; `all` and `latest` leave the served years alone."""
     window = coverage.window
     if window is not None:
         window = served_window(window, coverage.held_back)
-    window_text = _coverage_window_text(window, definition.identity.get("requested_window"))
-    if window_text:
-        pieces.append(window_text)
-    return "Coverage: " + " · ".join(pieces)
-
-
-def _coverage_window_text(window: Mapping[str, object] | None, requested_window: object) -> str:
-    """The coverage line's window piece, naming a requested range the served window fell short of.
-
-    `requested_window` is the identity document's own record of what the caller
-    asked for. Only its `range` kind carries years to compare. Its `all` and `latest`
-    kinds name no specific span, so the served window is the only fact worth stating.
-    """
-    served = window_span(window)
+    served = span_words(*_ends(window))
     if isinstance(requested_window, Mapping) and requested_window.get("kind") == "range":
-        requested = window_span(cast("Mapping[str, object]", requested_window))
+        requested = span_words(*_ends(cast("Mapping[str, object]", requested_window)))
         if requested and requested != served:
-            return f"requested {requested}, served {served}" if served else f"requested {requested}"
+            if not served:
+                return f"requested {requested}"
+            return f"requested {requested}, but the source has {served}"
     return served
 
 
-def window_span(window: Mapping[str, object] | None) -> str:
-    """A `{start_year, end_year}` window as "2000-2010", "since 2000" or "through 2010",
-    empty for no window or one with neither year."""
+def _ends(window: Mapping[str, object] | None) -> tuple[object, object]:
     if not window:
-        return ""
-    start, end = window.get("start_year"), window.get("end_year")
-    if start is not None and end is not None:
-        return f"{start}-{end}"
-    if start is not None:
-        return f"since {start}"
-    if end is not None:
-        return f"through {end}"
-    return ""
+        return None, None
+    return window.get("start_year"), window.get("end_year")
+
+
+def _role_dimensions(
+    coverage: CoverageModel, *, breakdown: BreakdownLevel | None
+) -> list[CoverageDimension]:
+    """The coverage dimensions that count a role's members: every one but the years and
+    a breakdown's code column."""
+    code_column = None if breakdown is None else f"stat_var_{breakdown.code_system}"
+    return [dim for dim in coverage.dimensions if dim.label not in (_YEARS_DIMENSION, code_column)]
+
+
+def _role_count(dim: CoverageDimension, description: VersionDescription | None) -> str:
+    """How many members an open role holds, such as "from 74 providers": the parties and
+    residuals alone when the description counts the role's group totals apart
+    (`group_totals_lines` states those), else every member."""
+    singular, plural = role_nouns(dim.label, _stated_noun(dim))
+    count = _listed_count(dim, description)
+    noun = singular if count == 1 else plural
+    preposition = _AXIS_PREPOSITIONS.get(dim.axis or "", "for")
+    return f"{preposition} {count} {noun}"
+
+
+def _listed_count(dim: CoverageDimension, description: VersionDescription | None) -> int:
+    """A role's members as the digest counts them: its parties and residuals alone when
+    the description counts the role's group totals apart, else every member."""
+    kinds = _role_kinds(description, dim.label)
+    return dim.count if kinds is None else kinds.listed
+
+
+def _stated_noun(dim: CoverageDimension) -> dict[str, str] | None:
+    """The nouns apis states for `dim`'s members, as `role_nouns` reads them."""
+    return None if dim.noun is None else dim.noun.model_dump()
+
+
+@dataclass(frozen=True, kw_only=True)
+class _RoleKinds:
+    """A role's members split by party kind: `listed` parties and residuals, and `totals`
+    group totals adding up parties already listed, one of them labelled `example`."""
+
+    listed: int
+    totals: int
+    example: str | None
+
+
+def _role_kinds(description: VersionDescription | None, role: str) -> _RoleKinds | None:
+    """The description's party-kind counts for `role` when it states them and the role
+    holds group totals, else `None`, and the role's members are counted as one."""
+    if description is None:
+        return None
+    kinds = party_kinds(description, role)
+    if kinds is None or not kinds.total:
+        return None
+    return _RoleKinds(
+        listed=kinds.party + kinds.residual,
+        totals=kinds.total,
+        example=None if kinds.example_total is None else kinds.example_total.label,
+    )
+
+
+def group_totals_lines(
+    coverage: CoverageModel, *, description: VersionDescription | None
+) -> list[str]:
+    """One sentence per role holding group totals beside its parties, such as "The data
+    also has 14 group totals, such as "DAC countries", that add up providers already
+    listed. top_n and total_by leave them out.", from the description's party-kind
+    counts. Without a labelled total the sentence names no example."""
+    lines = []
+    for dim in coverage.dimensions:
+        kinds = _role_kinds(description, dim.label)
+        if kinds is None:
+            continue
+        plural = role_nouns(dim.label, _stated_noun(dim))[1]
+        if kinds.totals == 1:
+            named = f', "{kinds.example}",' if kinds.example else ""
+            lines.append(
+                f"The data also has 1 group total{named} that adds up {plural} already "
+                "listed. top_n and total_by leave it out."
+            )
+            continue
+        named = f', such as "{kinds.example}",' if kinds.example else ""
+        lines.append(
+            f"The data also has {kinds.totals} group totals{named} that add up {plural} "
+            "already listed. top_n and total_by leave them out."
+        )
+    return lines
+
+
+def split_line(
+    coverage: CoverageModel,
+    *,
+    description: VersionDescription | None,
+    series_count: int,
+    measures: int,
+    summed: bool = False,
+    breakdown: BreakdownLevel | None = None,
+) -> str | None:
+    """What a frame too wide to list series by series is split by, such as "The data is
+    split by 29 providers, 19 sectors, 9 modalities, and 2 instruments, and 161
+    combinations have data.", largest first.
+
+    The split is every frame role that varies, by `role_nouns` and the lead's count
+    (`_listed_count`); a breakdown's code column, by the description's noun for its
+    code system; and, for a frame that did not sum its measures, the description's
+    `about.varies` entries that are not frame roles and carry a label of their own, else
+    the frame's `measures` (`frame_measures`) when it holds more than one. A summed frame keeps none of the measures the description
+    of its pre-roll-up version splits by. A split on one axis that accounts for every
+    series ends there, and `None` when that axis is a role the lead already counts. A
+    frame with no split known says only how many combinations have data.
+    """
+    roles = _role_dimensions(coverage, breakdown=breakdown)
+    columns = {dim.label for dim in roles}
+    axes = [
+        (_listed_count(dim, description), role_nouns(dim.label, _stated_noun(dim))[1], True)
+        for dim in roles
+        if dim.count > 1
+    ]
+    if breakdown is not None:
+        code_column = f"{BREAKDOWN_COLUMN_PREFIX}{breakdown.code_system}"
+        plural = code_system_nouns(breakdown, description)[1]
+        axes += [
+            (dim.count, plural, False)
+            for dim in coverage.dimensions
+            if dim.label == code_column and dim.count > 1
+        ]
+    if not summed:
+        # apis leaves a count unknown only on a role, which the frame's own columns count.
+        measure_axes = [
+            (entry.count, _plural(label), False)
+            for entry in (description.about.varies if description is not None else ())
+            if (label := _property_noun(entry.property)) is not None
+            and entry.property.ref not in columns
+            and (breakdown is None or entry.property.ref != breakdown.code_system)
+            and entry.count is not None
+            and entry.count > 1
+        ]
+        if not measure_axes and measures > 1:
+            measure_axes = [(measures, "measures", False)]
+        axes += measure_axes
+    combinations = f"{series_count} combinations have data"
+    if not axes:
+        return f"{combinations[:1].upper()}{combinations[1:]}."
+    axes.sort(key=lambda axis: -axis[0])
+    split = joined([f"{count} {noun}" for count, noun, _ in axes])
+    if len(axes) == 1 and axes[0][0] == series_count:
+        return None if axes[0][2] else f"The data is split by {split}."
+    return f"The data is split by {split}, and {combinations}."
+
+
+def frame_measures(trace: Mapping[str, object]) -> int:
+    """How many StatVars the frame holds rows of: the trace's `resolved_stat_vars` with
+    rows, else, for a composite frame, the distinct members of the components that
+    hold rows."""
+    if with_rows := stat_vars_with_rows(trace):
+        return len(with_rows)
+    members = {
+        ref
+        for component in manifest_components(trace)
+        if component.rows > 0
+        for ref in component.stat_vars
+    }
+    return len(members)
+
+
+def stat_vars_with_rows(trace: Mapping[str, object]) -> list[str]:
+    """The refs of the trace's `resolved_stat_vars` that hold rows."""
+    entries = trace.get("resolved_stat_vars")
+    if not isinstance(entries, list):
+        return []
+    return [
+        entry["ref"]
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("ref"), str)
+        and isinstance(rows := entry.get("observation_count"), int)
+        and rows > 0
+    ]
+
+
+def _plural(noun: str) -> str:
+    """The plural of a description's property label, such as "sector" or "modality"."""
+    if noun.endswith("y") and noun[-2:-1] not in ("a", "e", "i", "o", "u", ""):
+        return f"{noun[:-1]}ies"
+    if noun.endswith(("s", "x", "ch", "sh")):
+        return f"{noun}es"
+    return f"{noun}s"
+
+
+def render_dcids(dcids: Sequence[Any], entity_labels: Mapping[str, str]) -> str:
+    """`dcids` by label, in full up to `_NAMED_ENTITY_CAP`, else counted as places."""
+    names = [dcid if not isinstance(dcid, str) else entity_labels.get(dcid, dcid) for dcid in dcids]
+    return _named_or_counted([str(name) for name in names], _NAMED_ENTITY_CAP, "places")
+
+
+def _named_or_counted(items: Sequence[str], cap: int, plural: str) -> str:
+    """`items` joined in full when there are at most `cap`, else their count and
+    `plural` ("54 places"), so a line never names a sample of a set."""
+    if len(items) > cap:
+        return f"{len(items)} {plural}"
+    return joined(list(items))
+
+
+def held_line(manifest: Manifest) -> str | None:
+    """One sentence per partial or projected run worth stating (`held_note.held_sentence`):
+    each run the read's window reaches that the request's own window overlaps
+    (`held_note.pertinent`). A range ending before a left-out year says nothing of it."""
+    requested = manifest.definition.identity.get("requested_window")
+    runs = reached_runs(manifest.coverage.model_dump(mode="json"))
+    sentences = [held_sentence(run) for run in runs if pertinent(run, requested)]
+    return " ".join(dict.fromkeys(sentences)) or None
 
 
 def components_lines(components: Sequence[ManifestComponent]) -> list[str]:
-    """The line stating a composite frame's components, none for a frame of one table.
+    """The line stating a composite frame's components, none for a frame of fewer than
+    two.
 
     Each component reads as its role, its rows, the years it serves, the zeros written
     for it and the years left out of it, all as counts and year spans. Components serving
     disjoint years are spliced, and the line names each year the measure changes at, so
     a change across it is read as comparing two measures.
     """
-    if not components:
+    if len(components) < 2:
         return []
     line = "Components: " + " · ".join(_component_piece(c) for c in components) + "."
     served = sorted(
@@ -474,68 +632,55 @@ def _spans_text(spans: Sequence[tuple[int, int]]) -> str:
     return ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in spans)
 
 
-def frame_reference_line(frame_ref: FrameRef) -> str:
-    return (
-        f"{FRAME_REFERENCE_PREFIX}{frame_ref.spec_id}, content_version={frame_ref.content_version} "
-        "-- pass both to downstream tools."
-    )
-
-
 def citation_line(citation: CitationModel) -> str:
-    labels = _joined_with_cap([source.label for source in citation.sources], _CITATION_SOURCE_CAP)
+    labels = _named_or_counted(
+        [source.label for source in citation.sources], _CITATION_SOURCE_CAP, "sources"
+    )
     if not citation.text:
         return f"Source: {labels}."
     return f"Source: {citation.text} ({labels})." if labels else f"Source: {citation.text}."
 
 
 def description_lines(description: VersionDescription) -> list[str]:
-    """The citation line with the latest period, then one line each for the steps,
-    the caveats and the members apis could not fill, when there are any."""
+    """The source line, then every caveat in one line when there are any."""
     # `cite.text` is the composer's citation line, which names every source.
-    citation = f"Source: {description.cite.text}"
-    latest = description.freshness.latest_period
-    lines = [f"{citation}; latest period {latest}." if latest else f"{citation}."]
-    if description.steps:
-        steps = [step.text for step in description.steps]
-        lines.append(f"Steps: {_sentences_with_cap(steps, _DESCRIPTION_STEP_CAP, 'step')}")
+    lines = [f"Source: {description.cite.text}."]
     if description.caveats:
         caveats = [caveat.text for caveat in description.caveats]
-        lines.append(f"Caveats: {_sentences_with_cap(caveats, _DESCRIPTION_CAVEAT_CAP, 'caveat')}")
-    unknown = list(dict.fromkeys(_gap_words(path) for path in description.gaps))
-    if unknown:
-        lines.append(f"Not known: {_joined_with_cap(unknown, _DESCRIPTION_GAP_CAP)}.")
+        lines.append(f"Caveats: {' '.join(caveat.strip() for caveat in caveats)}")
     return lines
 
 
-def _sentences_with_cap(sentences: Sequence[str], cap: int, noun: str) -> str:
-    """`sentences` joined by spaces, naming at most `cap` and counting the rest."""
-    text = " ".join(sentence.strip() for sentence in sentences[:cap])
-    remainder = len(sentences) - cap
-    if remainder <= 0:
-        return text
-    return f"{text} {remainder} more {noun}{'' if remainder == 1 else 's'} not shown."
-
-
-def _gap_words(path: str) -> str:
-    """A gap's dotted path as words: the members below its block, without list
-    indexes, so `freshness.source_release` reads "source release" and a bare
-    `steps` reads "steps"."""
-    segments = path.split(".")
-    named = [segment for segment in segments[1:] or segments if not segment.isdigit()]
-    return " ".join(named).replace("_", " ")
-
-
 def left_out_totals_lines(
-    entries: Sequence[PartyTotalsLeftOut], entity_labels: Mapping[str, str]
+    entries: Sequence[PartyTotalsLeftOut],
+    entity_labels: Mapping[str, str],
+    *,
+    coverage: CoverageModel,
+    source_names: Mapping[str, str],
+    cited: Collection[str],
 ) -> list[str]:
     """The lines naming the group totals apis left out of the frame on each party role
     (`options.without_party_totals`), one per entry, each total by its label when this call
     resolved it. The population a search names for a side's whole total follows the last line
     of the role, once however many datasets the role lost totals in."""
     last_of_role = {entry.role: index for index, entry in enumerate(entries)}
+    # The frame's datasets as far as the manifest shows them: those it cites, those the
+    # cut names, and the rows that carry none.
+    datasets = len(
+        {source_key(ref) for ref in cited}
+        | {source_key(entry.provenance) for entry in entries if entry.provenance}
+    ) + any(
+        "provenance" in entry.model_fields_set and entry.provenance is None for entry in entries
+    )
     lines = []
     for index, entry in enumerate(entries):
-        line = _left_out_totals_line(entry, entity_labels)
+        line = _left_out_totals_line(
+            entry,
+            entity_labels,
+            coverage=coverage,
+            source_names=source_names,
+            datasets=datasets,
+        )
         population = WHOLE_SIDE_POPULATIONS.get(entry.role)
         if population is not None and last_of_role[entry.role] == index:
             line = (
@@ -546,50 +691,63 @@ def left_out_totals_lines(
     return lines
 
 
-def _left_out_totals_line(left_out: PartyTotalsLeftOut, entity_labels: Mapping[str, str]) -> str:
-    """The line naming the group totals one entry left out of its party role. The entry's
-    scope follows the role: a provenance names the dataset by its dcid, since the manifest
-    carries no label for it; a null provenance says the rows carry no dataset; an entry
-    recorded without the key comes from a trace whose cut covered every dataset, so it
-    names none."""
+def _left_out_totals_line(
+    left_out: PartyTotalsLeftOut,
+    entity_labels: Mapping[str, str],
+    *,
+    coverage: CoverageModel,
+    source_names: Mapping[str, str],
+    datasets: int,
+) -> str:
+    """The line naming the group totals one entry left out of its party role, the role by
+    the nouns for its members (`_bound_nouns`), such as "among providers". The entry's
+    scope follows the role: a provenance names the dataset by the name the Source line
+    gives it (`source_names`, keyed by `source_key`), else "the frame's dataset" for a
+    frame of one dataset (`datasets`) and "one of the frame's datasets" for one of more, since the totals may hold rows in another; a null provenance says the rows carry no
+    dataset; an entry recorded without the key comes from a trace whose cut covered every
+    dataset, so it names none."""
     totals = [entity_labels.get(ref, ref) for ref in left_out.entities]
     noun = "group total" if len(totals) == 1 else "group totals"
-    names = _joined_with_cap(totals, _LEFT_OUT_TOTALS_CAP)
     if "provenance" not in left_out.model_fields_set:
         scope = ""
     elif left_out.provenance is None:
         scope = " in the rows that carry no dataset"
+    elif name := source_names.get(source_key(left_out.provenance)):
+        scope = f" in {name}"
     else:
-        scope = f" in {left_out.provenance}"
+        # The totals may hold rows in the frame's other datasets, so the line keeps its
+        # scope without a name.
+        scope = " in the frame's dataset" if datasets == 1 else " in one of the frame's datasets"
+    # Past the cap the count stands alone, so no sample of the totals is named.
+    names = f" ({joined(totals)})" if len(totals) <= _LEFT_OUT_TOTALS_CAP else ""
+    plural = _bound_nouns(coverage, left_out.role)[1]
     return (
-        f"Left out of the frame: {len(totals)} {noun} on {left_out.role}{scope} "
-        f"({names}); the frame holds that side's other parties."
+        f"Left out of the frame: {len(totals)} {noun} among {plural}{scope}"
+        f"{names}; the frame holds the other {plural}."
     )
 
 
-def dropped_role_line(role: str) -> str:
+def source_key(ref: str) -> str:
+    """A provenance or source ref without its `provenance/` prefix, so a trace's
+    provenance and a cited source's ref match in either form."""
+    return ref.removeprefix("provenance/")
+
+
+def dropped_role_line(role: str, *, coverage: CoverageModel) -> str:
+    """The note that this call's `entities` left a role the base definition bound open,
+    the role by the nouns for its members (`_bound_nouns`)."""
+    singular, plural = _bound_nouns(coverage, role)
     return (
-        f"Note: this call's entities override did not restate {role!r}, so that "
-        "role is no longer bound in the re-minted definition."
+        f"Note: this call's entities did not restate the {plural} the definition named, "
+        f"so the new definition covers every {singular}."
     )
 
 
 def remint_persist_failed_line() -> str:
     return (
-        "Note: this call re-minted a new spec_id, and could not confirm that the definition "
-        "store holds it -- the frame reference above is real and usable now, but a later "
-        "get_data call passing this spec_id may refuse definition_not_held rather than "
-        "find it."
-    )
-
-
-def operation_poll_line(note: OperationPollNote) -> str:
-    attempt_word = "attempt" if note.poll_attempts == 1 else "attempts"
-    return (
-        f"{OPERATION_POLL_PREFIX} and ran as a queued operation "
-        f"({note.operation_id}) -- {note.poll_attempts} poll {attempt_word} over "
-        f"{note.elapsed_s:.0f}s before completing. The frame reference above is the same "
-        "as any other successful mint."
+        "Note: this call made a new spec_id and could not confirm that the definition "
+        "store holds it. This frame works now, but a later get_data call "
+        "passing this spec_id may refuse definition_not_held."
     )
 
 
@@ -601,39 +759,15 @@ DEGRADED_FRAME_NOTE = (
 )
 
 
-def price_basis_with_magnitude(
-    *, current: bool, year: str | None, currency: str, magnitude: str | None
-) -> str:
-    reading = price_basis_reading(
-        currency=currency, prices="current" if current else "constant", base_year=year
-    )
-    return f"{reading}, {_MAGNITUDE_WORDS[magnitude]}" if magnitude else reading
-
-
-def budget_warnings(
-    coverage_warnings: Sequence[WarningModel], other_warnings: Sequence[WarningModel]
-) -> tuple[list[WarningModel], list[WarningModel], int]:
-    """Split one shared budget of `_MANIFEST_WARNING_CAP` across both warning groups.
-
-    Coverage warnings keep their position beside the coverage line and draw
-    from the budget first; whatever budget remains goes to the other
-    warnings at the end. Whatever isn't shown from either group is combined
-    into a single remainder count, reported once.
-    """
-    shown_coverage = list(coverage_warnings[:_MANIFEST_WARNING_CAP])
-    remaining_budget = _MANIFEST_WARNING_CAP - len(shown_coverage)
-    shown_other = list(other_warnings[:remaining_budget]) if remaining_budget > 0 else []
-    remainder = (len(coverage_warnings) - len(shown_coverage)) + (
-        len(other_warnings) - len(shown_other)
-    )
-    return shown_coverage, shown_other, remainder
-
-
 def warning_refs(warnings: Sequence[WarningModel]) -> list[str]:
     """Every ref the counted fields of `warnings` name, once each, in the order
     `labelled_warnings` names them."""
     refs = (
-        ref for warning in warnings for field in _counted_fields(warning) for ref, _ in field.named
+        ref
+        for warning in warnings
+        for field in _counted_fields(warning)
+        if _names_whole(field)
+        for ref, _ in field.named
     )
     return list(dict.fromkeys(refs))
 
@@ -666,24 +800,30 @@ def _counted_fields(warning: WarningModel) -> list[_CountedField]:
     return fields
 
 
-def _counted_field_sentence(field: _CountedField, labels: Mapping[str, str]) -> str:
-    """`field`'s noun and the names of the things it names, each with its years, then how
-    many of its count it names none of."""
+def _names_whole(field: _CountedField) -> bool:
+    """Whether `field` names every thing it counts, and no more than `_NAMED_ENTITY_CAP`."""
+    return bool(field.named) and field.count <= min(len(field.named), _NAMED_ENTITY_CAP)
+
+
+def _counted_field_sentence(field: _CountedField, labels: Mapping[str, str]) -> str | None:
+    """`field`'s noun and the names of the things it counts, each with its years, when it
+    names every one of them and they number at most `_NAMED_ENTITY_CAP`. Else `None`: the
+    warning's message states the count, and a sample of the names would read as the whole."""
+    if not _names_whole(field):
+        return None
     names = []
     for ref, years in field.named:
         name = labels.get(ref) or ref.removeprefix(ENTITY_DCID_MARKER)
         names.append(f"{name} ({', '.join(years)})" if years else name)
-    text = ", ".join(names)
-    if (unnamed := field.count - len(field.named)) > 0:
-        text = f"{text}, and {unnamed} more" if text else f"{unnamed} more"
-    return f"{field.noun}: {text}."
+    return f"{field.noun}: {joined(names)}."
 
 
 def labelled_warnings(
     warnings: Sequence[WarningModel], labels: Mapping[str, str]
 ) -> list[WarningModel]:
     """`warnings`, each message followed by a sentence for each counted field its warning
-    carries, naming the field's refs by `labels` and a ref outside them by its bare dcid.
+    carries that names all it counts, up to `_NAMED_ENTITY_CAP`, naming the field's refs
+    by `labels` and a ref outside them by its bare dcid.
 
     apis' messages state counts only and leave the naming to the reader. `get_data`
     labels the manifest once, and its digest and returned manifest both carry these
@@ -698,11 +838,13 @@ def labelled_warnings(
 
 def _labelled_message(warning: WarningModel, labels: Mapping[str, str]) -> str:
     sentences = (_counted_field_sentence(field, labels) for field in _counted_fields(warning))
-    return " ".join([warning.message, *sentences])
+    return " ".join([warning.message, *(sentence for sentence in sentences if sentence)])
 
 
 def warning_lines(warnings: Sequence[WarningModel]) -> list[str]:
-    """One line per manifest warning, with no cap or remainder of its own."""
-    return [
-        f"Warning [{warning.code}] ({warning.severity}): {warning.message}" for warning in warnings
-    ]
+    """One line per distinct manifest warning, its message alone, in first-seen order.
+
+    A warning apis repeats word for word, once for each member or entity it raised it
+    on, states one fact, so it prints once.
+    """
+    return list(dict.fromkeys(warning.message for warning in warnings))

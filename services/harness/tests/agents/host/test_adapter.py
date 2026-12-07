@@ -33,11 +33,9 @@ from typing import Any, cast, override
 
 import pytest
 from common.apis.errors import LiveApisError
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.definitions.writes import windowed_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from evals.planner_entry import entry as planner_entry
-from evals.planner_entry import recordings, validate
 from google.genai import types
 from harness.agents.host import adapter as planner_adapter
 from harness.agents.host import answers as answers_
@@ -165,6 +163,9 @@ from testkit.harness.scripted_genai import (
     reply,
     text_part,
 )
+
+from evals.planner_entry import entry as planner_entry
+from evals.planner_entry import recordings, validate
 
 from ...support.agents.basis_alignment import (
     HEALTH,

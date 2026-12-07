@@ -31,15 +31,44 @@ def test_stat_var_block_carries_its_definition_roles_years_and_sources() -> None
 
     text = _render(node)
 
-    assert text.splitlines()[:3] == [
+    # Its description says what it measures, so the property-name definition, the kind
+    # and the fields the node door could not fill stay out.
+    assert text.splitlines() == [
         "GDP, current prices (GDP_Nominal)",
-        "kind: stat_var",
         "Gross domestic product at current prices.",
+        "roles: place",
+        "years held: 2000 to 2020",
+        "source: provenance/IMFWorldEconomicOutlook",
     ]
-    assert "Measures gross domestic product of Economic activity." in text
-    assert "roles: observationAbout" in text
-    assert "years held: 2000 to 2020" in text
-    assert "sources (1 in all): provenance/IMFWorldEconomicOutlook" in text
+
+
+@pytest.mark.parametrize(
+    ("held", "line"),
+    [
+        (2, "sources: S0, S1"),
+        (9, "sources: 9"),
+    ],
+    ids=["named", "counted"],
+)
+def test_stat_var_sources_are_named_in_full_or_counted(held: int, line: str) -> None:
+    node = node_fixture("node_stat_var")
+    assert isinstance(node, StatVarNode)
+    availability = node.stat_var.availability
+    assert availability is not None
+    [entry] = availability.sources
+    sources = [
+        entry.model_copy(
+            update={"source": entry.source.model_copy(update={"label": f"S{i}", "ref": f"s{i}"})}
+        )
+        for i in range(held)
+    ]
+    summary = availability.summary.model_copy(update={"sources": held})
+    availability = availability.model_copy(update={"sources": sources, "summary": summary})
+    node = node.model_copy(
+        update={"stat_var": node.stat_var.model_copy(update={"availability": availability})}
+    )
+
+    assert _render(node).splitlines()[-1] == line
 
 
 def test_stat_var_without_a_description_renders_no_description_line() -> None:
@@ -48,10 +77,10 @@ def test_stat_var_without_a_description_renders_no_description_line() -> None:
     text = _render(node)
 
     assert "None" not in text
-    assert text.splitlines()[2] == "Measures gross domestic product of Economic activity."
+    assert text.splitlines()[1] == "Measures gross domestic product of Economic activity."
 
 
-def test_stat_var_without_availability_says_it_is_not_known() -> None:
+def test_stat_var_without_availability_leaves_it_out() -> None:
     node = node_fixture("node_stat_var")
     assert isinstance(node, StatVarNode)
     node = node.model_copy(
@@ -60,16 +89,19 @@ def test_stat_var_without_availability_says_it_is_not_known() -> None:
 
     text = _render(node)
 
-    assert "availability: not known" in text
+    assert "availability" not in text
     assert "years held" not in text
+    assert "not known" not in text
 
 
-def test_stat_var_gaps_render_as_not_known() -> None:
-    node = node_fixture("node_stat_var")
+def test_gaps_are_left_out() -> None:
+    gaps = ["country.contained_in", "country.membership"]
 
-    text = _render(node)
+    country = _render(node_fixture("node_country", gaps=gaps))
 
-    assert ("not known: stat_var.definition.stat_type.label, stat_var.definition.measure") in text
+    assert "contained in: Africa" in country
+    assert "not known" not in country
+    assert "country.contained_in" not in country
 
 
 @pytest.mark.parametrize("fixture_name", NODE_FIXTURES)
@@ -78,8 +110,10 @@ def test_a_node_without_a_label_is_headed_by_its_ref(fixture_name: str) -> None:
 
     text = _render(node)
 
-    assert text.startswith(f"{node.ref}\nkind: {node.kind}")
+    kind = "" if isinstance(node, StatVarNode) else f"\nkind: {node.kind}"
+    assert text.startswith(f"{node.ref}{kind}\n")
     assert "None" not in text
+    assert "not recorded" not in text
 
 
 def test_source_block_carries_its_licence_freshness_and_url() -> None:
@@ -91,10 +125,10 @@ def test_source_block_carries_its_licence_freshness_and_url() -> None:
     assert "licence: CC BY-NC-SA 3.0 IGO (cc-by-nc-sa)" in text
     assert "freshness: release Yearly · refresh NoAutomaticRefresh" in text
     assert "url: https://www.who.int" in text
-    assert "publisher: not recorded" in text
+    assert "publisher" not in text
 
 
-def test_source_null_release_frequency_renders_not_recorded() -> None:
+def test_source_null_release_frequency_states_only_the_refresh() -> None:
     # The BIS-style asymmetry: `automaticRefreshType` without `sourceReleaseFrequency`.
     node = node_fixture("node_source")
     assert isinstance(node, SourceNode)
@@ -107,7 +141,7 @@ def test_source_null_release_frequency_renders_not_recorded() -> None:
 
     text = _render(node)
 
-    assert "freshness: release not recorded · refresh NoAutomaticRefresh" in text
+    assert "freshness: refresh NoAutomaticRefresh" in text
 
 
 def test_country_block_names_what_it_is_contained_in() -> None:
@@ -127,7 +161,7 @@ def test_containment_entry_with_a_null_label_renders_its_ref() -> None:
     assert "contained in: undata-geo/G00134000" in _render(node)
 
 
-def test_containment_is_capped_with_a_remainder_count() -> None:
+def test_containment_past_the_list_cap_is_counted() -> None:
     node = node_fixture("node_country")
     assert isinstance(node, CountryNode)
     place = node.country.model_copy(
@@ -135,7 +169,7 @@ def test_containment_is_capped_with_a_remainder_count() -> None:
     )
     node = node.model_copy(update={"country": place})
 
-    assert "contained in: R0, R1, R2, R3, R4, R5, R6, R7, and 3 more" in _render(node)
+    assert "contained in: 11 places" in _render(node)
 
 
 def test_group_and_region_blocks_carry_their_authority_and_member_count() -> None:

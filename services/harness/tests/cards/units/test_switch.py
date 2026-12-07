@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from data_mcp.definitions.writes import unit_identity
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search.scope import ScopeEntry
 from harness.cards.records.text import SearchReading
 from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_unit

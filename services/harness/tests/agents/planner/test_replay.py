@@ -16,8 +16,7 @@ from typing import Any
 
 import pytest
 from common.apis.errors import LiveApisError
-from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
-from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
+from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
 from harness.agents.host import switch_outcome
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.planner import carried
@@ -31,6 +30,8 @@ from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.state.held_plan import load_plan
 from harness.settings import Settings
 from harness.wiring import build_planner
+
+from evals.planner_entry import entry, minimal_entry, recordings, replay_drafts, run_types, validate
 
 from ...support.agents.planner_entry import MALAWI, MALAWI_PROGRAM, base_program, run_minimal
 
