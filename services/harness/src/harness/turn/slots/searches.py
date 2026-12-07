@@ -14,7 +14,8 @@ from harness.pipeline.contracts import (
 )
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import stored_plan
-from harness.plan.state.plan_slots import SessionState, scope_unread
+from harness.plan.state.plan_slots import scope_unread
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import with_blocks
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,

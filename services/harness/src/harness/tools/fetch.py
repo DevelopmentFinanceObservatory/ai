@@ -40,7 +40,7 @@ from harness.tools.call import OrchestratorCall
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_FRAMES_KEY,
+    ORCHESTRATOR_FRAMES_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_READINGS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
@@ -481,7 +481,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # A plan may have returned these frames since. Handed out by
             # this fetch, they come from no plan step.
             forget_plan_steps(call.state, earlier.get("frames") or ())
-            frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+            frames = ORCHESTRATOR_FRAMES_SLOT.read(call.state)
             # A refusal replayed names this fetch's unit, not the one kept
             # with it.
             kept = {k: v for k, v in earlier.items() if k != "unit_served"}

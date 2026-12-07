@@ -1,0 +1,63 @@
+"""The turn's state slots: each key a turn's nodes share, declared once with
+the load that reads its stored JSON and the dump that writes it.
+
+A turn's state is one JSON object, stored whole in `turn_cursors.state`
+(`harness.turn.store`). A slot sits beside its key's constant and is named
+for it, `_SLOT` in place of `_KEY` or `_STATE_KEY`. The constant stays the
+stored schema: tests build stored states with it, and the operations that
+move a key's stored JSON by name use it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, Protocol
+
+
+class SessionState(Protocol):
+    """What the agents need of session state: read a key, write a key."""
+
+    def get(self, key: str, default: Any = None, /) -> Any: ...
+
+    def __setitem__(self, key: str, value: Any, /) -> None: ...
+
+
+def _same(value: Any) -> Any:
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class Slot[R, W = R]:
+    """One key of a turn's state: the JSON stored under `key`, the value a
+    read gives (`R`) and the value a write takes (`W`). `load` turns the
+    stored JSON, `None` when the key is unset, into the value read, and
+    `dump` turns the value written into the JSON stored. A reader that tests
+    the stored value's type, or tells an unset key from an empty value,
+    reads the key itself."""
+
+    key: str
+    load: Callable[[Any], R]
+    dump: Callable[[W], Any] = _same
+
+    def read(self, state: SessionState) -> R:
+        return self.load(state.get(self.key))
+
+    def write(self, state: SessionState, value: W) -> None:
+        state[self.key] = self.dump(value)
+
+
+def view_of(raw: Any) -> Mapping[str, Any]:
+    """The dict stored as `raw` as a read-only view, empty when the key is
+    unset.
+
+    For the large containers a turn reads many times (frames, spec blocks,
+    readings, the prior ledger). An assignment through the view raises
+    `TypeError`, so every change is a write of the key, which the
+    orchestrator's `harness.agents.models.gemini_agent.RecordingState`
+    records. Its entries are the stored objects, so a change is built on a
+    copy (`dict(view)`, `{**entry, ...}`) and written whole. `json.dumps`,
+    `copy.deepcopy` and a pydantic `dict` field refuse the view, so a value
+    bound for one of them is copied first (`dict(view)`)."""
+    return MappingProxyType(raw or {})

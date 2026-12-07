@@ -20,6 +20,7 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.search.envelope import source_from_spec_block, warning_code
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import (
     Period,
     ResolvedSourceMention,
@@ -217,14 +218,6 @@ ASKS_ACROSS_YEARS_STATE_KEY = "orchestrator:asks_across_years"
 # the planner (a new turn, a user amendment, a replan), while `Plan.version`
 # keeps climbing across entries, so a plan's version can exceed this.
 MAX_PLAN_ROUNDS = 4
-
-
-class SessionState(Protocol):
-    """What the agents need of session state: read a key, write a key."""
-
-    def get(self, key: str, default: Any = None, /) -> Any: ...
-
-    def __setitem__(self, key: str, value: Any, /) -> None: ...
 
 
 def period_window(

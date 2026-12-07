@@ -35,7 +35,8 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.held_plan import load_plan, save_plan
-from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
+from harness.plan.state.plan_slots import PinSource, save_pin_sources
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY

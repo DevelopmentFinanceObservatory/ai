@@ -44,7 +44,6 @@ from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
-    SessionState,
     earlier_blocks,
     pin_sources,
     record_optional_decline,
@@ -55,6 +54,7 @@ from harness.plan.state.plan_slots import (
     save_plan_rounds,
     save_windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping

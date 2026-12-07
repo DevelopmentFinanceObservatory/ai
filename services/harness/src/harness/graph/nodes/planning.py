@@ -28,8 +28,8 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
     NewQuestionSource,
-    SessionState,
 )
+from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (

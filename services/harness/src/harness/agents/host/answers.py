@@ -43,7 +43,6 @@ from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
     RefusedSpec,
-    SessionState,
     clear_plan,
     clear_unsupported,
     load_refused_specs,
@@ -54,6 +53,7 @@ from harness.plan.state.plan_slots import (
     save_refused_specs,
     windowed_origins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources, standing_block
 from harness.plan.terms.operations import OperationKind
 from harness.plan.terms.records import EvidenceIssueCode, Severity

@@ -64,13 +64,13 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import (
-    SessionState,
     WindowedPin,
     save_windowed_pins,
     scope_unread,
     windowed_origins,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.operations import RetrieveOperation, Translation

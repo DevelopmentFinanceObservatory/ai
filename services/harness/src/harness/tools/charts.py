@@ -84,7 +84,7 @@ from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call
 from harness.turn.slots.frames import frame_plan_ref, frame_store_ref
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
 if TYPE_CHECKING:
     from harness.tools.build import ToolContext
@@ -298,18 +298,17 @@ async def _member_cells(
     (`read_kinds`). A read that succeeded is kept for the turn in the
     frame's entry of `ORCHESTRATOR_FRAMES_KEY`; one that failed answers None
     and is made again on the next call."""
-    frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
+    frames = ORCHESTRATOR_FRAMES_SLOT.read(state)
     frame = frames[frame_id]
     if _MEMBER_CELLS in frame:
         return frame[_MEMBER_CELLS]
     cells = await read_kinds(frame, executor)
     if cells is None:
         return None
-    frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
-    state[ORCHESTRATOR_FRAMES_KEY] = {
-        **frames,
-        frame_id: {**frames[frame_id], _MEMBER_CELLS: cells},
-    }
+    frames = ORCHESTRATOR_FRAMES_SLOT.read(state)
+    ORCHESTRATOR_FRAMES_SLOT.write(
+        state, {**frames, frame_id: {**frames[frame_id], _MEMBER_CELLS: cells}}
+    )
     return cells
 
 
@@ -742,7 +741,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         is on the canvas, drawn this turn or an earlier one, is not drawn
         again: its figures are read from the card's head revision
         (`_stored_card`), and a card that cannot be read is refused."""
-        frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+        frames = ORCHESTRATOR_FRAMES_SLOT.read(call.state)
         # The frames whose change a plan computed as a frame of its own, which a
         # card on that frame states (`register_frames`' `change_of`).
         changed = {entry["change_of"] for entry in frames.values() if entry.get("change_of")}

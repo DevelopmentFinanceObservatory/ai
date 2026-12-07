@@ -112,7 +112,6 @@ from harness.plan.state.plan_slots import (
     FullHistory,
     PinSource,
     RefusedSpec,
-    SessionState,
     alignments,
     amendment_entry,
     current_discovery_time_left,
@@ -126,6 +125,7 @@ from harness.plan.state.plan_slots import (
     save_refused_specs,
     windowed_origins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.records import (
     GroupBy,

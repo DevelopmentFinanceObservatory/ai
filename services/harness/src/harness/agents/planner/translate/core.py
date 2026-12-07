@@ -71,7 +71,8 @@ from harness.plan.model.plan import Plan, plan_revision, restatements
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.model.text import Restatement
 from harness.plan.state.held_plan import save_plan
-from harness.plan.state.plan_slots import SessionState, discovery_time_left
+from harness.plan.state.plan_slots import discovery_time_left
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import warn_left_out
 from harness.plan.terms.workflow import SelectedSource, Workflow

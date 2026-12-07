@@ -13,9 +13,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Required, TypedDict
 
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 
 # The kind of the pause the `approve` node puts the plan card to the user
@@ -23,9 +23,31 @@ from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 # question.
 APPROVE_PAUSE: Final = "approve"
 
+
+class FrameEntry(TypedDict, total=False):
+    """A frame's entry under `ORCHESTRATOR_FRAMES_KEY`, as
+    `harness.turn.slots.frames.register_frames` writes it: the frame ref it is
+    described and drawn by, and what the registration and later reads kept
+    with it."""
+
+    ref: Required[dict[str, Any]]
+    view: dict[str, Any]
+    store_ref: dict[str, Any]
+    fetch_args: dict[str, Any]
+    whole: str
+    change_of: str
+    plan_step: str
+    plan_revision: str
+    member_cells: dict[str, dict[str, str]]
+
+
 # The orchestrator's turn state, written by its tools
 # (`harness.tools.build`) and read by the turn's nodes.
 ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "store_ref"}
+# A write takes any entries: `forget_plan_steps` writes entries it filtered.
+ORCHESTRATOR_FRAMES_SLOT: Final[Slot[Mapping[str, FrameEntry], Mapping[str, Mapping[str, Any]]]] = (
+    Slot(ORCHESTRATOR_FRAMES_KEY, load=view_of)
+)
 # The members of a frame's entry naming the plan step whose result it was
 # registered as: the step's id and the revision of the plan it ran in
 # (`harness.plan.model.plan.plan_revision`), read together by `frame_plan_ref`.
@@ -38,6 +60,7 @@ ORCHESTRATOR_SPECS_KEY = SPECS_KEY
 # `orchestrate` node takes once the run hands off (`pending_action`).
 ORCHESTRATOR_PENDING_KEY = "orchestrator:pending"
 ORCHESTRATOR_CALLS_KEY = "orchestrator:calls"  # tool name -> calls this turn
+ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(ORCHESTRATOR_CALLS_KEY, load=view_of)
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
 ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
 # Every search part this turn read, oldest first, as `SearchReading` JSON

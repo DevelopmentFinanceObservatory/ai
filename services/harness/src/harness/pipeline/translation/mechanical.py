@@ -70,7 +70,7 @@ from harness.plan.model.requirements import (
     SumOfRequirement,
     inputs_of,
 )
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,

@@ -168,7 +168,6 @@ from harness.plan.search.scope_choices import (
 )
 from harness.plan.state.plan_slots import (
     PinSource,
-    SessionState,
     alignments,
     compiled_pin,
     earlier_block,
@@ -177,6 +176,7 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.tools.call import OrchestratorCall

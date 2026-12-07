@@ -95,7 +95,6 @@ from harness.plan.state.plan_slots import (
     AlignedPin,
     FullHistory,
     PinSource,
-    SessionState,
     aligned_pins,
     full_histories,
     full_history,
@@ -107,6 +106,7 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
     warning_codes,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import compile_warnings, held_sources
 from harness.plan.terms.records import (

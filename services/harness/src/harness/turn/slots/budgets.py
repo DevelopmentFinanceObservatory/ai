@@ -10,7 +10,7 @@ from pydantic import Field, TypeAdapter
 from harness.turn.slots.asks import PendingAsk, PendingPlan
 from harness.turn.slots.keys import (
     APPLY_CHOICE_STATE_KEY,
-    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_PENDING_KEY,
 )
 
@@ -69,9 +69,9 @@ def count_call(state: Any, tool: str) -> None:
     """Count one more of `tool`'s calls this turn (`ORCHESTRATOR_CALLS_KEY`),
     reading the counts afresh. Synchronous, so no other tool call runs
     between a check of a budget and the change."""
-    calls = dict(state.get(ORCHESTRATOR_CALLS_KEY) or {})
+    calls = dict(ORCHESTRATOR_CALLS_SLOT.read(state))
     calls[tool] = int(calls.get(tool, 0)) + 1
-    state[ORCHESTRATOR_CALLS_KEY] = calls
+    ORCHESTRATOR_CALLS_SLOT.write(state, calls)
 
 
 def pending_action(state: Any) -> PendingAsk | PendingPlan | None:

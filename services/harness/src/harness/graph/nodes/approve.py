@@ -24,7 +24,8 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, plan_revision, stored_plan
 from harness.plan.state.held_plan import rests_on_stale_whole
-from harness.plan.state.plan_slots import SessionState, alignments, windowed_origins
+from harness.plan.state.plan_slots import alignments, windowed_origins
+from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.keys import APPROVE_PAUSE, APPROVED_RUN_KEY
 from harness.turn.slots.searches import readable_plan

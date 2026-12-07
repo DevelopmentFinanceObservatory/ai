@@ -217,7 +217,6 @@ from harness.plan.state.plan_slots import (
     FullHistory,
     PinSource,
     RefusedSpec,
-    SessionState,
     WindowedPin,
     aligned_pins,
     clear_plan,
@@ -239,6 +238,7 @@ from harness.plan.state.plan_slots import (
     save_refused_specs,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources
 from harness.plan.terms.operations import (
     AggregateOperation,

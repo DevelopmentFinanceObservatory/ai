@@ -17,7 +17,6 @@ from harness.plan.state.plan_slots import (
     CompileKey,
     CompileWarnings,
     PinSource,
-    SessionState,
     WindowedPin,
     aligned_pins,
     earlier_blocks,
@@ -25,6 +24,7 @@ from harness.plan.state.plan_slots import (
     pin_sources,
     states_scope_choices,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import warn_left_out
 
 logger = logging.getLogger(__name__)

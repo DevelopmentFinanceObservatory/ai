@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from harness.plan.state.plan_slots import SessionState, aligned_pins, found_sources, pin_sources
+from harness.plan.state.plan_slots import aligned_pins, found_sources, pin_sources
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,
     READ_ROWS_BLOCK_KEY,
