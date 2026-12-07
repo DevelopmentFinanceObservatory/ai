@@ -22,14 +22,8 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.ops.ops import (
-    OpExecutor,
-    OpHandler,
-    OpResult,
-    note_write,
-    op_result,
-    refused_op,
-)
+from harness.public_mcp.ops.answers import refused_op
+from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, note_write, op_result
 from harness.public_mcp.server.admission import AdmissionCost, PublicLimits
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool

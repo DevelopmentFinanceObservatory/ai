@@ -35,8 +35,8 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.ops import macros
+from harness.public_mcp.ops.executor import OpResult, op_result, verb_handler
 from harness.public_mcp.ops.macros import macro_handlers, stated_facts
-from harness.public_mcp.ops.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.ops.refusals import public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.server.combined import CHILDREN

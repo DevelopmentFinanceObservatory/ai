@@ -14,7 +14,7 @@ from common.service.call_limit import current_call_deadline
 from harness.cards.frames.rows import FrameUnread
 from harness.cards.rolling.cards import CardWithheld, ClosedWindow
 from harness.pipeline.contracts import HarnessCode
-from harness.public_mcp.ops.ops import OpExecutor, OpResult
+from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.ops.refusals import narrowed
 from harness.public_mcp.tools.chart.words import READS_RETRY_S, ChartRefusalError
 

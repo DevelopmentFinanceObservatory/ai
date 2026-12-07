@@ -8,7 +8,8 @@ from typing import Any, override
 
 import pytest
 from common.mcp.refusal import RetryMode
-from harness.public_mcp.ops.ops import OpResult, as_tool_result
+from harness.public_mcp.ops.answers import as_tool_result
+from harness.public_mcp.ops.executor import OpResult
 from presentation_mcp import server
 from presentation_mcp.assembler.contract import Caller, Refusal, WriteReply
 

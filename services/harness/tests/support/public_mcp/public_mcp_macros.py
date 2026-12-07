@@ -10,7 +10,7 @@ from common.apis.move_facts import MoveFacts
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_verdict import RecordVerdict
-from harness.public_mcp.ops.ops import OpResult
+from harness.public_mcp.ops.executor import OpResult
 from mcp.types import TextContent
 
 ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}

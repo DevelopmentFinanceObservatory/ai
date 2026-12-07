@@ -4,7 +4,7 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
 
 - `fixtures/public_mcp/public_mcp_chart_replies.json`, the `describe_frame`, `rank` and
   `write_component` replies deployed dev gave to charts: each as the `chart` tool answers
-  it (`harness.public_mcp.ops.ops.as_tool_result`), a refusal as the chart's own and a success
+  it (`harness.public_mcp.ops.answers.as_tool_result`), a refusal as the chart's own and a success
   in `/mcp`'s words (`harness.public_mcp.tools.chart.run.in_public_words`), and each frame read as
   the `describe` tool answers it;
 - presentation-mcp's recorded `describe_component` result, taken with
@@ -59,7 +59,8 @@ from harness.public_mcp.catalogue import (
     TOOL_ORDER,
     chart_schema,
 )
-from harness.public_mcp.ops.ops import OpResult, as_tool_result, op_result
+from harness.public_mcp.ops.answers import as_tool_result
+from harness.public_mcp.ops.executor import OpResult, op_result
 from harness.public_mcp.server.combined import CHILDREN
 from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from harness.public_mcp.tools.chart.run import in_public_words

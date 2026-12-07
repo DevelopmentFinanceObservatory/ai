@@ -1,5 +1,5 @@
 """The public refusal a tool or op of `/mcp` answers a child's refusal with
-(`harness.public_mcp.ops.refusals`, `harness.public_mcp.ops.ops.public_refusal`).
+(`harness.public_mcp.ops.refusals`, `harness.public_mcp.ops.answers.public_refusal`).
 
 The table is checked against every code each child tool behind a public tool can refuse
 with, enumerated from each child's own registry where it keeps one and from its refusal
@@ -67,17 +67,16 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     read_catalogue,
 )
-from harness.public_mcp.ops.macros import macro_handlers
-from harness.public_mcp.ops.ops import (
+from harness.public_mcp.ops.answers import as_tool_result, public_refusal
+from harness.public_mcp.ops.executor import (
     ChildExecutor,
     OpExecutor,
     OpResult,
-    as_tool_result,
     op_result,
-    public_refusal,
     recording_writes,
     verb_handler,
 )
+from harness.public_mcp.ops.macros import macro_handlers
 from harness.public_mcp.ops.refusals import (
     OP_ROWS,
     PUBLIC_REFUSALS,
@@ -134,7 +133,7 @@ def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
 def _executor_codes() -> set[str]:
     """Every code `ChildExecutor` refuses a call with itself: the second argument of
     each `_refused_child` call in `ops.py`."""
-    tree = ast.parse((Path(public_mcp.__file__).parent / "ops" / "ops.py").read_text())
+    tree = ast.parse((Path(public_mcp.__file__).parent / "ops" / "executor.py").read_text())
     return {
         node.args[1].value
         for node in ast.walk(tree)
@@ -605,7 +604,7 @@ def test_a_prevalidated_code_from_a_child_is_logged_as_a_seam_gap(
         refusal_result(code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}),
     )
 
-    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.ops"):
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
         public_refusal(refused, name="rank")
 
     gaps = [r.getMessage() for r in caplog.records if "public seam gap" in r.getMessage()]
@@ -662,7 +661,7 @@ async def test_the_executor_notes_a_write_only_as_it_goes_out(
     async def registering(tool: str, sent: Mapping[str, Any]) -> None:
         at_registration.append(list(noted))
 
-    monkeypatch.setattr(public_mcp.ops.ops, "register_bare_specs", registering)
+    monkeypatch.setattr(public_mcp.ops.executor, "register_bare_specs", registering)
     server = _WriteServer(noted)
 
     with recording_writes(lambda written, component_id: noted.append((written, component_id))):

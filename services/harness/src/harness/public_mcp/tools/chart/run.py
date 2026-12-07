@@ -112,7 +112,7 @@ left out, and a `run_steps` step lists the analysis verbs alone
 (`harness.public_mcp.tools.steps.run.StepResult.account`).
 
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
-both run their child calls through an `harness.public_mcp.ops.ops.OpExecutor`. The tool
+both run their child calls through an `harness.public_mcp.ops.executor.OpExecutor`. The tool
 declares the MCP App view `write_component` declares (`app_meta`), and its answer
 carries the write's `structuredContent` and `_meta`, so a host that draws views draws
 the chart. `run_steps` declares no view, so a chart step's write asks for the
@@ -164,7 +164,7 @@ that names a value missing from the frame's full list of that dimension, refuses
 (`harness.cards.charts.facts.ChartRequest`), and a list of more values than the recipe draws
 refuses `show_over_cap`, each before the write.
 
-A refusal of a child call is the chart's own (`harness.public_mcp.ops.ops.public_refusal`):
+A refusal of a child call is the chart's own (`harness.public_mcp.ops.answers.public_refusal`):
 it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
 the chart argument whose value the child refused, where one did. A write the platform
 refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
@@ -260,17 +260,14 @@ from harness.public_mcp.catalogue import (
     chart_schema,
     frame_pair,
 )
-from harness.public_mcp.ops.ops import (
+from harness.public_mcp.ops.answers import (
     REFUSING_VERDICTS,
-    OpExecutor,
-    OpHandler,
-    OpResult,
-    OpWarning,
     as_tool_result,
     public_refusal,
     record_refusal,
     refused_op,
 )
+from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult, OpWarning
 from harness.public_mcp.ops.refusals import (
     CHART_WINDOW,
     WINDOW_UNREAD_CODES,
@@ -1094,7 +1091,7 @@ async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, 
 async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None:
     """The chart's refusal of the `spec_` frame `frame` whose mint record read refuses
     (`common.materialisation.records.record_verdict.frame_verdict`, read once per frame), as the macros refuse
-    it (`harness.public_mcp.ops.ops.record_refusal`); `None` for any other frame or verdict.
+    it (`harness.public_mcp.ops.answers.record_refusal`); `None` for any other frame or verdict.
     The verdict is read once per call, no later than the call's deadline less
     `WRITE_RESERVE_S` (`in_time`)."""
     if not frame["spec_id"].startswith("spec_"):
