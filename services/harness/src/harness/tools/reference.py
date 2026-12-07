@@ -33,7 +33,7 @@ from pydantic import Field
 from harness.pipeline.contracts import HarnessCode
 from harness.pipeline.surface.skills import DFO_FAQ_SKILL_ID, GET_SKILL
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
-from harness.tools.budgets import _failed, _service_failed, _spend
+from harness.tools.budgets import failed, service_failed, spend
 from harness.tools.call import OrchestratorCall
 
 if TYPE_CHECKING:
@@ -123,7 +123,7 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
         raise site marked not `retryable` answers as a server with no skills.
         """
         reads_file = "path" in arguments
-        spent = _spend(
+        spent = spend(
             call,
             "get_skill_file" if reads_file else "get_skill",
             named="get_skill reading a file" if reads_file else "get_skill reading a first page",
@@ -131,7 +131,7 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
         if spent:
             return spent
         if surface is None:
-            return _failed(
+            return failed(
                 HarnessCode.TOOL_NOT_CONFIGURED, "skills are not available on this server"
             )
         try:
@@ -141,10 +141,10 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
                 "orchestrator %s(%s) did not complete: %s", GET_SKILL, dict(arguments), exc
             )
             if not exc.retryable:
-                return _failed(
+                return failed(
                     HarnessCode.TOOL_NOT_CONFIGURED, "skills are not available on this server"
                 )
-            return _failed(
+            return failed(
                 HarnessCode.TRANSIENT_UNAVAILABLE,
                 f"{GET_SKILL} could not reach data-mcp just now. Call it again, or answer "
                 "without this skill.",
@@ -152,7 +152,7 @@ def build_get_skill(ctx: ToolContext) -> FunctionType:
             )
         if result.is_error:
             body = result.structured_content or {}
-            return _service_failed(
+            return service_failed(
                 body, str(body.get("message") or result.text or "the skill could not be loaded")
             )
         return {"skill": result.text}
@@ -205,8 +205,8 @@ def build_explain_dfo(ctx: ToolContext) -> FunctionType:
         faq, counts = await asyncio.gather(read_dfo_faq(dfo_faq_surface), read_counts())
         if isinstance(faq, DfoFaqUnavailable):
             if faq.reply == CANNOT_DESCRIBE_DFO:
-                return _failed(HarnessCode.TOOL_NOT_CONFIGURED, faq.reply)
-            return _failed(
+                return failed(HarnessCode.TOOL_NOT_CONFIGURED, faq.reply)
+            return failed(
                 HarnessCode.TRANSIENT_UNAVAILABLE,
                 faq.reply,
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
@@ -244,13 +244,13 @@ def build_sources(ctx: ToolContext) -> FunctionType:
         returns an error saying why it could not be read, which you pass on
         plainly."""
         if dfo_faq_surface is None:
-            return _failed(
+            return failed(
                 HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
             )
         # Every call counts, a transient failure and its retry included, so a
         # model that keeps retrying is stopped. The budget holds the catalogue,
         # one retry and one documentation read.
-        if spent := _spend(call, "sources"):
+        if spent := spend(call, "sources"):
             return spent
         arguments = {} if ref is None else {"ref": ref}
         try:
@@ -258,10 +258,10 @@ def build_sources(ctx: ToolContext) -> FunctionType:
         except ToolSurfaceUnavailableError as exc:
             logger.warning("orchestrator sources(%s) did not complete: %s", arguments, exc)
             if not exc.retryable:
-                return _failed(
+                return failed(
                     HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
                 )
-            return _failed(
+            return failed(
                 HarnessCode.TRANSIENT_UNAVAILABLE,
                 "The source catalogue could not be read just now. Call sources again, or "
                 "answer without it.",
@@ -269,7 +269,7 @@ def build_sources(ctx: ToolContext) -> FunctionType:
             )
         if result.is_error:
             body = result.structured_content or {}
-            return _service_failed(
+            return service_failed(
                 body, str(body.get("message") or result.text or "the catalogue could not be read")
             )
         answer: dict[str, Any] = {"catalogue" if ref is None else "documentation": result.text}

@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from harness.tools.asks import (
     AskedOutput,
-    _ask_breakdowns,
-    _asks_across_years,
-    _asks_refusal,
-    _breakdowns_missing,
-    _pend,
+    ask_breakdowns,
+    asks_across_years,
+    asks_refusal,
+    breakdowns_missing,
+    pend,
 )
-from harness.tools.budgets import _spend
+from harness.tools.budgets import spend
 from harness.tools.call import OrchestratorCall
 from harness.turn.slots.asks import PendingPlan
 from harness.turn.slots.keys import ORCHESTRATOR_GIVEN_BACK_ASKS_KEY
@@ -53,24 +53,24 @@ def build_plan(ctx: ToolContext) -> FunctionType:
             # The call `plan_done` gave back after a stop may change the brief
             # only, so the plan keeps the stopped plan's asks in the words the
             # user asked them in, and the asks sent here are not read.
-            spent = _spend(call, "plan")
+            spent = spend(call, "plan")
             if spent:
                 return spent
-            return _pend(call, PendingPlan.model_validate({**pinned, "brief": brief}))
+            return pend(call, PendingPlan.model_validate({**pinned, "brief": brief}))
         texts = [ask.text for ask in asks]
-        refused = _asks_refusal(texts) or _breakdowns_missing(call, asks)
+        refused = asks_refusal(texts) or breakdowns_missing(call, asks)
         if refused:
             return refused
-        spent = _spend(call, "plan")
+        spent = spend(call, "plan")
         if spent:
             return spent
-        return _pend(
+        return pend(
             call,
             PendingPlan(
                 brief=brief,
                 asks=[text.strip() for text in texts],
-                ask_breakdowns=_ask_breakdowns(asks),
-                asks_across_years=_asks_across_years(asks),
+                ask_breakdowns=ask_breakdowns(asks),
+                asks_across_years=asks_across_years(asks),
             ),
         )
 

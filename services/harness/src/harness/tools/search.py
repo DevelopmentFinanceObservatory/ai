@@ -13,16 +13,16 @@ from harness.pipeline.surface.context import current_user_message
 from harness.plan.search.scope_choices import PartScope, carried_entries
 from harness.plan.state.plan_slots import SessionState
 from harness.tools.arguments import (
-    _add_next_steps,
-    _invalid_arguments,
-    _offer_text_retries,
-    _record_text_searched,
-    _text_offered,
+    add_next_steps,
+    invalid_arguments,
+    offer_text_retries,
+    record_text_searched,
+    text_offered,
 )
-from harness.tools.budgets import _service_failed, _spend
+from harness.tools.budgets import service_failed, spend
 from harness.tools.call import OrchestratorCall
-from harness.tools.fetch import _asked_roles, _open_roles, _share_sides
-from harness.tools.texts import _NOTHING_TO_SEARCH, _TEXT_TOO_LONG, _TEXT_WITH_PARTS
+from harness.tools.fetch import asked_roles, open_roles, share_sides
+from harness.tools.texts import NOTHING_TO_SEARCH, TEXT_TOO_LONG, TEXT_WITH_PARTS
 from harness.turn.slots.searches import conversation_readings, store_search
 
 if TYPE_CHECKING:
@@ -216,29 +216,29 @@ def build_search(ctx: ToolContext) -> FunctionType:
             text = None
         if text is None and not parts:
             logger.warning("orchestrator search: neither parts nor text")
-            return _invalid_arguments(
-                call, "search", [({"loc": "parts", "type": "missing"}, _NOTHING_TO_SEARCH)]
+            return invalid_arguments(
+                call, "search", [({"loc": "parts", "type": "missing"}, NOTHING_TO_SEARCH)]
             )
         if text is not None and parts and len(parts) > 1:
             logger.warning("orchestrator search: text with %d parts", len(parts))
-            return _invalid_arguments(
-                call, "search", [({"loc": "parts", "type": "too_long"}, _TEXT_WITH_PARTS)]
+            return invalid_arguments(
+                call, "search", [({"loc": "parts", "type": "too_long"}, TEXT_WITH_PARTS)]
             )
         if text is not None and len(text) > MAX_RAW_QUERY_CHARS:
             logger.warning("orchestrator search: text of %d characters", len(text))
-            return _invalid_arguments(
+            return invalid_arguments(
                 call,
                 "search",
-                [({"loc": "text", "type": "string_too_long"}, _TEXT_TOO_LONG)],
+                [({"loc": "text", "type": "string_too_long"}, TEXT_TOO_LONG)],
             )
-        spent = _spend(call, "search")
+        spent = spend(call, "search")
         if spent:
             return spent
         parts = parts or []
         # The user's words go through Search's raw-text door alone, or as the retry
         # this turn offered the part's measure; beside any other part, the part is
         # searched as sent, with the words beside it.
-        raw_text = text is not None and (not parts or _text_offered(call.state, parts[0]))
+        raw_text = text is not None and (not parts or text_offered(call.state, parts[0]))
         try:
             if raw_text:
                 digest = await resolver(question=text, parts=[], raw_text=True)
@@ -251,7 +251,7 @@ def build_search(ctx: ToolContext) -> FunctionType:
         except ResolverError as exc:
             # The service's own code and retry mode word the user's line for
             # the failed search.
-            return _service_failed(exc.refusal, exc.refusal.get("message") or str(exc))
+            return service_failed(exc.refusal, exc.refusal.get("message") or str(exc))
         # Search answers parts in the order asked, so a digest names the part
         # at its own position when the counts agree. When they do not, no
         # digest is tied to a part, and none records parties asked.
@@ -260,15 +260,15 @@ def build_search(ctx: ToolContext) -> FunctionType:
         readings = store_search(
             call.state,
             digest,
-            asked=[_asked_roles(part) for part in parts] if tied else [],
-            held_open=[_open_roles(part) for part in parts] if tied else [],
-            share_sides=[_share_sides(part) for part in parts] if tied else [],
+            asked=[asked_roles(part) for part in parts] if tied else [],
+            held_open=[open_roles(part) for part in parts] if tied else [],
+            share_sides=[share_sides(part) for part in parts] if tied else [],
         )
         if raw_text:
-            _record_text_searched(call.state, parts)
+            record_text_searched(call.state, parts)
         else:
-            _offer_text_retries(call.state, parts, readings, tied=tied)
-        _add_next_steps(readings)
+            offer_text_retries(call.state, parts, readings, tied=tied)
+        add_next_steps(readings)
         found: dict[str, Any] = {"kind": digest.get("kind") or "resolution", "parts": readings}
         if not readings:
             if digest.get("status") is not None:

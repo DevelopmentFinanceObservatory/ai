@@ -25,7 +25,7 @@ from harness.pipeline.stated_scope import (
 from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
 from harness.plan.terms.licence import Licence, closed_range, include_for, pin_block_held_back
 from harness.tools.call import OrchestratorCall
-from harness.tools.texts import _ANSWER_NOW, _LEFT_OUT
+from harness.tools.texts import ANSWER_NOW, LEFT_OUT
 from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call, turn_budgets
@@ -35,7 +35,7 @@ from harness.turn.slots.keys import ORCHESTRATOR_CALLS_KEY
 logger = logging.getLogger(__name__)
 
 
-async def _within[T](call: Awaitable[T], seconds: float | None) -> T:
+async def within[T](call: Awaitable[T], seconds: float | None) -> T:
     """`call` awaited within `seconds`, unbounded for `None`. Raises
     `TimeoutError` past them, and at once with none left, `call` not run."""
     if seconds is None:
@@ -48,21 +48,21 @@ async def _within[T](call: Awaitable[T], seconds: float | None) -> T:
         return await call
 
 
-def _stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+def stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
     """Each frame of a `get_data` outcome as its (frame ref, store ref), the
     store ref `None` where the executor states no `store_refs`."""
     refs = data.get("frame_refs") or []
     return list(zip(refs, data.get("store_refs") or [None] * len(refs), strict=True))
 
 
-def _period_note_entry(held: Mapping[str, Any]) -> dict[str, str]:
+def period_note_entry(held: Mapping[str, Any]) -> dict[str, str]:
     """The `period_note` of a `get_data` outcome or an earlier `fetch` as the
     entry a `fetch` result carries; empty when `held` states none."""
     note = held.get("period_note")
     return {"period_note": note} if note else {}
 
 
-def _held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str, list[str]]:
+def held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str, list[str]]:
     """The `held` lines of a `get_data` outcome as the entry a `fetch` result
     carries: one data line per partial or projected run the manifests of its
     frames state that their windows reach (`common.reading.held_note.held_lines`), the
@@ -101,7 +101,7 @@ async def _turn_licence(call: OrchestratorCall, reader: StatedScopeReader | None
     return turn_licence(call.state)
 
 
-async def _licensed_window(
+async def licensed_window(
     call: OrchestratorCall,
     window: Mapping[str, Any],
     block: Mapping[str, Any] | None,
@@ -139,14 +139,14 @@ async def _licensed_window(
     left_out = [kind for kind in asked if kind not in granted and (runs is None or kind in held)]
     if not left_out:
         return narrowed, None
-    words = " or ".join(_LEFT_OUT.get(kind, str(kind)) for kind in left_out)
+    words = " or ".join(LEFT_OUT.get(kind, str(kind)) for kind in left_out)
     return narrowed, (
         f"Fetched without the {words} years, which the user's words have not licensed, so "
         "the figures end at the newest complete year."
     )
 
 
-async def _served_pairs(
+async def served_pairs(
     executor: Executor, arguments: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """The store pairs of the frames a kinds read's `get_data` call `arguments` served
@@ -170,7 +170,7 @@ async def _served_pairs(
         return None
     return [
         frame_store_ref({"ref": ref, "store_ref": store_ref})
-        for ref, store_ref in _stated_frames(data)
+        for ref, store_ref in stated_frames(data)
     ]
 
 
@@ -178,7 +178,7 @@ class _TurnTimeSpent(Exception):  # noqa: N818 -- named for the state, as `Kinds
     """A read a chart's cut needed ran out of the turn's time (`turn_time_left`)."""
 
 
-async def _read_kinds(
+async def read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, its
@@ -192,10 +192,10 @@ async def _read_kinds(
         KindsUnread: The read failed for now.
         _TurnTimeSpent: The read ran out of the turn's time.
     """
-    read = functools.partial(_served_pairs, executor)
-    arguments = _fetched_again(frame) if _names_no_record(frame) else None
+    read = functools.partial(served_pairs, executor)
+    arguments = _fetched_again(frame) if names_no_record(frame) else None
     try:
-        return await _within(
+        return await within(
             member_kinds(frame_store_ref(frame), read, arguments=arguments), turn_time_left()
         )
     except TimeoutError:
@@ -211,7 +211,7 @@ def _fetched_again(frame: Mapping[str, Any]) -> dict[str, Any]:
     return {**args, "place_types": True}
 
 
-def _names_no_record(frame: Mapping[str, Any]) -> bool:
+def names_no_record(frame: Mapping[str, Any]) -> bool:
     """Whether the registered `frame` is a dataset frame whose entry states no
     complete store pair (`stated_store_ref`), so it is read by its frame ref, which
     names no mint record."""
@@ -219,17 +219,15 @@ def _names_no_record(frame: Mapping[str, Any]) -> bool:
     return stated_store_ref(frame) is None and not spec_id.startswith(OP_SPEC_HASH_PREFIX)
 
 
-def _budgets(call: OrchestratorCall) -> dict[str, int]:
+def budgets(call: OrchestratorCall) -> dict[str, int]:
     return turn_budgets(call.state)
 
 
-def _used(call: OrchestratorCall, key: str) -> int:
+def used(call: OrchestratorCall, key: str) -> int:
     return int((call.state.get(ORCHESTRATOR_CALLS_KEY) or {}).get(key, 0))
 
 
-def _failed(
-    code: HarnessCode, error: str, *, retry_mode: RetryMode | None = None
-) -> dict[str, Any]:
+def failed(code: HarnessCode, error: str, *, retry_mode: RetryMode | None = None) -> dict[str, Any]:
     """A tool's failed answer: `error` is the model's reason, and `code` with
     its retry mode is what the user's line for the failure is worded from.
     `retry_mode` states another mode than the code's own."""
@@ -237,17 +235,17 @@ def _failed(
     return {"error": error, "code": code.value, "retry_mode": mode.value}
 
 
-def _service_failed(body: Mapping[str, Any], error: str) -> dict[str, Any]:
+def service_failed(body: Mapping[str, Any], error: str) -> dict[str, Any]:
     """A tool's failed answer for a service's refusal `body`: `error` beside
     the service's own code and retry mode, or `unspecified` when it states no
     code."""
     stated = {key: str(body[key]) for key in ("code", "retry_mode") if body.get(key)}
     if "code" not in stated:
-        return _failed(HarnessCode.UNSPECIFIED, error)
+        return failed(HarnessCode.UNSPECIFIED, error)
     return {"error": error, **stated}
 
 
-def _figures_unread() -> dict[str, Any]:
+def figures_unread() -> dict[str, Any]:
     """What the `make_charts` entry of a drawn card states in place of what it
     holds and its figures when they could not be read, with no figure a reply
     may state, under the code `figures_unread`."""
@@ -263,33 +261,33 @@ def _figures_unread() -> dict[str, Any]:
     }
 
 
-def _spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dict[str, Any] | None:
+def spend(call: OrchestratorCall, tool: str, *, named: str | None = None) -> dict[str, Any] | None:
     """Count one call under the budget `tool`; the failed answer when it is
     spent. The answer names the call as `named`, which defaults to `tool`."""
-    used = _used(call, tool)
-    if used >= _budgets(call)[tool]:
-        return _failed(
+    spent = used(call, tool)
+    if spent >= budgets(call)[tool]:
+        return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
-            f"{named or tool} has been called {used} time(s) this turn, its limit. {_ANSWER_NOW}",
+            f"{named or tool} has been called {spent} time(s) this turn, its limit. {ANSWER_NOW}",
         )
     count_call(call.state, tool)
     return None
 
 
-def _charts_spent(call: OrchestratorCall) -> dict[str, Any] | None:
+def charts_spent(call: OrchestratorCall) -> dict[str, Any] | None:
     """The failed answer when either of make_charts' budgets is spent."""
-    budgets = _budgets(call)
-    drew = _used(call, "make_charts")
-    if drew >= budgets["make_charts"]:
-        return _failed(
+    limits = budgets(call)
+    drew = used(call, "make_charts")
+    if drew >= limits["make_charts"]:
+        return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
-            f"make_charts has drawn charts in {drew} call(s) this turn, its limit. {_ANSWER_NOW}",
+            f"make_charts has drawn charts in {drew} call(s) this turn, its limit. {ANSWER_NOW}",
         )
-    failed = _used(call, "make_charts_failed")
-    if failed >= budgets["make_charts_failed"]:
-        return _failed(
+    failures = used(call, "make_charts_failed")
+    if failures >= limits["make_charts_failed"]:
+        return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
-            f"make_charts has drawn nothing in {failed} call(s) since a frame last arrived, "
-            f"the limit for calls that draw nothing. {_ANSWER_NOW}",
+            f"make_charts has drawn nothing in {failures} call(s) since a frame last arrived, "
+            f"the limit for calls that draw nothing. {ANSWER_NOW}",
         )
     return None

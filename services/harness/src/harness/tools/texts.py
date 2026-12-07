@@ -36,21 +36,21 @@ HYDROGEN_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
 }
 
 
-_ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
+ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
 
 
 # What a fetch result says of the held-back classes it left out of the window.
-_LEFT_OUT = {"partial": "partly reported", "projected": "projected"}
+LEFT_OUT = {"partial": "partly reported", "projected": "projected"}
 
 
 # `search`'s refusals of a call that sends nothing to search, `text` beside
 # more than one part, or `text` over the search service's limit on words it reads.
-_NOTHING_TO_SEARCH = "parts: Field required; send parts, or text"
-_TEXT_WITH_PARTS = (
+NOTHING_TO_SEARCH = "parts: Field required; send parts, or text"
+TEXT_WITH_PARTS = (
     "parts: with text, send at most one part; send the parts alone, or text with the one part "
     "whose result carries retry_with_text"
 )
-_TEXT_TOO_LONG = f"text: String should have at most {MAX_RAW_QUERY_CHARS} characters"
+TEXT_TOO_LONG = f"text: String should have at most {MAX_RAW_QUERY_CHARS} characters"
 # A parsed search's part reading that a search with the user's words may
 # answer carries this sentence as `retry_with_text`: every part Search found
 # no data for or could not support (`_RETRY_STATUSES`), except one whose cause
@@ -78,7 +78,7 @@ NEXT_STEP_UNBOUND_QUALIFIER = (
 NEXT_STEP_YEAR_UNAVAILABLE = (
     "Search this part again for the years its year_unavailable departure says the data covers."
 )
-_NEXT_STEPS = {
+NEXT_STEPS = {
     "entity_not_resolved": NEXT_STEP_UNRESOLVED_ENTITY,
     "qualifier_not_bound": NEXT_STEP_UNBOUND_QUALIFIER,
 }
