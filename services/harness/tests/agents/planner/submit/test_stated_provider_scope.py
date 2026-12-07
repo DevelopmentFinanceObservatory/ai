@@ -97,7 +97,7 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.licence import Licence
-from harness.studio.routes import router as studio_module
+from harness.studio.routes import approvals as approvals_module
 from harness.turn.slots.searches import readable_plan
 from harness.turn.store import AgentRecord
 from testkit.harness.scripted_genai import ScriptedGenai
@@ -2754,9 +2754,9 @@ async def test_a_plan_the_previous_release_stored_loads_and_reads_its_whole(
     assert plan is not None
     run_plan = await stored_run_plan(cast(Any, _Ledger(raw)), run_id="run", revision="r")
     assert run_plan == plan
-    monkeypatch.setattr(studio_module, "plan_approved", lambda card, **_: card)
+    monkeypatch.setattr(approvals_module, "plan_approved", lambda card, **_: card)
     card = SimpleNamespace(revision=plan_revision(plan))
-    taken = studio_module._taken_approval(
+    taken = approvals_module._taken_approval(
         cast(Any, SimpleNamespace(turn_approved=[], turn_choice_baseline={})),
         cast(Any, SimpleNamespace(state={"plan": raw})),
         cast(Any, card),

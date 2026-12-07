@@ -290,6 +290,18 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "studio routes"
+type = "layers"
+containers = ["harness.studio.routes"]
+exhaustive = true
+layers = [
+    "router",
+    "turn | interrupt | resume | cancel | composition",
+    "segment | approvals | reads",
+    "claim",
+]
+
+[[tool.importlinter.contracts]]
 name = "planner interior"
 type = "layers"
 containers = ["harness.agents.planner"]

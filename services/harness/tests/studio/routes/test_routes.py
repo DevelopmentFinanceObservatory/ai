@@ -40,7 +40,6 @@ import harness.graph.nodes.approve as approve_module
 import harness.graph.nodes.execute as execute_module
 import harness.graph.nodes.switch as switch_module
 import harness.pipeline.surface.tool_surface as surface_module
-import harness.studio.routes.router as studio_module
 import harness.studio.stream.stream as studio_stream_module
 import harness.turn.conversation.state as studio_state_module
 import harness.turn.conversation.store.store as studio_store_module
@@ -127,7 +126,14 @@ from harness.studio.answers import answer_turn_lines, switch_answer
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide, swap
 from harness.studio.edit.swap import _canvas_is_behind
-from harness.studio.routes.router import _acquire_or_conflict, _spec_use_sink, create_studio_router
+from harness.studio.routes import cancel as cancel_module
+from harness.studio.routes import claim as claim_module
+from harness.studio.routes import interrupt as interrupt_module
+from harness.studio.routes import segment as segment_module
+from harness.studio.routes import turn as turn_module
+from harness.studio.routes.claim import _acquire_or_conflict
+from harness.studio.routes.router import create_studio_router
+from harness.studio.routes.segment import _spec_use_sink
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail, stream_fatal
 from harness.studio.translate.recording import RecordingExecutor
@@ -901,7 +907,7 @@ async def test_the_stream_that_waits_on_early_mints_flushes_telemetry_after_they
     async def flush() -> None:
         ended.append(sends.release.is_set())
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     early = EarlyMints(send=sends, max_concurrent=4, settle_s=30.0)
     app = build_app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
@@ -1285,7 +1291,7 @@ async def test_every_stream_flushes_telemetry_before_the_response_ends(
     async def flush() -> None:
         flushes.append("flush")
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     app = build_app(*_plan())
     async with app_client(app) as client:
@@ -1312,7 +1318,7 @@ async def test_stopping_a_paused_turn_ends_its_trace_as_cancelled(
     async def flush() -> None:
         finished_at_flush.append(_turn_observations(otlp_spans))
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     app = build_app(*_plan())
     async with app_client(app) as client:
@@ -1341,7 +1347,7 @@ async def test_cancelling_an_idle_conversation_flushes_nothing(
     async def flush() -> None:
         flushes.append("flush")
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
     async with app_client(build_app()) as client:
         cancel = await client.post(
@@ -1368,7 +1374,7 @@ async def test_a_paused_segment_s_span_ends_paused_and_the_answer_opens_its_own(
     async def flush() -> None:
         exported_at_flush.append(_turn_observations(otlp_spans))
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", flush)
     monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
 
     async with app_client(app) as client:
@@ -1517,7 +1523,7 @@ async def test_a_request_cancelled_after_its_claim_ends_the_span_as_cancelled(
             raise asyncio.CancelledError
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(studio_module, "open_turn_on", hanging_open)
+    monkeypatch.setattr(turn_module, "open_turn_on", hanging_open)
     request = asyncio.ensure_future(
         turn_endpoint(studio)(
             TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
@@ -1686,7 +1692,7 @@ async def _stream_failed(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
-    for module in (studio_module, runner):
+    for module in (turn_module, claim_module, runner):
         monkeypatch.setattr(module, "keep_turn_records", broken)
     async with app_client(app) as client:
         return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
@@ -1983,7 +1989,7 @@ async def _work_raises(
     def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("the segment failed")
 
-    for module in (studio_module, runner):
+    for module in (turn_module, claim_module, runner):
         monkeypatch.setattr(module, "keep_turn_records", broken)
     return await _work_ends_done(app, resolver, monkeypatch)
 
@@ -2083,7 +2089,7 @@ async def _plan_approved_then_raises(
 
     async with app_client(app) as client:
         plan = await _paused_plan(client)
-        for module in (studio_module, runner):
+        for module in (turn_module, claim_module, runner):
             monkeypatch.setattr(module, "keep_turn_records", broken)
         return await stream_frames(
             client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "approve")
@@ -2503,7 +2509,7 @@ async def _close_failure_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> Non
     async def unavailable(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("turn store unavailable")
 
-    monkeypatch.setattr(studio_module, "open_turn_on", unavailable)
+    monkeypatch.setattr(turn_module, "open_turn_on", unavailable)
     async with app_client(app) as client:
         with pytest.raises(RuntimeError):
             await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
@@ -2518,7 +2524,7 @@ async def _close_cancel_after_the_claim(monkeypatch: pytest.MonkeyPatch) -> None
         opening.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(studio_module, "open_turn_on", hanging)
+    monkeypatch.setattr(turn_module, "open_turn_on", hanging)
     request = asyncio.ensure_future(
         turn_endpoint(studio)(
             TurnRequest.model_validate(studio_turn_body("hi")), authorization=AUTH["Authorization"]
@@ -2645,7 +2651,7 @@ async def _close_turn_over_one_that_failed_before_streaming(
 
     async with app_client(app) as client:
         with monkeypatch.context() as patch:
-            patch.setattr(studio_module, "open_turn_on", unavailable)
+            patch.setattr(turn_module, "open_turn_on", unavailable)
             with pytest.raises(RuntimeError):
                 await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
         await stream_frames(client, "/api/studio/turn", studio_turn_body("hi again"))
@@ -3777,7 +3783,7 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
         plan = frame_of(first, "plan.proposed")
 
         with monkeypatch.context() as patch:
-            patch.setattr("harness.studio.routes.router.ApprovalRecord", _boom)
+            patch.setattr("harness.studio.routes.interrupt.ApprovalRecord", _boom)
             with pytest.raises(RuntimeError, match="approval record construction failed"):
                 await stream_frames(
                     client,
@@ -3821,12 +3827,12 @@ async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claim
         shared_engine(),
     )
     app = build_app(plain_text_part("Hello."), store=store)
-    real_open_turn = studio_module.open_turn_on
+    real_open_turn = turn_module.open_turn_on
 
     async def _unavailable(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("turn store unavailable")
 
-    monkeypatch.setattr(studio_module, "open_turn_on", _unavailable)
+    monkeypatch.setattr(turn_module, "open_turn_on", _unavailable)
     async with app_client(app) as client:
         with pytest.raises(RuntimeError, match="turn store unavailable"):
             await stream_frames(client, "/api/studio/turn", studio_turn_body("hi"))
@@ -3838,7 +3844,7 @@ async def test_a_failure_before_the_turn_streams_releases_the_lock_and_the_claim
         assert _turn_spans(otlp_spans) == 1
         stored = await store.load(PRINCIPAL, CONVERSATION)
         assert stored is not None and (stored.turn_index, stored.segment) == (0, None)
-        monkeypatch.setattr(studio_module, "open_turn_on", real_open_turn)
+        monkeypatch.setattr(turn_module, "open_turn_on", real_open_turn)
         frames = await stream_frames(client, "/api/studio/turn", studio_turn_body("hi again"))
 
     assert frame_events(frames)[-1] == "done"
@@ -3914,7 +3920,7 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
 
             # The answer's turn lines are built before the save; the answer
             # the graph reads, after it.
-            patch.setattr("harness.studio.routes.router.resume_answer", _boom)
+            patch.setattr("harness.studio.routes.interrupt.resume_answer", _boom)
             with pytest.raises(RuntimeError, match="resume answer failed"):
                 await stream_frames(client, "/api/studio/interrupt", body)
 
@@ -4124,7 +4130,11 @@ async def test_a_raise_after_the_interrupt_save_releases_the_conversation(
     async with app_client(app) as client:
         plan = await _paused_plan(client)
         with monkeypatch.context() as patch:
-            patch.setattr(studio_module, target, _boom)
+            patch.setattr(
+                {"_spec_use_sink": segment_module, "reject": interrupt_module}[target],
+                target,
+                _boom,
+            )
             with pytest.raises(RuntimeError, match="raised before the stream"):
                 await stream_frames(
                     client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], decision)
@@ -5097,7 +5107,8 @@ async def test_a_retried_approval_is_dated_by_its_first_answer(
         first = await stream_frames(client_a, "/api/studio/turn", studio_turn_body("q with forks"))
         plan = frame_of(first, "plan.proposed")
         with monkeypatch.context() as patched:
-            patched.setattr(studio_module, "datetime", _AnsweredThen)
+            for module in (interrupt_module, turn_module, claim_module):
+                patched.setattr(module, "datetime", _AnsweredThen)
             patched.setattr(execute_module, "execute_approved_plan", _dies_before_admission)
             resume = asyncio.ensure_future(
                 stream_frames(
@@ -5409,7 +5420,7 @@ async def test_a_turn_refused_as_busy_leaves_the_live_state_as_loaded(
         await other.save(PRINCIPAL, CONVERSATION)
         monkeypatch.setattr(studio_state_module, "end_turn_segment", recording_end)
         monkeypatch.setattr(studio_stream_module, "end_turn_segment", recording_end)
-        monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+        monkeypatch.setattr(claim_module, "flush_telemetry", flush)
         monkeypatch.setattr(studio_stream_module, "flush_telemetry", flush)
 
         busy = await client.post("/api/studio/turn", json=studio_turn_body("again"), headers=AUTH)
@@ -9705,7 +9716,7 @@ async def test_a_lock_just_handed_to_a_waiter_bounds_the_cancels_wait() -> None:
     assert not lock.locked()
 
     took = await asyncio.wait_for(
-        studio_module._lock_or_claim(lock, asyncio.Event(), timeout=0.05), timeout=1
+        cancel_module._lock_or_claim(lock, asyncio.Event(), timeout=0.05), timeout=1
     )
 
     assert not took
@@ -9727,7 +9738,7 @@ async def test_a_claim_ends_the_cancels_wait_for_a_lock_just_handed_to_a_waiter(
 
     asyncio.get_running_loop().call_later(0.05, claimed.set)
 
-    took = await asyncio.wait_for(studio_module._lock_or_claim(lock, claimed, timeout=5), timeout=1)
+    took = await asyncio.wait_for(cancel_module._lock_or_claim(lock, claimed, timeout=5), timeout=1)
 
     assert not took
     await waiter
@@ -9740,14 +9751,14 @@ async def test_a_cancel_whose_claim_keeps_losing_backs_off_until_its_deadline(
     """`/cancel` finds no live lease and its own claim loses each time: it
     decides again after a backoff, as the store's retries do, and answers
     the retryable 503 at `CANCEL_LOCK_WAIT_S`."""
-    monkeypatch.setattr(studio_module, "CANCEL_LOCK_WAIT_S", 1.0)
+    monkeypatch.setattr(cancel_module, "CANCEL_LOCK_WAIT_S", 1.0)
     attempts: list[float] = []
 
     async def loses(*_args: Any, **_kwargs: Any) -> Any:
         attempts.append(time.monotonic())
-        raise studio_module._ClaimLost
+        raise claim_module._ClaimLost
 
-    monkeypatch.setattr(studio_module, "_stop_under_lock", loses)
+    monkeypatch.setattr(cancel_module, "_stop_under_lock", loses)
     async with app_client(build_app()) as client:
         cancel = await post_stop(client)
 
@@ -9762,7 +9773,7 @@ async def test_a_cancel_cancelled_after_it_took_the_lock_lets_the_lock_go() -> N
     the conversation is not locked out."""
     lock = asyncio.Lock()
     await lock.acquire()
-    waiting = asyncio.ensure_future(studio_module._lock_or_claim(lock, asyncio.Event(), timeout=5))
+    waiting = asyncio.ensure_future(cancel_module._lock_or_claim(lock, asyncio.Event(), timeout=5))
     await asyncio.sleep(0)
     lock.release()
     await asyncio.sleep(0)  # the lock passes to the wait, which has not run since
@@ -9857,8 +9868,8 @@ class _StopReaders:
         self.counts = {"release": 0, "claim": 0, "cancel": 0}
         close_segment = store.close_segment
 
-        act_on_stop = studio_module._act_on_stop
-        stop_open = studio_module._stop_open_turn
+        act_on_stop = claim_module._act_on_stop
+        stop_open = claim_module._stop_open_turn
 
         async def counted_close_segment(*args: Any, **kwargs: Any) -> SegmentClose:
             result = await close_segment(*args, **kwargs)
@@ -9876,8 +9887,8 @@ class _StopReaders:
             return await stop_open(*args, **kwargs)
 
         monkeypatch.setattr(store, "close_segment", counted_close_segment)
-        monkeypatch.setattr(studio_module, "_act_on_stop", counted_claim)
-        monkeypatch.setattr(studio_module, "_stop_open_turn", counted_cancel)
+        monkeypatch.setattr(claim_module, "_act_on_stop", counted_claim)
+        monkeypatch.setattr(cancel_module, "_stop_open_turn", counted_cancel)
 
     def read(self) -> dict[str, int]:
         counts = {"heartbeat": self.heartbeat.taken, **self.counts}
@@ -10122,14 +10133,16 @@ async def _stop_whose_claimant_cannot_close_the_turn(row: _Row):
         async def moved(*_args: Any, **_kwargs: Any) -> Any:
             raise CursorStale("another writer moved the cursor")
 
-        real_stop_turn = studio_module.stop_turn_on
-        row.monkeypatch.setattr(studio_module, "stop_turn_on", moved)
+        real_stop_turn = claim_module.stop_turn_on
+        for module in (turn_module, claim_module):
+            row.monkeypatch.setattr(module, "stop_turn_on", moved)
         busy = await client.post("/api/studio/turn", json=studio_turn_body("hi"), headers=AUTH)
         assert busy.status_code == 409
         assert busy.json()["retry"] == "retry_after_delay"
         assert await _turn_statuses() == ["paused"]
         assert await _stop_live()
-        row.monkeypatch.setattr(studio_module, "stop_turn_on", real_stop_turn)
+        for module in (turn_module, claim_module):
+            row.monkeypatch.setattr(module, "stop_turn_on", real_stop_turn)
         return await stream_frames(client, "/api/studio/turn", studio_turn_body("hi")), sent[0]
 
 
@@ -10137,7 +10150,7 @@ async def _stop_whose_claim_commits_as_the_lease_is_read(row: _Row):
     """`/cancel` finds no live lease while a `/turn` on this instance holds
     the lock, and that `/turn`'s claim commits before `/cancel` starts to
     wait: the wait sees the claim, and the Stop is recorded on it."""
-    row.monkeypatch.setattr(studio_module, "CANCEL_LOCK_WAIT_S", 1.0)
+    row.monkeypatch.setattr(cancel_module, "CANCEL_LOCK_WAIT_S", 1.0)
     app = await row.build(*card_parts(), resolver=_HangingResolver(), heartbeat_seconds=0.1)
     store = app.state.studio.store
     real_save, real_request = store.save, store.request_cancel
@@ -10753,7 +10766,7 @@ async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
     The instance's live state changes only with a save that commits."""
     app = build_app(*_plan(), plain_text_part("Hello."))
     store = app.state.studio.store
-    real_save, real_close = store.save, studio_module.stop_turn_on
+    real_save, real_close = store.save, claim_module.stop_turn_on
     claimed = [False]
 
     async def save(*args: Any, **kwargs: Any) -> Any:
@@ -10772,11 +10785,15 @@ async def test_a_cancel_whose_close_fails_answers_503_and_leaves_the_stop_live(
 
     async with app_client(app) as client:
         await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))
-        store.save, studio_module.stop_turn_on = save, close
+        store.save = save
+        for module in (turn_module, claim_module):
+            module.stop_turn_on = close
         try:
             refused = await post_stop(client)
         finally:
-            store.save, studio_module.stop_turn_on = real_save, real_close
+            store.save = real_save
+            for module in (turn_module, claim_module):
+                module.stop_turn_on = real_close
         held = bool(store.current(PRINCIPAL, CONVERSATION).pending)
         live = await _stop_live()
         statuses = await _turn_statuses()
@@ -13108,13 +13125,13 @@ async def test_a_heartbeat_that_cannot_renew_ends_the_stream_once_its_clock_pass
     monkeypatch.setattr(store, "renew", _renew_always_fails)
     resolver = _HangingResolver()
     app = build_app(*card_parts(), resolver=resolver, store=store, heartbeat_seconds=0.05)
-    real_open_turn = studio_module.open_turn_on
+    real_open_turn = turn_module.open_turn_on
 
     async def slow_open_turn(*args: Any, **kwargs: Any) -> Any:
         await clock.advance(claim_takes)
         return await real_open_turn(*args, **kwargs)
 
-    monkeypatch.setattr(studio_module, "open_turn_on", slow_open_turn)
+    monkeypatch.setattr(turn_module, "open_turn_on", slow_open_turn)
 
     async with app_client(app) as client:
         stream_task = asyncio.ensure_future(
@@ -13266,7 +13283,7 @@ async def test_a_request_cancelled_while_it_drops_its_claim_still_releases_the_l
         await proceed.wait()
         await real_drop(*args, **kwargs)
 
-    monkeypatch.setattr(studio_module, "open_turn_on", unavailable)
+    monkeypatch.setattr(turn_module, "open_turn_on", unavailable)
     monkeypatch.setattr(store, "_drop_lease", slow_drop)
     router = create_studio_router(studio, settings=Settings())
     endpoint = next(
@@ -13304,8 +13321,8 @@ async def test_a_claim_whose_span_end_raises_still_releases_the_lock(
     def broken_record(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("telemetry is down")
 
-    monkeypatch.setattr(studio_module, "open_turn_on", unavailable)
-    monkeypatch.setattr(studio_module, "record_unstreamed_span", broken_record)
+    monkeypatch.setattr(turn_module, "open_turn_on", unavailable)
+    monkeypatch.setattr(claim_module, "record_unstreamed_span", broken_record)
 
     with pytest.raises(RuntimeError, match="telemetry is down"):
         await turn_endpoint(studio)(
@@ -13337,7 +13354,7 @@ async def test_a_request_cancelled_after_it_let_go_leaves_the_next_request_s_cla
             flushing.set()
             await asyncio.Event().wait()
 
-    monkeypatch.setattr(studio_module, "flush_telemetry", held_flush)
+    monkeypatch.setattr(claim_module, "flush_telemetry", held_flush)
     request_a = asyncio.ensure_future(
         turn_endpoint(studio)(
             TurnRequest.model_validate(studio_turn_body("again")),
@@ -13739,13 +13756,13 @@ class _OpenedTurns:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.turns: list[tuple[dict[str, Any], dict[str, Any]]] = []
-        open_turn = studio_module.open_turn_on
+        open_turn = turn_module.open_turn_on
 
         async def recording(*args: Any, **kwargs: Any) -> Any:
             self.turns.append((kwargs["inputs"], kwargs["state"]))
             return await open_turn(*args, **kwargs)
 
-        monkeypatch.setattr(studio_module, "open_turn_on", recording)
+        monkeypatch.setattr(turn_module, "open_turn_on", recording)
 
 
 async def test_a_seeded_turn_s_session_keeps_only_what_the_seed_node_reads_of_each_seed(
@@ -14703,7 +14720,7 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
                 raise RuntimeError("store unavailable")
 
             store.save = failing_save  # type: ignore[method-assign]
-        monkeypatch.setattr(studio_module, "flush_telemetry", flush)
+        monkeypatch.setattr(claim_module, "flush_telemetry", flush)
         with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
             if refusal == "failed-claim-save":
                 with pytest.raises(RuntimeError, match="store unavailable"):
@@ -15039,7 +15056,7 @@ async def test_an_interrupts_claim_save_carries_the_identity_a_turn_recorded_no_
     request's account before that route's claim save, so another instance
     that loads the conversation right after the save sees the account
     beside the claimed segment."""
-    monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
+    monkeypatch.setattr(turn_module, "TurnUsage", lambda **_: TurnUsage())
     account = "a" * 64
     app = build_app(*_plan(), settings=Settings(studio_api_token="test-token"))
     store = app.state.studio.store
@@ -15506,12 +15523,12 @@ async def test_a_replayed_pause_takes_hold_removals_from_its_body(
             with monkeypatch.context() as patch:
                 patch.setattr(ConversationState, "drop_resuming", lambda self, segment_id: None)
                 await stream_frames(client, "/api/studio/interrupt", body)
-            monkeypatch.setattr(studio_module, "SegmentWork", _Seen)
+            monkeypatch.setattr(segment_module, "SegmentWork", _Seen)
             replayed = await stream_frames(client, "/api/studio/interrupt", {**body, **hold})
         else:
             assert first[-1]["event"] == "error"
             await clock.advance(segment.SEGMENT_TTL_S + 1)
-            monkeypatch.setattr(studio_module, "SegmentWork", _Seen)
+            monkeypatch.setattr(segment_module, "SegmentWork", _Seen)
             resume = {
                 "kind": "turn.resume",
                 "schema_version": 1,
