@@ -25,7 +25,7 @@ wait on a 202 operation without a manifest. `service_unavailable` comes from
 `from_upstream_error` (apis' own `service_unavailable` code, or a
 transport error), `mint_unanswered` (a mint POST sent that got no response),
 `mint_not_sent` (a mint POST that failed before it was sent) and
-`mint_joined_unanswered` (a joined mint POST that got none), an
+`mint_rejoinable` (a mint POST still open that another call waits on), an
 unreachable definition store (`search` and `get_data`), `get_data`'s refusals
 for work the call deadline left no time for, or for a mint the mint ledger
 (`data_mcp.get_data.ledger`) has no slot for (`mint_still_running`, `mint_slots_full`),
@@ -896,7 +896,7 @@ class ToolRefusal:
         )
 
     @classmethod
-    def mint_joined_unanswered(
+    def mint_rejoinable(
         cls,
         *,
         spec_id: str,
@@ -905,21 +905,22 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data._joined_outcome` for a foreground call that joined an open
-        # POST of the same request, when the call's own deadline ended before that POST
-        # answered or when that POST was cancelled after it was sent. The POST is another
-        # call's, and apis may still be running its mint. This server instance does not
-        # refuse a repeat call: it joins the POST if it is still open, and otherwise
-        # finds the frame the mint built or sends the request again.
+        # Raised by `get_data.mint._OpenPost.left_unanswered` for a call, the POST's
+        # sender or one that joined it, whose own deadline ended while the mint POST of
+        # the same request stays open because another call waits on it, and by
+        # `_post_mint` for an outside call refused a seat among the calls joining one.
+        # This server instance does not refuse a repeat call: it joins the POST while it
+        # runs, and once it has ended finds the frame the mint built or meets the ledger.
         # `waited_s` is how long this call waited on the POST.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
-                f"A mint for {spec_id!r} with this scope, sent by an earlier call, may still "
-                f"be running: this call waited {waited_s:.0f}s for its answer. Calling "
-                "get_data again with the same spec_id and scope after the wait joins that "
-                "mint if it is still open; otherwise it finds the frame the mint built, or "
-                f"sends the request again. Retry after {retry_after_s:.1f}s."
+                f"The mint for {spec_id!r} with this scope is still running: this call "
+                f"waited {waited_s:.0f}s for its answer, and another call waiting on it "
+                "keeps it open. Calling get_data again with the same spec_id and scope "
+                "joins it while it runs; once it has ended, a repeat finds the frame it "
+                "built or says how long to wait before the request can run again. Retry "
+                f"after {retry_after_s:.1f}s."
             ),
             fix={"service": "dfo-apis", "spec_id": spec_id, "waited_s": round(waited_s, 1)},
             retry_after_s=retry_after_s,
