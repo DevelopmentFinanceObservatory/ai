@@ -7,7 +7,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 from pydantic import ValidationError
 
@@ -870,11 +870,13 @@ def turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Durable:
     """One durable field of `ConversationState` as `serialize_durable` stores
-    it under `key`: `dump` reads its stored form from the state, and `load`
-    sets the field from a stored value. `load` is `None` for a field
+    it under `key`: `name` is the field (`turn.<field>` for one of the open
+    turn's, `TurnDraft`), `dump` reads its stored form from the state, and
+    `load` sets the field from a stored value. `load` is `None` for a field
     `apply_delta` settles after its loop."""
 
     key: str
+    name: str
     dump: Callable[[ConversationState], Any]
     load: Callable[[ConversationState, Any], None] | None
 
@@ -895,6 +897,7 @@ def _field(
     field's."""
     return _Durable(
         key,
+        name,
         dump=lambda state: dump(getattr(state, name)),
         load=lambda state, value: setattr(state, name, load(value)),
     )
@@ -911,6 +914,7 @@ def _draft_field(
     `key`, with `dump` and `load` as `_field` takes them."""
     return _Durable(
         key,
+        f"turn.{name}",
         dump=lambda state: dump(getattr(state.turn, name)),
         load=lambda state, value: setattr(state.turn, name, load(value)),
     )
@@ -976,10 +980,29 @@ _DURABLE: tuple[_Durable, ...] = (
         load=lambda value: dict(value) if value else None,
     ),
     # Loaded after the loop, against the turn index the delta leaves.
-    _Durable(KEY_TURN_CARD_CHANGE, dump=_card_change_stamped, load=None),
-    _Durable(KEY_TURN_IDENTITIES, dump=_identities_stamped, load=None),
+    _Durable(KEY_TURN_CARD_CHANGE, "turn.card_change", dump=_card_change_stamped, load=None),
+    _Durable(KEY_TURN_IDENTITIES, "turn.identities", dump=_identities_stamped, load=None),
     _draft_field(KEY_TURN_CHOICE_BASELINE, "choice_baseline", load=lambda value: dict(value or {})),
     # Loaded after the loop, once `trace_id` holds its value from the delta.
-    _Durable(KEY_TURN_USAGE, dump=lambda state: dataclasses.asdict(state.turn.usage), load=None),
+    _Durable(
+        KEY_TURN_USAGE,
+        "turn.usage",
+        dump=lambda state: dataclasses.asdict(state.turn.usage),
+        load=None,
+    ),
 )
 _DURABLE_BY_KEY: dict[str, _Durable] = {entry.key: entry for entry in _DURABLE}
+
+# The fields `serialize_durable` stores outside `_DURABLE`: the turn's
+# approved plans (`KEY_TURN_APPROVED` and its layer keys), `composition` (a
+# column of its own) and the four per-item fields (`TURN_ITEM_PREFIX` and the
+# other prefixes), named as `_Durable.name` names a field.
+STORED_APART: Final = frozenset(
+    {"turn.approved", "composition", "turns", "components", "write_tokens", "approvals"}
+)
+
+
+def stored_fields() -> frozenset[str]:
+    """Every field of `ConversationState` the store keeps, named as
+    `_Durable.name` names one."""
+    return frozenset(entry.name for entry in _DURABLE) | STORED_APART
