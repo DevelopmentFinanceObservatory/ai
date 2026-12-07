@@ -86,7 +86,8 @@ class PlaceOptionsReader(Protocol):
 
 
 class PlacesUnavailableError(Exception):
-    """Search's options door failed or missed `PLACE_OPTIONS_DEADLINE_S`."""
+    """Search's options door failed or missed `PLACE_OPTIONS_DEADLINE_S`, or the
+    reader had closed."""
 
 
 class PlacesNotServedError(PlacesUnavailableError):
@@ -169,6 +170,7 @@ class ApisPlaceOptions:
             )
         except FlightClosedError:
             # `aclose` closed the reader, and its client closes next: start no lookup.
+            logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
     async def _read(
@@ -244,7 +246,8 @@ async def read_role_places(
     Raises:
         PlacesNotServedError: apis serves no options door (`ApisPlaceOptions`).
         PlacesRefusedError: the door refused the identity and role for good.
-        PlacesUnavailableError: the door failed or missed the deadline.
+        PlacesUnavailableError: the door failed or missed the deadline, or the
+            reader had closed.
     """
     started = time.monotonic()
     try:
