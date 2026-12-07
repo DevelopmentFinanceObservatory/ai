@@ -59,7 +59,7 @@ from harness.cards.units.card import CARD_UNIT_KEY, ConversationBlocks, UnitCard
 from harness.cards.units.changes import card_changes, kept_card, kept_window
 from harness.cards.units.moves import ChangeMove, UnitMove
 from harness.db.best_effort import bounded_read
-from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError, transient
 from harness.studio.edit.reads import CHART_TYPES, NO_DATA
@@ -1085,13 +1085,9 @@ async def described(recorder: RecordingExecutor, frame_ref: Mapping[str, Any]) -
         if not isinstance(exc, (MCPError, ToolSurfaceUnavailableError)):
             raise
         logger.warning("card edit: describing %s failed for good", dict(frame_ref), exc_info=True)
-        refusal = {
-            "code": "internal_error",
-            "retry_mode": RetryMode.DO_NOT_RETRY.value,
-            "fix": None,
-            "origin": REFUSAL_ORIGIN_HARNESS,
-            "message": internal_error_message(subject="describe_frame"),
-        }
+        refusal = harness_refusal(
+            code="internal_error", message=internal_error_message(subject="describe_frame")
+        )
         return {"outcome": "refusal", "refusal": refusal}
 
 

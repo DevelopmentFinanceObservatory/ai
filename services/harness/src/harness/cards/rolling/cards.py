@@ -199,7 +199,7 @@ from harness.cards.rolling.recipe_replay import (
     replay_stop,
     retried_on_upstream_change,
 )
-from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
+from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import shared_work_context
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
 
@@ -571,13 +571,7 @@ class WindowUnread(CardWithheld):
         retryable = code == _UNAVAILABLE
         mode = RetryMode.RETRY_AFTER_DELAY if retryable else RetryMode.CORRECT_AND_RETRY
         super().__init__(
-            {
-                "code": code,
-                "retry_mode": mode.value,
-                "fix": None,
-                "origin": REFUSAL_ORIGIN_HARNESS,
-                "message": detail,
-            },
+            harness_refusal(code=code, message=detail, retry_mode=mode),
             held_for_s=WINDOW_RETRY_S if retryable else 0.0,
         )
         self.code = code
