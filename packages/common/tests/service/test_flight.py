@@ -265,13 +265,14 @@ async def test_a_closed_flight_starts_no_work_until_it_reopens() -> None:
     await flight.aclose()
     with pytest.raises(FlightClosedError):
         flight.start("k", work, context=context)
-    with pytest.raises(FlightClosedError):
+    with pytest.raises(FlightClosedError) as joined:
         await flight.join("k", work, context=context)
     called_while_closed = list(called)
     flight.reopen()
 
     assert after_cancel_all == "done"
     assert called_while_closed == []
+    assert not joined.value.cancelled_work
     assert (len(flight), flight._waiting) == (0, {})
     assert await flight.join("k", work) == "done"
 
@@ -289,6 +290,31 @@ async def test_aclose_ends_every_work_before_it_returns() -> None:
 
     assert all(task.cancelled() for task in tasks)
     assert len(flight) == 0
+
+
+@pytest.mark.parametrize("caller", ["waiting", "cancelled"])
+async def test_a_caller_whose_work_aclose_ends_meets_the_closed_flight(caller: str) -> None:
+    """`aclose` cancels the work a caller of `join` waits on. A caller whose own task is
+    not being cancelled raises `FlightClosedError`, as a caller after `aclose` does,
+    marked `cancelled_work`; a caller that is itself being cancelled is cancelled."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+
+    async def work() -> str:
+        await asyncio.Event().wait()
+        return "never"
+
+    joined = asyncio.ensure_future(flight.join("k", work))
+    await asyncio.sleep(0)
+    if caller == "cancelled":
+        joined.cancel()
+    await flight.aclose()
+    (ended,) = await asyncio.gather(joined, return_exceptions=True)
+
+    if caller == "cancelled":
+        assert joined.cancelled()
+        return
+    assert isinstance(ended, FlightClosedError)
+    assert ended.cancelled_work
 
 
 @pytest.mark.parametrize("ending", ["in_time", "past_the_bound", "caller_cancelled"])
