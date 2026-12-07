@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -325,6 +326,87 @@ async def test_after_restore_archive_refuses_until_sessions_are_imported_and_ope
     assert await _verb(pg_empty_engine, "archive") == 0
     await _start(pg_empty_engine)
     assert {f"adk_archive_{table}" for table in ARCHIVED} <= await table_names(pg_empty_engine)
+
+
+@contextlib.asynccontextmanager
+async def _maintenance_role(engine: AsyncEngine, *grants: str) -> AsyncGenerator[AsyncEngine]:
+    """A login role that owns the tables `archive` renames, with CREATE on
+    their schema and what recording 0005 needs, plus `grants` (each with a
+    `{role}` placeholder). Yields an engine connected as it on `engine`'s
+    `search_path`, then drops the role."""
+    role = f"archive_{uuid.uuid4().hex[:12]}"
+    async with engine.connect() as conn:
+        schema = (await conn.execute(text("SELECT current_schema()"))).scalar()
+    await execute(
+        engine,
+        f"CREATE ROLE {role} LOGIN PASSWORD '{role}'",
+        f"GRANT USAGE, CREATE ON SCHEMA {schema} TO {role}",
+        f"GRANT SELECT, INSERT ON harness_schema_migrations TO {role}",
+        *(f"ALTER TABLE {table} OWNER TO {role}" for table in ARCHIVED),
+        *(grant.format(role=role) for grant in grants),
+    )
+    as_role = create_async_engine(
+        engine.url.set(username=role, password=role),
+        connect_args={"server_settings": {"search_path": str(schema)}},
+    )
+    try:
+        yield as_role
+    finally:
+        await as_role.dispose()
+        await execute(
+            engine,
+            f"REASSIGN OWNED BY {role} TO current_user",
+            f"DROP OWNED BY {role}",
+            f"DROP ROLE {role}",
+        )
+
+
+@pytest.mark.parametrize(
+    ("grants", "sqlstate"),
+    [
+        pytest.param(
+            (
+                "GRANT SELECT (id, principal, conversation_id, turn_state) ON conversations "
+                "TO {role}",
+                "GRANT SELECT (conversation, turn_index) ON turn_cursors TO {role}",
+            ),
+            "DFA07",
+            id="column grants that cover the open-turn read",
+        ),
+        pytest.param(
+            ("GRANT SELECT (principal, conversation_id) ON conversations TO {role}",),
+            "42501",
+            id="column grants that cover only 0005's read",
+        ),
+    ],
+)
+async def test_archive_as_a_role_with_column_grants_refuses_until_its_open_turn_check_runs(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    grants: tuple[str, ...],
+    sqlstate: str,
+) -> None:
+    """A role that owns ADK's tables and reads `conversations` through column
+    grants alone can run 0005. `archive` runs as it the open-turn check
+    first, which refuses with DFA07 when it can read the turn left open on
+    ADK, and with the database's own refusal when it cannot read a column it
+    needs; either way it renames nothing."""
+    await migrate_through_0004(pg_empty_engine, tmp_path)
+    await execute(
+        pg_empty_engine,
+        *ADK_V1_DDL,
+        *ADK_ROWS,
+        session("c2#t3", app="dfo_analyst_graph"),
+        conversation("c2"),
+    )
+    tables = await table_names(pg_empty_engine)
+
+    async with _maintenance_role(pg_empty_engine, *grants) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        assert f"SQLSTATE {sqlstate}" in capsys.readouterr().err
+        assert await table_names(pg_empty_engine) == tables
 
 
 async def test_startup_reports_no_archive_beside_a_foreign_table_of_an_archive_name(
