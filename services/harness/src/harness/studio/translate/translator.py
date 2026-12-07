@@ -306,7 +306,7 @@ class Translator:
 
     Stateful over the segment: `paused` is set when a pausing frame
     (plan.proposed / elicitation.request) is emitted, which tells the route
-    the stream must end without `done` (contract delta 1).
+    the stream must end without `done`.
 
     It runs in the stream owner's task. Each event the segment emits
     arrives marked with how many calls the recorders held as it was emitted
