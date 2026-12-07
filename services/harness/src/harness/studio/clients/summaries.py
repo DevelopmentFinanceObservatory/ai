@@ -427,7 +427,7 @@ def _held_periods(lineage: Lineage, *, drawn: Mapping[str, Any]) -> list[dict[st
     is cut to the years of `drawn`. A card stating no window end reads the
     span of its manifests' windows instead (`common.reading.held_note.drawn_window`).
     The reply reads the runs the turn's card entry keeps, each from its own
-    first year (`harness.studio_state.card_runs`).
+    first year (`harness.turn.conversation.digest.card_runs`).
     """
     manifests = [member.manifest for member in lineage]
     drawn = drawn_window(drawn, manifests)

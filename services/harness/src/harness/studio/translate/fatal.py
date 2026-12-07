@@ -18,7 +18,7 @@ from harness.wire.frames import Done, ErrorFrame, MessageComplete, Suggestions
 
 def failure_detail(failure: Mapping[str, Any]) -> str:
     """The sentence a user reads for `failure`, a refusal or a tool's failed
-    answer: the one `harness.sentences.failure_sentence` gives its `code`,
+    answer: the one `harness.cards.plan_card.sentences.failure_sentence` gives its `code`,
     `retry_mode` and `fix`. Its `message`, which is written for the model,
     stays out of the sentence."""
     fix = failure.get("fix")
@@ -30,9 +30,9 @@ def failure_detail(failure: Mapping[str, Any]) -> str:
 def _timeout_refusal(conversation: ConversationState, *, tool: str, key: str) -> dict[str, Any]:
     """A synthetic refusal, in the same `{code, retry_mode, fix}` shape a
     real one carries, for an MCP call that hit its pinned timeout
-    (`mcp_client._raise_call_tool_error` tags the exception with `timeout_tool`/
-    `timeout_key`). `key` identifies the call itself -- tool plus its own
-    arguments -- not just the tool: the first time THIS call times out in
+    (`harness.studio.clients.resolver._raise_call_tool_error` tags the
+    exception with `timeout_tool`/`timeout_key`). `key` identifies the call itself -- tool plus its
+    own arguments -- not just the tool: the first time THIS call times out in
     the conversation it is a genuine transient failure, worth the pinned
     wait, and so is a DIFFERENT call to the same tool timing out (that is
     evidence the service itself is slow). Only a repeat of the exact same
@@ -68,8 +68,8 @@ def stream_fatal(conversation: ConversationState, exc: Exception) -> ErrorFrame:
     """The stream-fatal error frame for `exc`, the error a turn ended on
     (`_fatal_frame`): the refusal it states, the MCP call whose pinned
     timeout it hit (`timeout_tool`/`timeout_key`, set by
-    `mcp_client._raise_call_tool_error`), and whether a later attempt may not meet it
-    (`compiler.surface.transient`)."""
+    `harness.studio.clients.resolver._raise_call_tool_error`), and whether a later
+    attempt may not meet it (`harness.pipeline.surface.tool_surface.transient`)."""
     timeout_tool = getattr(exc, "timeout_tool", None)
     return _fatal_frame(
         conversation,
@@ -96,7 +96,7 @@ def closed_on_reply(
     is recorded and sent as no `message.complete`: the stream shows no text,
     and a state read gives the reply as empty. `user_display` is the line a
     state read shows as the user's message (`ConversationState.close_turn`).
-    `held_line` (`harness.turn_records.held_back_line`) follows `text` in
+    `held_line` (`harness.cards.records.text.held_back_line`) follows `text` in
     `message.complete` and is recorded under its own key, so a later turn's
     model reads `text` alone as the reply."""
     conversation.turn_final_text = text
@@ -124,7 +124,7 @@ def closed_on_reply(
 
 def recorded_fatal(conversation: ConversationState, error: Mapping[str, Any]) -> ErrorFrame:
     """The stream-fatal error frame for a turn that closed on the error its
-    cursor records (`harness.turn.loop.failure`), the frame `_stream_fatal`
+    cursor records (`harness.turn.loop.failure`), the frame `stream_fatal`
     gives the exception it was recorded from."""
     timeout_tool = error.get("timeout_tool")
     return _fatal_frame(
@@ -152,10 +152,10 @@ def _fatal_frame(
     `transient_unavailable` whatever its own code.
 
     A code the wire grammar has no member for, e.g.
-    `executor.outcomes.RefusalKind.SURFACE_CHANGED`, which fires when a
-    plan step's tool has changed since the plan was compiled, still
-    honours the refusal's own `retry_mode` rather than defaulting to a
-    transient one: `retry_after_delay` (or no `retry_mode` at all, for a
+    `harness.pipeline.execution.outcomes.RefusalKind.SURFACE_CHANGED`, which
+    fires when a plan step's tool differs from the one the plan was compiled
+    against, honours the refusal's own `retry_mode` rather than defaulting
+    to a transient one: `retry_after_delay` (or no `retry_mode` at all, for a
     `transient` error) becomes `transient_unavailable`, anything else
     becomes `capability_unavailable`, the closest true member, so a
     do-not-retry refusal is never told to the user as a reason to retry.

@@ -55,11 +55,6 @@ from harness.wire.frames import ErrorFrame, PlanApproved, PlanProposed
 logger = logging.getLogger("harness.studio")
 
 
-# ---------------------------------------------------------------------------
-# The runner and routes
-# ---------------------------------------------------------------------------
-
-
 class StudioRunner:
     """Runs the segments of Studio turns on the turn loop.
 
@@ -143,7 +138,7 @@ class StudioRunner:
     ) -> Literal[Outcome.CANCELLED, Outcome.LOST]:
         """Renew `segment_id`'s lease every `heartbeat_seconds`, or at once
         when `renew_now` is set, for a stream that runs no segment of the
-        turn loop (the Edit Card stream, `_EditWork`), and return why the
+        turn loop (the Edit Card stream, `EditWork`), and return why the
         stream must stop: a renewal reported a Stop from any instance
         (`cancelled`), or found another instance's claim in its place
         (`lost`).
@@ -261,7 +256,7 @@ class SegmentWork:
         """Make the segment's `renew_now` the conversation's, and keep the
         turn's records so far, for a segment that resumes a turn another
         instance began. The turn carries only a conversation this segment's
-        orchestrator closes on (`_Translator`), so one an earlier turn left
+        orchestrator closes on (`Translator`), so one an earlier turn left
         in process is dropped."""
         self._conversation.renew_now = self._renew_now
         _open_recorders(self._runner)
@@ -272,7 +267,7 @@ class SegmentWork:
 
     async def drive(self, emit: Emit[_MarkedEvent]) -> Segment:
         """Run the segment, emitting each event marked with the calls
-        recorded before it (`_EventRecords`). A plan step's progress report
+        recorded before it (`EventRecords`). A plan step's progress report
         replaces one of the same step that is waiting."""
         runner, marks = self._runner, self._marks
 
@@ -350,11 +345,11 @@ class SegmentWork:
     def owed(self) -> list[BaseModel]:
         """The canvas update of a removal no frame reported, held by the
         translator or marked on the conversation, on a stream with
-        `hold_removals`, and nothing on any other (`_Translator.release_removal`)."""
+        `hold_removals`, and nothing on any other (`Translator.release_removal`)."""
         return [*self._translator.release_removal()]
 
     def fatal(self, error: BaseException) -> ErrorFrame:
-        """The stream-fatal frame for `error` (`_stream_fatal`), which
+        """The stream-fatal frame for `error` (`stream_fatal`), which
         records the turn failed on it. A cancellation of the work's own is a
         fault of the segment's frames."""
         if not isinstance(error, Exception):
@@ -399,7 +394,7 @@ class RejectWork:
         return []
 
     def fatal(self, error: BaseException) -> ErrorFrame:
-        """The stream-fatal frame for `error` (`_stream_fatal`)."""
+        """The stream-fatal frame for `error` (`stream_fatal`)."""
         if not isinstance(error, Exception):
             error = RuntimeError("the rejection's frames were cancelled")
         return stream_fatal(self._conversation, error)
@@ -506,7 +501,7 @@ class EditWork:
         return []
 
     def fatal(self, error: BaseException) -> ErrorFrame:
-        """The stream-fatal frame for `error` (`_stream_fatal`), which
+        """The stream-fatal frame for `error` (`stream_fatal`), which
         records the turn failed on it."""
         if not isinstance(error, Exception):
             error = RuntimeError("the edit's frames were cancelled")
@@ -519,9 +514,9 @@ class EditWork:
 
 def _open_recorders(runner: StudioRunner) -> None:
     """Start the conversation's segment on the recorders, under a token of its own
-    that the task running the work carries (`harness.studio_translate.current_segment`)
+    that the task running the work carries (`harness.studio.translate.recording.current_segment`)
     and every task it spawns copies, so a call is recorded only while its segment runs
-    (`harness.studio_translate._Records`). Called in the work's `begin`, before the
+    (`harness.studio.translate.recording._Records`). Called in the work's `begin`, before the
     owner starts the drive's task."""
     segment = object()
     current_segment.set(segment)
@@ -537,7 +532,7 @@ def _close_work(
     """Let go of a work's `renew_now`, when the conversation still holds it,
     and empty the recorders of the calls its stream did not translate,
     their counts included, since no event of the segment is left to drain
-    (`harness.studio_translate._Records.forget`)."""
+    (`harness.studio.translate.recording._Records.forget`)."""
     if conversation.renew_now is renew_now:
         conversation.renew_now = None
     runner.recorder.release(current_conversation_id.get())

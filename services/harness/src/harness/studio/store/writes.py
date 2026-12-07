@@ -208,7 +208,7 @@ ITEM_TABLES = {
 
 @dataclass(frozen=True)
 class _DeltaWrite:
-    """The statements `_write_delta` runs for one delta, without the row id:
+    """The statements `write_delta` runs for one delta, without the row id:
     the `SET` clauses of the `conversations` update and their parameters,
     and each item table's rows by key prefix."""
 
@@ -227,7 +227,7 @@ def _check_column(key: str, value: Any, kind: type | tuple[type, ...]) -> None:
 
 def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _DeltaWrite:
     """The statements that write `delta`'s flat keys. A write of the lease
-    columns stamps a pending Stop (`_STAMP_STOP`). Raises on a value the
+    columns stamps a pending Stop (`STAMP_STOP`). Raises on a value the
     columns cannot hold (a `seq` that is not an integer, a segment without
     an id or whose id, owner or expiry is of another type, a position that
     is not a number, a write token that is not a string, a value
@@ -325,7 +325,7 @@ async def write_delta(
 
 async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -> Written:
     """Run `write`'s statements on row `pk` and return the row's new
-    version and lease expiry (`_write_delta`)."""
+    version and lease expiry (`write_delta`)."""
     written = (
         await conn.execute(
             text(
@@ -400,7 +400,7 @@ def card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
 
 
 async def insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str, Any]) -> None:
-    """Store a card's lineage `row` (`_card_lineage_row`) on conversation `pk`,
+    """Store a card's lineage `row` (`card_lineage_row`) on conversation `pk`,
     in a savepoint, so a failed insert leaves the card's write to commit. A
     card's lineage is written once: its frame never changes, and a write
     retried after a commit whose acknowledgement was lost finds the row there.
@@ -432,7 +432,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
     `history_chain`. Each key holds the whole value, so the latest write
     replaces, but the decisions on prices, which a user's pick replaces
-    (`harness.price_decisions.merged_decisions`), and the defaulted series,
+    (`harness.cards.units.price_decisions.merged_decisions`), and the defaulted series,
     which only grow. The blocks stay in process (`turn_specs`) until the turn
     closes."""
     if LICENCE_STATE_KEY in state:
@@ -468,7 +468,7 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
 def set_aside_question(cursor: Cursor) -> str | None:
     """The user's words turn `cursor` ended on when it closed `done` with
     its plan card set aside for them, a different question
-    (`harness.graph.state.NEW_QUESTION_KEY`), else `None`."""
+    (`harness.turn.slots.keys.NEW_QUESTION_KEY`), else `None`."""
     typed = cursor.state.get(NEW_QUESTION_KEY)
     if cursor.status is TurnStatus.DONE and isinstance(typed, str) and typed:
         return typed

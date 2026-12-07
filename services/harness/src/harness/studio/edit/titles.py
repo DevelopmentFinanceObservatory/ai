@@ -15,7 +15,7 @@ from harness.cards.units.moves import ChangeMove, unit_pattern
 from harness.cards.units.offer import served_unit
 from harness.wire.units import WindowChange
 
-# The period `orchestrator_tools._card_title` ends a title on: ", 2015 to 2023",
+# The period `harness.tools.charts._card_title` ends a title on: ", 2015 to 2023",
 # ", 2023", ", 2015/16", ", latest year", ", last 5 years", and the dashed
 # range a model writes, ", 1960-2024" or with an en dash.
 _PERIOD_TAIL = re.compile(
@@ -23,7 +23,7 @@ _PERIOD_TAIL = re.compile(
     r"|latest \w+|last \d+ \w+)$"
 )
 _ANY_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
-# The longest title `orchestrator_tools._card_title` writes.
+# The longest title `harness.tools.charts._card_title` writes.
 _TITLE_CHARS = 120
 
 
@@ -34,7 +34,7 @@ def period_words(start: int, end: int) -> str:
 
 def unit_said(move: ChangeMove) -> str | None:
     """The pattern of the phrases that name the unit the card is served in
-    (`harness.card_unit.unit_pattern`), so the year in "constant 2023 US
+    (`harness.cards.units.moves.unit_pattern`), so the year in "constant 2023 US
     dollars" reads as no period. It names the unit by the offer's words where
     the unit can change, else by the served unit's (`served_unit`) with its
     currency by code. `None` where the block states no unit."""
@@ -55,7 +55,7 @@ def _names_a_year(text: str, unit: str | None) -> bool:
 def _title_subject(title: str, unit: str | None = None) -> str | None:
     """`title` without the period `make_charts` ended it on, or the whole title
     when it ends on none. `None` when what is left still names a year outside
-    the unit's words (`unit`, `_unit_said`), such as a cut's suffix or a
+    the unit's words (`unit`, `unit_said`), such as a cut's suffix or a
     period the title words in its own way."""
     subject = _PERIOD_TAIL.sub("", title, count=1)
     return None if _names_a_year(subject, unit) else subject
@@ -81,7 +81,7 @@ def changed_title(title: Any, move: ChangeMove) -> str:
     card's years where it ended on none (its offer's, else the ones it draws). A title whose subject cannot be
     read, or a card with no title, is built from the block's facts too.
 
-    A card on a sum (`harness.card_unit.UnitCard.total`) whose title counts
+    A card on a sum (`harness.cards.units.card.UnitCard.total`) whose title counts
     the members it adds up (`_counts_members`, "from 32 donors") is built
     from the block's facts, with the new period or the one its title ended
     on, since other years or places can add up another number."""
@@ -112,7 +112,7 @@ def changed_title(title: Any, move: ChangeMove) -> str:
 
 def _counts_members(title: str, move: ChangeMove) -> bool:
     """Whether `title`, before the period it ends on and outside the unit's
-    words (`_unit_said`, so "constant 2023 US dollars" counts nothing), holds
+    words (`unit_said`, so "constant 2023 US dollars" counts nothing), holds
     a number other than a year the card's offer spans: a count ("32 donors",
     "8 largest of 36") that another sum may not share."""
     subject = _PERIOD_TAIL.sub("", title)
@@ -129,7 +129,7 @@ def _named(label: str) -> str:
 
 
 def _renamed_places(title: str, move: ChangeMove) -> str | None:
-    """`title` naming the places the role now shows where it named the ones it
+    """`title` naming the places the role shows where it named the ones it
     showed (`move.old`, `move.new`): their words as a reader lists them
     (`joined`) replaced whole; else, for a change swapping places one
     for one, each place it left named once in the title replaced by the one
@@ -259,7 +259,7 @@ def changed_meta(
     """A word of the card's meta after a change of years or places: the
     subtitle and the description, which the model wrote about the old years
     and places, are dropped, and an axis label is kept only when it names no
-    year outside the unit's words (`unit`, `_unit_said`) and none of the
+    year outside the unit's words (`unit`, `unit_said`) and none of the
     places in `shown`, the ones the card showed. On a card on a sum
     (`summed`) an axis label naming any number outside the unit's words is
     dropped too, since it can count the members the old sum added up."""

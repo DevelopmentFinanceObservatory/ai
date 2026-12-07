@@ -250,10 +250,10 @@ class SegmentClose(StrEnum):
 def closed_turn_error(cursor: Cursor) -> str:
     """The error a turn record closes on when its cursor closed and the
     stream's closing write failed (`StudioStore.load`). It is what the stream
-    told the client (`harness.studio_stream.ending`'s `failed` column). A
+    told the client (`harness.studio.stream.stream.ending`'s `failed` column). A
     Stop's close is `cancelled`. A turn closed `failed` or `abandoned` on a node's
     failure ended on the error frame its error gives, and records that
-    frame's code (`harness.fatal_codes.recorded_code`). Any other was told
+    frame's code (`harness.studio.fatal_codes.recorded_code`). Any other was told
     its state could not be saved, `state_not_saved`."""
     match cursor.status:
         case TurnStatus.CANCELLED:

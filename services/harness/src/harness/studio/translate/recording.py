@@ -76,22 +76,21 @@ class ExecutorRecord:
     result: dict[str, Any]
     duration_ms: int
     # Which conversation's turn made the call (the request-scoped identity,
-    # captured at call time). The wrapper is per-runner and SHARED across
-    # conversations, whose turns run concurrently. An untagged queue let
-    # one conversation's translator drain another's records.
+    # captured at call time). The wrapper is per-runner and shared across
+    # conversations, whose turns run concurrently; the tag keeps one
+    # conversation's translator from draining another's records.
     conversation: str
-    # The step this record is for, read off `harness.pipeline.execution.run.current_step_id`
+    # The step this record is for, read off `harness.pipeline.execution.records.current_step_id`
     # at call time, or a seed step's id (`RecordingExecutor.record_step`);
     # `None` for a call outside a plan, such as an orchestrator tool's. A
     # plan step's own call through the surface is not recorded
     # (`RecordingSurface.call_tool`).
     step_id: str | None = None
     # Stamped by `RecordingExecutor.land_component` right after the write
-    # it belongs to returns (`make_charts`, `harness.tools.build`), for
+    # it belongs to returns (`make_charts`, `harness.tools.charts`), for
     # a write the executor returned as drawn (`McpExecutor` refuses a stored
     # card it cannot read). Not a decision; the landing happens later, at
-    # drain time, when
-    # `_component_frames` reads it. `False` (its default) for every record
+    # drain time, when `_component_frames` reads it. `False` (its default) for every record
     # that never became a `land_component` call: a surface record, or a
     # write whose component failed validation.
     land: bool = False
@@ -103,12 +102,12 @@ class ExecutorRecord:
     # with the write token, which the card's write commits with the card.
     card_lineage: CardLineage | None = None
     # The `make_charts` call and chart entry a write drew, read off
-    # `harness.tools.build.current_chart_entry` at call time; `None`
+    # `harness.tools.charts.current_chart_entry` at call time; `None`
     # for a call outside `make_charts`.
     chart_entry: tuple[str, int] | None = None
     # Stamped with `land`: the plan step whose result the frame the card
     # draws was registered as, None for a frame registered outside a plan's
-    # hand-back or one two steps gave (`harness.turn.slots.keys.frame_plan_ref`).
+    # hand-back or one two steps gave (`harness.turn.slots.frames.frame_plan_ref`).
     plan_step: PlanStepRef | None = None
     # Stamped by `RecordingExecutor.supersede_write` on a refused write that
     # `make_charts` sent once more as another card: the second write's record
@@ -118,11 +117,10 @@ class ExecutorRecord:
 
 # The token of the segment the running task's calls belong to (`_Records.open`).
 current_segment: ContextVar[object | None] = ContextVar("studio_segment", default=None)
-# `_Records.append`'s mark for a record written with no segment check. Its one caller
-# is `RecordingSurface.mark_step_failed`, which closes a step that recorded no
-# result. `harness.graph.nodes.execute._mark_masked_step_failed` calls it synchronously
-# inside the execute node, which runs in its turn's segment: a cancelled node ends
-# before the stream's owner closes the segment.
+# `_Records.append`'s mark for a record written with no segment check, the
+# default of its `segment` argument. A caller that passes it writes
+# synchronously inside its turn's segment, so the stream's owner cannot close
+# the segment in between.
 _IN_SEGMENT = object()
 
 
@@ -255,7 +253,7 @@ class RecordingExecutor:
         whose result carries this exact `component` object) so
         `_component_frames` can perform the landing later, at drain time.
         `plan_step`, the plan step the card's frame was registered from
-        (`harness.graph.state.frame_plan_ref`), is stamped beside it.
+        (`harness.turn.slots.frames.frame_plan_ref`), is stamped beside it.
         Never touches the conversation itself; a component with no matching
         record (this capability called directly, not through `__call__`
         first) leaves nothing to stamp and is silently a no-op."""
@@ -269,7 +267,7 @@ class RecordingExecutor:
         card once more without the change the platform refused. Stamps
         `superseded` onto that call's own record (matched by identity: the
         record whose result is this exact `result` object), so the drain shows
-        no step for it (`_Translator._unshown`) and the retry's record alone
+        no step for it (`Translator._unshown`) and the retry's record alone
         stands for the card. A result with no matching record is a no-op."""
         for record in reversed(self._records.items):
             if record.result is result:
@@ -371,8 +369,8 @@ class RecordingExecutor:
     ) -> str | None:
         """Move a create's write token off `result`, before the record, the
         graph or the Edit Card route can read the result, into the call's
-        record (`_ExecutorRecord.write_token`). The token is the grant
-        `harness.studio_edit` needs to revise that component. The stream's
+        record (`ExecutorRecord.write_token`). The token is the grant
+        `harness.studio.edit` needs to revise that component. The stream's
         owner keeps it in the conversation with the card. A successful
         create that returns no token is logged at error level, since that
         card is rebuilt as a new card on its next edit."""
@@ -424,10 +422,10 @@ class RecordingExecutor:
 
 
 def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
-    """A `ToolCallResult` in the outcome grammar `_Translator._drain_recorder` reads.
+    """A `ToolCallResult` in the outcome grammar `Translator._drain_recorder` reads.
 
     A successful `get_data` call's summary is its manifest's one line, the
-    one a direct fetch shows (`harness.mcp_client._manifest_summary`), beside
+    one a direct fetch shows (`harness.studio.clients.summaries.manifest_summary`), beside
     the `period_note` of its coverage (`common.reading.period_note.period_note`)
     when there is one, as a direct fetch states it. Any other successful
     call has no summary, since its plan step's label already says what it
@@ -442,7 +440,7 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
     no structured body at all (a fastmcp argument-validation error, which
     fails before the tool itself runs and so states nothing but the exception
     text). The refusal omits `origin` and `advice`, so it reads as
-    unattributed; `McpExecutor._refusal_outcome` states both.
+    unattributed; `refusal_outcome` (`harness.studio.clients.executor`) states both.
     """
     body: dict[str, Any] = result.structured_content or {}
     if not result.is_error and tool == "get_data":
@@ -474,21 +472,21 @@ def _surface_call_outcome(tool: str, result: ToolCallResult) -> dict[str, Any]:
 class RecordingSurface:
     """Wraps a `ToolSurface` so every call outside a plan step is recorded.
 
-    Mirrors `_RecordingExecutor`: the `execute` node runs
-    `executor.run.execute_approved_plan` against this wrapper instead of the
+    Mirrors `RecordingExecutor`: the `execute` node runs
+    `harness.pipeline.execution.entry.execute_approved_plan` against this wrapper instead of the
     bare `ToolSurface`, and the orchestrator's own calls, such as a skill
     read, run through it too. Each call outside a plan step is timed and
     recorded, tagged with the conversation that made it, the same
-    discipline `_RecordingExecutor` uses for the scripted `Executor`, and
+    discipline `RecordingExecutor` uses for the scripted `Executor`, and
     becomes a frame of its own. A plan step's call is not recorded: the
-    executor's ending of the step states its line (`_Translator._settled`).
+    executor's ending of the step states its line (`Translator._settled`).
     `list_tools` passes straight through.
 
     Beyond recording:
 
     - A `get_data` step's manifest is written into `provenance`
-      (`harness.provenance.ProvenanceStore`), the same store
-      `harness.mcp_client.McpExecutor._get_data` writes on the direct-fetch
+      (`harness.cards.frames.provenance.ProvenanceStore`), the same store
+      `harness.studio.clients.executor.McpExecutor._get_data` writes on the direct-fetch
       path, so a component assembled from a plan step's frame carries real
       provenance instead of being withheld for want of a manifest.
     """
@@ -503,7 +501,7 @@ class RecordingSurface:
         # names a plan step's line with it.
         self._step_labels: dict[str, dict[str, str]] = {}
         # The plan card's step each workflow step runs for, by conversation
-        # (`plan_display.card_steps`). An Activity line names it as its plan step.
+        # (`harness.cards.plan_card.steps.card_steps`). An Activity line names it as its plan step.
         self._card_steps: dict[str, dict[str, str]] = {}
 
     async def list_tools(self) -> list[ToolSchema]:
@@ -586,9 +584,9 @@ class RecordingSurface:
         """Write a successful `get_data` step's manifest into `provenance`,
         with the spec_id the step asked for when it is known.
 
-        Through `ProvenanceStore.put_retrieval`, as `harness.mcp_client.McpExecutor
-        ._get_data` writes it, so the two writers agree on where a manifest lives
-        regardless of which path retrieved it.
+        Through `ProvenanceStore.put_retrieval`, as
+        `harness.studio.clients.executor.McpExecutor._get_data` writes it, so the two writers agree
+        on where a manifest lives regardless of which path retrieved it.
         """
         assert self._provenance is not None  # guarded by the caller
         self._provenance.put_retrieval(
@@ -600,9 +598,9 @@ class RecordingSurface:
     async def restore_retrievals(self, results: Sequence[Mapping[str, Any]]) -> None:
         """Write each `get_data` result in `results` into `provenance` as
         `call_tool` writes a step's own, its long StatVar list read back
-        first. A run carried on from its record (`harness.graph.resume`)
+        first. A run carried on from its record (`harness.graph.nodes.resume`)
         passes the results it sealed its inputs from
-        (`executor.ledger.RunLedger.retrievals`), so its frames rest on the
+        (`harness.pipeline.execution.ledger.RunLedger.retrievals`), so its frames rest on the
         same lineage as a run that never left its turn. A no-op when
         `provenance` was never given, and for a result whose lineage
         `provenance` already holds, as a run computed in this process does."""
@@ -649,13 +647,13 @@ class RecordingSurface:
         it as that many. `warnings` are the warnings the terminal step's
         answer raised, held with the lineage so the frame's card states them
         whether or not its derived manifest reads back
-        (`harness.mcp_client.McpExecutor._assemble_component`). Called once
+        (`harness.studio.clients.executor.McpExecutor._assemble_component`). Called once
         per terminal frame from
         `harness.graph.answer.link_evidence_to_terminal_frames`.
 
         A no-op when `provenance` was never given. All-or-nothing: when any
         retrieval's manifest was never recorded (its tool was not `get_data`,
-        it ran through a different `_RecordingSurface`, or the store evicted
+        it ran through a different `RecordingSurface`, or the store evicted
         it), nothing is written, a warning names the frame, and the card for
         that frame stays withheld rather than citing fewer sources than it
         rests on.
@@ -731,7 +729,7 @@ class RecordingSurface:
     ) -> None:
         """Remember `conversation`'s latest approved plan's step labels.
 
-        Called from `_Translator._interrupt_frames` when it builds the
+        Called from `Translator._interrupt_frames` when it builds the
         `plan.proposed` frame, and when `/interrupt` resumes a paused turn.
         `labels` are the plan's own label for each step, by step id, and
         `card_steps` the card step each workflow step runs for (`card_step`).
@@ -745,7 +743,7 @@ class RecordingSurface:
 
     def card_step(self, conversation: str, step: str) -> str | None:
         """The step of `conversation`'s latest plan card that workflow step
-        `step` runs for (`plan_display.card_steps`), or None for a step the
+        `step` runs for (`harness.cards.plan_card.steps.card_steps`), or None for a step the
         card shows in no row. A plan whose card steps were not kept names
         the steps it holds labels for, the card's own."""
         card_steps = self._card_steps.get(conversation)
@@ -755,7 +753,7 @@ class RecordingSurface:
 
 
 def record_detail(record: ExecutorRecord) -> str | None:
-    """A successful recorded call's result (`_result_detail`)."""
+    """A successful recorded call's result (`result_detail`)."""
     return result_detail(record.tool, record.result)
 
 
@@ -773,7 +771,7 @@ def refused_detail(record: ExecutorRecord) -> str:
 
 def settled_detail(event: StepSettled) -> str | None:
     """A complete plan step's detail: what its last call's answer states
-    (`_result_detail`), or `None` when its ending carries no answer."""
+    (`result_detail`), or `None` when its ending carries no answer."""
     if event.result is None or event.called is None:
         return None
     return result_detail(event.called, _surface_call_outcome(event.called, event.result))

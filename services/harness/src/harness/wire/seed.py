@@ -98,7 +98,7 @@ class SeedDefinition(WireModel):
     def _what_the_harness_reads_is_bounded(self) -> SeedDefinition:
         """Hold the identity members a search reading states to their bounds.
 
-        `harness.tool_contracts` reads `requested_window` and lists the
+        `harness.pipeline.contracts` reads `requested_window` and lists the
         `entities` roles and the `shape` kind. The identity as a whole is
         bounded where it is stored
         (`data_mcp.definitions.writes.MAX_IDENTITY_BYTES`).
@@ -126,9 +126,9 @@ class SeedDefinition(WireModel):
 def check_resolved_bounds(resolved: dict[str, Any]) -> None:
     """Hold every member of a Spec block's `resolved` that the harness reads to its bound.
 
-    The members are the ones `compiler.sources.source_from_spec_block`,
-    `harness.tool_contracts.graph_envelope` and the search readings
-    (`harness.turn_records.SearchReading`) take: the sentence, the entities,
+    The members are the ones `harness.plan.search.envelope.source_from_spec_block`,
+    `harness.pipeline.contracts.graph_envelope` and the search readings
+    (`harness.cards.records.text.SearchReading`) take: the sentence, the entities,
     the unit and provenance, the coverage, the member counts, the slots, the
     open entity axes and the headline. A member of another type than Search
     serves is left to its reader, which refuses or ignores it.

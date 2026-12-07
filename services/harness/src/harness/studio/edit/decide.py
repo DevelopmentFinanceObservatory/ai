@@ -127,7 +127,7 @@ def _change_sentence(refused: ChartRefusal) -> bool:
     )
 
 
-# Why a headline's change was dropped (`harness.cards.charts.intent.ChangeDropped`), in the
+# Why a headline's change was dropped (`harness.cards.charts.facts.ChangeDropped`), in the
 # words the edit's reply ends on.
 _CHANGE_DROPPED: dict[ChangeDropped, str] = {
     "no_earlier_period": "the data holds no period before the one it shows",
@@ -192,12 +192,12 @@ def _patched[T](patch: Mapping[str, Any], key: str, value: T | None) -> Named[T]
 
 def retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
     """`recreate`, a draft rebuilding the `stored` card, with the change a stat card built
-    from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
+    from another type states (`harness.cards.charts.revise.new_headline_change`), as `/mcp`'s
     headline recipe does: the one the draft names, none for a draft naming `change`
     null, which asks for the value alone, or else the default. Every write of the
     rebuild carries it, stated in the unit of the frame that write reads: `decide`
     states it from the rows it reads, and a draft written as drafted from its frame's
-    view (`_stated_draft`). Any other draft is `recreate` as it is."""
+    view (`stated_draft`). Any other draft is `recreate` as it is."""
     if recreate.get("type") != "stat_card" or stored.get("type") == "stat_card":
         return recreate
     asked = recreate.get("change")
@@ -208,7 +208,7 @@ def retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[s
 def stated_draft(draft: Mapping[str, Any], select: Any, view: Mapping[str, Any]) -> dict[str, Any]:
     """`draft`, an intent or patch written as drafted with no `decide`, with the change
     it names stated in the unit `view`, the view of the frame it is written on, gives
-    `select` (`harness.chart_intent.stated_change`, `series_unit`); as it is when it
+    `select` (`harness.cards.charts.facts.stated_change`, `series_unit`); as it is when it
     names no change."""
     change = draft.get("change")
     if not isinstance(change, Mapping):
@@ -223,11 +223,11 @@ def drafted_edit(
     patch: Mapping[str, Any] | None,
     recreate: Mapping[str, Any] | None,
 ) -> Edit:
-    """The `harness.chart_intent.Edit` a draft names of the `stored` intent. A patch
+    """The `harness.cards.charts.revise.Edit` a draft names of the `stored` intent. A patch
     names each field it holds, null clearing it and an order the card's type cannot
     take (`_drafted_order`) left unnamed; a `type` in a patch is no edit of the type,
     and is refused as create-only. A patch naming other members and no order names
-    the order `harness.chart_intent.members_order` gives, as `/mcp`'s `chart` does. A
+    the order `harness.cards.charts.revise.members_order` gives, as `/mcp`'s `chart` does. A
     recreate is a full intent: it names every field, a field it leaves out cleared,
     a restated order `Order` cannot state left unnamed, and a type only when it differs
     from the stored one. Studio names members through `select`, never `compare` or
@@ -281,16 +281,16 @@ def _redrawn_edit(
     *,
     drawn_at: int | None = None,
 ) -> Edit:
-    """The `harness.chart_intent.Edit` a card's change `move` names of the `stored`
+    """The `harness.cards.charts.revise.Edit` a card's change `move` names of the `stored`
     intent, redrawn from `draft` (`_redrawn_intent`) on a new frame, which
     `revised_request` reads as a create: it names every field. The select is the
     draft's, `{}` read as every series. The window is the stored one, cleared by a
     change of years, whose new years the fetch bounds, unless the fetch was widened
     to a key number's change (`drawn_at`, the year it draws) whose start the window
-    keeps (`harness.card_unit.kept_window`). The order is the stored one,
+    keeps (`harness.cards.units.changes.kept_window`). The order is the stored one,
     unnamed when an `Order` cannot state it, so it stays as stored; a change of places
     that selects other members orders as an Edit Card naming them does
-    (`harness.chart_intent.members_order`)."""
+    (`harness.cards.charts.revise.members_order`)."""
     select = draft.get("select")
     window = window_of(stored.get("window"))
     order: Named[Order] = stored_order(stored)
@@ -350,7 +350,7 @@ def _edit_frame_ref(
 ) -> dict[str, Any]:
     """The frame an edit of a card stored on `stored_ref` decides over. A card on a
     rolling frame is written on a replay of it holding the card's own series
-    (`harness.rolling_cards`): its stored frame is the one its lineage was drawn from,
+    (`harness.cards.rolling.cards`): its stored frame is the one its lineage was drawn from,
     and its lineage names the rolling frame it asked for (`CardLineage.requested`). An
     edit naming `other_members` reads that rolling frame, which holds every series.
     Any other edit reads the stored frame."""
@@ -368,7 +368,7 @@ def _edit_frame_ref(
 
 def _row_pair(frame_ref: Mapping[str, Any], lineage: CardLineage | None) -> dict[str, Any]:
     """The pair the materialisation store holds the rows of `frame_ref` under, as
-    `make_charts` reads a registered frame's (`harness.graph.state.frame_store_ref`).
+    `make_charts` reads a registered frame's (`harness.turn.slots.frames.frame_store_ref`).
     A retrieval minted with columns of its own is stored under the pair its result
     states (`retrieval_frame_ref`), which the card's lineage member keeps; a derived
     frame, or one the lineage does not hold, is read by its own pair."""
@@ -515,7 +515,7 @@ def _kinds_unread() -> dict[str, Any]:
 class EditDecided:
     """An edit `decide` drew. `patch` is what a revise in place sends, and `written`
     the intent every path writes: the stored intent with `patch` merged in as the
-    platform merges a revise (`_merge_patch`), on the frame it was decided over, which
+    platform merges a revise (`merge_patch`), on the frame it was decided over, which
     a rebuild sends whole (`_written_edit`). `cut` is the card's cut mark: True when
     `decide` cut it, False when it draws other members `decide` did not cut, and None
     to keep the card's own. `sentence` is what the reply ends on for a cut or a dropped
@@ -542,7 +542,7 @@ def _written_edit(
     """The revise patch and the written intent of `card`, the card `decide` gave for
     `drafted`, an edit of the `stored` intent, on `frame_ref`.
 
-    The patch is `harness.chart_intent.revise_patch` of the decided intent
+    The patch is `harness.cards.charts.revise.revise_patch` of the decided intent
     (`_decided_intent`): it keeps a change `decide` could not check over unread rows
     and an order `Order` cannot state, as stored, the change only while the frame's
     periods have not moved (`periods_moved`). A patch draft adds its keys `decide`
@@ -580,7 +580,7 @@ def _members(count: Any) -> str:
 
 
 # The card types a frame of one span draws, as an edit names them
-# (`chart_intent._span_type_refusal`).
+# (`harness.cards.charts.intent._span_type_refusal`).
 _SPAN_TYPES = {"bar_chart": "a bar chart", "table": "a table", "stat_card": "a stat card"}
 
 
@@ -593,7 +593,7 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
     draws, a chart over a limit, a window past the periods a series draws, a select
     the frame holds no row of, one of a shape the card cannot draw, and every series
     asked for where no select covers them. An edit whose rows went unread is written as
-    drafted (`_decided_edit`), so `rows_unread` reads no sentence.
+    drafted (`decided_edit`), so `rows_unread` reads no sentence.
     `headline_unshown` and `compare_unbindable` come only of a `compare` or `show`,
     which Studio never sends; they read sentences too, for a draft that reaches them.
     None for a rule with no sentence of its own, which reads its code's
@@ -670,7 +670,7 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
 
 
 def _edit_refused(refusal: Mapping[str, Any], *, sentence: str | None = None) -> dict[str, Any]:
-    """The result of an edit refused before any write, read by `_refused`: `refusal`,
+    """The result of an edit refused before any write, read by `refused`: `refusal`,
     and the `sentence` the user reads in place of its code's when one is given."""
     return {"refusal": dict(refusal), **({"sentence": sentence} if sentence else {})}
 
@@ -687,7 +687,7 @@ async def decided_edit(
     write_deadline_s: float,
 ) -> EditDecided | dict[str, Any] | None:
     """The card `edit` draws of the `stored` intent, decided over its frame's rows as a
-    create is (`harness.chart_intent.revised_request`, `decide_with_reads`); the result
+    create is (`harness.cards.charts.revise.revised_request`, `decide_with_reads`); the result
     whose refusal stops the edit before any write; or None for an edit written as
     drafted.
 
@@ -696,8 +696,8 @@ async def decided_edit(
     described again. An edit with no frame, or no view of it, is refused, logged with
     the card and its frame. The change the card keeps is the `drafted` one on a
     recreate and the stored one on a patch, its stored basis dropped when the edit moves
-    the window (`harness.chart_intent.revised_change`); a stat card built from another
-    type carries the change `_retyped` gave its draft. It goes through `decide`, which
+    the window (`harness.cards.charts.revise.revised_change`); a stat card built from another
+    type carries the change `retyped` gave its draft. It goes through `decide`, which
     can drop it.
 
     Two edits are written as drafted, each with a WARNING, with no rule of `decide`
@@ -798,7 +798,7 @@ async def _decided_on(
     `worded` is None. Otherwise, on a card change, it reads its code's sentence, the
     cause alone for a code whose sentence advises asking again
     (`advises_asking_again`).
-    Studio's Edit Card (`_decided_edit`) and a card's change (`_redrawn`) both decide
+    Studio's Edit Card (`decided_edit`) and a card's change (`redrawn`) both decide
     here."""
     reader = _EditReader(
         component_id=component_id,
@@ -923,7 +923,7 @@ async def redrawn(
     under `pair` (`_decided_on`); or the result whose refusal ends the change before
     any write, as a frame that cannot be described does.
 
-    The change kept is the stored one (`harness.chart_intent.revised_change`). Where
+    The change kept is the stored one (`harness.cards.charts.revise.revised_change`). Where
     the request writes a window other than the stored one, as a change of years does
     over a stored window, or the new frame's coverage may not hold a period the stored
     card states, its change's basis, window or order's period (`frame_moves_periods`),
@@ -938,7 +938,7 @@ async def redrawn(
 
     A fetch widened to a key number's change ends at `drawn_at`, the year the card
     draws; a frame whose coverage ends before it holds no figures for that year, and
-    the change ends on `_NO_DATA`, returned as its sentence, before any write. Where
+    the change ends on `NO_DATA`, returned as its sentence, before any write. Where
     that year is the one the card drew (`UnitCard.drawn_year`), the card draws it
     again, so the periods of its basis that are labels (`_fixed_ends`) are judged
     against the frame's coverage alone, over rows read or unread: the basis is kept
@@ -1065,7 +1065,7 @@ def _without_basis(stored: Mapping[str, Any]) -> dict[str, Any]:
 
 async def described(recorder: RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
     """`describe_frame`'s reply for `frame_ref`. A call that fails is answered as a
-    refusal: one `compiler.surface.transient` reads as transient, a wrapped one
+    refusal: one `harness.pipeline.surface.tool_surface.transient` reads as transient, a wrapped one
     included, such as fastmcp's `RuntimeError` over a refused connection, refuses to
     repeat after a wait, as `/mcp`'s `chart` refuses one; an error the server or the
     surface answered for good (`MCPError`, `ToolSurfaceUnavailableError`), such as an
@@ -1132,7 +1132,7 @@ def revised_card(
     the offers served. A revised card that cannot be read as one that
     offers changes offers none, since the offers the old card held describe
     a card the canvas no longer shows. `cut` says whether the edit cut the card to
-    its largest members, None to keep the card's own (`harness.card_unit.encoded`)."""
+    its largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
     blocks = ConversationBlocks(conversation.turn_specs, conversation.turns)
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
@@ -1162,7 +1162,7 @@ def record_revision(
 ) -> None:
     """Bring a landed revise's digest entry up to `revision` and add its turn
     record, with the card's partial and projected runs (`runs`,
-    `harness.studio_state.card_runs`). `title` is the card's new title, None
+    `harness.turn.conversation.digest.card_runs`). `title` is the card's new title, None
     when the edit left it. The
     entry is a new dict, since the store runs this on a one-level copy of the
     live state (`StudioStore.change_canvas`)."""

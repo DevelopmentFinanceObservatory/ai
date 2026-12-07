@@ -79,7 +79,7 @@ def _answer_kinds(question: PendingQuestion) -> frozenset[str]:
     (`_ANSWER_KINDS`), save free text on a unit question sent as a
     `single_select`, which offers none. A unit question that lists its whole units
     as options, as one restored from the conversation row does
-    (`harness.studio_store`), also takes a pick of one, the answer of a page that
+    (`harness.studio.store.store`), also takes a pick of one, the answer of a page that
     was sent it as a `single_select`."""
     kinds = _ANSWER_KINDS[question.input]
     if question.native_input is ElicitationInput.UNIT:
@@ -96,7 +96,7 @@ def _answers_refusal(
     name every question exactly once, each of a kind its question's input
     takes (`_ANSWER_KINDS`), pick only that question's offered options, name
     a unit inside a unit question's offer, and skip only a skippable question.
-    A question is checked in the form its frame sent (`_PendingQuestion.input`),
+    A question is checked in the form its frame sent (`PendingQuestion.input`),
     so a unit or `multi_select` question sent as a `single_select` takes one
     `option`."""
     asked = [question.id for question in questions]
@@ -156,7 +156,7 @@ def interrupt_refusal(
     """Everything that can be wrong with an interrupt.response, as one HTTP
     refusal: unknown id, a decision foreign to the interrupt kind, an
     elicitation's answers (`_elicitation_refusal`), the plan payload
-    discipline (delta 12: amend carries the text it acts on, the other
+    discipline (amend carries the text it acts on, the other
     decisions must not smuggle one), an approve's revision, and a switch's
     revision and option (`_switch_refusal`).
 
@@ -231,7 +231,7 @@ def _row_unit_offer(pending: PendingInterrupt, choice_id: str) -> UnitOffer | No
 
 def switch_answer(body: InterruptResponse) -> dict[str, Any]:
     """What a `switch` answer hands the paused `approve` node under `switch`
-    (`harness.graph.approve.decide`): the row and option, and the unit a
+    (`harness.graph.nodes.approve.decide`): the row and option, and the unit a
     unit row's switch names, when it names one."""
     switch: dict[str, Any] = {"choice_id": body.choice_id, "option_id": body.option_id}
     if body.unit is not None:
@@ -244,13 +244,13 @@ def _switch_refusal(pending: PendingInterrupt, body: InterruptResponse) -> JSONR
 
     A switch names the revision of the plan the user saw, or is refused
     409 `plan_revision_stale`. It moves a choice the card shows
-    (`_PendingInterrupt.choices`), a scope choice or a planner decision
-    (`harness.decision_pick.is_decision_choice`), to an option the card
+    (`PendingInterrupt.choices`), a scope choice or a planner decision
+    (`harness.agents.host.decision_pick.is_decision_choice`), to an option the card
     offers as available or partial, other than the active one, or is refused
     422 `switch_option_unavailable`. A row offering a unit
     (`PlanDecision.unit`) also takes a switch carrying `unit`, any unit its
     offer holds other than the one it is in, named by `option_id` as
-    `harness.unit_offer.unit_option_id` names it; a `unit` on any other row
+    `harness.cards.units.offer.unit_option_id` names it; a `unit` on any other row
     is refused the same way. `detail` is copy the card shows.
     """
     if body.plan_revision != pending.plan_revision:
@@ -298,15 +298,15 @@ def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSO
     A chip applies only on the answer that offered it. It is refused 422
     `scope_choice_stale` when that answer's turn (`ApplyChoice.turn`) is not
     the conversation's latest answered turn, or when the newest reading
-    holding its choice (`harness.turn_records.stored_choice`), over the
+    holding its choice (`harness.cards.records.chips.stored_choice`), over the
     recorded turns and a turn still paused on its plan, is not the reading
     the chip switches (`ApplyChoice.spec_id`): a plan card's switch in a
     later turn compiles a new reading of the same choice. The chip is stale
     too when its choice is already on its option. An option the choice does
     not offer, or one Search cannot serve, is refused 422
     `switch_option_unavailable`, as a plan card's switch is. A count chip
-    (`harness.turn_records.is_count_choice`) is read the same way from its
-    count choice (`harness.turn_records.stored_count`). It is stale when the
+    (`harness.cards.records.chips.is_count_choice`) is read the same way from its
+    count choice (`harness.cards.records.chips.stored_count`). It is stale when the
     part reads a count other than that of `ApplyChoice.spec_id`, since a
     later fetch read one of its other counts, and its option must be one of
     the other counts that reading offers. `detail` is copy the client shows.
@@ -399,11 +399,11 @@ async def card_move(
     places_gated: bool = False,
 ) -> UnitMove | ChangeMove | JSONResponse | None:
     """The card change `body` asks of `conversation`, `None` when it asks none,
-    or its HTTP refusal. A unit change (`harness.card_unit.unit_move`) is
+    or its HTTP refusal. A unit change (`harness.cards.units.moves.unit_move`) is
     refused 422 `scope_choice_stale` for a card off the canvas or reading a
     spec other than the one named, and `unit_not_offered` for a unit its
     offer does not hold, pointer `/apply_unit`. A change of years or places
-    (`harness.card_unit.change_move`) is refused 422 `scope_choice_stale` the
+    (`harness.cards.units.moves.change_move`) is refused 422 `scope_choice_stale` the
     same way, `change_not_offered` for a value outside the card's offer and
     `change_no_data` for years its data holds none of, pointer
     `/apply_change`. A change of places reads the places its role can change
@@ -413,7 +413,7 @@ async def card_move(
     an apis that serves no places door refuses it 503 `capability_unavailable`,
     as `/places` does. Any change of places is refused the same way while
     `places_gated` says cards offer no places, by the deployment's setting or
-    because it learnt apis serves none (`harness.place_options.places_offered`).
+    because it learnt apis serves none (`harness.cards.units.place_options.places_offered`).
     `detail` is copy the client shows."""
     if body.apply_unit is not None:
         move: UnitMove | ChangeMove | tuple[str, str] = unit_move(conversation, body.apply_unit)
@@ -448,7 +448,7 @@ async def card_move(
 
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
     """The 503 for a read of Search's places door that failed or missed its
-    deadline (`harness.place_options.read_role_places`): retry shortly."""
+    deadline (`harness.cards.units.place_options.read_role_places`): retry shortly."""
     return tool_error_response(
         ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
@@ -615,7 +615,7 @@ def _stale_plan_refusal(current: PendingInterrupt) -> JSONResponse:
 
 def _native_answer(question: PendingQuestion, answer: ElicitationAnswer) -> ElicitationAnswer:
     """`answer` in the form of `question`'s own input. A pick on a unit question,
-    sent as one (`_answer_kinds`) or in another form (`_PendingQuestion.native_input`),
+    sent as one (`_answer_kinds`) or in another form (`PendingQuestion.native_input`),
     is the whole unit the option names (`whole_units`), and on a question sent as a
     `multi_select` one, one tick. Any other answer is itself."""
     if not isinstance(answer, OptionAnswer):
@@ -630,7 +630,7 @@ def _native_answer(question: PendingQuestion, answer: ElicitationAnswer) -> Elic
 
 def resume_answer(question: PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
     """One answer to `question` as the graph reads it
-    (`harness.graph.state.resume_answers`): a pick names its candidate id,
+    (`harness.turn.slots.asks.resume_answers`): a pick names its candidate id,
     several picks theirs, a unit its parts, each in the form of the
     question's own input (`_native_answer`)."""
     match _native_answer(question, answer):
@@ -685,7 +685,7 @@ def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> lis
     names an option's label, which Search would read as scope the user
     stated, so it is no user's words, nor is the pick of an option of the
     question about a stated choice Search left out, whose label code wrote
-    (`translator.stated_drop`). An approval, a rejection and a skip add
+    (`harness.pipeline.translation.stated_drop`). An approval, a rejection and a skip add
     none."""
     if pending.kind == "elicitation":
         if body.decision is InterruptDecision.SKIP:

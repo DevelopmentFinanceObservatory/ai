@@ -23,13 +23,13 @@ Presentation contract, `FactSummary.unit` is that contract's unit slot, forwarde
 whole when it is an object, and `SeedSpec` reads the Search API's Spec block,
 keeping the members a seed hands over and dropping the rest.
 `TurnRequest.seed_spec` holds its items unparsed. Each is read as a `Seed` on
-its own (`harness.seeds.seeds_slot`),
+its own (`harness.graph.seeds.seeds_slot`),
 so one bad seed fails its own step rather than the request.
 
 `conversation_id` is delta 5: the frontend client mints the conversation
 identifier and sends `Authorization: Bearer <token>` alongside it. The bearer
 token itself travels in the header, never in these bodies -- see
-`harness.auth`.
+`harness.studio.auth`.
 """
 
 from __future__ import annotations
@@ -79,8 +79,8 @@ class PlanStep(WireModel):
     label: str
     description: str | None = None
     # Delta 17: the tool arguments backing this step, for a client that wants
-    # to show more than the label. Optional; a step without it renders as it
-    # did before v1.2.
+    # to show more than the label. Optional; a step without it renders the
+    # label alone.
     args: dict[str, Any] | None = None
     # Delta 22 (v1.7): true on the one step whose result answers the user's
     # question; at most one step of a plan carries it.
@@ -289,8 +289,7 @@ class PlanProposed(WireModel):
     caveats: list[str] = []
     # True on a plan card that starts a new plan after an earlier plan in the
     # same turn (a second `plan` call). Left out of a dump while unset or false,
-    # and left out of a stored pending card (`harness.turn.conversation.state`), so a stored
-    # card reads as before.
+    # and left out of a stored pending card (`harness.turn.conversation.state`).
     new_plan: bool | None = Field(default=None, exclude_if=lambda new_plan: not new_plan)
 
 
@@ -550,9 +549,9 @@ def component_fault(component: dict[str, Any]) -> ValidationError | None:
     """The `ValidationError` that keeps `component` from satisfying the
     `component.created` wire contract above, the full model, or `None` when it
     satisfies it. `stored_card_fault` calls this for a create, and
-    `harness.mcp_client` refuses a write whose card it names;
-    `harness.studio_translate`'s `_record_frames` builds the same frame again
-    at drain time.
+    `harness.studio.clients.executor` refuses a write whose card it names;
+    `harness.studio.translate.translator` builds the same frame again at
+    drain time (`_record_frames`).
 
     `event`, `seq` and `created_from` are not the writer's to give, and the
     real `created_from` (the step that produced the component) is only known

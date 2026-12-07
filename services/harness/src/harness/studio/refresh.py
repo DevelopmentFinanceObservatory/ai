@@ -3,7 +3,7 @@
 The website calls this server to server for one card of a live share. The
 request names a stored component revision, `{"component_id", "revision"}`, and
 carries `Authorization: Bearer <LIVE_REFRESH_PRINCIPAL>`
-(`harness.auth.live_refresh_admits`). No conversation, model, or session is
+(`harness.studio.auth.live_refresh_admits`). No conversation, model, or session is
 involved, and nothing about a refresh is kept between requests beyond the frames
 in the materialisation store and the map of runs in flight.
 
@@ -26,12 +26,12 @@ One refresh (`LiveRefresh._refresh`):
    kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
-   (`dfo_analysis_engine.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
-   and asks apis for the frame stored under it. An apis that names no identity
-   gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
-   replays once for each change of a root's pair or stamp: the runner stores the
-   replay under the key the next refresh looks up.
-5. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
+   (`dfo_analysis_engine.recipe.replay_key`,
+   `harness.cards.rolling.recipe_replay.runner_execution_identity`) and asks apis for the frame
+   stored under it. An apis that names no identity gets no lookup, and the card is replayed. A hit
+   is rendered without replaying, so a card replays once for each change of a root's pair or stamp:
+   the runner stores the replay under the key the next refresh looks up.
+5. Otherwise replays the recipe (`harness.cards.rolling.recipe_replay.replay_recipe`), which
    mints the roots and runs the verbs on dfo-apis' analysis runner, which stores
    the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
@@ -507,7 +507,7 @@ class LiveRefresh:
             burst: Capacity of that bucket.
             max_in_flight: Refresh runs the route executes at once.
             grace_s: Seconds after the deadline at which a run is cancelled.
-            replay: `harness.recipe_replay.replay_recipe`, replaced in tests.
+            replay: `harness.cards.rolling.recipe_replay.replay_recipe`, replaced in tests.
             closers: Called by `aclose`, to release what the dependencies hold.
         """
         self._apis = apis
@@ -744,16 +744,17 @@ class LiveRefresh:
         populations: Sequence[Mapping[str, Any]] | None = None,
         minted: Sequence[RootMint | None] = (),
     ) -> Replayed | Pending | Refused:
-        """Replay `recipe` with this refresh's clients, for `surface` (`harness.recipe_replay.replay_recipe`).
+        """Replay `recipe` with this refresh's clients, for `surface`
+        (`harness.cards.rolling.recipe_replay.replay_recipe`).
 
         A dataset that moved between a root's mint and its fetch refuses
         `upstream_version_changed`. The replay runs once more, minting every root,
         and a second such refusal is a wait
-        (`harness.recipe_replay.retried_on_upstream_change`). `populations`
+        (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`). `populations`
         replaces the populations a rolling recipe recorded, and `minted` holds the
-        roots the caller minted for this replay (`harness.recipe_replay.replay_recipe`).
-        A caller outside the route draws on neither its token bucket nor its
-        in-flight cap.
+        roots the caller minted for this replay
+        (`harness.cards.rolling.recipe_replay.replay_recipe`). A caller outside the route draws on
+        neither its token bucket nor its in-flight cap.
 
         Raises:
             LiveApisNotConfigured: The datasets principal is unset.
@@ -783,7 +784,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     ID-token audience alike. The datasets principal is presentation-mcp's
     (`DATASETS_FIRST_PARTY_PRINCIPAL`), which apis' recipe and replay routes ask
     for. The verbs run on a tool surface of the refresh's own, built as Studio's is
-    (`harness.agents.build_studio_surface`), through the vouched executor on the
+    (`harness.agents.host.surface.build_studio_surface`), through the vouched executor on the
     child servers in process.
     """
     presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
@@ -817,7 +818,7 @@ def create_live_refresh_router(*, settings: Settings) -> APIRouter:
     """The router of `POST /api/studio/refresh`.
 
     The route reads the `LiveRefresh` from `app.state.live_refresh` on each
-    request. It takes only the live-refresh principal. `harness.auth.principal_for`,
+    request. It takes only the live-refresh principal. `harness.studio.auth.principal_for`,
     which the other `/api/studio` routes call, is not consulted, so
     `STUDIO_API_TOKEN` does not open it.
     """

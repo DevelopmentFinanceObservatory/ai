@@ -65,9 +65,9 @@ WORKING_ON_PLAN = "Working on a plan"
 # The Activity feed's labels for a tool's calls, by the verb an analysis call
 # computes (`harness.pipeline.surface.arguments.step_verb`) and by name for any other tool, so a
 # `compare` adding its sides reads as `sum_of`. A plan step's line takes the
-# plan's own label for that step instead (`_RecordingSurface.step_labels`); this
-# is the fallback when the plan named none, such as a plan proposed before step
-# labels were kept.
+# plan's own label for that step instead (`RecordingSurface.step_labels`); this
+# is the fallback when the plan named none, such as a stored plan card without
+# step labels.
 _TOOL_LABELS = {
     "get_data": "Fetching data",
     "aggregate": "Combining values",
@@ -128,7 +128,7 @@ def result_detail(tool: str, result: Mapping[str, Any]) -> str | None:
     """A successful call to `tool`'s `result`: its one-line summary, the
     period note of a retrieval that carries one, and the rows an analysis
     result holds. A card's line names its kind and title already
-    (`_record_label`), so it carries none."""
+    (`record_label`), so it carries none."""
     if tool == "write_component":
         return None
     return facts(result.get("summary"), result.get("period_note"), _rows_held(tool, result))
@@ -230,7 +230,7 @@ def choice_members(
     of its row, its active option and each option with its label and status.
 
     A decision whose slot `unit_offers` holds, a unit question's whole unit
-    (`harness.graph.state.unit_row_offers`), takes `plan_display.
+    (`harness.turn.slots.units.unit_row_offers`), takes `plan_display.
     decision_choice_id` and that offer as `unit` (`_unit_members`).
 
     A scope decision's row takes `plan_display.choice_id`, and each option
@@ -296,7 +296,7 @@ def choice_members(
 def decision_kind(
     decision: Decision | None, plan: PlannerPlan, unit_offers: Mapping[str, UnitOffer]
 ) -> str | None:
-    """What `decision` settles (`harness.wire.DecisionKind`): `unit` for a unit
+    """What `decision` settles (`harness.wire.frames.DecisionKind`): `unit` for a unit
     question's row and a decision fixing the unit or its price basis, `count`
     for the row of how pinned sources' flows are counted, a scope choice's
     axis, `window` for a decision fixing the period or its first or last year,
@@ -350,8 +350,8 @@ def _unit_members(decision: Decision, offer: UnitOffer) -> dict[str, Any]:
 
 def search_default(decision: Decision | None) -> bool:
     """Whether `decision` states a scope choice Search's default settled and gives
-    only that as its reason (`submission.service.SEARCH_DEFAULT_RATIONALE`), which the
-    card leaves off. A row reading the card's line where the figure and the user's
+    only that as its reason (`harness.agents.planner.submit.chain.SEARCH_DEFAULT_RATIONALE`), which
+    the card leaves off. A row reading the card's line where the figure and the user's
     words part (`DecisionScope.line`) keeps its reason."""
     return (
         decision is not None
@@ -364,12 +364,12 @@ def search_default(decision: Decision | None) -> bool:
 
 def switchable(decisions: Sequence[PlanDecision]) -> dict[str, PendingChoice]:
     """The choices of the card's `decisions` a switch may name, by choice id:
-    scope choices and switchable planner decisions (`_choice_members`).
+    scope choices and switchable planner decisions (`choice_members`).
 
     A choice is switchable when an option other than its active one is
     available or partial, or, for a row offering a unit (`PlanDecision.unit`),
     when its offer holds a unit other than the one it is in
-    (`harness.unit_offer.offers_another_unit`), which a switch names by
+    (`harness.cards.units.offer.offers_another_unit`), which a switch names by
     `unit` though its options list it not. The plan card lists
     `PlanAction.SWITCH` only when one is, and `/interrupt` checks a switch
     against what is kept.
@@ -464,7 +464,7 @@ def caveats(plan: PlannerPlan) -> list[str]:
     """The reason of each decision of `plan` that qualifies the answer
     (`Decision.caveat`), such as a share whose sides count different
     providers, in plan order and as the card words it
-    (`plan_display.card_decision_text`), each sentence once."""
+    (`harness.cards.plan_card.titles.card_decision_text`), each sentence once."""
     return list(
         dict.fromkeys(
             titles_.card_decision_text(decision.rationale, plan, decision=decision)
@@ -476,7 +476,7 @@ def caveats(plan: PlannerPlan) -> list[str]:
 
 def switch_failed(payload: Mapping[str, Any]) -> PlanSwitchFailed | None:
     """The switch that did not apply, on a plan the `switch` node offers
-    again unchanged (`harness.graph.switch`): the choice and option the user
+    again unchanged (`harness.graph.nodes.switch`): the choice and option the user
     picked, the refusal's code, the sentence saying why it failed and
     whether the same switch can succeed if asked again. `None` on any other
     plan."""
@@ -575,7 +575,7 @@ def _searched_part(variable: str, entities: object) -> str:
 def searches_part_again(args: Mapping[str, Any], *, offered: set[str]) -> bool:
     """Whether a `search` call sends the user's words for one part an earlier
     result `offered` that search for: `text` beside exactly one part
-    (`harness.orchestrator_tools.RETRY_WITH_TEXT`), whose `_part_key` is
+    (`harness.tools.texts.RETRY_WITH_TEXT`), whose `_part_key` is
     among `offered`."""
     text, parts = args.get("text"), args.get("parts")
     if not (isinstance(text, str) and text.strip() and isinstance(parts, list) and len(parts) == 1):
@@ -615,8 +615,8 @@ def _part_key(part: object) -> str | None:
 
 def _first_and_more(first: str, *, more: int) -> str:
     """`first`, then `+<more> more` when `more` is above zero, joined with
-    " · ". `first` is cut at a word (`_cut_at_word`) so that the whole, the
-    count included, fits in `_LINE_DETAIL_CAP`."""
+    " · ". `first` is cut at a word (`cut_at_word`) so that the whole, the
+    count included, fits in `LINE_DETAIL_CAP`."""
     tail = f" \u00b7 +{more} more" if more > 0 else ""
     return f"{cut_at_word(first, LINE_DETAIL_CAP - len(tail))}{tail}"
 
@@ -646,7 +646,7 @@ def charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
     for, or of the first chart that states one when that chart has none, and
     how many more entries its `charts` holds, led by `again: ` when it draws
     charts a refusal asked to correct earlier on the same stream
-    (`_Translator._unredrawn`); a redraw after the turn paused for a question
+    (`Translator._unredrawn`); a redraw after the turn paused for a question
     to the user is not led by it."""
     charts = asked_charts(args)
     titles = _texts(charts, "title")
@@ -722,7 +722,7 @@ def year_span(start: int, end: int) -> str:
 # sentence, a dataset's heading, a dataset's `Coverage:` line, or a catalogue
 # line `- label [ref] (years; cadence; licence)`.
 _DOCUMENT_HEADING = re.compile(r"^# (?P<label>.+?) \[[^\]]+\]\s*$")
-# How a named publisher's summary heading opens (`data_mcp.sources.named._publisher_summary`).
+# How a named publisher's summary heading opens (`data_mcp.sources.named.publisher_summary`).
 _PUBLISHER_HEADING = "Datasets DFO holds from "
 # The facts run to the last `)` before the line end or the ` -- ` that opens a
 # description, so a licence holding its own parentheses stays whole.
@@ -821,16 +821,16 @@ def plan_step_detail(progress: StepProgress) -> str | None:
     """A plan step's running detail: the report's message then `step <i> of
     <n>`, or, when the report has no message, `step <i> of <n>` then the card
     row's description, joined with " · " and cut at a word to
-    `_LINE_DETAIL_CAP`. A message leads because the chat shows only the
+    `LINE_DETAIL_CAP`. A message leads because the chat shows only the
     detail's opening and a message counts the seconds a dataset has taken.
 
     The executor's `RESULT_RECEIVED` says only that the call returned, so on
     a step with a place on the card it counts as no message and the
     description shows. A step with no place on the card
-    (`harness.graph.execute._card_places`) shows the message alone, that one
+    (`harness.graph.nodes.execute._card_places`) shows the message alone, that one
     included. Every running frame of the step carries the whole detail,
     since a stream that falls behind keeps only a step's latest report
-    (`harness.studio_stream.Emit`). A field of the wrong type counts as
+    (`harness.studio.stream.stream.Emit`). A field of the wrong type counts as
     absent.
     """
     message = progress.message
@@ -864,7 +864,7 @@ def cut_at_word(text: str, cap: int) -> str:
 
 def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
-    states in `holds.cut` (`harness.reply_figures.card_holds`): how many
+    states in `holds.cut` (`harness.cards.frames.reply_figures.card_holds`): how many
     members it draws of how many with a value at its period, then how many
     were left out as totals, unallocated amounts or other levels and how many
     for having no value there, each named only when it is more than none."""
@@ -888,7 +888,7 @@ def charts_outcome(args: dict[str, Any], answer: dict[str, Any]) -> tuple[StepSt
     drawn, either refused or past the per-call limit.
 
     A call that drew every chart states what each cut card leaves out
-    (`_cut_sentence`), one sentence a card in the order drawn, and nothing
+    (`cut_sentence`), one sentence a card in the order drawn, and nothing
     when no card was cut.
 
     A failed call's detail gives each reason once, as the sentence for the

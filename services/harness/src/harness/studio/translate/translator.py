@@ -3,25 +3,26 @@
 The translator reads the events a turn segment emits
 (`harness.turn.loop.run_segment`'s `emit`): the loop's own
 (`harness.turn.events`: a node done, the turn paused, the turn failed) and
-the graph's nodes' (`harness.graph.events`). A pause carries its kind and
+the graph's nodes' (`harness.agents.host.events`). A pause carries its kind and
 payload, which is everything `plan.proposed` / `elicitation.request` need,
 and the wire interrupt id the loop minted for it.
 
 Tool-call progress (`activity.step`, `component.created`) comes from the
-`_RecordingExecutor` wrapper around the injected executor and the
-`_RecordingSurface` wrapper around the tool surface: the graph's nodes make
+`RecordingExecutor` wrapper around the injected executor and the
+`RecordingSurface` wrapper around the tool surface: the graph's nodes make
 their calls in-node, so the recorders capture each call as it happens. Each
 event the segment emits takes the calls recorded before it
-(`_EventRecords`, `_Translator.translate_recorded`), so a stream that falls
-behind the segment shows each call where it happened. A result carrying a `"component"` member becomes a
-`component.created` frame and a composition update. A plan step's calls make
+(`EventRecords`, `Translator.translate_recorded`), so a stream that falls
+behind the segment shows each call where it happened. A result carrying a
+`"component"` member becomes a `component.created` frame and a composition
+update. A plan step's calls make
 no frame and no record: the executor's ending of the step states its line's facts.
 
 While a plan step runs, `execute` emits the executor's report of the
 step's start and each progress report the call sends (`StepProgress`),
 which becomes a `running` `activity.step` whose `detail` gives the step's
 place on the plan card and then the report's message or the card row's
-description (`_plan_step_detail`). A stream that falls behind keeps only
+description (`plan_step_detail`). A stream that falls behind keeps only
 each step's latest report. Once the run is over, each step's ending
 (`StepSettled`) closes its line, once, `complete` or `failed`, with the
 duration and result the ending states. A plan step keeps one wire `step_id`
@@ -215,7 +216,7 @@ _READING_NOTE = "reading a method note"
 
 
 # The graph's planner states `resolved_by` as planner_default/user
-# (`harness.plan.model.plan.ResolvedBy`); the wire vocabulary is default/user.
+# (`harness.plan.model.decisions.ResolvedBy`); the wire vocabulary is default/user.
 _RESOLVED_BY_TO_WIRE = {"planner_default": "default", "user": "user"}
 
 # The line a `propose_plan` call opens and its response closes. The call
@@ -248,7 +249,7 @@ _STARTING_PLAN = "Starting the plan"
 class _StatusLine:
     """The running status line: its wire id, label and monotonic start, the
     `detail` it opened with, and the `note` a running frame shows in place of
-    that detail while a skill read runs beside the line (`_Translator._note_status`)."""
+    that detail while a skill read runs beside the line (`Translator._note_status`)."""
 
     step_id: str
     label: str
@@ -271,7 +272,7 @@ class EventRecords:
     the segment. It marks each event with how many calls the recorders
     held for the conversation as it was emitted (`RecordMarks`), and reads
     nothing else. The stream's owner takes those calls when it translates
-    the event (`_Translator.translate_recorded`)."""
+    the event (`Translator.translate_recorded`)."""
 
     def __init__(
         self, recorder: RecordingExecutor, surface_recorder: RecordingSurface | None = None
@@ -281,7 +282,7 @@ class EventRecords:
 
     def recorded(self, event: SegmentEvent) -> tuple[SegmentEvent, RecordMarks]:
         """`event` with its marks: none for a plan step's progress report,
-        which takes no calls (`_Translator._translate`)."""
+        which takes no calls (`Translator._translate`)."""
         if isinstance(event, StepProgress):
             return event, None
         conversation = current_conversation_id.get()
@@ -293,7 +294,8 @@ class EventRecords:
 
 
 class _PlanStepIds(TypedDict, total=False):
-    """The members of an `activity.step` line that tie it to a plan step (`_Translator._plan_step`)."""
+    """The members of an `activity.step` line that tie it to a plan step
+    (`Translator._plan_step`)."""
 
     plan_version_id: str
     plan_step_id: str
@@ -308,7 +310,7 @@ class Translator:
 
     It runs in the stream owner's task. Each event the segment emits
     arrives marked with how many calls the recorders held as it was emitted
-    (`_EventRecords`), and the translator takes those calls and translates
+    (`EventRecords`), and the translator takes those calls and translates
     them, then the event, in order (`translate_recorded`). The agent's tool
     calls run through the recording executor and surface, so their steps and
     cards arrive as the records each event took (`_record_frames`). The plan
@@ -324,7 +326,7 @@ class Translator:
       results state as `detail`, and "Working out the next step" after a
       refused hand-off; a batch that mixes tools is named by its latest
       stage. A successful plan hand-off opens "Working on a plan", with
-      what the plan is for as `detail` (`_asks_detail`), a
+      what the plan is for as `detail` (`asks_detail`), a
       successful ask hands over to the question, and neither opens a
       reading line. The line completes, with `duration_ms`, when anything else
       happens: a tool call, answer text, a hand-off, the segment's end. A skill
@@ -465,7 +467,7 @@ class Translator:
         self._removal_held = False
 
     async def translate_recorded(self, event: SegmentEvent, marks: RecordMarks) -> list[Any]:
-        """The frames of `event`, emitted with `marks` (`_EventRecords`):
+        """The frames of `event`, emitted with `marks` (`EventRecords`):
         those of the calls recorded before it, then its own."""
         records = [] if marks is None else self._take_records(marks)
         return [*self._take_restored(), *await self._translate(event, records)]
@@ -654,7 +656,7 @@ class Translator:
     def _plan_of(self, record: ExecutorRecord) -> PlanLink | None:
         """The plan step whose frame the card `record` wrote draws, as
         `make_charts` read it off the frame's registration
-        (`_ExecutorRecord.plan_step`): the wire id of the approved plan of its
+        (`ExecutorRecord.plan_step`): the wire id of the approved plan of its
         revision (`ConversationState.turn_approved`) and the step's id. `None`
         for a card on a frame of no plan step, and for one whose plan the turn
         approved no card of, as a frame registered in an earlier turn has."""
@@ -675,7 +677,7 @@ class Translator:
 
     def _plan_step(self, step: str | None) -> _PlanStepIds:
         """The members of an `activity.step` line running plan step `step`:
-        the card step it runs for (`_RecordingSurface.card_step`) and the
+        the card step it runs for (`RecordingSurface.card_step`) and the
         wire id of the plan running it, the turn's latest card, since every
         run follows the approval of the card the turn showed last. Empty for
         a line outside a plan, for one whose plan the conversation gave no
@@ -820,7 +822,7 @@ class Translator:
 
     def _running_step(self, progress: StepProgress) -> ActivityStep:
         """A step's progress report as a `running` frame on the step's own
-        wire id, with `_plan_step_detail` as `detail`. The label is kept as the
+        wire id, with `plan_step_detail` as `detail`. The label is kept as the
         line's (`_line_labels`), which its closing frame carries (`_settled`),
         since the Activity feed names a line from its first frame."""
         tool = progress.tool
@@ -886,7 +888,7 @@ class Translator:
         The ending gives the duration, else the line is timed from its
         opening, else 0. A complete step states its result, and a failed
         step its own call's refusal or the ending's terms
-        (`_failed_detail`). A complete step with neither a line nor a result
+        (`failed_detail`). A complete step with neither a line nor a result
         ran in an earlier turn or drive, and sends nothing. "Starting the
         plan" completes first. Once closed, the step's wire id and label are
         dropped, so a later run reusing its id opens a line of its own.
@@ -940,7 +942,7 @@ class Translator:
 
     def _take_records(self, marks: tuple[int, int | None] | None = None) -> list[ExecutorRecord]:
         """The calls recorded since the last drain, the surface's first:
-        every one, or those recorded before `marks` (`_EventRecords`)."""
+        every one, or those recorded before `marks` (`EventRecords`)."""
         conversation = current_conversation_id.get()
         executor_mark, surface_mark = marks if marks is not None else (None, None)
         records = list(self._recorder.drain(conversation, executor_mark))
@@ -958,7 +960,7 @@ class Translator:
 
         A removal this drain takes stays owed until the batch is built in
         full. A landing write that raises discards the batch
-        (`harness.studio_stream._Owner`), so on a stream without
+        (`harness.studio.stream.stream._Owner`), so on a stream without
         `hold_removals` the removal is marked on the conversation again and
         the next drain reports it. A stream with `hold_removals` keeps it
         held (`_removal_held`), and settlement owes it (`release_removal`)."""
@@ -1046,7 +1048,7 @@ class Translator:
             )
             if isinstance(component, dict) and created is not None:
                 # Only a card that lands a block can change unit: the route
-                # refuses a card off the canvas (`harness.cards.units.card.unit_move`).
+                # refuses a card off the canvas (`harness.cards.units.moves.unit_move`).
                 lands = record.land and self._conversation.auto_add
                 card = (
                     self._changeable_card(
@@ -1122,8 +1124,8 @@ class Translator:
         of a spec whose Search block, this turn's or one an earlier turn
         kept, converts its unit, offers other years, or binds places, or a
         card cut to its largest members, kept so a revise reads it as cut
-        (`harness.card_unit.kept_card`). The encoding is the one `intent`, the card's
-        written intent, fixes (`harness.card_unit.encoded`)."""
+        (`harness.cards.units.changes.kept_card`). The encoding is the one `intent`, the card's
+        written intent, fixes (`harness.cards.units.card.encoded`)."""
         c = self._conversation
         blocks = ConversationBlocks(c.turn_specs, c.turns)
         card = unit_card(component, lineage, blocks, total=total)
@@ -1159,15 +1161,15 @@ class Translator:
         """Frames for `component`, which passed the `component.created` wire
         contract (`created` is the frame `_record_frames` built from it).
         A component stamped `land=True`
-        (`_RecordingExecutor.land_component`, called by `make_charts` right
+        (`RecordingExecutor.land_component`, called by `make_charts` right
         after the write returned) is landed. Its block is appended to the
         canvas as stored, and written, before its frames go out, and the
         `intent` it was written from is kept with it
-        (`harness.studio_state.land_component`). `land=False` with a valid
+        (`harness.turn.conversation.state.land_component`). `land=False` with a valid
         component (a bare executor with no `land_component` capability at
         all) means no block exists to report, so only `component.created`
         goes out. `land=True` against an `auto_add=False` conversation
-        resolves to `"held"` inside `harness.studio_state.land_component`
+        resolves to `"held"` inside `harness.turn.conversation.state.land_component`
         itself, also only `component.created`, and writes the card's entry
         with no block. The card's `write_token` is kept with it, in its
         write, and its `card_lineage` commits in that write, as does its
@@ -1201,7 +1203,7 @@ class Translator:
         unit_card: UnitCard | None = None,
         plan: PlanLink | None = None,
     ) -> Literal["created", "held"]:
-        """`harness.studio_state.land_component` on the current
+        """`harness.turn.conversation.state.land_component` on the current
         conversation, inside the store's card write
         (`StudioStore.change_canvas`), which hands it the canvas as stored
         and commits the block it appends with the card's digest entry, turn
@@ -1239,7 +1241,7 @@ class Translator:
         update, so an older one would undo that edit on screen. One frame
         stands for every removal held. It stays held until its frame is
         built, so an owner whose first take of what the work owes raises
-        (`harness.studio_stream._Owner.run`) still finds it on the retry."""
+        (`harness.studio.stream.stream._Owner.run`) still finds it on the retry."""
         frames = self._held_removal()
         self._removal_held = False
         return frames
@@ -1257,7 +1259,7 @@ class Translator:
         the drive raised or its lease went before the removal's answer was
         translated. Taking it clears both, so no later stream of the turn
         sends it again. The work's `owed` hands it to the stream's owner
-        (`harness.studio_stream.Work.owed`).
+        (`harness.studio.stream.stream.Work.owed`).
 
         A stream without `hold_removals` owes nothing. A removal whose answer
         its drive never reached stays marked on the conversation, and the
@@ -1302,7 +1304,7 @@ class Translator:
         minted for it: the plan card for an `approve` pause, the questions
         for any other. A pause the conversation already holds, which a
         stream whose client never read it translated, is sent as that stream
-        sent it (`_PendingInterrupt.frames`).
+        sent it (`PendingInterrupt.frames`).
 
         Every wire model either branch below returns is `extra="forbid"`,
         so building one is real work that can raise. Both branches write
@@ -1672,7 +1674,7 @@ class Translator:
 
     def _unshown(self, record: ExecutorRecord) -> bool:
         """A refused write `make_charts` sent once more
-        (`_RecordingExecutor.supersede_write`), or a successful call no plan
+        (`RecordingExecutor.supersede_write`), or a successful call no plan
         step made, to a tool whose work an agent tool call's own line already
         stands for: the data a fetch retrieved and checked, a skill it read, or
         a card `make_charts` read back. Every other failure shows."""
@@ -1817,7 +1819,7 @@ class Translator:
 
         Pydantic AI answers every call of a response but a deferred one, and
         the agent's tools defer a call only on a hand-off they recorded
-        (`orchestrator.agent`), so such a call handed off, and the run ends
+        (`harness.agents.orchestrator.agent`), so such a call handed off, and the run ends
         on it.
         An answer to no call of the response is the hand-back a resumed run
         opens on, which its status line shows (`_agent_status`)."""
@@ -1947,10 +1949,10 @@ class Translator:
 
     def _call_detail(self, name: str, args: dict[str, Any]) -> str | None:
         """The running detail of an agent tool call, from its arguments, cut
-        at a word to `_LINE_DETAIL_CAP`: the words a search looks for, led by
+        at a word to `LINE_DETAIL_CAP`: the words a search looks for, led by
         `again: ` when it sends the user's words for one part an earlier
-        result offered that search for (`_searches_part_again`), and the
-        charts a `make_charts` call draws (`_charts_detail`)."""
+        result offered that search for (`searches_part_again`), and the
+        charts a `make_charts` call draws (`charts_detail`)."""
         if name == "search":
             searched = searched_for(args)
             if not searched:
@@ -1970,7 +1972,7 @@ class Translator:
         responded: set[str],
     ) -> list[ActivityStep]:
         """The status line the agent's next model call runs under, naming
-        what it reads: the batch's latest stage (`_READING_STAGES`), with the
+        what it reads: the batch's latest stage (`READING_STAGES`), with the
         limits its results state as `detail`. A batch with no reading stage
         reads about DFO after `explain_dfo`, the datasets DFO holds after
         `sources`, and otherwise, after a refused
@@ -2103,7 +2105,7 @@ class Translator:
         (`ConversationState.turn_applied_choice`), by whether the `seed` node
         applied it; `kept` or `reversed` when the turn before applied one, by
         whether this turn moved its choice back
-        (`harness.turn_records.chip_kept`); and `chips_shown` when the answer
+        (`harness.cards.records.chips.chip_kept`); and `chips_shown` when the answer
         offers `chips`.
         """
         asked = self._conversation.turn_applied_choice
@@ -2130,7 +2132,7 @@ class Translator:
 
     def _record_chip_kept(self) -> None:
         """Record whether this turn kept the chip the turn before it applied
-        (`harness.turn_records.chip_kept`), as `scope_choice.kept` or
+        (`harness.cards.records.chips.chip_kept`), as `scope_choice.kept` or
         `scope_choice.reversed`. Nothing when that turn applied none."""
         turns = self._conversation.turns
         applied = turns[-1].get("applied_choice") if turns else None
@@ -2152,17 +2154,17 @@ class Translator:
         """Frames that close a segment that ran to the end of its events. A
         segment that did not pause closes the turn on the agent's answer,
         followed by one sentence for each loose match the turn used
-        (`harness.turn_records.loose_match_notes`), the line on how its
-        figures were counted (`harness.turn_records.basis_line`) and the
+        (`harness.cards.records.text.loose_match_notes`), the line on how its
+        figures were counted (`harness.cards.records.chips.basis_line`) and the
         sentences on the partial and projected years its cards drew or left
-        out (`harness.turn_records.held_back_line`), sent as a last
+        out (`harness.cards.records.text.held_back_line`), sent as a last
         `message.delta` so the deltas still add up to the `message.complete`
         text and the stored turn keeps them. The turn record keeps the notes
         and the lines apart from the answer (`ConversationState.close_turn`),
         so a later turn's model reads the answer alone, with no text of the
         code's own to restate. An answered turn's chips are the one that asks
         for the projected years a card left out
-        (`harness.turn_records.projection_chip`), then its scope chips.
+        (`harness.cards.records.text.projection_chip`), then its scope chips.
 
         A turn whose agent closed with no text, or with whitespace, after the turn
         drew cards is answered by its cards. Its reply is the text the agent
@@ -2174,8 +2176,8 @@ class Translator:
 
         `new_question` is the user's words a turn ended on when the planner
         read them, typed on the plan card, as a different question
-        (`harness.graph.state.NEW_QUESTION_KEY`). The turn's record says it
-        ended so (`studio_state.NEW_QUESTION`), and `done` carries the words
+        (`harness.turn.slots.keys.NEW_QUESTION_KEY`). The turn's record keeps it
+        as `new_question` (`ConversationState.close_turn`), and `done` carries the words
         for the client to send as the next turn."""
         frames: list[Any] = [
             *self._take_restored(),
@@ -2367,8 +2369,8 @@ _QUIET_CALLS = frozenset({"plan", "get_skill"})
 _SKILL_READS = frozenset({"get_skill"})
 # The calls that write a plan: the served planner's `plan`
 # (`harness.agents.planner.prompt.declaration.PLAN_NAME`), and `propose_plan` and `reject_plan`,
-# which no planner sends now and which stay here so a conversation stored with them
-# still reads. Each response runs its first and refuses the rest unrun.
+# which no planner sends; they stay so a stored conversation holding them
+# reads. Each response runs its first and refuses the rest unrun.
 _PLAN_CALLS = frozenset({PROPOSE_PLAN, "reject_plan", PLAN_NAME})
 
 
@@ -2381,7 +2383,7 @@ def _running_plan_call(names: Sequence[str]) -> int | None:
 def _minimal_plan_answer(answer: Mapping[str, Any]) -> dict[str, Any]:
     """The minimal planner's answer to a `plan` call as a `propose_plan` answer reads
     to `_proposal_answered`: its outcome, and the code of the first problem it lists
-    when it states none of its own (`planner.minimal.agent`)."""
+    when it states none of its own (`harness.agents.planner.run`)."""
     problems = answer.get("problems") or ()
     first = problems[0] if problems and isinstance(problems[0], Mapping) else {}
     return {"outcome": answer.get("outcome"), "code": answer.get("code") or first.get("code")}

@@ -1,8 +1,8 @@
 """The code and retry mode a stream-fatal `error` frame states for the error
 a turn ended on.
 
-`harness.studio_translate` builds the frame, and the turn's record closes on
-the frame's code. `harness.studio_store` records a turn whose closing write
+`harness.studio.translate.fatal` builds the frame, and the turn's record closes on
+the frame's code. `harness.studio.store` records a turn whose closing write
 failed from its cursor's error alone, with the code the frame the client got
 carried (`recorded_code`).
 """
@@ -53,7 +53,7 @@ def wire_error(
 def recorded_code(error: Mapping[str, Any]) -> ErrorCode:
     """The code of the frame for a turn closed on `error`, the record
     `harness.turn.loop.failure` writes on the cursor
-    (`harness.studio_translate.recorded_fatal`)."""
+    (`harness.studio.translate.fatal.recorded_fatal`)."""
     if error.get("timeout_tool") is not None:
         return ErrorCode.TRANSIENT_UNAVAILABLE
     refusal = stated_refusal(error.get("refusal"), transient=bool(error.get("transient")))

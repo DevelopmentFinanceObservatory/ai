@@ -47,7 +47,7 @@ def _closed_line(record: Mapping[str, Any]) -> _TurnLine:
     """The line of the turn whose record is `record`
     (`ConversationState.close_turn`): its reply is the answer with the code's
     match notes and basis line after it, each part present
-    (`harness.studio_state._recorded_reply`)."""
+    (`harness.turn.conversation.state.recorded_reply`)."""
     stored = record.get("usage")
     stored = stored if isinstance(stored, dict) else {}
     return _TurnLine(
@@ -99,7 +99,7 @@ def write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
     """Write each of `lines`: its `TURN_LOG_EVENT` log line, with the turn's
     identity, number, status, when it began, the deployed revision, its error
     code, the specs it fetched and drew, and its history fields
-    (`harness.studio_state.TurnUsage`), as JSON fields
+    (`harness.turn.conversation.usage.TurnUsage`), as JSON fields
     (`common.service.logging.JSON_FIELDS`) and in the message, then its outcome
     observation, a `turn` for a close and a `turn.pause` for a pause
     (`common.telemetry.tracing.record_turn_outcome`). Then start their export
@@ -194,7 +194,7 @@ def write_model_call_line(
 ) -> None:
     """Write the `MODEL_CALL_LOG_EVENT` line of one model call attempt of
     the turn `trace_id`, number `turn` of `conversation_id`, run on the
-    `history` arm chosen by `history_mode` (`harness.studio_state.TurnUsage`):
+    `history` arm chosen by `history_mode` (`harness.turn.conversation.usage.TurnUsage`):
     the agent the call served (`role`), its model, and the tokens Gemini
     reported. `input_tokens` are the prompt and tool-use tokens, of which
     `cached_tokens` were read from a cache, `output_tokens` the answer and

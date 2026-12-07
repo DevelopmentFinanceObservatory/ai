@@ -7,7 +7,7 @@ decides between a revise patch (title / select / order) and a full recreate
 the replaced block's slot on the canvas.
 
 A card on a frame whose period follows the latest data stands on the frame of
-the series it draws (`harness.rolling_cards`, applied by the executor to every
+the series it draws (`harness.cards.rolling.cards`, applied by the executor to every
 write). A revise cannot move a card to another frame, so when the executor
 refuses one `rolling_select_needs_new_frame` the edit is written as a new card
 from the stored intent with the patch merged in, on the frame the executor
@@ -23,7 +23,7 @@ new card has a new id and a fresh revision history, and the reply says so.
 Failures serialise into the stream as a stream-fatal error frame, as
 they do in a turn.
 
-The edit runs as two halves (`harness.studio_stream.Work`). `edit_events`
+The edit runs as two halves (`harness.studio.stream.stream.Work`). `edit_events`
 makes the edit's calls in the work's drive and reads the conversation. It
 emits what the edit sends and changes as events, with its frames unnumbered,
 and leaves every write to the other half. `edit_event_frames` turns each
@@ -108,25 +108,25 @@ async def change_events(
 
     Every change reads the card, reads its data and redraws it
     (`_change_flow`). A unit change has Search read the card's spec in the
-    new unit (`harness.unit_switch.resubmit_unit`, through `surface`). A
+    new unit (`harness.cards.units.switch.resubmit_unit`, through `surface`). A
     change of years or places reads the card's spec over the new `scope`.
     Either way `get_data` fetches the spec with the arguments that shaped the
-    card's frame (`harness.card_unit.UnitCard.args`) and the scope the card
+    card's frame (`harness.cards.units.card.UnitCard.args`) and the scope the card
     carries, and the card is written again from its stored intent on the new
     frame and takes its own slot, as an Edit Card recreate does. Its select,
     window, order and change are decided as a create of the same request on
-    the new frame is, over the frame's view and rows (`_redrawn`), each read
+    the new frame is, over the frame's view and rows (`redrawn`), each read
     bounded so the write still fits within `write_deadline_s`
     (`Settings.mcp_call_timeout_s`); a frame that cannot be described, or a
     request `decide` refuses, ends the change with the card unchanged. A unit
     change names the new unit in its title and meta where they named the old
-    (`harness.card_unit.retitled`). A change of years or places builds its
+    (`harness.cards.units.moves.retitled`). A change of years or places builds its
     title again from its parts and drops the meta words that may name the
-    old ones (`_redrawn_intent`). The new card carries fresh offers, places
+    old ones (`redrawn_intent`). The new card carries fresh offers, places
     among them where `places` says Search's places door is on, and the scope
     it was fetched over, so a later change keeps this one.
 
-    A card on a sum of its retrieval (`harness.card_unit.UnitCard.total`)
+    A card on a sum of its retrieval (`harness.cards.units.card.UnitCard.total`)
     changes its years or places the same way, with one more call: once the
     retrieval is fetched, analysis-mcp's `aggregate` is called through
     `surface` with the parameters the sum's recipe recorded and the new
@@ -148,7 +148,7 @@ async def change_events(
     card. A lineage that states no served identity leaves the record naming
     the card's spec over its scope, with the change's own readings. A change
     of years or places reads the part the card is drawn on through the price
-    gate (`_gated_fetch`), which follows the decision on its prices: a card
+    gate (`gated_fetch`), which follows the decision on its prices: a card
     on a default's series, or on a part decided in another unit, fetches the
     series in that unit over the new scope, and the change is refused when
     that series cannot be served. Where a series serves it, the record line
@@ -157,7 +157,7 @@ async def change_events(
     the retrieval drawn, so no surface the model reads names the series.
     Once the
     card has landed and its frames are sent, Search reads that
-    identity again within `DRAWN_READ_DEADLINE_S` (`_drawn_readings`), and
+    identity again within `DRAWN_READ_DEADLINE_S` (`drawn_readings`), and
     the edit closes only then. A read Search refuses, cannot answer in time,
     or answers otherwise, and a fault reading its answer, leave the change
     made, with a warning and no reading or block of it. A card whose slot was

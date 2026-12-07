@@ -118,7 +118,7 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
     component stays readable at its prior revisions.
 
     An edit naming anything the card draws is decided over its frame's rows as a
-    create is (`_decided_edit`): the select, window, order and change it writes pass
+    create is (`decided_edit`): the select, window, order and change it writes pass
     the rules a create meets, and the reply ends on a code-written sentence for a cut
     or a dropped change. An edit naming nothing drawn, such as a title alone, is
     written as drafted and reads no rows. `write_deadline_s` bounds each write, which
