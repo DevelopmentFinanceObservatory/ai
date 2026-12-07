@@ -269,20 +269,41 @@ def _names(tables: tuple[str, ...]) -> set[str]:
     return {table.rsplit(".", 1)[1] for table in tables}
 
 
-async def test_after_restore_startup_refuses_until_archive_reruns_0005s_checks(
-    pg_empty_engine: AsyncEngine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "close",
+    [
+        pytest.param(
+            """UPDATE conversations SET turn_state = '{"turn_index": 3, "turn_recorded": true}' """
+            "WHERE conversation_id = 'c2'",
+            id="closed by close-open-turns",
+        ),
+        pytest.param(
+            "INSERT INTO turn_cursors (conversation, turn_index, node, status, inputs, state) "
+            "SELECT id, 3, 'plan', 'running', '{}', '{}' FROM conversations "
+            "WHERE conversation_id = 'c2'",
+            id="held in turn_cursors",
+        ),
+    ],
+)
+async def test_after_restore_archive_refuses_until_sessions_are_imported_and_open_turns_closed(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    close: str,
 ) -> None:
     """A restore leaves 0005 recorded, so a start of this image beside the
     restored tables renames nothing and refuses. `archive` meets 0005's DFA02
-    check for a session the ADK-reading image wrote, then renames once it is
-    imported, and startup proceeds."""
+    check for a session the ADK-reading image wrote, then its own DFA07 check
+    for the turn that image left open on ADK, and renames once the session is
+    imported and the turn closed or held in `turn_cursors`; startup then
+    proceeds."""
     await _archived_by_startup(pg_empty_engine, tmp_path)
     assert await _verb(pg_empty_engine, "restore") == 0
     assert await _recorded(pg_empty_engine)
     capsys.readouterr()
     assert await _verb(pg_empty_engine, "restore") == 0
     assert "nothing to do" in capsys.readouterr().out
-    await execute(pg_empty_engine, session("c2"))
+    await execute(pg_empty_engine, session("c2"), session("c2#t3", app="dfo_analyst_graph"))
     tables = await table_names(pg_empty_engine)
 
     refusal = await _start_refused(pg_empty_engine)
@@ -296,6 +317,11 @@ async def test_after_restore_startup_refuses_until_archive_reruns_0005s_checks(
     assert await table_names(pg_empty_engine) == tables
 
     await execute(pg_empty_engine, imported("c2"), conversation("c2"))
+    assert await _verb(pg_empty_engine, "archive", apply=False) == 1
+    assert await _verb(pg_empty_engine, "archive") == 1
+    assert capsys.readouterr().err.count("SQLSTATE DFA07") == 2
+    assert await table_names(pg_empty_engine) == tables
+    await execute(pg_empty_engine, close)
     assert await _verb(pg_empty_engine, "archive") == 0
     await _start(pg_empty_engine)
     assert {f"adk_archive_{table}" for table in ARCHIVED} <= await table_names(pg_empty_engine)
