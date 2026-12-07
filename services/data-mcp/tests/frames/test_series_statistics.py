@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import random
+import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
@@ -32,6 +33,7 @@ from data_mcp.frames.series_statistics import (
     SERIES_STATISTICS_ARROW_SCHEMA,
     SERIES_STATISTICS_SCHEMA,
     SeriesStatisticsSchemaError,
+    _FlightKey,
     _read_bounded,
     _series_count,
     _TableKey,
@@ -950,6 +952,31 @@ async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
 
     assert requests == ["link", "get", "link", "get"]
     assert table["stat_var"].to_pylist() == ["dcid:VarA"]
+
+
+async def test_a_fetch_cancelled_before_it_starts_leaves_no_coroutine_unawaited() -> None:
+    """Clearing the tables in the step that started a fetch cancels it before it runs.
+    Its `fetch()` coroutine is then never built, so none is left unawaited."""
+    tables = _VerifiedTables(max_bytes=1 << 20)
+    fetched: list[str] = []
+
+    async def fetch() -> pa.Table:
+        fetched.append("fetch")
+        return pa.table({})
+
+    key = _FlightKey(
+        _TableKey("sha256:" + "0" * 64, 1, None), _SPEC_ID, _CONTENT_VERSION, None, None
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        flight = tables.flight(key, fetch)
+        tables.clear()
+        await asyncio.wait({flight})
+        del flight
+        gc.collect()
+
+    assert [str(w.message) for w in caught] == []
+    assert fetched == []
 
 
 def test_a_slice_counts_every_buffer_it_keeps_alive() -> None:
