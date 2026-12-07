@@ -17,7 +17,7 @@ from data_mcp.refusals.codes import CeilingKind
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
 from data_mcp.upstream.errors import UpstreamError
-from harness.cards.rolling.recipe_replay import _tolerant_stop, replay_stop
+from harness.cards.rolling.recipe_replay import _stop_fields, _tolerant_stop_fields
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
     COMPILER_PROVABLE_CODES,
@@ -40,11 +40,11 @@ from harness.pipeline.execution.classify import (
     parse_tool_failure,
     retry_delay,
 )
-from harness.public_mcp.ops.refusals import _tolerant_narrowed, narrowed
+from harness.public_mcp.ops.refusals import _child_fields, _tolerant_child_fields
 from harness.studio.clients.summaries import (
-    _tolerant_outcome,
+    _outcome_fields,
+    _tolerant_outcome_fields,
     presentation_refusal_outcome,
-    refusal_outcome,
 )
 from presentation_mcp.assembler.contract import Ceiling, Refusal
 from presentation_mcp.tools import _refusal_result
@@ -602,20 +602,9 @@ def _fields(value: object) -> object:
 
 _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, Any]], object]]] = {
     "parse_tool_failure": (parse_tool_failure, _tolerant_failure),
-    "refusal_outcome": (
-        lambda p: refusal_outcome(p, fallback_text="text", advice="advice"),
-        lambda p: _tolerant_outcome(p, fallback_text="text", advice="advice"),
-    ),
-    "narrowed": (
-        lambda p: narrowed("describe", p, upstream_code="u_1", limit_name=None, detail=None),
-        lambda p: _tolerant_narrowed(
-            "describe", p, upstream_code="u_1", limit_name=None, detail=None
-        ),
-    ),
-    "replay_stop": (
-        lambda p: replay_stop(p, stage="verb"),
-        lambda p: _tolerant_stop(p, stage="verb"),
-    ),
+    "refusal_outcome": (_outcome_fields, _tolerant_outcome_fields),
+    "narrowed": (_child_fields, _tolerant_child_fields),
+    "replay_stop": (_stop_fields, _tolerant_stop_fields),
     "refusal_code": (refusal_code, _tolerant_code),
 }
 
@@ -623,8 +612,10 @@ _SITES: dict[str, tuple[Callable[[dict[str, Any]], object], Callable[[dict[str, 
 @pytest.mark.parametrize("site", list(_SITES))
 def test_a_refusal_parse_point_reads_an_envelope_as_its_tolerant_body_does(site: str) -> None:
     """Each harness reader of a tool's refusal reads a well-formed envelope through
-    `RefusalEnvelope.read` and anything else through its tolerant body. Over the
-    envelopes the producers render, both paths give the same answer."""
+    `RefusalEnvelope.read` and anything else through its tolerant reading: the whole
+    body for `parse_tool_failure` and `refusal_code`, and for the other three the
+    fields their rules then apply to. Over the envelopes the producers render, both
+    readings give the same answer."""
     read_path, tolerant = _SITES[site]
     for payload in _PAYLOADS:
         assert RefusalEnvelope.read(payload) is not None, payload
