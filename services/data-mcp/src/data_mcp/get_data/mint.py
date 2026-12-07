@@ -232,6 +232,10 @@ def _unanswered_retry_after_s(held: HeldMint | None, *, now: float) -> float:
 # Per process. Only the POST that added an entry removes it, when it ends.
 _open_mint_posts: dict[tuple[bool, str], _OpenPost] = {}
 
+# How many times `aclose_mints` has closed this process's mint POSTs. A `_post_mint`
+# call that began before a close sends no POST after it.
+_mint_drains = 0
+
 
 def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None:
     """The open POST of `request_key` a call joins, or `None`.
@@ -958,6 +962,9 @@ async def _post_mint(
     when its body's write had not begun, as a POST cut at that moment did
     (`_send_mint`).
 
+    A call that began before `aclose_mints` closed the open POSTs sends none after
+    it, and refuses `mint_not_sent`, as the sender of a POST closed unwritten does.
+
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
     its entry. The dedupe therefore holds across every call this process serves,
@@ -968,6 +975,7 @@ async def _post_mint(
         UpstreamError: from this call's POST, or from the open POST it joined.
     """
     request_key = json.dumps(request_body, sort_keys=True)
+    drains_at_start = _mint_drains
     outside = not current_call_budget().waits_out_sync_mint
     joins_outside = outside or admission is not None
     # One slot wait for the whole call, so a re-admission after a joined POST that
@@ -1001,6 +1009,13 @@ async def _post_mint(
             deadline=deadline,
             slot_wait_ends=slot_wait_ends,
         )
+        if _mint_drains != drains_at_start:
+            # `aclose_mints` closed the POSTs while this call waited on one or for a
+            # slot, and a POST sent now would outlive the drain.
+            if isinstance(held, HeldMint):
+                _mint_ledger.release(held)
+            held = ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+            break
         if _open_post_for(request_key, joins_outside=joins_outside) is None:
             break
         # A POST of this request opened while the call waited for a slot: join it.
@@ -1713,7 +1728,13 @@ async def aclose_mints() -> None:
     before the upstream client closes. A POST a foreground call joined outlives its
     background caller, so cancelling the callers alone leaves it running. Each closed
     POST's waiters refuse as for any POST closed under them
-    (`_OpenPost.left_unanswered`). apis runs on any mint it admitted."""
+    (`_OpenPost.left_unanswered`). apis runs on any mint it admitted.
+
+    No call that began before the close sends a POST after it (`_post_mint`): a
+    POST closed before its write frees its ledger slot and wakes the calls joined to
+    it and queued for the slot, which would otherwise each post after the drain."""
+    global _mint_drains  # noqa: PLW0603 -- one counter per process, read by `_post_mint`
+    _mint_drains += 1
     tasks = [*_background_mints, *(post.task for post in _open_mint_posts.values())]
     for task in tasks:
         task.cancel()
