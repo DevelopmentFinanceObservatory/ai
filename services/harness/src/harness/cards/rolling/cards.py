@@ -195,8 +195,8 @@ from harness.cards.rolling.recipe_replay import (
     Replayed,
     minted_root_refusal,
     recipe_refusal,
-    refusal_outcome,
     refusing_walk,
+    replay_stop,
     retried_on_upstream_change,
 )
 from harness.pipeline.contracts import REFUSAL_ORIGIN_HARNESS, HarnessCode, harness_refusal
@@ -1928,7 +1928,7 @@ class RollingCards:
         if isinstance(minted, QueuedOperation):
             raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, minted)
         if isinstance(minted, ToolResult):
-            outcome = refusal_outcome(minted.structured_content, stage="mint")
+            outcome = replay_stop(minted.structured_content, stage="mint")
             if isinstance(outcome, Pending):
                 raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, outcome)
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)

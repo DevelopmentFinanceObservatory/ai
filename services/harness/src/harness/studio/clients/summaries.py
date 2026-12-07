@@ -12,7 +12,7 @@ from typing import Any
 from analysis_mcp.runner.derived import DerivedUnread
 from common.apis.held_back import held_back_of
 from common.materialisation.frame_ref import FrameRef
-from common.mcp.refusal import REFUSAL_META_KEY, refusal_code
+from common.mcp.refusal import REFUSAL_META_KEY, RefusalEnvelope, refusal_code
 from common.reading.held_note import (
     drawn_window,
     held_period,
@@ -192,7 +192,30 @@ def refusal_outcome(
     `provenance_unavailable` after the platform accepted a write) carry
     `"harness"`, so a consumer can tell who declined. `advice` is display
     text beside the fix (`presentation_refusal_outcome`).
+
+    A payload that is not a `RefusalEnvelope` is read by `_tolerant_outcome`.
     """
+    envelope = RefusalEnvelope.read(structured)
+    if envelope is None:
+        return _tolerant_outcome(structured, fallback_text=fallback_text, advice=advice)
+    refusal: dict[str, Any] = {
+        "code": str(envelope.code),
+        "retry_mode": envelope.retry_mode.value,
+        "origin": REFUSAL_ORIGIN_SERVICE,
+        "fix": envelope.fix,
+        "advice": advice,
+        "message": envelope.message or fallback_text,
+    }
+    if envelope.retry_after_s is not None:
+        refusal["retry_after_s"] = envelope.retry_after_s
+    return {"outcome": "refusal", "refusal": refusal}
+
+
+def _tolerant_outcome(
+    structured: dict[str, Any] | None, *, fallback_text: str, advice: str | None
+) -> dict[str, Any]:
+    """`refusal_outcome` of a payload of any shape: a missing code is `unspecified`, a
+    missing retry mode `do_not_retry`, and a fix that is not a dict `None`."""
     body = structured or {}
     fix = body.get("fix")
     refusal: dict[str, Any] = {
