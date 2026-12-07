@@ -42,9 +42,9 @@ from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.rows import KindsUnread
 from harness.cards.rolling.cards import RollingCards, WindowUnread
 from harness.public_mcp.ops.executor import OpResult
-from harness.public_mcp.ops.macros import macro_handlers, stated_facts
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
+from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
 from harness.tools import charts
 from mcp.types import TextContent
 from presentation_mcp.assembler.client import PlatformAssembler
@@ -501,7 +501,7 @@ def test_every_reader_of_a_verdict_is_in_the_table() -> None:
         "services/analysis-mcp/src/analysis_mcp/runner/tree.py",
         "services/data-mcp/src/data_mcp/export/tool.py",
         "services/presentation-mcp/src/presentation_mcp/assembler/client.py",
-        "services/harness/src/harness/public_mcp/ops/macros.py",
+        "services/harness/src/harness/public_mcp/tools/steps/macros.py",
         "services/harness/src/harness/public_mcp/tools/chart/run.py",
         "services/harness/src/harness/cards/rolling/cards.py",
         "services/harness/src/harness/cards/charts/rows.py",

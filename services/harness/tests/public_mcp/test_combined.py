@@ -95,19 +95,19 @@ from fastmcp.server.providers import FastMCPProvider, LocalProvider
 from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
+from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
-from harness.public_mcp.ops.executor import ChildExecutor
-from harness.public_mcp.ops.refusals import public_message
-from harness.public_mcp.server import admission, middleware, request_log
-from harness.public_mcp.server import combined as combined_mcp
-from harness.public_mcp.server import parent as public_parent
-from harness.public_mcp.server.admission import UNIT_TOOL_COST
-from harness.public_mcp.server.combined import (
+from harness.public_mcp.combined import (
     CHILDREN,
     COMBINED_MCP_INSTRUCTIONS,
     PUBLIC_TOOLS,
     build_combined_mcp,
 )
+from harness.public_mcp.ops.executor import ChildExecutor
+from harness.public_mcp.ops.refusals import public_message
+from harness.public_mcp.server import admission, middleware, request_log
+from harness.public_mcp.server import parent as public_parent
+from harness.public_mcp.server.admission import UNIT_TOOL_COST
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.next_line import NextLine
 from harness.public_mcp.server.parent import children_start_once, public_http_app
@@ -145,7 +145,7 @@ from testkit.clock import until
 from testkit.env import clean_env
 from testkit.harness.chart_limits import admit
 
-from ...support.public_mcp.public_mcp_server import (
+from ..support.public_mcp.public_mcp_server import (
     COMBINED,
     STUB_RELEASE,
     TOKEN,
@@ -154,7 +154,7 @@ from ...support.public_mcp.public_mcp_server import (
     minted_with_a_scalar_rank_by,
     recorded_release_platform,
 )
-from ...support.public_mcp.public_mcp_skills import (
+from ..support.public_mcp.public_mcp_skills import (
     ADVERTISED,
     SKILL_MAX_AGE_S,
     SKILL_MD,
@@ -167,7 +167,7 @@ from ...support.public_mcp.public_mcp_skills import (
     skills_unmounted,
     skills_upstream,
 )
-from ...support.resolved_revision import resolved_revision
+from ..support.resolved_revision import resolved_revision
 
 # The child servers themselves, reached in memory: what each answers before the
 # combined server shapes it.
@@ -268,7 +268,7 @@ async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templat
 
 _CHART_LISTING = json.loads(
     (
-        Path(__file__).parents[2] / "fixtures" / "public_mcp" / "public_mcp_chart_listing.json"
+        Path(__file__).parents[1] / "fixtures" / "public_mcp" / "public_mcp_chart_listing.json"
     ).read_text()
 )
 _RECIPE_TODAY = (

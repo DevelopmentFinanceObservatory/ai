@@ -57,9 +57,9 @@ from common.apis.move_facts import MoveFacts
 from common.moves.rules import FrameMoves, Move
 
 from harness.public_mcp.catalogue import CHART, Catalogue, TopN
-from harness.public_mcp.ops.macros import expand
 from harness.public_mcp.ops.stated import PickedCall, StatedEntry, columns_of, menu
 from harness.public_mcp.server.next_line import Offer, Projecting, offered_line
+from harness.public_mcp.tools.steps.macros import expand
 from harness.public_mcp.tools.steps.run import CatalogueSource, FactsOf, StepLine, plan_reads
 from harness.public_mcp.tools.steps.validate import RUN_STEPS, validate_plan
 

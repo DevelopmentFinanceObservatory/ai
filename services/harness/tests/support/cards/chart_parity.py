@@ -43,7 +43,7 @@ from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.pipeline.surface.context import current_conversation_id
-from harness.public_mcp.server.combined import build_combined_mcp
+from harness.public_mcp.combined import build_combined_mcp
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.refresh import build_live_refresh

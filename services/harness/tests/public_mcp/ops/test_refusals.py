@@ -67,6 +67,7 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     read_catalogue,
 )
+from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops.answers import as_tool_result, public_refusal
 from harness.public_mcp.ops.executor import (
     ChildExecutor,
@@ -76,7 +77,6 @@ from harness.public_mcp.ops.executor import (
     recording_writes,
     verb_handler,
 )
-from harness.public_mcp.ops.macros import macro_handlers
 from harness.public_mcp.ops.refusals import (
     OP_ROWS,
     PUBLIC_REFUSALS,
@@ -88,10 +88,10 @@ from harness.public_mcp.ops.refusals import (
     row_of,
     stamped,
 )
-from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
+from harness.public_mcp.tools.steps.macros import macro_handlers
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
 from harness.public_mcp.tools.steps.validate import schema_problems
 from harness.settings import Settings

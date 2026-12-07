@@ -39,6 +39,7 @@ from data_mcp.upstream.client import UpstreamClient
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
+from harness.public_mcp.combined import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
 from harness.public_mcp.server.admission import (
     AdmissionCost,
     ExternalCallBudget,
@@ -46,7 +47,6 @@ from harness.public_mcp.server.admission import (
     ToolCost,
     external_deadline_s,
 )
-from harness.public_mcp.server.combined import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
 from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, public_tool
 from harness.public_mcp.server.next_line import NextLine
 from harness.public_mcp.server.parent import build_public_parent, public_http_app

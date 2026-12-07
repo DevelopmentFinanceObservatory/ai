@@ -81,8 +81,6 @@ from harness.public_mcp.catalogue import (
     trim_descriptions,
 )
 from harness.public_mcp.ops.executor import ChildExecutor, OpHandler, verb_handler
-from harness.public_mcp.ops.macros import macro_handlers, stated_facts
-from harness.public_mcp.ops.next_projection import fetched_offer, step_line
 from harness.public_mcp.server.admission import (
     UNIT_TOOL_COST,
     PublicLimits,
@@ -101,6 +99,8 @@ from harness.public_mcp.skill.serve import (
 )
 from harness.public_mcp.tools.chart.run import ChartTool, chart_handler
 from harness.public_mcp.tools.describe import DescribeTool
+from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
+from harness.public_mcp.tools.steps.next_projection import fetched_offer, step_line
 from harness.public_mcp.tools.steps.run import RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_mcp.tools.steps.validate import RUN_STEPS
 from harness.settings import Settings

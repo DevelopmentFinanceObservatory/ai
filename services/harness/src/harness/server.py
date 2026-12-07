@@ -44,7 +44,7 @@ from harness.db.engine import DatabaseHandle, build_database
 from harness.db.migrate import MigrationChecksumError, apply_pending
 from harness.graph.workflow import studio_graph
 from harness.pipeline.early_mint import EarlyMints
-from harness.public_mcp.server.combined import build_combined_mcp
+from harness.public_mcp.combined import build_combined_mcp
 from harness.public_mcp.server.parent import children_start_once, public_http_app
 from harness.settings import (
     COMBINED_MCP_MOUNT_PATH,

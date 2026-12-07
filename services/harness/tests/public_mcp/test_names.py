@@ -59,9 +59,9 @@ from harness.public_mcp.catalogue import (
     TOOL_ORDER,
     chart_schema,
 )
+from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.ops.answers import as_tool_result
 from harness.public_mcp.ops.executor import OpResult, op_result
-from harness.public_mcp.server.combined import CHILDREN
 from harness.public_mcp.server.middleware import PUBLIC_SOURCES_POINTER, shape_result
 from harness.public_mcp.tools.chart.run import in_public_words
 from mcp.types import TextContent
