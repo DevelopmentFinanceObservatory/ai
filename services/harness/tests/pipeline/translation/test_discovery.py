@@ -87,7 +87,7 @@ from harness.pipeline.translation.stated_drop import (
     offers_current_prices,
 )
 from harness.plan.model.decisions import Decision, PlanStatus, ResolvedBy
-from harness.plan.model.plan import Plan, keep_found_sources, plan_revision
+from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -105,6 +105,7 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
+from harness.plan.state.held_plan import keep_found_sources
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     SCOPE_UNREAD_BLOCK_KEY,

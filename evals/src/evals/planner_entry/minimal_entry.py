@@ -90,7 +90,7 @@ from harness.graph.nodes.planning import plan_start
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.plan.model.plan import load_plan
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AlignedPin,
     SessionState,

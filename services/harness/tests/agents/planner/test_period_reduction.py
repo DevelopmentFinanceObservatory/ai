@@ -35,10 +35,8 @@ from harness.plan.model.plan import (
     answering_results,
     authored,
     frame_shapes,
-    load_plan,
     period_licences_held,
     plan_revision,
-    save_plan,
     split_of,
     unstated_period_reductions,
 )
@@ -70,6 +68,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import MAX_PLAN_RECORD_CHARS
 from harness.plan.shapes.rules import VALUE_KEPT_SPAN_PAIRS
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,

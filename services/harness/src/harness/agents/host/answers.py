@@ -35,9 +35,10 @@ from harness.pipeline.translation.mechanical import clear_compile_failures
 from harness.pipeline.translation.referral import ReferralKind
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import DecisionPick, Plan, load_plan, save_decision_pick
+from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,

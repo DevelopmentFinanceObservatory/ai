@@ -19,9 +19,10 @@ from harness.graph.nodes.switch import SwitchFailedError
 from harness.pipeline.results import ProblemCode
 from harness.plan.card import plan_card
 from harness.plan.model.decisions import PlanStatus, UnreadablePickError
-from harness.plan.model.plan import DecisionPick, pick_of, save_decision_pick
+from harness.plan.model.plan import DecisionPick, pick_of
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
+from harness.plan.state.held_plan import save_decision_pick
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,

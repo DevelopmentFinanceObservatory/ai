@@ -19,7 +19,7 @@ from harness.cards.plan_card.steps import answer_scopes, step_rows
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes
-from harness.plan.model.plan import Plan, load_plan, unstated_result_scopes
+from harness.plan.model.plan import Plan, unstated_result_scopes
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AskAnswer,
@@ -35,6 +35,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import one_figure_remedy
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import ASKS_ACROSS_YEARS_STATE_KEY, ASKS_STATE_KEY
 from harness.plan.terms.records import (
     DenominatorScope,

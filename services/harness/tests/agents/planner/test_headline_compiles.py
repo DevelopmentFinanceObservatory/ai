@@ -15,8 +15,8 @@ from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.plan import load_plan
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import pin_sources
 from harness.plan.terms.workflow import Workflow
 

@@ -30,10 +30,11 @@ from harness.pipeline.translation.discovery.discover_source import found_blocks,
 from harness.pipeline.translation.discovery.log import DiscoveryLog, DiscoveryRecord, save_log
 from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
 from harness.plan.model.decisions import DecisionFixes, ResolvedBy
-from harness.plan.model.plan import load_plan, plan_revision
+from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import outcome_from_envelope
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,

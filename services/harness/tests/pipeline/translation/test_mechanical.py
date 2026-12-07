@@ -55,7 +55,7 @@ from harness.pipeline.translation.referral import (
 )
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, PlanStatus
-from harness.plan.model.plan import Plan, load_plan, plan_revision, save_plan
+from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.proof import mismatches
 from harness.plan.model.requirements import (
     AggregateRequirement,
@@ -67,6 +67,7 @@ from harness.plan.model.requirements import (
     RequirementSide,
 )
 from harness.plan.search.envelope import DiscoveryStatus
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PinSource, save_pin_sources
 
 # The key set and the walker that hold the model-facing boundary, shared

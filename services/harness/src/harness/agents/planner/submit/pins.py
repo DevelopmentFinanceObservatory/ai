@@ -37,7 +37,6 @@ from harness.plan.model.plan import (
     Plan,
     authored,
     keep_years_admits,
-    load_plan,
     rank_single_roles,
     roles_not_kept,
     unstated_period_reductions,
@@ -63,6 +62,7 @@ from harness.plan.model.requirements import (
 from harness.plan.search.envelope import PROVIDER_ACCOUNT
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.shapes.roles import pooling_remedy
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PinSource,
     amendment_entry,

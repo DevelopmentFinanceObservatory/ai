@@ -31,8 +31,9 @@ from harness.agents.planner.submit.chain import scope_choice_decisions
 from harness.cards.plan_card.sentence_tables import StopCode
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, load_plan, save_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import PinSource, SessionState, save_pin_sources
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget

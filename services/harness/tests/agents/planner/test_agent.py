@@ -158,9 +158,7 @@ from harness.plan.model.plan import (
     authored,
     compiled_source,
     covered,
-    load_plan,
     plan_revision,
-    save_plan,
     split_of,
     stored_plan,
 )
@@ -201,6 +199,7 @@ from harness.plan.search.envelope import (
 )
 from harness.plan.search.groups import named_by_part
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     AMENDMENT_ENTRY_STATE_KEY,

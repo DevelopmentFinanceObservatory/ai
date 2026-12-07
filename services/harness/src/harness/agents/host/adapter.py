@@ -174,8 +174,9 @@ from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.stated_drop import accept_stated_drops
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import DecisionPick, Plan, load_plan, save_plan
+from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     SessionState,

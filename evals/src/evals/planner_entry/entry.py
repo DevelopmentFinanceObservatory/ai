@@ -61,7 +61,8 @@ from harness.pipeline.surface.tool_surface import (
 )
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import SessionState, current_recorded_identity
 from harness.settings import Settings
 from harness.tools.build import build_orchestrator_tools

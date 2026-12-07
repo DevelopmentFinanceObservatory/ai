@@ -56,8 +56,9 @@ from harness.pipeline.translation.discovery.definitions import (
 from harness.pipeline.translation.discovery.groups import name_pinned_groups
 from harness.pipeline.translation.discovery.resolution import resolving_once
 from harness.pipeline.translation.mechanical import run_translate
-from harness.plan.model.plan import load_plan, split_of
+from harness.plan.model.plan import split_of
 from harness.plan.model.requirements import UnsupportedOperation
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import record_unsupported
 
 if TYPE_CHECKING:

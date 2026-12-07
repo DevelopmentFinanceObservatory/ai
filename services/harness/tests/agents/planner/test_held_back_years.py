@@ -31,7 +31,7 @@ from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.pipeline.translation.discovery.discover_source import _PinRecords, _recorded_source
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision
-from harness.plan.model.plan import load_plan, plan_revision
+from harness.plan.model.plan import plan_revision
 from harness.plan.model.requirements import (
     AskAnswer,
     DatasetRequirement,
@@ -39,6 +39,7 @@ from harness.plan.model.requirements import (
     EvidenceRequirement,
     GrowthRequirement,
 )
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,

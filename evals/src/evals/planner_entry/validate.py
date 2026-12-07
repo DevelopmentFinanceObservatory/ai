@@ -68,7 +68,8 @@ from harness.pipeline.surface.context import current_user_message
 from harness.pipeline.surface.parent import list_tool_schemas
 from harness.pipeline.surface.tool_surface import ToolSchema
 from harness.pipeline.translation.discovery.resolution import resolving_once
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     clear_plan,
     current_earlier_blocks,

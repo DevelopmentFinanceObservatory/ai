@@ -74,7 +74,7 @@ from harness.pipeline.translation.stated_drop import (
     load_stated_drop,
 )
 from harness.plan.model.decisions import PlanStatus, ResolvedBy, ScopeWords, scope_choice_slot
-from harness.plan.model.plan import Plan, covered, load_plan, plan_revision, stored_plan
+from harness.plan.model.plan import Plan, covered, plan_revision, stored_plan
 from harness.plan.model.requirements import (
     DatasetRequirement,
     ProviderOptionId,
@@ -85,6 +85,7 @@ from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import open_side_column
 from harness.plan.search.scope_choices import ProviderScope
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     PLAN_STATE_KEY,
