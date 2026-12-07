@@ -410,7 +410,9 @@ async def test_mint_call_uses_retry_false_and_a_125s_timeout() -> None:
 
     await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
-    assert timeouts == [pytest.approx(125.0)]
+    # The read timeout is the POST's 125 s bound less the time since its deadline
+    # started, a few milliseconds on a loaded worker.
+    assert timeouts == [pytest.approx(125.0, abs=1.0)]
 
 
 @pytest.mark.parametrize(
