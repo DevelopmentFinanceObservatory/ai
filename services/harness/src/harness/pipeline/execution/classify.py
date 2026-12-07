@@ -129,7 +129,12 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import cast
 
-from common.mcp.refusal import MINTED_FRAME, REPOST_RECOVERS_CODES, SERVICE_FAILURE
+from common.mcp.refusal import (
+    MINTED_FRAME,
+    REPOST_RECOVERS_CODES,
+    SERVICE_FAILURE,
+    RefusalEnvelope,
+)
 from pydantic import Field, JsonValue, ValidationError
 
 from harness.plan.terms.records import StrictModel
@@ -463,7 +468,24 @@ class ToolFailure(StrictModel):
 
 
 def parse_tool_failure(payload: Mapping[str, object]) -> ToolFailure:
-    """`payload` as a `ToolFailure`.
+    """`payload` as a `ToolFailure`: a `RefusalEnvelope` field for field, and any other
+    payload as `_tolerant_failure` reads it."""
+    envelope = RefusalEnvelope.read(payload)
+    if envelope is None:
+        return _tolerant_failure(payload)
+    try:
+        return ToolFailure(
+            code=envelope.code,
+            message=envelope.message,
+            retry_mode=envelope.retry_mode.value,
+            fix=cast(dict[str, JsonValue], dict(envelope.fix)),
+        )
+    except ValidationError:  # a fix value that is not JSON
+        return _tolerant_failure(payload)
+
+
+def _tolerant_failure(payload: Mapping[str, object]) -> ToolFailure:
+    """`payload` as a `ToolFailure`, whatever its shape.
 
     A payload that does not fit -- most often a missing `code`, since that
     is the one field `classify_refusal`'s correction lookup cannot proceed

@@ -33,7 +33,7 @@ from enum import StrEnum
 from functools import lru_cache, reduce
 from operator import or_
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Self, Union, get_args, get_origin
 
 from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter, ValidationError
 from pydantic.errors import PydanticUserError
@@ -49,6 +49,9 @@ class RetryMode(StrEnum):
     REFRESH_THEN_RETRY = "refresh_then_retry"
     RETRY_AFTER_DELAY = "retry_after_delay"
     DO_NOT_RETRY = "do_not_retry"
+
+
+_RETRY_MODE_BY_VALUE: Mapping[str, RetryMode] = {mode.value: mode for mode in RetryMode}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -75,6 +78,45 @@ class RefusalEnvelope:
             }
             | ({} if self.retry_after_s is None else {"retry_after_s": self.retry_after_s})
             | ({} if self.upstream_code is None else {"upstream_code": self.upstream_code})
+        )
+
+    @classmethod
+    def read(cls, structured: Mapping[str, object] | None) -> Self | None:
+        """`structured` as an envelope when it is one, else `None`. It is one when
+        `code` is a non-empty `str`, `retry_mode` a `str` naming a `RetryMode`,
+        `message` a `str`, `fix` a `dict`, `retry_after_s` absent, `None`, or an int
+        or float that is not a bool, and `upstream_code` absent, `None` or a `str`.
+        Values are kept as given: an int wait stays an int and `fix` is the same
+        dict. Other keys are ignored.
+
+        Each harness reader of a tool's refusal takes this path first and keeps its
+        own tolerant reading for a payload that is not an envelope."""
+        if not isinstance(structured, Mapping):
+            return None
+        code = structured.get("code")
+        mode = structured.get("retry_mode")
+        retry_mode = _RETRY_MODE_BY_VALUE.get(mode) if isinstance(mode, str) else None
+        message = structured.get("message")
+        fix = structured.get("fix")
+        wait = structured.get("retry_after_s")
+        upstream_code = structured.get("upstream_code")
+        if not (
+            isinstance(code, str)
+            and code
+            and retry_mode is not None
+            and isinstance(message, str)
+            and isinstance(fix, dict)
+            and (wait is None or (isinstance(wait, int | float) and not isinstance(wait, bool)))
+            and (upstream_code is None or isinstance(upstream_code, str))
+        ):
+            return None
+        return cls(
+            code=code,
+            retry_mode=retry_mode,
+            message=message,
+            fix=fix,
+            retry_after_s=wait,
+            upstream_code=upstream_code,
         )
 
 
@@ -389,6 +431,14 @@ def refusal_meta(*, code: str, upstream_code: str | None = None) -> dict[str, An
 def refusal_code(structured: Mapping[str, Any] | None) -> str | None:
     """The code of the refusal envelope in `structured`, or `None` when it
     names none."""
+    if (envelope := RefusalEnvelope.read(structured)) is not None:
+        return str(envelope.code)
+    return _tolerant_code(structured)
+
+
+def _tolerant_code(structured: Mapping[str, Any] | None) -> str | None:
+    """`refusal_code` of a payload that is not a `RefusalEnvelope`: any truthy code,
+    as text."""
     body = structured or {}
     code = body.get("code")
     return str(code) if code else None
