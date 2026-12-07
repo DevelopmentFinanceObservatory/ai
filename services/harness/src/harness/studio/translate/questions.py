@@ -18,7 +18,7 @@ def plan_from_payload(payload: dict[str, Any]) -> PlannerPlan:
     """The plan card `payload` (`harness.plan.card.plan_card`) as a
     `harness.plan.model.plan.Plan`, the keys a card adds (`PLAN_CARD_KEYS`)
     taken out. The node that offered the card validated its plan, so this
-    only ever sees a plan already known good. `_interrupt_frames` reads the card keys
+    only ever sees a plan already known good. `pauses.pause_frames` reads the card keys
     off the payload itself: `refusal_note` is shown before the card,
     `restarted` and `new_plan` start a new line of plan version ids, `moved`
     lists the other scope choices a switch moved, and `switch_failed` names a

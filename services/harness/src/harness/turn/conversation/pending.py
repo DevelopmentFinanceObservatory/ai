@@ -133,7 +133,7 @@ class PendingInterrupt:
     # Every frame the pause was sent as, in order, its card or questions
     # last: a plan's refusal note and `plan.versioned` come first. A replay
     # of the pause to a client that never read it sends these again under
-    # fresh `seq`s (`harness.studio.translate.translator.Translator._interrupt_frames`),
+    # fresh `seq`s (`harness.studio.translate.pauses.pause_frames`),
     # so it mints, supersedes and versions nothing. Empty when none were
     # stored, and a replay then translates the pause afresh.
     frames: tuple[StudioFrame, ...] = ()

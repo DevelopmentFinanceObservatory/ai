@@ -302,6 +302,20 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "studio translate interior"
+type = "layers"
+containers = ["harness.studio.translate"]
+exhaustive = true
+layers = [
+    "translator",
+    "pauses | closing | reading",
+    "retries",
+    "recording",
+    "details | questions",
+    "fatal",
+]
+
+[[tool.importlinter.contracts]]
 name = "planner interior"
 type = "layers"
 containers = ["harness.agents.planner"]
