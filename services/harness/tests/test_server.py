@@ -21,6 +21,7 @@ from harness import __version__
 from harness import server as server_module
 from harness.agents.models.surface import ModelNameRefusedError
 from harness.cards.rolling.cards import WindowUnread
+from harness.cards.units.place_options import ApisPlaceOptions, PlacesUnavailableError
 from harness.server import create_app
 from harness.settings import (
     PRESENTATION_MCP_MOUNT_PATH,
@@ -142,6 +143,43 @@ async def test_lifespan_shutdown_ends_rolling_card_work_before_the_refresh_close
     assert order[:2] == ["read ended", "apis client closed"]
     with pytest.raises(WindowUnread):
         await reading
+
+
+async def test_a_place_read_after_the_shutdown_serves_no_kept_places(
+    pg_database_url: str,
+) -> None:
+    """Once the lifespan has shut down, a place read refuses `PlacesUnavailableError`
+    and reads nothing, even for a key whose places a read before the shutdown kept."""
+
+    class _Apis:
+        def __init__(self) -> None:
+            self.reads = 0
+
+        async def read_entity_options(
+            self, *, identity: Any, role: str
+        ) -> tuple[tuple[tuple[str, str], ...], bool]:
+            del identity, role
+            self.reads += 1
+            return ((("country/USA", "United States"),), False)
+
+        async def aclose(self) -> None:
+            pass
+
+    apis = _Apis()
+    app = create_app(settings=Settings(database_url=pg_database_url))
+    built = app.state.place_options
+    places = ApisPlaceOptions(base_url="http://apis.test", client=cast(LiveApisClient, apis))
+    app.state.place_options = places
+    identity = {"spec_id": "spec_a"}
+
+    async with run_lifespan(app):
+        kept = await places(identity=identity, role="recipient")
+    await built.aclose()
+
+    assert kept == ((("country/USA", "United States"),), False)
+    with pytest.raises(PlacesUnavailableError):
+        await places(identity=identity, role="recipient")
+    assert apis.reads == 1
 
 
 async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(

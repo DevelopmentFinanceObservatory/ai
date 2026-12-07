@@ -83,6 +83,7 @@ from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from common.telemetry.tracing import (
     EventLevel,
     current_trace_id,
@@ -590,9 +591,12 @@ class LiveRefresh:
         """The answer to one admitted request, drawing on the route's rate bucket
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
-        anybody still waits on it. A run `aclose` cancels under a waiting request
-        answers it pending (`pending:run_cancelled`), and a request after `aclose`
-        starts no run and answers pending (`pending:closed`)."""
+        anybody still waits on it. A run the shutdown or `aclose` cancels under a
+        waiting request answers it pending (`pending:run_cancelled`). A request once
+        the process lifecycle's gate has shut, or after `aclose`, starts no run and
+        answers pending (`pending:closed`), before it takes a rate token."""
+        if not LIFECYCLE.admitting:
+            return _pending(RESUME_RETRY_AFTER_S, reason="closed")
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
         key = (component_id, revision)
@@ -616,8 +620,8 @@ class LiveRefresh:
                 context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
         except FlightClosedError as exc:
-            # `aclose` closed the refresh, and its clients close next: no run starts,
-            # and one it cancelled under this request ends. dfo-apis holds the steps
+            # The gate shut, or `aclose` closed the refresh, and its clients close next:
+            # no run starts, and one cancelled under this request ends. dfo-apis holds the steps
             # a run finished, so a retry, on another instance, resumes at once.
             reason = "run_cancelled" if exc.cancelled_work else "closed"
             return _pending(RESUME_RETRY_AFTER_S, reason=reason)

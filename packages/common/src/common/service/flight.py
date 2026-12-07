@@ -11,9 +11,11 @@ cache its callers read before they join. Every failure goes to the owner's
 `aclose` closes the flight as well as ending its work: no work starts under any key
 until `reopen`, and `aclose` returns once every work it or an earlier `cancel_all` or
 `aclose` cancelled has ended, so none runs on what the owner closes after it.
-`cancel_all` ends the work and leaves the flight open. A caller of `join` whose work `aclose` or
-`cancel_all` ends raises `FlightClosedError` (`cancelled_work`), unless its own task
-is being cancelled.
+`cancel_all` ends the work and leaves the flight open. While the process lifecycle's
+gate is shut (`common.service.lifecycle.LIFECYCLE`) no work starts or is joined under
+any key; the lifecycle keeps every task and its shutdown ends it. A caller of `join`
+whose work ends cancelled raises `FlightClosedError` (`cancelled_work`), unless its own
+task is being cancelled.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
 for a caller whose own time ends before the work does.
@@ -28,12 +30,15 @@ import weakref
 from collections.abc import Callable, Coroutine, Iterator, Mapping
 from typing import Any
 
+from common.service.lifecycle import LIFECYCLE
+
 
 class FlightClosedError(RuntimeError):
-    """`SingleFlight.start` or `join` on a flight `aclose` closed and nothing reopened,
-    or a `join` whose work `aclose` or `cancel_all` cancelled while the caller waited on
-    it and the caller's own task is not being cancelled (`cancelled_work`). Its owner
-    answers its own caller as the caller already expects."""
+    """`SingleFlight.start` or `join` while the process lifecycle's gate is shut, or on
+    a flight `aclose` closed and nothing reopened, or a `join` whose work ended
+    cancelled while the caller waited on it and the caller's own task is not being
+    cancelled (`cancelled_work`). Its owner answers its own caller as the caller
+    already expects."""
 
     def __init__(self, *, cancelled_work: bool = False) -> None:
         super().__init__()
@@ -90,11 +95,15 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         coroutine's body runs in the context `context()` built (the caller's own,
         copied, when `context` is `None`).
 
+        The task is kept by the process lifecycle (`common.service.lifecycle.LIFECYCLE`),
+        whose shutdown ends it.
+
         Raises:
-            FlightClosedError: `aclose` closed the flight and `reopen` has not run;
+            FlightClosedError: The process lifecycle's gate is shut, checked before the
+                map is read, or `aclose` closed the flight and `reopen` has not run;
                 neither `work` nor `context` is called.
         """
-        if self._closed:
+        if self._closed or not LIFECYCLE.admitting:
             raise FlightClosedError
         if (task := self._tasks.get(key)) is not None:
             return task
@@ -103,7 +112,7 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         task = asyncio.create_task(self._run(key, coro), context=made)
         self._tasks[key] = task
         task.add_done_callback(functools.partial(self._ended, key, coro))
-        return task
+        return LIFECYCLE.keep(task)
 
     async def join(
         self,
@@ -118,12 +127,12 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         the work runs on past the bound and past a caller that goes away.
 
         Raises:
-            FlightClosedError: As `start` raises it, or with `cancelled_work` when
-                `aclose` or `cancel_all` cancelled the work while the caller waited and
-                the caller's own task is not being cancelled.
+            FlightClosedError: As `start` raises it, or with `cancelled_work` when the
+                work ended cancelled while the caller waited (the lifecycle's shutdown,
+                `aclose` or `cancel_all` cancelled it) and the caller's own task is not
+                being cancelled.
             TimeoutError: `seconds` passed first.
-            asyncio.CancelledError: The caller's own task is being cancelled, or the
-                work ended cancelled by other means.
+            asyncio.CancelledError: The caller's own task is being cancelled.
             BaseException: Whatever the work raised.
         """
         task = self.start(key, work, context=context)
@@ -159,17 +168,14 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         again in the same process."""
         self._closed = False
 
-    def _raise_if_dropped(self, task: asyncio.Task[T]) -> None:
+    @staticmethod
+    def _raise_if_dropped(task: asyncio.Task[T]) -> None:
         # A caller whose own task is not being cancelled meets `CancelledError` from
-        # the work it waits on. When the flight cancelled that work, the caller gets
-        # `FlightClosedError` instead.
+        # the work it waits on, which only its holders cancel: the lifecycle's
+        # shutdown, `aclose` or `cancel_all`. The caller gets `FlightClosedError`
+        # instead.
         caller = asyncio.current_task()
-        if (
-            task.cancelled()
-            and task in self._dropped
-            and caller is not None
-            and not caller.cancelling()
-        ):
+        if task.cancelled() and caller is not None and not caller.cancelling():
             raise FlightClosedError(cancelled_work=True) from None
 
     async def _run(self, key: K, coro: Coroutine[Any, Any, T]) -> T:
@@ -194,9 +200,14 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
             return
         # Read as it ends, so asyncio reports no failure left unretrieved, and
         # reported here once: a caller still waiting may be cancelled before the
-        # failure reaches it.
+        # failure reaches it. Work whose own nested `start` met the shut gate did not
+        # fail, and is not reported.
         exc = task.exception()
-        if exc is not None and self._on_failure is not None:
+        if (
+            exc is not None
+            and self._on_failure is not None
+            and not isinstance(exc, FlightClosedError)
+        ):
             self._on_failure(key, exc)
 
 
