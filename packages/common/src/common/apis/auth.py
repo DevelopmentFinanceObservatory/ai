@@ -42,8 +42,8 @@ METADATA_IDENTITY_URL = (
     "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 )
 
-# Metadata-server tokens live an hour; refreshing early keeps an expiring token off
-# a request that may queue or retry.
+# Metadata-server tokens live an hour; refreshing five minutes early keeps an expiring
+# token off a request that may queue or retry.
 REFRESH_MARGIN_S = 300.0
 
 # How long a held token is sent after a failed refresh before asking again.
@@ -69,9 +69,14 @@ class IdTokenProvider:
         transport: httpx2.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """`audience` is the dfo-apis origin; `transport` the `httpx2` transport for the
-        metadata request (a mock in tests); `clock` wall-clock seconds compared with
-        the token's `exp`."""
+        """Build a provider for `audience`.
+
+        Args:
+            audience: The dfo-apis origin, e.g. `https://dfo-dev-apis-xyz.a.run.app`.
+            transport: `httpx2` transport for the metadata request,
+                `httpx2.MockTransport` in tests.
+            clock: Wall-clock seconds, compared with the token's `exp`.
+        """
         self.audience = audience
         self._transport = transport
         self._clock = clock
@@ -82,7 +87,8 @@ class IdTokenProvider:
 
     async def __call__(self) -> Mapping[str, str]:
         """The token header for one call, minting a fresh token when the cache is stale.
-        A failed refresh falls back to the held token while it is before its `exp`.
+        A failed refresh falls back to the held token while it is before its `exp`, and
+        the next `REFRESH_BACKOFF_S` of calls send it without asking again.
 
         Raises:
             ApisAuthError: The metadata server failed or answered something other than

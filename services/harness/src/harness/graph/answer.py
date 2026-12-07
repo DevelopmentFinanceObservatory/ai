@@ -334,8 +334,8 @@ def link_evidence_to_terminal_frames(
     question that asks to see a series names the retrieved frame as its own
     terminal) or an analysis-mcp transform (`aggregate`, `filter`, `join`,
     ...) chained onto one or more `get_data` steps. A transform mints its own
-    `ops_` frame identity, distinct from the retrieval's `spec_` one that
-    `harness.cards.frames.provenance.ProvenanceStore` holds provenance under
+    `ops_` frame identity, distinct from the retrieval's `spec_` one that a recording surface writes
+    `harness.cards.frames.provenance.ProvenanceStore` under at manifest time
     (`harness.studio.translate.recording.RecordingSurface._remember_manifest`).
     Without this, `McpExecutor._component_from_lineage` would never find a
     terminal frame's provenance on the approved-plan path.
