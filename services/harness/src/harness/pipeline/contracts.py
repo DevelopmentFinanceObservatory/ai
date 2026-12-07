@@ -400,7 +400,7 @@ def graph_envelope(
     A `catalogue` or `declined` answer carries no parts and digests apart
     (`_answer_kind_digest`). `documents` holds the documentation of the
     sources a catalogue answer names, keyed by ref, and `refused` the refusal
-    code of each one the graph refused (`data_mcp.digest.named_sources`).
+    code of each one the graph refused (`data_mcp.sources.render.named_sources`).
 
     The envelope carries one part per variable asked, each with its own
     status. The top-level fields read the first part, and the envelope's
@@ -474,7 +474,7 @@ def graph_envelope(
     `counted_as`, with `alternatives` (other counts) and `other_prices`, each
     by its own spec_id (`measure_choice`), and `source_codes`, the publisher
     codes of the family it found, each with its source's label when the part
-    binds that source (`data_mcp.digest.source_codes`). The top-level fields
+    binds that source (`data_mcp.search.answer.source_codes`). The top-level fields
     above read the first part only.
 
     `skills`, on every branch, reads the whole envelope: the skills the
@@ -522,18 +522,18 @@ def resolver_digest(
     documents: Mapping[str, str] | None = None,
     refused: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """The digest a `harness.orchestrator_tools.Resolver` returns for a search envelope.
+    """The digest a `harness.tools.search.Resolver` returns for a search envelope.
 
     `graph_envelope` reduces each spec to its `spec_id`. Each part digest
     also carries a `definite` part's own `spec` block whole as `spec_block`,
     `None` on every other status, and `candidate_blocks`, the block of each
     candidate its digest offers keyed by its spec_id (`_offered_specs`).
-    `harness.graph.state.store_search` stores them, so `fetch` and the
+    `harness.turn.slots.searches.store_search` stores them, so `fetch` and the
     planner's pins read a part's or a picked candidate's block with no
     second `search` call. Each block a part carries holds the refs each
-    of the part's entity rows bound (`compiler.sources.bound_refs`), one
+    of the part's entity rows bound (`harness.plan.search.envelope.bound_refs`), one
     `BoundEntity` per row in row order, under `_bound_refs`, which
-    `compiler.sources.source_from_spec_block` reads back, so a pin names
+    `harness.plan.search.envelope.source_from_spec_block` reads back, so a pin names
     an entity by the refs its own row bound. The
     top-level `spec_block` holds the first part's block the same way. `kind` is what the envelope says
     of itself: a resolution, a catalogue, or a declined question, `resolution`
@@ -541,7 +541,7 @@ def resolver_digest(
     `graph_envelope`'s own `skills`. `documents` and `refused` pass to `graph_envelope`.
     A block whose part binds no rows keeps the ones its spec states: those a
     wordless resolve copied from the block it was compiled from
-    (`translator.discovery.resolve_definition_at`).
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`).
     """
     digest = graph_envelope(envelope, documents=documents, refused=refused)
     raw_parts = envelope.get("parts") or []
@@ -731,7 +731,7 @@ def _held_lines(spec: Mapping[str, Any]) -> list[str]:
     (`common.reading.held_note.reached_runs`), served or left out. These are the lines
     data-mcp's Search digest shows, without the line naming the `include` that
     serves a run left out, since Studio's `fetch` sets `include` from the
-    user's words (`harness.orchestrator_tools._licensed_window`)."""
+    user's words (`harness.tools.budgets.licensed_window`)."""
     coverage = (spec.get("resolved") or {}).get("coverage") or {}
     return [held_fact_line(run) for run in reached_runs(coverage)]
 
@@ -744,7 +744,7 @@ def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
     "net disbursements") and `other_prices` each on axis "unit" (the same
     count in other prices, "constant prices"), both as `{spec_id, label}`
     in wire order. An entry missing its spec_id or label is left out, as
-    data-mcp's `digest._measure_choice` leaves it out, and so is a list
+    data-mcp's `digest.measure_choice` leaves it out, and so is a list
     left empty. Empty when no alternative remains.
     """
     resolved = spec.get("resolved") or {}
@@ -849,12 +849,12 @@ def _answer_kind_digest(
     `catalogue` answer (the question asked what DFO holds) is an answer, so
     it has no status, and `reading` states it in plain words. When its scope
     names sources, `sources` lists each as `{"ref", "label", "kind"}` with
-    what data-mcp read for it from `documents` (`data_mcp.digest.named_sources`):
+    what data-mcp read for it from `documents` (`data_mcp.sources.render.named_sources`):
     a dataset's `documentation`, a publisher's `datasets`, `unread: True`, or
     `refused`, the code of a read the graph refused.
     `reading` says DFO holds only what a read confirmed: a dataset whose
     documentation was read and a publisher the catalogue lists datasets under
-    (`data_mcp.digest.holding_sentence`). It states the unread, refused and
+    (`data_mcp.sources.render.holding_sentence`). It states the unread, refused and
     unlisted ones as unknown, and the publishers as possibly held through
     another publisher. It ends with `CATALOGUE_POINTER`, which names the tool
     for the full documentation, since the summaries name none. A catalogue

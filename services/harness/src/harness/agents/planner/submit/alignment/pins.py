@@ -93,17 +93,17 @@ class SearchedPin(StrictModel):
     """Search's answer for a dataset requirement the planner pinned no dataset for.
 
     `requirement_key` is the requirement's searched content
-    (`translator.discovery.requirement_revision`), so a requirement restated
+    (`harness.pipeline.translation.discovery.describe.requirement_revision`), so a requirement restated
     with other words, parties or years is searched again. `spec_id` is the
     dataset Search settled on and `digest` its answer as a search's digest
-    (`harness.tool_contracts.resolver_digest`), which the planner adapter stores
+    (`harness.pipeline.contracts.resolver_digest`), which the planner adapter stores
     as a reading of the conversation; both are `None` when Search settled on
     no one dataset, and `_aligned_bases` then refuses the plan. `status` is
     the status Search answered the part with (`definite`, `ambiguous`,
     `candidates`, `no_data`), `refused` for a refusal that cannot succeed
     later, `unreadable` for an answer holding no one part, or
     `stated_choice_not_applied` for a definite part that left out a choice the
-    searched words state (`translator.stated_drop.stated_drop_answer`), which keeps
+    searched words state (`harness.pipeline.translation.stated_drop.stated_drop_answer`), which keeps
     its `spec_id` and `digest` and which `_aligned_bases` refuses each time it is
     read until the user accepts the drop. `asked_roles` and `open_roles` are the parties the search named
     and held open.
@@ -135,9 +135,9 @@ class Unpinned(StrictModel):
 
     `requirement_id` is the dataset requirement and `step_id` the
     calculation whose inputs it joins. `requirement_key` is its searched
-    content (`translator.discovery.requirement_revision`), `part` the
+    content (`harness.pipeline.translation.discovery.describe.requirement_revision`), `part` the
     `search` part the translator's own discovery sends for it
-    (`translator.discovery.search_part`), and `asked_roles` and `open_roles`
+    (`harness.pipeline.translation.discovery.search.search_part`), and `asked_roles` and `open_roles`
     the parties that part names and holds open.
     """
 

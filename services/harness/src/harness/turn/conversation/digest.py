@@ -131,7 +131,7 @@ def _factored_fact_summary(summary: Any) -> dict[str, Any] | None:
 
 def _bounded_fact_summary(summary: Any) -> Any:
     """`summary`, factored where it can be (`_factored_fact_summary`), when
-    that fits `_FACT_SUMMARY_BYTE_CAP`. Over it, a factored summary keeps the
+    that fits `FACT_SUMMARY_BYTE_CAP`. Over it, a factored summary keeps the
     most leading series that fit, and `series_truncated` labels them a subset
     of the card's series chosen by `_SUBSET_RULE`. A summary the platform
     already cut (its own `series_truncated`) states the platform's total in
@@ -185,7 +185,7 @@ def digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     title, fact summary and what it shows bounded. An `entities` list
     shorter than the names the card draws carries an `entities_truncated`
     label. The stored entry stays whole for `recall_part`
-    and the composition "add" op. The keys `_model_entry` drops are left out."""
+    and the composition "add" op. The keys `model_entry` drops are left out."""
     block: dict[str, Any] = {
         "component_id": cut_text(component_id, BLOCK_ID_BYTES),
         **model_entry(entry),
@@ -218,7 +218,7 @@ def history_turn(
     The ask is whole, and the answer whole unless `answer_cap` holds it to
     its leading sentences (`_leading_sentences`). `shrink` tightens the
     newest turn when it alone is over the digest's cap: the ask and answer
-    are cut to `_HISTORY_NEWEST_TEXT_CAP` bytes and every other cap is
+    are cut to `HISTORY_NEWEST_TEXT_CAP` bytes and every other cap is
     halved, `shrink` times each. Past the cards' cap, `cards_omitted` counts
     the cards left out."""
     cards = turn.get("cards") or []
@@ -382,7 +382,7 @@ def validated[M: BaseModel](
 def _leading_sentences(text: str, cap: int) -> str:
     """`text` when it is at most `cap` characters, else its leading sentences
     that fit `cap` ending in `_CUT_MARKER`, or, when its first sentence is
-    already longer, a prefix cut to `cap` (`planner.plan.cut_user_text`)."""
+    already longer, a prefix cut to `cap` (`harness.plan.model.text.cut_user_text`)."""
     if len(text) <= cap:
         return text
     end = max((match.end() for match in _SENTENCE_END.finditer(text, 0, cap)), default=0)
@@ -416,7 +416,7 @@ def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
     (`drawn_series_ids`). The digest slice states what the card is and what
     it shows, as names only, no rows: the entities it draws and the span it
     covers. The resolved revision in `payload` contributes only its title
-    (`_block_title`) and its series ids. The model never sees the rest of
+    (`block_title`) and its series ids. The model never sees the rest of
     it."""
     return {
         "type": str(component.get("type", "")),

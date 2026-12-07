@@ -135,7 +135,7 @@ class PlacesOffer(WireModel):
     places it can change to are read on demand (`PlacesOptions`).
 
     `max` is the most places the card can draw for the role, from the
-    chart's own limit (`harness.chart_binding.chart_draws`): 1 where
+    chart's own limit (`harness.cards.charts.binding.chart_draws`): 1 where
     `multiple` is false. A change naming more is refused before any fetch.
     A card stored before it was kept has none.
 

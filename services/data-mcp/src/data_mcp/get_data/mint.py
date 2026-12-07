@@ -505,7 +505,7 @@ async def _mint_payload_or_refusal(
     apis' own sync budget, or 202 with an operation envelope once that budget
     is crossed (`datasets_api.operations.submit`). This is the one place that tells
     the two apart: a 200 body is returned as-is; a 202 body is handed to
-    `data_mcp.operations.resolve_operation_response`, which polls the named
+    `data_mcp.upstream.operations.resolve_operation_response`, which polls the named
     operation to `done` (or refuses) within what remains of the call's `deadline`.
     A mint POST that ran long leaves the poll correspondingly less.
 

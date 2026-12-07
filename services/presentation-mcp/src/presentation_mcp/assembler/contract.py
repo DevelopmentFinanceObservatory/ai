@@ -99,7 +99,7 @@ _LIMIT_NAMES = (
 @dataclass(frozen=True, kw_only=True)
 class ChartLimits:
     """dfo-apis' four chart limits, which every chart the harness counts is
-    held within (`harness.chart_binding.over_limits`): the series a `line_chart`
+    held within (`harness.cards.charts.binding.over_limits`): the series a `line_chart`
     draws (`MAX_LINE_CHART_SERIES`), the series one component draws
     (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
     periods (`MAX_TABLE_ROWS`), and the periods one series draws

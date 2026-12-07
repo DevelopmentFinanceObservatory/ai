@@ -97,7 +97,7 @@ class AskedOutput(BaseModel):
         One ask is one output, whose flow has one party on each side, so
         "donor" beside "creditor" lists the parties of two flows, each an
         ask of its own. `over` may hold both: it totals, and the plan
-        checks each word on its own (`planner.plan.AskBreakdown`).
+        checks each word on its own (`harness.plan.state.plan_slots.AskBreakdown`).
         """
         if shared := words_for_one_party(self.by):
             raise ValueError(
@@ -112,7 +112,7 @@ class AskedOutput(BaseModel):
         """Refuse a party the ask both lists one by one and totals across.
 
         One ask is one output, whose flow has one party on each side, so two
-        words on one side name one party (`planner.parties.same_party`):
+        words on one side name one party (`harness.plan.terms.parties.same_party`):
         `by: ["donor"]` beside `over: ["creditor"]` lists and totals the
         giving party.
         """
@@ -129,10 +129,10 @@ class AskedOutput(BaseModel):
 
 def asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
     """The refusal of a `plan` call whose `asks` list none or break the
-    planner's limits (`planner.plan.MAX_PLAN_ASKS`, `MAX_ASK_CHARS`), or None.
+    planner's limits (`harness.plan.model.requirements.MAX_PLAN_ASKS`, `MAX_ASK_CHARS`), or None.
 
     A plan held to no asks has no ask to license combining a step's years
-    (`planner.plan.Plan.period_licences`), so a brief lists at least one."""
+    (`harness.plan.model.plan.Plan.period_licences`), so a brief lists at least one."""
     problems = []
     if not asks:
         problems.append("asks lists no outputs: list each output the user asked for")
@@ -171,18 +171,18 @@ def breakdowns_missing(
     names it in `by` or in `over`. The side a reading's `share_of` runs over
     (`SearchReading.share_over`) is one the share's whole totals across, so
     some ask names it in `over`, which holds the plan's whole to every
-    member of it (`planner.plan.WholeIsItsMemberError`); a reading that also
+    member of it (`harness.plan.checks.references.WholeIsItsMemberError`); a reading that also
     held that side open, as each donor's share of every donor's total does,
     is answered by `by` too. The turn's readings are of different
     sources, so a `PARTY_ROLES` word keeps its kind of flow: only that word
     names it, and a turn that held "donor" open for aid and "creditor" open
     for debt needs an ask naming each. A role column, held open by a word
-    naming a side alone (`planner.parties.open_party`), is named by any word
-    on its side (`planner.parties.same_party`): a reading that held `origin`
+    naming a side alone (`harness.plan.terms.parties.open_party`), is named by any word
+    on its side (`harness.plan.terms.parties.same_party`): a reading that held `origin`
     open is answered by `by: ["creditor"]`. The refusal names the party as
     its reading does (`_held_party_repair`), under `party` in its `invalid`
     entry. The refusal counts against the turn's
-    invalid-call budget (`_invalid_arguments`), so a model that disputes it
+    invalid-call budget (`invalid_arguments`), so a model that disputes it
     cannot call again without end.
     """
     named = [role for ask in asks for role in (*ask.by, *ask.over)]
@@ -296,17 +296,17 @@ def _questions_refusal(
     """The refusal of an `ask_user` call that asks no question or more than
     `MAX_ASK_QUESTIONS`, asks a question with no option, asks the unit of a
     part that is none of `parts`, the spec_ids of the readings whose prices
-    are open (`harness.graph.state.open_parts`), asks one part's unit, or
+    are open (`harness.turn.slots.units.open_parts`), asks one part's unit, or
     the units of two parts measuring the same thing over other windows
-    (equal `measures`, `submission.prices_choice.measure_key`), in two
+    (equal `measures`, `harness.pipeline.prices.measure_key`), in two
     questions, asks a unit no currency serves in both prices for the parts
-    it covers (`units`, `harness.graph.state.unit_asks`), offers a spec_id
+    it covers (`units`, `harness.turn.slots.asks.unit_asks`), offers a spec_id
     no search result this turn named (`_named_spec_ids`), or offers one
     spec_id on two options of the call, or lets the user tick several
     (`AskQuestion.multi_select`) of options that carry a spec_id or of a unit
     question; None when it asks well. `questions`
     hold the options a unit question is given
-    (`harness.graph.state.prices_question`)."""
+    (`harness.turn.slots.asks.prices_question`)."""
     options = [option for question in questions for option in question.options]
     spec_ids = [option.spec_id for option in options if option.spec_id is not None]
     problems = []

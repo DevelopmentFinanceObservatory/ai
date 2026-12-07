@@ -546,7 +546,7 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
     refusal's `detail`: a requirement by its reader's name in `words`, or by
     its id when `words` is `None`, the user's picks a plan did not keep
     (`picks`), in the card's words, and the readings a stated choice's refusal
-    names (`readings`, `translator.stated_drop`)."""
+    names (`readings`, `harness.pipeline.translation.stated_drop`)."""
     basis = detail.get("basis")
     basis = basis if isinstance(basis, Mapping) else None
     requirement_id = detail.get("requirement_id") or (basis or {}).get("requirement_id")

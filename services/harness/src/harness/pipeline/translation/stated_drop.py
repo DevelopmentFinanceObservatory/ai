@@ -255,11 +255,11 @@ def stated_drop_answer(
 ) -> StatedDropAnswer | None:
     """The stated choices `block`, the definite spec block of `spec_id` a search in the
     planner's words answered, left out in a way that changes what it counts
-    (`harness.scope_choices.measure_changing_drops`), less the drops the user
+    (`harness.plan.search.scope_choices.measure_changing_drops`), less the drops the user
     `accepted`; `None` where none is left.
 
     The words are the requirement's own: neither discovery nor
-    `planner.source_reads.pin_by_search` sends the conversation's context, so each
+    `harness.agents.planner.reads.source_reads.pin_by_search` sends the conversation's context, so each
     stated entry is stated by the search's own words. A block whose scope choices this
     release cannot read states none.
     """

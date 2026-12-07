@@ -67,7 +67,7 @@ class StudioRunner:
     `execute` node is what refuses loudly if it is ever reached. `turns`
     holds each turn's cursor (`harness.turn.store`), on the database
     `store` keeps conversations in. `early_mints` is the graph's own
-    (`harness.early_mint`): a segment's response waits for the calls of the
+    (`harness.pipeline.early_mint`): a segment's response waits for the calls of the
     card it offered before it closes, while the request still has CPU
     (the owner's `settle`). A stream renews the conversation's lease every
     `heartbeat_seconds`. `owners` holds the owners of the streams running on
@@ -75,7 +75,7 @@ class StudioRunner:
     shutdown waits for before it closes the database. `run_ledger` is the
     graph's ledger, through which `/interrupt` admits an approved plan's run
     in the save that records the approval
-    (`harness.run_ledger.StudioRunLedger.admit_with_approval`); with none, `execute`
+    (`harness.turn.ledger.StudioRunLedger.admit_with_approval`); with none, `execute`
     admits every run. `history` is the process's `STUDIO_HISTORY` setting, read
     once at startup, from which each turn's begin fixes its history arm
     (`ConversationState.begin_turn`). `model_name` names the orchestrator's
@@ -183,9 +183,9 @@ def event_key(event: SegmentEvent) -> tuple[str, str] | None:
 
 class SegmentWork:
     """The work of a claimed segment that runs the turn loop, for its owner
-    (`harness.studio_stream.Work`): one segment of the turn at `cursor`
+    (`harness.studio.stream.stream.Work`): one segment of the turn at `cursor`
     (`harness.turn.loop.run_segment`) under `segment_id`, whose events the
-    owner translates into wire frames (`_Translator`). `/turn` opens the turn
+    owner translates into wire frames (`Translator`). `/turn` opens the turn
     and runs its first segment; `/interrupt` gives `answer`, the answer to
     the turn's open pause (`None` when a retry carries on a running turn),
     and `approving`, the plan card a first answer approves, which
@@ -198,8 +198,8 @@ class SegmentWork:
 
     While it runs, `conversation.renew_now` is the segment's, so a Stop
     posted on this instance reaches its heartbeat at once
-    (`harness.studio_state.renew_lease_now`). A segment that pauses or ends
-    closes on `_Translator.finish`'s frames, with the turn's records as its
+    (`harness.turn.conversation.state.renew_lease_now`). A segment that pauses or ends
+    closes on `Translator.finish`'s frames, with the turn's records as its
     cursor stores them (`keep_turn_records`). A turn that failed ends on the
     translator's frame for its `TurnFailed` event, or on one worded from the
     error the cursor records when the close committed with no event
@@ -363,7 +363,7 @@ class SegmentWork:
 
 class RejectWork:
     """The work of an `/interrupt` that declines the plan, for its owner
-    (`harness.studio_stream.Work`). The route closed the turn's cursor
+    (`harness.studio.stream.stream.Work`). The route closed the turn's cursor
     before the stream (`harness.turn.loop.reject`); `begin`, which the owner
     runs before anything else, records the turn closed on its reply, so a
     client that leaves before the first frame still leaves it recorded.
@@ -405,20 +405,20 @@ class RejectWork:
 
 class EditWork:
     """The work of an Edit Card stream, for its owner
-    (`harness.studio_stream.Work`): the card edit's calls
-    (`harness.studio_edit.edit_events`) under `segment_id`, which runs no
+    (`harness.studio.stream.stream.Work`): the card edit's calls
+    (`harness.studio.edit.swap.edit_events`) under `segment_id`, which runs no
     turn loop, beside a heartbeat that renews the lease
     (`StudioRunner._heartbeat`), and the owner's frames of the edit's events
-    (`harness.studio_edit.edit_event_frames`). While it runs,
+    (`harness.studio.edit.events.edit_event_frames`). While it runs,
     `conversation.renew_now` is the heartbeat's, so a Stop posted on this
     instance reaches it at once.
 
-    A card's change in place (`harness.studio_edit.change_events`) runs as this
+    A card's change in place (`harness.studio.edit.change.change_events`) runs as this
     work too, `events` giving its events in place of the edit's.
 
     The edit ends on its reply and `done`, a card swap
-    (`harness.studio_edit.CardSwap`) carrying its reply, the
-    `harness.studio_edit.ChangeRecorded` that follows a swap that does not
+    (`harness.studio.edit.events.CardSwap`) carrying its reply, the
+    `harness.studio.edit.events.ChangeRecorded` that follows a swap that does not
     close it, or on a stream-fatal `error`
     frame that records the turn failed, and the work ends `done` or
     `failed`. A heartbeat that reads a Stop first cancels the edit and the

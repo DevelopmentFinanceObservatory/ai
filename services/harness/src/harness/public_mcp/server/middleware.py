@@ -287,8 +287,8 @@ class RefuseRaisedErrors(Middleware):
     """Answers a tool call that raised with a refusal in the envelope a model reads.
 
     fastmcp reports a raised call to the client as bare text with no code or
-    retry mode. This middleware sits inside every other but `_PublicArguments`,
-    so it sees what the call raised and what `_PublicArguments` raised for it:
+    retry mode. This middleware sits inside every other but `PublicArguments`,
+    so it sees what the call raised and what `PublicArguments` raised for it:
 
     - `NotFoundError`, a name no tool carries: `tool_not_found`, naming the
       tools `server` serves. The parent resolves the name before any child

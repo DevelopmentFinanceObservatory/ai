@@ -984,7 +984,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         notes on how the figures were computed (`totals`, `answer_notes`), what failed, each cut, and
         each ask the brief listed with its outputs' status, its decline, or
         its removal by the user's amendment (`_ask_status`), then the plan
-        record (`harness.turn_records.PlanRecord`), under `plan_record`. It is the
+        record (`harness.cards.records.plan.PlanRecord`), under `plan_record`. It is the
         result of the agent's `plan` call (`AgentHandBack`): a sentence that
         says what to do with it as the result's text, and the rest as its
         structured fields. A step refused
@@ -997,7 +997,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         planner that spent its drafts names, under `last_refusal`, the code its
         last draft was refused on, so the agent can say why.
         A stopped run gives the plan call back (`_give_plan_back`) only when
-        a new plan is its remedy (`executor.outcomes.remedy`), and leaves the
+        a new plan is its remedy (`harness.pipeline.execution.outcomes.remedy`), and leaves the
         next plan card a note naming the step it stopped at
         (`ORCHESTRATOR_RETRY_NOTE_KEY`). Any other stopped run ends the turn:
         the lead carries the user's sentence for the failure (`_user_sentence`)
@@ -1023,7 +1023,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         (`NodeCtx.after_commit`); one with a frame left unread is recorded
         undelivered before the hand-back is written, says so in its
         standing, and the next turn lists it again
-        (`harness.graph.resume`)."""
+        (`harness.graph.nodes.resume`)."""
         # `execute` writes the kept asks when a run of this plan call stops,
         # and `plan_start` clears them, so a mapping here, even an empty one,
         # says a run of this call stopped.

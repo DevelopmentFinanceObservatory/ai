@@ -1486,7 +1486,7 @@ class MeasureChoice:
     """How a flow is counted, as the decision `propose_plan` writes for a pin of one of its measures states it.
 
     `options` are the measure search elected, then each it offers counting
-    the flow another way (`planner.workflow.MeasureAlternative`, axis
+    the flow another way (`harness.plan.terms.workflow.MeasureAlternative`, axis
     `what`), by label, and `spec_ids` the spec_id of each in the same order.
     `chosen` is the label of the one pinned.
     """
@@ -2779,7 +2779,7 @@ def _provider_line(record: ProviderRecord) -> _RowWords | None:
 
 def _unpublished_caveat(record: ProviderRecord) -> Decision | None:
     """The decision qualifying the answer where the user's words name a provider
-    option `record`'s dataset does not publish (`_ProviderRecord.unpublished`), so the
+    option `record`'s dataset does not publish (`ProviderRecord.unpublished`), so the
     reply says the figure is counted otherwise; `None` where they name none, or the
     user settled the row."""
     if not record.unpublished or record.settled in ("switched", "stated"):
@@ -3011,7 +3011,7 @@ def _whole_decisions(
     that fits the rationale's limit (`_fitting_rationale`). The part is the pin
     the whole was compiled from (`AlignedPin.origin`), the one alignment moved
     its part to, its block read off `shown`, the blocks on record
-    (`planner.plan.held_sources`). It is the planner's, qualifies the answer
+    (`harness.plan.state.standing.held_sources`). It is the planner's, qualifies the answer
     (`Decision.caveat` `derived_whole`), and is cited by the whole's requirement
     as a scope decision is (`_scope_decisions`). A whole stating no derived
     whole, which `_declared_wholes` never returns, states none.
@@ -3289,12 +3289,12 @@ def _difference_decisions(
     scope_decisions: Mapping[str, Sequence[Decision]] | None = None,
 ) -> dict[str, tuple[Decision, ...]]:
     """The decisions each comparison, share, quotient or sum states about its inputs'
-    provider scopes and measure bases (`_DIFFERENCES`), by its requirement id.
+    provider scopes and measure bases (`DIFFERENCES`), by its requirement id.
 
-    Every such calculation (`_PROVIDER_ALIGNED`) has an entry, empty when it
+    Every such calculation (`PROVIDER_ALIGNED`) has an entry, empty when it
     states none, so a calculation the plan carries is restated as one it
     states (`_scope_decisions`). On each axis it reads each group of its
-    inputs (`_input_groups`) apart, and names the inputs of every group that
+    inputs (`input_groups`) apart, and names the inputs of every group that
     differs: a comparison of two shares compares numerators with numerators
     and denominators with denominators, each share stating its own. It states
     one when two inputs' records hold different options on the axis, as when

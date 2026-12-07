@@ -408,7 +408,7 @@ def _picks_in_words(plan: Plan, step_ids: Sequence[str]) -> list[str]:
     """Each pick on `plan`'s card of the share each of `step_ids` lowered to, as the
     card words it: the option chosen, quoted, for the decision's question, then "on"
     and the labels of the shares holding that pick, joined by "and", each a step
-    label no other step shares (`plan_display.card_choice_text`,
+    label no other step shares (`harness.cards.plan_card.titles.card_choice_text`,
     `card_decision_text`, `step_label`). A share cites the decision of its
     denominator, the requirement keeping the step's id."""
     decisions = {decision.slot: decision for decision in plan.decisions}
@@ -516,7 +516,7 @@ def _refusal_text(refusal: Mapping[str, Any]) -> str:
     lists its errors first. Past `MAX_QUESTION_CHARS`, the issues that are
     not errors give way to a count of each code under `warnings_left_out`.
     Still past it, the rest of the refusal is cut to `MAX_QUESTION_CHARS`
-    (`planner.plan.cut_user_text`) and the errors follow it under `Errors:`
+    (`harness.plan.model.text.cut_user_text`) and the errors follow it under `Errors:`
     (`_errors_listed`), so four `window_short` warnings never push the
     `entity_missing` errors behind them out of the planner's sight.
     """
@@ -703,9 +703,9 @@ def _stops(refusal: dict[str, Any] | None) -> list[dict[str, Any]]:
 def _share_units_refused(stop: dict[str, Any], *, verbs: Mapping[str, str]) -> bool:
     """Whether `stop` is a step computing `share_of` refusing its two sides on their units.
 
-    `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`) names the
+    `MethodChoiceNeeded`'s shape (`harness.graph.nodes.execute`'s `_refusal_shape`) names the
     refusing step and its op (`tool`). The verb the step computes is read from `verbs`,
-    by step id (`compiler.arguments.step_verbs`), so a `share_of` dividing its sides
+    by step id (`harness.pipeline.surface.arguments.step_verbs`), so a `share_of` dividing its sides
     reads `quotient_of`. A stop with no step id, or one `verbs` lacks, reads its op.
 
     The payload names a step the split added by the step the model wrote in its place

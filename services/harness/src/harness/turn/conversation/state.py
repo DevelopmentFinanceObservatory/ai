@@ -662,7 +662,7 @@ class ConversationState:
         Over `CONVERSATION_DIGEST_MAX_BYTES` serialised, the digest sheds in
         a fixed order until it fits: older answers to the next of
         `_HISTORY_ANSWER_CAPS`, then the oldest turn, one at a time, then the
-        newest turn's own caps, halved each try (`_history_turn`). The
+        newest turn's own caps, halved each try (`history_turn`). The
         orchestrator can `recall` past all of these bounds."""
         if not self.turns:
             return None
@@ -713,7 +713,7 @@ class ConversationState:
         `orchestrate` node checks the conversation again as it opens, on the
         model it runs, which differs from `model_name` when another instance
         resumes the turn, and records its own reset over this outcome
-        (`harness.graph.orchestrate._carried_opening`)."""
+        (`harness.graph.nodes.orchestrate._carried_opening`)."""
         if not self.turns:
             self.turn_usage.history_chain = "fresh"
             return None
@@ -1506,7 +1506,7 @@ def make_recall_part(store: StudioStore) -> Any:
 def make_carried_history(store: StudioStore) -> CarriedHistory:
     """The source the `orchestrate` node reads a `full` turn's carried
     conversation through and records its chain reset on
-    (`harness.graph.orchestrate.CarriedSource`), on the conversations this
+    (`harness.graph.nodes.orchestrate.CarriedSource`), on the conversations this
     instance holds, with no database access."""
     return CarriedHistory(store)
 

@@ -1288,7 +1288,7 @@ def _unavailable(
     A call the planner entry had no time left to issue (`not_issued`)
     refers the requirement back as `discovery_unavailable` marked
     `not_issued`, which the planner adapter takes as the request's wall-clock
-    bound spent and ends the entry on. Any other failure names no `action`, and `translator.mechanical` refers
+    bound spent and ends the entry on. Any other failure names no `action`, and `harness.pipeline.translation.mechanical` refers
     it back as `discovery_unavailable` unmarked.
     """
     action = None
@@ -1343,11 +1343,11 @@ def _stated_choice_dropped(
     budget_remaining: int,
 ) -> dict[str, object]:
     """The refusal for a definite answer that left out choices the requirement's
-    words state (`translator.stated_drop.stated_drop_answer`), held for the planner to
-    put to the user (`translator.stated_drop.note_stated_drop`).
+    words state (`harness.pipeline.translation.stated_drop.stated_drop_answer`), held for the planner to
+    put to the user (`harness.pipeline.translation.stated_drop.note_stated_drop`).
 
     No dataset found counts the requirement as its words state, so the user picks a
-    reading (`requirement_unmeetable`, which `planner.tools.declare_ready` holds the
+    reading (`requirement_unmeetable`, which `harness.agents.planner.tools.declare_ready` holds the
     plan over until the user answers).
     """
     reason = dropped.reason(requirement)
