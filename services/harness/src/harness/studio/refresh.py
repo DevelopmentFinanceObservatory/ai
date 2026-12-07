@@ -82,7 +82,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
-from common.service.flight import SingleFlight
+from common.service.flight import FlightClosedError, SingleFlight
 from common.telemetry.tracing import (
     EventLevel,
     current_trace_id,
@@ -565,8 +565,8 @@ class LiveRefresh:
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
-        """End every run still going, which calls through the dependencies, then
-        release the dependencies' connections."""
+        """End every run still going, which calls through the dependencies, and start
+        none after, then release the dependencies' connections."""
         await self._runs.aclose()
         for close in self._closers:
             await close()
@@ -576,7 +576,8 @@ class LiveRefresh:
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
         anybody still waits on it. A run cancelled under a waiting request
-        answers it pending (`pending:run_cancelled`)."""
+        answers it pending (`pending:run_cancelled`), and a request after `aclose`
+        starts no run and answers pending (`pending:closed`)."""
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
         key = (component_id, revision)
@@ -606,6 +607,9 @@ class LiveRefresh:
             if (task := asyncio.current_task()) is not None and task.cancelling() > 0:
                 raise
             return _pending(RESUME_RETRY_AFTER_S, reason="run_cancelled")
+        except FlightClosedError:
+            # `aclose` closed the refresh, and its clients close next: start no run.
+            return _pending(RESUME_RETRY_AFTER_S, reason="closed")
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
 
