@@ -23,6 +23,7 @@ from harness.plan.checks.references import (
     WholeIsItsMemberError,
     WholeSum,
 )
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import (
     MAX_DECISION_DESCRIPTION_CHARS,
     MAX_DECISION_OPTIONS,
@@ -104,7 +105,6 @@ from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import FrameShape, TimeLabel
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
-    AskBreakdown,
     FullHistory,
     full_history,
     period_window,

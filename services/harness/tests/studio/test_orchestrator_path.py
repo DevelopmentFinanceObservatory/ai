@@ -36,13 +36,13 @@ from harness.pipeline.execution.completion import PublishFault
 from harness.pipeline.execution.ledger import InMemoryRunLedger
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
-    AskBreakdown,
     load_asks,
 )
 from harness.studio.translate.recording import RecordingSurface

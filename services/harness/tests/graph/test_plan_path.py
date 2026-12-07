@@ -51,10 +51,11 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key, ledger_conversation_id
 from harness.pipeline.surface.tool_surface import ToolCallResult
+from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
-from harness.plan.state.plan_slots import AskBreakdown, load_asks
+from harness.plan.state.plan_slots import load_asks
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
