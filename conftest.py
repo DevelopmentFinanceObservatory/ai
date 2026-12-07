@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sys
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -160,18 +159,6 @@ def _reset_lifecycle() -> Any:
     open again with no kept task of an earlier test."""
     yield
     LIFECYCLE.reset()
-
-
-@pytest.fixture(autouse=True)
-def _reopen_data_mcp_shared_work() -> Any:
-    """data-mcp's lifespan closes its mints (`aclose_mints`) as it ends, until it starts
-    again, and every member's suite runs in this one process, so a test that ends the
-    lifespan must not refuse the mints of a later test that runs none. A run that never
-    imported the module has nothing of it to reopen.
-    """
-    yield
-    if (mint := sys.modules.get("data_mcp.get_data.mint")) is not None:
-        mint.reopen_mints()
 
 
 @pytest.fixture(autouse=True)
