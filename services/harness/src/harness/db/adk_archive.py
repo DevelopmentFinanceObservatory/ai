@@ -6,8 +6,10 @@ back, so a dry run checks everything the verb would do, the database's own refus
 included, and changes nothing. With `--apply` it commits.
 
 - `archive` runs `0005_rename_adk_tables.sql`, the migration that renames
-  ADK's five tables and `adk_ledger_imports` to `adk_archive_<name>`, so its
-  checks and its rename are the migration's own, and records the file in
+  ADK's five tables and `adk_ledger_imports` to `adk_archive_<name>`, after
+  its own check, which refuses with `DFA07` while a conversation holds a turn
+  left open on ADK that `turn_cursors` does not hold (`_OPEN_TURNS_ON_ADK`),
+  so its checks and its rename are the migration's own, and records the file in
   `harness_schema_migrations` as applied when it is not recorded yet. The
   file is one `DO` block and renames nothing a second time, so a rerun
   finds nothing to do.
@@ -141,6 +143,80 @@ ORDER BY position, kind, member
 # session of its own, under another app name.
 _LEDGER_APP = "dfo_analyst_graph.ledger"
 
+# `archive`'s check before 0005, refusing with DFA07. A restored release that
+# reads ADK's tables runs turns on ADK turn sessions; the import job of the
+# release that added the conversation tables closes each turn it left open
+# (`close-open-turns`) with the source blocks that session holds, and cannot
+# once 0005 renames ADK's tables. So `archive` refuses while a conversation
+# holds such a turn: an open turn (`turn_index` above 0, `turn_recorded` not
+# true) whose ADK turn session `{conversation_id}#t{turn_index}` (app
+# 'dfo_analyst_graph') exists and that `turn_cursors` holds no row for. A
+# database without ADK's `sessions`, or whose `sessions` lacks the six columns
+# 0005 reads as ADK's, passes, and so does one whose `sessions` or
+# `conversations` the current user cannot read, which 0005 then refuses with
+# DFA03. Startup does not run it.
+_OPEN_TURNS_ON_ADK = r"""
+DO $$
+DECLARE
+    sessions_table regclass := to_regclass('sessions');
+    ids bigint[];
+    turns numeric[];
+    keys text[];
+    open_turns bigint;
+    open_keys text[];
+BEGIN
+    IF sessions_table IS NULL OR to_regclass('conversations') IS NULL
+        OR NOT has_table_privilege(sessions_table, 'SELECT')
+        OR NOT has_table_privilege('conversations', 'SELECT') OR EXISTS (
+        SELECT 1 FROM unnest(ARRAY[
+            'app_name', 'user_id', 'id', 'state', 'create_time', 'update_time']) AS c(col)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM pg_attribute a
+            WHERE a.attrelid = sessions_table AND a.attname = c.col
+              AND a.attnum > 0 AND NOT a.attisdropped)
+    ) THEN
+        RETURN;
+    END IF;
+    EXECUTE format(
+        'WITH open AS ('
+        '  SELECT c.id, c.principal, c.conversation_id, '
+        '    CASE WHEN jsonb_typeof(c.turn_state -> ''turn_index'') = ''number'' '
+        '    THEN (c.turn_state ->> ''turn_index'')::numeric END AS turn_index '
+        '  FROM conversations c '
+        '  WHERE coalesce(c.turn_state -> ''turn_recorded'', ''false''::jsonb) <> ''true''::jsonb) '
+        'SELECT array_agg(o.id ORDER BY o.principal, o.conversation_id), '
+        '  array_agg(o.turn_index ORDER BY o.principal, o.conversation_id), '
+        '  array_agg(o.principal || ''/'' || o.conversation_id ORDER BY o.principal, o.conversation_id) '
+        'FROM open o WHERE o.turn_index > 0 '
+        'AND EXISTS (SELECT 1 FROM %s s WHERE s.app_name::text = %L '
+        '  AND s.user_id::text = o.principal '
+        '  AND s.id::text = o.conversation_id || ''#t'' || o.turn_index::text)',
+        sessions_table, 'dfo_analyst_graph')
+    INTO ids, turns, keys;
+    IF ids IS NULL THEN
+        RETURN;
+    END IF;
+    IF to_regclass('turn_cursors') IS NULL THEN
+        open_turns := cardinality(ids);
+        open_keys := keys[1:10];
+    ELSE
+        SELECT count(*), (array_agg(u.key ORDER BY u.key))[1:10]
+        INTO open_turns, open_keys
+        FROM unnest(ids, turns, keys) AS u(id, turn_index, key)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM turn_cursors t
+            WHERE t.conversation = u.id AND t.turn_index = u.turn_index);
+    END IF;
+    IF open_turns > 0 THEN
+        RAISE EXCEPTION USING ERRCODE = 'DFA07', MESSAGE = format(
+            '%s conversation(s) hold a turn left open on ADK that `python -m harness.adk_import close-open-turns` closes, and archiving ADK''s tables would lose its source blocks: %s%s. Run that job''s guarded `close-open-turns --apply` until it exits 0, as deploy/README.md gives it for restored history (DFA05), then run `archive` again.',
+            open_turns, array_to_string(open_keys, ', '),
+            CASE WHEN open_turns > 10 THEN ', ...' ELSE '' END);
+    END IF;
+END
+$$;
+"""
+
 # The schema-qualified, quoted name `$1` resolves to on `search_path`.
 _RESOLVED = """
 SELECT format('%I.%I', n.nspname, c.relname)
@@ -262,6 +338,7 @@ async def _archive(conn: Any) -> list[str]:
             "the harness's database."
         )
     before = await _relations(conn, ARCHIVED)
+    await conn.execute(_OPEN_TURNS_ON_ADK)
     await conn.execute(ARCHIVE_MIGRATION.read_text())
     after = {
         row["oid"]: row["relname"] for row in await conn.fetch(_DESCRIBE, [r.oid for r in before])
