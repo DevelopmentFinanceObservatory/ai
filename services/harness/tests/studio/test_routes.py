@@ -11,10 +11,9 @@ also proven its stream contract-valid.
 
 The scenarios pin the protocol claims `docs/studio-contract-v1.md` makes:
 the pausing frames end their stream and `/api/studio/interrupt` answers with
-a new stream (delta 1); `seq` stays monotonic across those segments (delta
-2); bearer auth is required (delta 5); interrupt wire ids are opaque and
-single-use (delta 7); the composition manifest is server-owned with
-`edit_conflict` on stale revisions (delta 9).
+a new stream; `seq` stays monotonic across those segments; bearer auth is
+required; interrupt wire ids are opaque and single-use; the composition
+manifest is server-owned with `edit_conflict` on stale revisions.
 """
 
 from __future__ import annotations
@@ -1087,7 +1086,7 @@ async def test_plan_proposed_pauses_and_approve_resumes_on_a_new_stream() -> Non
     }
     done = frame_of(second, "done")
     assert done["composition"]["blocks"][0]["component_id"] == "cmp_01test0001"
-    # seq is monotonic ACROSS the two segments (delta 2).
+    # seq is monotonic ACROSS the two segments.
     seqs = [f["seq"] for f in first] + [f["seq"] for f in second]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
 
@@ -5815,7 +5814,7 @@ async def test_a_write_component_timeout_is_never_advised_a_retry() -> None:
     assert is_user_sentence(error["detail"])
 
 
-# --- cancel (delta 14) ----------------------------------------------------------
+# --- cancel --------------------------------------------------------------------
 
 
 async def test_cancel_aborts_a_streaming_turn_with_a_cancelled_error_frame() -> None:
@@ -8781,7 +8780,7 @@ async def test_turn_two_receives_the_canvas_digest() -> None:
     assert turn2 == {"cards_on_canvas": 1, "cards_hidden": 0}
 
 
-# --- elicitation skip and free text (deltas 12) ----------------------------------
+# --- elicitation skip and free text -----------------------------------------------
 
 
 async def test_a_skipped_ask_resumes_and_hands_the_skip_back() -> None:
@@ -9084,7 +9083,7 @@ async def test_a_question_that_is_the_only_one_cannot_be_skipped_alone() -> None
     assert "question 'q1' cannot be skipped" in response.json()["detail"]
 
 
-# --- auto_add and the add / set_card_meta ops (deltas 11, 13) --------------------
+# --- auto_add and the add / set_card_meta ops --------------------------------------
 
 
 async def test_auto_add_false_streams_the_component_without_composing_it() -> None:
@@ -9100,7 +9099,7 @@ async def test_auto_add_false_streams_the_component_without_composing_it() -> No
 
         # the client adds it later (the "Pin to Canvas" menu / Added chip);
         # with no composition yet and no composition_id named, the add
-        # bootstraps an empty canvas (delta 11).
+        # bootstraps an empty canvas.
         response = await client.post(
             "/api/studio/composition",
             json={
@@ -9180,7 +9179,7 @@ async def test_set_card_meta_writes_harness_owned_card_fields() -> None:
 async def test_edit_frames_keep_seq_monotonic_across_the_recreate() -> None:
     """Regression guard: the recreated component's frame must not be
     constructed before the step that precedes it, which would give it a
-    LOWER seq and break delta 2's monotonic guarantee."""
+    LOWER seq and break the contract's monotonic `seq` guarantee."""
     recreated = {
         **COMPONENT,
         "component_id": "cmp_01test0002",
