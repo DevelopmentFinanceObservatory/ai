@@ -1678,7 +1678,9 @@ async def posted_in_background(
 ) -> ToolResult:
     """Run `mint` as a task of its own and answer once its POST is written out,
     with `background_result` outcome `"posted"`, or once it ends, with its result,
-    whichever comes first.
+    whichever comes first. A mint that ends cancelled, as `aclose_mints` ends one,
+    answers `"posted"` when its POST was written out, else refuses `mint_not_sent`,
+    retryable, since apis received nothing.
 
     The task keeps the POST open until apis answers: apis runs the mint on CPU
     that Cloud Run allocates only while the request is open.
@@ -1699,9 +1701,14 @@ async def posted_in_background(
         await asyncio.wait({task, sent_wait}, return_when=asyncio.FIRST_COMPLETED)
     finally:
         sent_wait.cancel()
-    if task.done():
-        return task.result()
-    return background_result(spec_id=spec_id, outcome="posted")
+    # A cancellation of the caller's own task raises out of the wait above, so a
+    # `task` that ended cancelled was cancelled by something else: `aclose_mints`.
+    if not task.done() or (task.cancelled() and sent.is_set()):
+        return background_result(spec_id=spec_id, outcome="posted")
+    if task.cancelled():
+        refusal = ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(refusal)
+    return task.result()
 
 
 def _background_mint_done(
@@ -1731,7 +1738,9 @@ async def aclose_mints() -> None:
     before the upstream client closes. A POST a foreground call joined outlives its
     background caller, so cancelling the callers alone leaves it running. Each closed
     POST's waiters refuse as for any POST closed under them
-    (`_OpenPost.left_unanswered`). apis runs on any mint it admitted.
+    (`_OpenPost.left_unanswered`), and a caller still waiting in
+    `posted_in_background` answers as that function says. apis runs on any mint it
+    admitted.
 
     No call sends a POST after the close until `reopen_mints` (`_post_mint`): a
     POST closed before its write frees its ledger slot and wakes the calls joined to
