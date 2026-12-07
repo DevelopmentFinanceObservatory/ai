@@ -212,7 +212,7 @@ BEGIN
         END IF;
     EXCEPTION WHEN insufficient_privilege THEN
         RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = format(
-            'archive renames nothing, because its check for turns left open on ADK cannot read what it needs: %s. Grant the user that runs archive SELECT on `conversations`, `sessions` and `turn_cursors`, or run archive as a user that holds it, then run archive again.',
+            'archive renames nothing, because its check for turns left open on ADK cannot read what it needs: %s. Grant the user that runs archive SELECT on these columns, or run archive as a user that holds it, then run archive again: `conversations` (id, principal, conversation_id, turn_state), `sessions` (app_name, user_id, id) and `turn_cursors` (conversation, turn_index).',
             SQLERRM);
     END;
     IF open_turns > 0 THEN
