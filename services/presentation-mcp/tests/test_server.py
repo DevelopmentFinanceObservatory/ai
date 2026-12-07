@@ -776,7 +776,7 @@ async def test_startup_ends_once_the_chart_worker_is_warm(
     )
     _use_settings(monkeypatch, _required())
     worker = ChartWorker(timeout_s=5.0, warm=True)
-    monkeypatch.setattr(server, "_chart_worker", lambda: worker)
+    monkeypatch.setattr(server, "chart_worker", lambda: worker)
 
     async with server._lifespan(mcp):
         warming = worker._warming
@@ -1680,11 +1680,11 @@ async def chart_worker() -> AsyncIterator[None]:
     """The server's chart worker, running and warm, for a test that calls
     `tools._component_reply` outside the lifespan. The warm-up finishes
     before the test starts, so no render's timeout counts a spawn."""
-    presentation_mcp_tools._chart_worker().start()
-    if (warming := presentation_mcp_tools._chart_worker()._warming) is not None:
+    presentation_mcp_tools.chart_worker().start()
+    if (warming := presentation_mcp_tools.chart_worker()._warming) is not None:
         await warming
     yield
-    await presentation_mcp_tools._chart_worker().stop()
+    await presentation_mcp_tools.chart_worker().stop()
 
 
 async def _reply_for(
@@ -1762,7 +1762,7 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     async def _render(_: Any, *, component_id: object) -> None:
         calls.append(component_id)
 
-    monkeypatch.setattr(presentation_mcp_tools._chart_worker(), "render", _render)
+    monkeypatch.setattr(presentation_mcp_tools.chart_worker(), "render", _render)
     return calls
 
 
@@ -1804,7 +1804,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
     async def _raise(_: Any, *, component_id: object) -> bytes:
         raise RuntimeError("resvg failed")
 
-    monkeypatch.setattr(presentation_mcp_tools._chart_worker(), "render", _raise)
+    monkeypatch.setattr(presentation_mcp_tools.chart_worker(), "render", _raise)
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     with caplog.at_level(logging.ERROR, logger=presentation_mcp_tools.__name__):
@@ -1842,16 +1842,16 @@ async def test_the_chart_is_drawn_in_the_worker_process(
 
 async def test_the_lifespan_starts_the_chart_worker_and_stops_it() -> None:
     async with server._lifespan(mcp):
-        await presentation_mcp_tools._chart_worker().render(
+        await presentation_mcp_tools.chart_worker().render(
             resolved_revision("line_chart"), component_id="c"
         )
-        process = presentation_mcp_tools._chart_worker()._process
+        process = presentation_mcp_tools.chart_worker()._process
         assert process is not None
         pid = process.pid
         assert pid is not None
         assert pid != os.getpid()
 
-    assert presentation_mcp_tools._chart_worker()._process is None
+    assert presentation_mcp_tools.chart_worker()._process is None
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
@@ -2755,24 +2755,24 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
 # Every refusal presentation-mcp writes itself, by the tool that answers it, and
 # one relayed from the platform for each code the release's retry table names.
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
-    "component-id": ("describe_component", lambda: refusals._component_id_refusal("x y")),
-    "write-token": ("write_component", lambda: refusals._write_token_refusal("x")),
+    "component-id": ("describe_component", lambda: refusals.component_id_refusal("x y")),
+    "write-token": ("write_component", lambda: refusals.write_token_refusal("x")),
     "missing-write-token": (
         "write_component",
         lambda: presentation_mcp_tools._missing_write_token("cmp_1"),
     ),
-    "spec-id": ("describe_frame", lambda: refusals._frame_ref_or_refusal({"spec_id": "x"})),
+    "spec-id": ("describe_frame", lambda: refusals.frame_ref_or_refusal({"spec_id": "x"})),
     "content-version": (
         "describe_frame",
-        lambda: refusals._frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
+        lambda: refusals.frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
     ),
     "frame-ref-incomplete": (
         "describe_frame",
-        lambda: refusals._frame_ref_incomplete("ops_1"),
+        lambda: refusals.frame_ref_incomplete("ops_1"),
     ),
     "rendering-not-recorded": (
         "describe_frame",
-        lambda: refusals._rendering_not_recorded("spec_1", "cv_1"),
+        lambda: refusals.rendering_not_recorded("spec_1", "cv_1"),
     ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (

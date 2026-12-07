@@ -50,34 +50,34 @@ from presentation_mcp.assembler.contract import (
 from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
 from presentation_mcp.assembler.holder import held_release
 from presentation_mcp.assembler.refusals import (
-    _COMPUTED_AGAIN,
-    _FETCHED_AGAIN,
-    _RENDERED_AGAIN,
-    _WRITE_REFUSED_DETAIL,
-    _WRITE_REFUSED_FIX,
+    COMPUTED_AGAIN,
     DEFAULT_ACCEPT_HEADER,
+    FETCHED_AGAIN,
     PRINCIPAL_HEADER,
+    RENDERED_AGAIN,
     WRITE_REFUSED,
+    WRITE_REFUSED_DETAIL,
+    WRITE_REFUSED_FIX,
     WRITE_TOKEN_HEADER,
+    Rebuild,
+    Refreshed,
+    Sent,
     SleepFn,
-    _component_id_refusal,
-    _frame_lost,
-    _frame_ref_incomplete,
-    _frame_ref_or_refusal,
-    _input_version,
-    _named_frame,
-    _new_write_token,
-    _Rebuild,
-    _rebuilt_note,
-    _record_drawn_pair,
-    _Refreshed,
-    _rendering_not_recorded,
-    _replay_waits,
-    _resolves_alone,
-    _retry_shortly,
-    _Sent,
-    _verdict_refusal,
-    _write_token_refusal,
+    component_id_refusal,
+    frame_lost,
+    frame_ref_incomplete,
+    frame_ref_or_refusal,
+    input_version,
+    named_frame,
+    new_write_token,
+    rebuilt_note,
+    record_drawn_pair,
+    rendering_not_recorded,
+    replay_waits,
+    resolves_alone,
+    retry_shortly,
+    verdict_refusal,
+    write_token_refusal,
 )
 from presentation_mcp.settings import Settings
 
@@ -269,7 +269,7 @@ class PlatformAssembler:
         both versions. Without it, the platform's `frame_unavailable` is the
         reply.
         """
-        write_token = _new_write_token()
+        write_token = new_write_token()
         # A create's intent is complete. The platform resolves a `spec_` id
         # with no content_version to its newest version and stores that pair,
         # so only another id alone is refused. `frame_ref` is create-only, so
@@ -279,9 +279,9 @@ class PlatformAssembler:
             isinstance(frame_ref, Mapping)
             and isinstance(spec_id := frame_ref.get("spec_id"), str)
             and frame_ref.get("content_version") is None
-            and not _resolves_alone(spec_id)
+            and not resolves_alone(spec_id)
         ):
-            return _frame_ref_incomplete(spec_id)
+            return frame_ref_incomplete(spec_id)
         presentable = await self._presentable(intent)
         if isinstance(presentable, Refusal):
             return presentable
@@ -306,11 +306,11 @@ class PlatformAssembler:
             and isinstance(bare_id := frame_ref.get("spec_id"), str)
             and frame_ref.get("content_version") is None
         ):
-            await _record_drawn_pair(bare_id, reply)
+            await record_drawn_pair(bare_id, reply)
         return reply
 
     async def _create_rebuilt(
-        self, rebuild: _Rebuild, *, write_token: str, caller: Caller
+        self, rebuild: Rebuild, *, write_token: str, caller: Caller
     ) -> WriteReply | Refusal:
         """Create from `rebuild.intent`, naming both versions in `frame_note` when
         they differ."""
@@ -324,17 +324,17 @@ class PlatformAssembler:
         if rebuild.same_frame:
             return reply
         if rebuild.read is None:
-            await _record_drawn_pair(rebuild.spec_id, reply)
+            await record_drawn_pair(rebuild.spec_id, reply)
         read = rebuild.read or (
             rebuild.spec_id,
-            _input_version(reply.resolved_payload, rebuild.spec_id),
+            input_version(reply.resolved_payload, rebuild.spec_id),
         )
-        note = _rebuilt_note(rebuild.spec_id, rebuild.asked, how=rebuild.how, read=read)
+        note = rebuilt_note(rebuild.spec_id, rebuild.asked, how=rebuild.how, read=read)
         return replace(reply, frame_note=note)
 
     async def _rebuilt_intent(
-        self, intent: Mapping[str, Any], sent: _Sent, lost: PlatformError
-    ) -> _Rebuild | Refusal | None:
+        self, intent: Mapping[str, Any], sent: Sent, lost: PlatformError
+    ) -> Rebuild | Refusal | None:
         """`intent`, its frame_ref sent as `sent`, with the frame_ref the platform refused as
         `lost` built again, the refusal of a rebuild that could not, or `None` when the
         refusal is no lost frame. A `spec_` frame_ref names the pair the refresh route answered, or
@@ -346,10 +346,10 @@ class PlatformAssembler:
             isinstance(frame_ref, Mapping)
             and isinstance(spec_id := frame_ref.get("spec_id"), str)
             and isinstance(asked := frame_ref.get("content_version"), str)
-            and _frame_lost(lost, spec_id)
+            and frame_lost(lost, spec_id)
         ):
             return None
-        if _resolves_alone(spec_id):
+        if resolves_alone(spec_id):
             stand_in = await self._lost_spec_frame(spec_id, asked, lost, sent=sent)
             if isinstance(stand_in, Refusal):
                 return stand_in
@@ -357,35 +357,35 @@ class PlatformAssembler:
                 newest = {
                     key: value for key, value in frame_ref.items() if key != "content_version"
                 }
-                return _Rebuild(
+                return Rebuild(
                     intent={**intent, "frame_ref": newest},
                     spec_id=spec_id,
                     asked=asked,
-                    how=_FETCHED_AGAIN,
+                    how=FETCHED_AGAIN,
                     read=None,
                 )
-            return _Rebuild(
+            return Rebuild(
                 intent={**intent, "frame_ref": {**frame_ref, **stand_in.frame.as_json()}},
                 spec_id=spec_id,
                 asked=asked,
-                how=_RENDERED_AGAIN,
+                how=RENDERED_AGAIN,
                 read=stand_in.named,
                 same_frame=stand_in.named is None,
             )
         replayed = await self._replayed(spec_id, asked, lost)
         if isinstance(replayed, Refusal):
             return replayed
-        return _Rebuild(
+        return Rebuild(
             intent={**intent, "frame_ref": {**frame_ref, **replayed.model_dump()}},
             spec_id=spec_id,
             asked=asked,
-            how=_COMPUTED_AGAIN,
+            how=COMPUTED_AGAIN,
             read=(replayed.spec_id, replayed.content_version),
         )
 
     async def _lost_spec_frame(
-        self, spec_id: str, asked: str, lost: PlatformError, *, sent: _Sent
-    ) -> _Refreshed | Refusal | None:
+        self, spec_id: str, asked: str, lost: PlatformError, *, sent: Sent
+    ) -> Refreshed | Refusal | None:
         """What stands for the lost `spec_` frame `spec_id`, `asked`: `None` when a read of
         `spec_id` alone does, the refresh route's answer (`_refreshed`) when its rendering
         is another or no record states it, or the refusal of a frame neither can build. A
@@ -401,14 +401,14 @@ class PlatformAssembler:
         except ValidationError:
             return self._refusal(lost)
         read = sent.read
-        if (refusal := _verdict_refusal(spec_id, asked, read)) is not None:
+        if (refusal := verdict_refusal(spec_id, asked, read)) is not None:
             return refusal
         if (known := read.stated) is not None and known.default_rows:
             return None
         record = read.record
         held = record.dataset if record else ref
         answer = await self._refreshed(held, spec_id, asked)
-        return answer if isinstance(answer, Refusal) else await _named_frame(answer, record)
+        return answer if isinstance(answer, Refusal) else await named_frame(answer, record)
 
     async def _refreshed(
         self, held: FrameRef, spec_id: str, asked: str
@@ -423,7 +423,7 @@ class PlatformAssembler:
         version, a rendering its records cannot say or a deployment with no
         `live_refresh_principal`, refuses `rendering_not_recorded`.
         """
-        unanswered = _retry_shortly(f"The frame {spec_id}, {asked} could not be rebuilt just now.")
+        unanswered = retry_shortly(f"The frame {spec_id}, {asked} could not be rebuilt just now.")
         try:
             async with asyncio.timeout(max(self._retry_budget_s, self._read_timeout_s)):
                 answer = await self._live_apis.refresh_frame(
@@ -433,7 +433,7 @@ class PlatformAssembler:
             return unanswered
         except LiveApisNotConfigured:
             logger.warning("no live_refresh_principal to rebuild %s/%s", spec_id, asked)
-            return _rendering_not_recorded(spec_id, asked)
+            return rendering_not_recorded(spec_id, asked)
         except LiveApisError as exc:
             if exc.retryable:
                 return unanswered
@@ -444,12 +444,12 @@ class PlatformAssembler:
                 exc.status,
                 exc.code,
             )
-            return _rendering_not_recorded(spec_id, asked)
+            return rendering_not_recorded(spec_id, asked)
         if isinstance(answer, Pending):
             waiting = ReplayPending(
                 retry_after_s=answer.retry_after_s, operations=(answer.operation_id,)
             )
-            return _replay_waits(spec_id, asked, waiting)
+            return replay_waits(spec_id, asked, waiting)
         return answer
 
     async def _replayed(self, spec_id: str, asked: str, lost: PlatformError) -> FrameRef | Refusal:
@@ -463,7 +463,7 @@ class PlatformAssembler:
         replayed = await replay_derived(ref, self._post_analysis, logger=logger)
         match replayed:
             case ReplayPending() | ReplayBusy():
-                return _replay_waits(spec_id, asked, replayed)
+                return replay_waits(spec_id, asked, replayed)
             case ReplayFailed():
                 return self._refusal(lost)
         return replayed
@@ -511,7 +511,7 @@ class PlatformAssembler:
         # it targets and merges the same patch into the same stored intent
         # every time -- a repeated identical patch is the platform's
         # structural no-op, so it is safe to retry.
-        refusal = _component_id_refusal(component_id) or _write_token_refusal(write_token)
+        refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
         if refusal is not None:
             return refusal
         # A patch's `frame_ref` goes as given: the field is create-only, and the platform
@@ -561,10 +561,10 @@ class PlatformAssembler:
         query: str | None = None,
         rebuild_lost_frames: bool = False,
     ) -> Mapping[str, Any] | Refusal:
-        frame_ref_or_refusal = _frame_ref_or_refusal(frame_ref)
-        if isinstance(frame_ref_or_refusal, Refusal):
-            return frame_ref_or_refusal
-        spec_id, content_version = frame_ref_or_refusal
+        checked = frame_ref_or_refusal(frame_ref)
+        if isinstance(checked, Refusal):
+            return checked
+        spec_id, content_version = checked
         params = {
             k: v for k, v in {"dimension": dimension, "query": query}.items() if v is not None
         } or None
@@ -580,7 +580,7 @@ class PlatformAssembler:
         try:
             response = await self.request("GET", path, route=_FRAME_ROUTE, params=params)
         except PlatformError as exc:
-            if rebuild_lost_frames and _frame_lost(exc, spec_id):
+            if rebuild_lost_frames and frame_lost(exc, spec_id):
                 return await self._rebuilt_frame_view(
                     spec_id, content_version, exc, sent=sent, params=params
                 )
@@ -593,7 +593,7 @@ class PlatformAssembler:
         asked: str,
         lost: PlatformError,
         *,
-        sent: _Sent,
+        sent: Sent,
         params: Mapping[str, str] | None,
     ) -> Mapping[str, Any] | Refusal:
         """The view of the frame `spec_id`, `asked`, which the platform refused as
@@ -601,7 +601,7 @@ class PlatformAssembler:
         A `spec_` frame is read at its newest version when that read holds its rows and
         otherwise at the pair the refresh route answered (`_lost_spec_frame`), an `ops_`
         frame at the pair its replay computed."""
-        if _resolves_alone(spec_id):
+        if resolves_alone(spec_id):
             stand_in = await self._lost_spec_frame(spec_id, asked, lost, sent=sent)
             if isinstance(stand_in, Refusal):
                 return stand_in
@@ -609,14 +609,14 @@ class PlatformAssembler:
                 view = await self._newest_frame_view(spec_id, params=params)
                 if isinstance(view, Refusal):
                     return view
-                how = _FETCHED_AGAIN
+                how = FETCHED_AGAIN
                 read = (view.get("spec_id"), view.get("content_version"))
             else:
                 path = _FRAME_ROUTE.format(**stand_in.frame.as_json())
                 view = await self._frame_view(path, route=_FRAME_ROUTE, params=params)
                 if isinstance(view, Refusal) or stand_in.named is None:
                     return view
-                how = _RENDERED_AGAIN
+                how = RENDERED_AGAIN
                 read = stand_in.named
         else:
             replayed = await self._replayed(spec_id, asked, lost)
@@ -626,9 +626,9 @@ class PlatformAssembler:
             view = await self._frame_view(path, route=_FRAME_ROUTE, params=params)
             if isinstance(view, Refusal):
                 return view
-            how = _COMPUTED_AGAIN
+            how = COMPUTED_AGAIN
             read = (replayed.spec_id, replayed.content_version)
-        note = _rebuilt_note(spec_id, asked, how=how, read=read)
+        note = rebuilt_note(spec_id, asked, how=how, read=read)
         return {**view, FRAME_NOTE_KEY: note}
 
     async def _newest_frame_view(
@@ -659,7 +659,7 @@ class PlatformAssembler:
         component_id: str,
         revision: int | None = None,
     ) -> Mapping[str, Any] | Refusal:
-        refusal = _component_id_refusal(component_id)
+        refusal = component_id_refusal(component_id)
         if refusal is not None:
             return refusal
         path = _COMPONENT_ROUTE.format(component_id=component_id)
@@ -769,7 +769,7 @@ class PlatformAssembler:
             )
         retry = self._occurrence_retry_mode(exc)
         if exc.code == WRITE_REFUSED:
-            detail, fix = _WRITE_REFUSED_DETAIL, _WRITE_REFUSED_FIX
+            detail, fix = WRITE_REFUSED_DETAIL, WRITE_REFUSED_FIX
         else:
             detail, fix = exc.detail or "The platform refused this call.", _render_fix(exc)
         if isinstance(exc.trace_id, str) and exc.trace_id:
@@ -817,7 +817,7 @@ class PlatformAssembler:
 
     async def _presentable(
         self, body: Mapping[str, Any]
-    ) -> tuple[Mapping[str, Any], _Sent | None] | Refusal:
+    ) -> tuple[Mapping[str, Any], Sent | None] | Refusal:
         """The intent `body` with its `frame_ref` turned into the pair the platform
         holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
         refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
@@ -851,7 +851,7 @@ class PlatformAssembler:
             },
         }, sent
 
-    async def _platform_pair(self, spec_id: str, content_version: str) -> _Sent | Refusal:
+    async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
         of the record read that named it (`common.materialisation.records.record_verdict.frame_verdict`), or the
         refusal of a frame no pair can be sent for (`_verdict_refusal`).
@@ -867,9 +867,9 @@ class PlatformAssembler:
         retryably, before the platform is called.
         """
         read = await frame_verdict(spec_id, content_version, logger=logger)
-        if (refusal := _verdict_refusal(spec_id, content_version, read)) is not None:
+        if (refusal := verdict_refusal(spec_id, content_version, read)) is not None:
             return refusal
-        return _Sent(pair=read.held or (spec_id, content_version), read=read)
+        return Sent(pair=read.held or (spec_id, content_version), read=read)
 
     async def request(
         self,

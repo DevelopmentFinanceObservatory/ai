@@ -76,8 +76,8 @@ from presentation_mcp.assembler.tool_schema import (
 )
 from presentation_mcp.settings import settings
 from presentation_mcp.tools import (
-    _accepted_arguments,
-    _chart_worker,
+    accepted_arguments,
+    chart_worker,
     describe_component,
     describe_frame,
     write_component,
@@ -191,7 +191,7 @@ def _register_tools(
             write_schema, description=write_tool.description or ""
         )
         mcp.add_tool(write_tool)
-        _accepted_arguments[write_tool.name] = _public_arguments(write_tool)
+        accepted_arguments[write_tool.name] = _public_arguments(write_tool)
         registered.append(write_tool.name)
 
         frame_tool = Tool.from_function(
@@ -203,7 +203,7 @@ def _register_tools(
             frame_schema, description=frame_tool.description or ""
         )
         mcp.add_tool(frame_tool)
-        _accepted_arguments[frame_tool.name] = _public_arguments(frame_tool)
+        accepted_arguments[frame_tool.name] = _public_arguments(frame_tool)
         registered.append(frame_tool.name)
 
         describe_tool = Tool.from_function(
@@ -216,7 +216,7 @@ def _register_tools(
             describe_schema, description=describe_tool.description or ""
         )
         mcp.add_tool(describe_tool)
-        _accepted_arguments[describe_tool.name] = _public_arguments(describe_tool)
+        accepted_arguments[describe_tool.name] = _public_arguments(describe_tool)
         registered.append(describe_tool.name)
     except Exception:
         for name in registered:
@@ -377,7 +377,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     and a warm-up still running then starves until it times out.
     """
     settings()
-    worker = _chart_worker()
+    worker = chart_worker()
     worker.start()
     try:
         page_uri = _add_renderer()

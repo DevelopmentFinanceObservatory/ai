@@ -57,13 +57,13 @@ WRITE_TOKEN_HEADER = "x-dfo-write-token"
 # routes and the write-token header, which a caller of this server cannot
 # use, so `_refusal` answers this code with the tool-level text below.
 WRITE_REFUSED = "write_refused"
-_WRITE_REFUSED_DETAIL = (
+WRITE_REFUSED_DETAIL = (
     "The write_token sent does not grant revising this component: it is not the "
     "token this component's create returned, or the component predates write tokens. "
     "To go on, call write_component without component_id. describe_component on this "
     "id returns the intent to start from."
 )
-_WRITE_REFUSED_FIX = (
+WRITE_REFUSED_FIX = (
     "Create a new component: call write_component without component_id. "
     "describe_component on this id returns its intent, which the new "
     "component can start from."
@@ -76,12 +76,12 @@ DEFAULT_ACCEPT_HEADER = "application/json"
 SleepFn = Callable[[float], Awaitable[None]]
 
 
-def _new_write_token() -> str:
+def new_write_token() -> str:
     """Mint a component write token: `cmw_` and 22 url-safe characters (128 bits)."""
     return f"cmw_{secrets.token_urlsafe(16)}"
 
 
-def _component_id_refusal(component_id: str) -> Refusal | None:
+def component_id_refusal(component_id: str) -> Refusal | None:
     """A local refusal for an invalid `component_id` path segment.
 
     Guards `get_component` and `revise_component`, both of which format
@@ -99,7 +99,7 @@ def _component_id_refusal(component_id: str) -> Refusal | None:
     )
 
 
-def _write_token_refusal(write_token: str) -> Refusal | None:
+def write_token_refusal(write_token: str) -> Refusal | None:
     """A local refusal for a malformed `write_token`, which would otherwise
     reach the wire as a header value."""
     if WRITE_TOKEN_PATTERN.fullmatch(write_token):
@@ -108,12 +108,12 @@ def _write_token_refusal(write_token: str) -> Refusal | None:
         error="request_invalid",
         retry=RetryMode.DO_NOT_RETRY,
         detail="write_token must be the token this component's create returned.",
-        fix=_WRITE_REFUSED_FIX,
+        fix=WRITE_REFUSED_FIX,
         pointer="/write_token",
     )
 
 
-def _frame_ref_incomplete(spec_id: str) -> Refusal:
+def frame_ref_incomplete(spec_id: str) -> Refusal:
     """The refusal for a `frame_ref` that names `spec_id` without its
     `content_version` where `spec_id` is not a `spec_` id. The platform
     resolves only a `spec_` id to its newest version."""
@@ -133,7 +133,7 @@ def _frame_ref_incomplete(spec_id: str) -> Refusal:
     )
 
 
-def _resolves_alone(spec_id: str) -> bool:
+def resolves_alone(spec_id: str) -> bool:
     """Whether the platform resolves `spec_id` with no `content_version`: a
     `spec_` id names a fetch, and its newest version is the one drawn."""
     return spec_id.startswith("spec_")
@@ -148,7 +148,7 @@ _LOST_CAUSES = frozenset({"unknown", "expired", "ops_unsupported"})
 _LOST_SPEC_CAUSES = _LOST_CAUSES | {"missing_rendering"}
 
 
-def _frame_lost(exc: PlatformError, spec_id: str) -> bool:
+def frame_lost(exc: PlatformError, spec_id: str) -> bool:
     """Whether the platform refused a pair of `spec_id` because it no longer holds it.
     That is a 404 `frame_unavailable` whose `cause.code` is in `_LOST_CAUSES`, or
     `_LOST_SPEC_CAUSES` for a `spec_` id, whatever its `retryable` flag, since apis
@@ -164,17 +164,17 @@ def _frame_lost(exc: PlatformError, spec_id: str) -> bool:
     return (
         exc.code == "frame_unavailable"
         and exc.status == httpx2.codes.NOT_FOUND
-        and exc.cause_code in (_LOST_SPEC_CAUSES if _resolves_alone(spec_id) else _LOST_CAUSES)
+        and exc.cause_code in (_LOST_SPEC_CAUSES if resolves_alone(spec_id) else _LOST_CAUSES)
     )
 
 
 # How a lost frame was built again, by its id's kind, as the frame note says.
-_FETCHED_AGAIN = "fetched again at its newest version"
-_RENDERED_AGAIN = "rendered again from its dataset's current version"
-_COMPUTED_AGAIN = "computed again from its recipe on current data"
+FETCHED_AGAIN = "fetched again at its newest version"
+RENDERED_AGAIN = "rendered again from its dataset's current version"
+COMPUTED_AGAIN = "computed again from its recipe on current data"
 
 
-def _rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, object]) -> str:
+def rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, object]) -> str:
     """The sentence naming the frame a frame_ref asked for and the pair built in its
     place, `read`, when the platform named it. A replay can mint a new `ops_` id, so
     the version alone would name a pair no store holds."""
@@ -185,7 +185,7 @@ def _rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, obj
     return f"{lead}."
 
 
-def _rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] = ()) -> Refusal:
+def rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] = ()) -> Refusal:
     """The refusal for a `spec_` frame no read is known to hold the rows of: its record
     holds the `options` no read carries, or, for a lost frame with no `options`, the
     platform's refresh names no current frame of its rendering."""
@@ -210,7 +210,7 @@ def _rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] 
     )
 
 
-def _retry_shortly(failure: str) -> Refusal:
+def retry_shortly(failure: str) -> Refusal:
     """The retryable refusal for the failure `failure` describes, one that names no wait
     of its own, so the caller retries after `DEFAULT_RETRY_AFTER_S`."""
     return Refusal(
@@ -244,7 +244,7 @@ def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
     )
 
 
-def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
+def verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
     """The refusal of the frame `spec_id`, `asked` whose record read gave `read`
     (`common.materialisation.records.record_verdict.verdict_of`) before the platform is called, `None` for a
     verdict that sends a pair. The one place this module turns a verdict into a refusal
@@ -254,9 +254,9 @@ def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal |
             return None
         case Verdict.UNKNOWN_RENDERING:
             # The record names a dataset pair whose plain file holds other rows.
-            return _rendering_not_recorded(spec_id, asked, options=read.options)
+            return rendering_not_recorded(spec_id, asked, options=read.options)
         case Verdict.RETRY:
-            return _retry_shortly(
+            return retry_shortly(
                 f"The record of the frame {spec_id}, {asked} could not be read just now."
             )
         case Verdict.GONE:
@@ -266,7 +266,7 @@ def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal |
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Sent:
+class Sent:
     """The pair the platform is sent for a frame_ref, and the verdict of its record read
     (`common.materialisation.records.record_verdict.frame_verdict`). A rebuild of the frame reads this verdict,
     so dfo-apis is asked once per frame."""
@@ -275,7 +275,7 @@ class _Sent:
     read: RecordVerdict
 
 
-def _replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy) -> Refusal:
+def replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy) -> Refusal:
     """The retryable refusal for a lost frame that cannot be built again yet."""
     wait = waiting.retry_after_s
     why = (
@@ -295,7 +295,7 @@ def _replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy)
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Refreshed:
+class Refreshed:
     """The refresh route's answer for a lost `spec_` frame: `frame` is the pair the platform
     holds and reads, and `named` the pair a caller names it by, `None` when the frame asked
     for still stands."""
@@ -305,7 +305,7 @@ class _Refreshed:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Rebuild:
+class Rebuild:
     """A create's intent with its lost frame_ref built again, with `how` the frame
     `spec_id`, `asked` was built and the pair `read` in its place (`None` when the
     create's reply names it). `same_frame` says `read` is the frame asked for, so the
@@ -319,7 +319,7 @@ class _Rebuild:
     same_frame: bool = False
 
 
-def _input_version(envelope: Mapping[str, Any] | None, spec_id: str) -> object:
+def input_version(envelope: Mapping[str, Any] | None, spec_id: str) -> object:
     """The content_version of `spec_id` among the envelope's provenance
     inputs, `None` when no input names it."""
     provenance = envelope.get("provenance") if isinstance(envelope, Mapping) else None
@@ -364,27 +364,27 @@ async def _record_moved_pair(lost: MintRecord, frame: FramePair) -> tuple[str, s
     return named.spec_id, named.content_version
 
 
-async def _named_frame(answer: Current | Moved, record: MintRecord | None) -> _Refreshed:
+async def named_frame(answer: Current | Moved, record: MintRecord | None) -> Refreshed:
     """The refresh route's `answer` with the name of the frame it holds. A frame that moved
     is named by `_record_moved_pair` when its `record` is known, and by the route's pair
     when not, since no options are known to name it by."""
     frame = answer.frame
     if isinstance(answer, Current):
-        return _Refreshed(frame=frame, named=None)
+        return Refreshed(frame=frame, named=None)
     if record is None:
-        return _Refreshed(frame=frame, named=(frame.spec_id, frame.content_version))
-    return _Refreshed(frame=frame, named=await _record_moved_pair(record, frame))
+        return Refreshed(frame=frame, named=(frame.spec_id, frame.content_version))
+    return Refreshed(frame=frame, named=await _record_moved_pair(record, frame))
 
 
-async def _record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
+async def record_drawn_pair(spec_id: str, reply: WriteReply) -> None:
     """Write the mint record of the pair a create resolved the bare `spec_id` to, which
     the reply's provenance names (`common.materialisation.rendering.record_bare_read`)."""
-    version = _input_version(reply.resolved_payload, spec_id)
+    version = input_version(reply.resolved_payload, spec_id)
     if isinstance(version, str):
         await record_bare_read(spec_id, version, logger=logger)
 
 
-def _frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None] | Refusal:
+def frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None] | Refusal:
     """Return valid frame path segments, or a local refusal before routing.
 
     `spec_id` and `content_version` are interpolated into `_FRAME_ROUTE`, so
@@ -402,7 +402,7 @@ def _frame_ref_or_refusal(frame_ref: Mapping[str, Any]) -> tuple[str, str | None
             pointer="/frame_ref/spec_id",
         )
     if content_version is None:
-        return (spec_id, None) if _resolves_alone(spec_id) else _frame_ref_incomplete(spec_id)
+        return (spec_id, None) if resolves_alone(spec_id) else frame_ref_incomplete(spec_id)
     if not isinstance(content_version, str) or not _CONTENT_VERSION_PATTERN.fullmatch(
         content_version
     ):

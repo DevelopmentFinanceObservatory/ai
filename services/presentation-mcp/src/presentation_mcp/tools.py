@@ -82,7 +82,7 @@ type IncludeProjection = Literal["auto", "full", "none"]
 
 
 @functools.cache
-def _chart_worker() -> ChartWorker:
+def chart_worker() -> ChartWorker:
     """Draws the chart images, in a worker process the lifespan starts and stops."""
     return ChartWorker(
         timeout_s=settings().chart_render_timeout_s, warm=settings().chart_worker_warm
@@ -101,7 +101,7 @@ def _reply(reply: Mapping[str, Any] | Refusal, *, tool: str) -> ToolResult:
 
 # Each registered tool's public arguments (`_public_arguments`), which a
 # `request_invalid` refusal's `fix.accepted` lists. `_register_tools` fills it.
-_accepted_arguments: dict[str, tuple[str, ...]] = {}
+accepted_arguments: dict[str, tuple[str, ...]] = {}
 
 
 def _refusal_result(
@@ -160,7 +160,7 @@ def _request_invalid_fix(refusal: Refusal, *, tool: str) -> dict[str, Any]:
     starts at one of `tool`'s arguments. A pointer elsewhere, such as into a
     publish body the caller never wrote, leaves the detail alone.
     """
-    accepted = _accepted_arguments.get(tool, ())
+    accepted = accepted_arguments.get(tool, ())
     segments = (refusal.pointer or "").strip("/").split("/")
     if segments[0] in accepted:
         problem = f"{'.'.join(segments)}: {refusal.detail}"
@@ -380,7 +380,7 @@ async def _chart_image(
     try:
         if not plots_as_chart(envelope):
             return None
-        png = await _chart_worker().render(envelope, component_id=component_id)
+        png = await chart_worker().render(envelope, component_id=component_id)
     except Exception:
         log_unexpected_error(logger, f"presentation-mcp drawing the chart of {component_id}")
         return None

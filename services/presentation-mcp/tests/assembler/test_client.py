@@ -1335,7 +1335,7 @@ async def test_a_bare_ops_id_refuses_frame_ref_incomplete_without_a_call() -> No
 
 
 def test_a_bare_ops_id_is_echoed_capped() -> None:
-    detail = refusals._frame_ref_incomplete("ops_" + "x" * 5000).detail
+    detail = refusals.frame_ref_incomplete("ops_" + "x" * 5000).detail
 
     assert "...(truncated)" in detail
     assert len(detail) < 500
