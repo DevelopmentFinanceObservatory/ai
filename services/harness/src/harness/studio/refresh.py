@@ -594,7 +594,7 @@ class LiveRefresh:
                     revision=revision,
                     started_by=current_trace_id(),
                 ),
-                context=shared_work_context(surface=WEBSITE_SURFACE),
+                context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
         # Shielded, so a caller that goes away leaves the run to the others
         # waiting on it. The run ends itself at its hard stop.
