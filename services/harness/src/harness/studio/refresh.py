@@ -99,6 +99,7 @@ from presentation_mcp.settings import settings as presentation_settings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harness.agents.host.surface import build_studio_surface
+from harness.cards.rolling.cards import RollingCards
 from harness.cards.rolling.recipe_replay import (
     RESUME_RETRY_AFTER_S,
     CallTool,
@@ -559,14 +560,28 @@ class LiveRefresh:
         # card replay it once. Its size is the count the in-flight cap checks: a run
         # stays in it until it ends.
         self._runs: SingleFlight[tuple[str, int], _Ran] = SingleFlight(on_failure=_log_failed_run)
+        # The rolling cards that replay through this refresh, which `aclose` closes.
+        self._rolling_cards: list[RollingCards] = []
+
+    def rolling_cards(self, *, surface: str, max_replays: int | None = None) -> RollingCards:
+        """Rolling-card rules for `surface` that replay through this refresh
+        (`harness.cards.rolling.cards.RollingCards`), with at most `max_replays` replays
+        running at once (`None` for no bound). `aclose` ends their work before it
+        closes the clients the replays call through."""
+        cards = RollingCards(replay=self.replay, surface=surface, max_replays=max_replays)
+        self._rolling_cards.append(cards)
+        return cards
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
         """Call the analysis op `name` as the replayer does, refusal included."""
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
-        """End every run still going, which calls through the dependencies, and start
-        none after, then release the dependencies' connections."""
+        """End the work of the rolling cards built here (`rolling_cards`) and every run
+        still going, all of which call through the dependencies, and start none after,
+        then release the dependencies' connections."""
+        for cards in self._rolling_cards:
+            await cards.aclose()
         await self._runs.aclose()
         for close in self._closers:
             await close()

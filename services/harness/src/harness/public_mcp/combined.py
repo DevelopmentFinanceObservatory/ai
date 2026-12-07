@@ -68,7 +68,7 @@ from fastmcp.tools.tool_transform import ToolTransformConfig
 from presentation_mcp.assembler.holder import held_release
 from presentation_mcp.server import mcp as presentation_mcp
 
-from harness.cards.rolling.cards import CardReplay, RollingCards
+from harness.cards.rolling.cards import RollingCards
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
@@ -210,27 +210,29 @@ def build_combined_mcp(
     settings: Settings,
     limits: PublicLimits | None = None,
     call_limit_s: float = EXTERNAL_CALL_LIMIT_S,
-    card_replay: CardReplay | None = None,
+    rolling_cards: RollingCards | None = None,
 ) -> FastMCP:
     """Build the `/mcp/` parent.
 
     `limits` is the in-flight count and token bucket the parent admits calls under;
     without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
     Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
-    tool call or resource read runs; tests shorten it. `card_replay` replays a rolling
-    frame's recipe over the series a chart draws (`harness.cards.rolling.cards.CardReplay`);
-    every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
-    period follows the latest data, and without it such a card refuses
-    `rolling_replay_not_configured`. Call
+    tool call or resource read runs; tests shorten it. Every `chart` write, and a
+    `run_steps` chart step's, passes `rolling_cards`, the rules for a card whose period
+    follows the latest data, built for `MCP_SURFACE` and closed by their owner
+    (`harness.studio.refresh.LiveRefresh.rolling_cards`). Without them the parent builds
+    its own with no replay, so such a card refuses `rolling_replay_not_configured`. Call
     `common.service.auth.apply_gate` on the result before building its app.
     """
     executor = ChildExecutor(servers=CHILDREN)
     # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
     # for a card whose period follows the latest data, as Studio does, instead of drawing it.
-    rolling = RollingCards(
-        replay=card_replay,
-        surface=MCP_SURFACE,
-        max_replays=settings.live_refresh_max_in_flight,
+    rolling = (
+        rolling_cards
+        if rolling_cards is not None
+        else RollingCards(
+            replay=None, surface=MCP_SURFACE, max_replays=settings.live_refresh_max_in_flight
+        )
     )
     deadline_s = external_deadline_s(call_limit_s)
     chart = _ChartAtStartup(

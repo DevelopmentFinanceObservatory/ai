@@ -2047,6 +2047,49 @@ async def test_replays_past_the_bound_are_withheld_as_pending_and_hold_nothing(
     assert len(replays.populations) == 1
 
 
+async def test_a_card_whose_work_the_cards_close_ends_is_pending(scene: Scene) -> None:
+    """`aclose` ends a replay a card waits on before it returns. That card, and a card
+    written after it, are told to wait as a card that stopped waiting is, with nothing
+    held against the series and no replay started; a window read after it reads
+    nothing."""
+    ref, _ = await scene.rolling()
+    started = asyncio.Event()
+    ended: list[str] = []
+
+    async def hung(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
+        del recipe, kwargs
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.append("replay")
+
+    cards = RollingCards(replay=hung)
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+    waiting = asyncio.create_task(_admit(cards, card))
+    await started.wait()
+
+    await cards.aclose()
+
+    assert ended == ["replay"]
+    with pytest.raises(CardWithheld) as during:
+        await waiting
+    with pytest.raises(CardWithheld) as after:
+        await _admit(cards, card)
+    for withheld in (during.value, after.value):
+        assert withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+        assert withheld.held_for_s == rolling_cards.CALLER_WAIT_RETRY_S
+    assert ended == ["replay"]
+    assert not cards._withheld
+
+    async def read() -> Any:
+        raise AssertionError("the window read started")
+
+    with pytest.raises(WindowUnread) as unread:
+        await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, read)
+    assert unread.value.code == "service_unavailable"
+
+
 async def test_a_busy_card_of_a_frame_with_no_replay_running_reads_no_columns(
     scene: Scene,
 ) -> None:

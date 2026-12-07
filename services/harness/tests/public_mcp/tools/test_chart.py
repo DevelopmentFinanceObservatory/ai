@@ -4993,7 +4993,9 @@ async def test_studio_and_mcp_admit_a_card_the_same_way(
     try:
         # Studio.
         studio_sent: list[dict[str, Any]] = []
-        studio = McpExecutor(settings=Settings(), card_replay=Replays(rolling_scene))
+        studio = McpExecutor(
+            settings=Settings(), rolling_cards=RollingCards(replay=Replays(rolling_scene))
+        )
 
         async def frame_view(_: Any) -> Any:
             return view_body

@@ -39,6 +39,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.upstream import holder as client_holder
 from harness.cards.frames.derived import derived_recipe
 from harness.cards.frames.provenance import ProvenanceStore, data_artifact
+from harness.cards.rolling.cards import RollingCards
 from harness.cards.rolling.recipe_replay import Pending, Replayed, replay_recipe
 from harness.cards.rolling.recipe_replay import Refused as ReplayRefused
 from harness.graph.answer import answer_frames, link_evidence_to_terminal_frames
@@ -1829,7 +1830,11 @@ async def _studio_session(
         platform = _Platform(surface)
         serve_children(monkeypatch, lambda: platform)
         provenance = ProvenanceStore()
-        executor = McpExecutor(settings=Settings(), provenance=provenance, card_replay=card_replay)
+        executor = McpExecutor(
+            settings=Settings(),
+            provenance=provenance,
+            rolling_cards=RollingCards(replay=card_replay),
+        )
         # The plan's steps run as the Studio runs them, so the final frame has
         # the provenance a card on it must cite.
         recording = RecordingSurface(surface, provenance=provenance)

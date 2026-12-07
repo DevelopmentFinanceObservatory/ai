@@ -108,7 +108,6 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.rolling.cards import (
     AdmittedWrite,
-    CardReplay,
     CardWithheld,
     DrawnPeriods,
     RollingCards,
@@ -266,7 +265,7 @@ class McpExecutor:
     Every `write_component` passes `harness.cards.rolling.cards.RollingCards.admit`
     before it is sent (`harness.cards.rolling.cards.RollingCards.written`), whoever asked for
     it. A card whose period follows the latest data is written on the frame of the series it
-    draws, replayed through `card_replay` when that is another frame than the
+    draws, replayed through `rolling_cards` when that is another frame than the
     one the intent names, and is refused with a harness refusal when its title
     names a year or no such frame can be had. A `describe_frame` view of a
     frame that rolls carries `rolling: true`, so whoever reads the view to
@@ -284,7 +283,7 @@ class McpExecutor:
         settings: Settings,
         provenance: ProvenanceStore | None = None,
         card_lineages: CardLineages | None = None,
-        card_replay: CardReplay | None = None,
+        rolling_cards: RollingCards | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Jitter = random.uniform,
         clock: Callable[[], float] = time.monotonic,
@@ -305,8 +304,13 @@ class McpExecutor:
         # collected while they do.
         self._abandoned_reads: set[asyncio.Task[Any]] = set()
         # The rules for a card whose period follows the latest data, with the
-        # frames and replays they have found, shared by every conversation.
-        self._rolling_cards = RollingCards(replay=card_replay, clock=clock)
+        # frames and replays they have found, shared by every conversation. Cards
+        # passed in are closed by the refresh that built them
+        # (`harness.studio.refresh.LiveRefresh.rolling_cards`); cards built here
+        # replay nothing.
+        self._rolling_cards = (
+            rolling_cards if rolling_cards is not None else RollingCards(replay=None, clock=clock)
+        )
         self._data_calls = InProcessCalls("data-mcp", deadlines=self._deadlines)
         self._presentation_calls = InProcessCalls("presentation-mcp", deadlines=self._deadlines)
 
