@@ -59,6 +59,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from common.service.lifecycle import LIFECYCLE
+
 from harness.pipeline.surface.context import current_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.terms.workflow import ToolId
@@ -127,16 +129,15 @@ class EarlyMints:
         # Every call not yet finished, so none is collected mid-flight and
         # `aclose` can cancel them.
         self._tasks: set[asyncio.Task[None]] = set()
-        # Set by `aclose`, after which an offer starts nothing.
-        self._closed = False
 
     def offer(self, plan: Plan) -> None:
         """Start `plan`'s retrievals, unless its revision is the one this
         conversation last started. Returns at once. The calls run as tasks of
         their own, in the current context, so they name the conversation's
-        caller. Once `aclose` has run, an offer, such as one a cut segment's
+        caller. Once the process lifecycle's gate has shut
+        (`common.service.lifecycle.LIFECYCLE`), an offer, such as one a cut segment's
         owed work makes at shutdown, is logged and starts nothing."""
-        if self._closed:
+        if not LIFECYCLE.admitting:
             logger.warning("early mint: an offer after shutdown started nothing")
             return
         if plan.workflow is None:
@@ -224,9 +225,8 @@ class EarlyMints:
         )
 
     async def aclose(self) -> None:
-        """Cancel every call still running, at shutdown, and refuse every
-        later offer."""
-        self._closed = True
+        """Cancel every call still running, at shutdown, once the process lifecycle's
+        gate has shut, which refuses every later offer."""
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()

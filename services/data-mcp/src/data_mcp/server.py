@@ -38,7 +38,6 @@ from data_mcp.describe.tool import describe
 from data_mcp.export.artifact_resource import serve_artifact
 from data_mcp.export.tool import export_data
 from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.get_data.mint import aclose_mints, reopen_mints
 from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
 from data_mcp.refusals.result_bound import ResultBoundMiddleware
 from data_mcp.search import tool as search_tool
@@ -126,10 +125,6 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(aclose_client)
-        # The mints stream through the client, so they end before it closes, and none
-        # starts after them until the next lifespan reopens them.
-        reopen_mints()
-        closers.push_async_callback(aclose_mints)
         # Pushed last, so it runs first: the process's gate shuts and its kept work
         # ends before any store or client closes.
         closers.push_async_callback(LIFECYCLE.close)

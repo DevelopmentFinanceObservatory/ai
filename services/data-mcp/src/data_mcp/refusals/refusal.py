@@ -889,9 +889,8 @@ class ToolRefusal:
         # written out: a refused or timed-out connection, a pool timeout, or a call
         # cancelled first. dfo-apis received nothing, so no build started, the mint
         # ledger frees the call's slot at once, and a repeat after a short wait is safe.
-        # Also raised by `_post_mint` for a call that began before `aclose_mints` closed
-        # the open POSTs at shutdown, or started after it before data-mcp's lifespan
-        # starts again: neither sends a POST.
+        # Also raised by `_post_mint` and `posted_in_background` for a call made once
+        # the process lifecycle's gate has shut, which sends and joins no POST.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(

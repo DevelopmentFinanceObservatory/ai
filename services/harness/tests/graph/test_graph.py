@@ -23,6 +23,7 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation.frame_ref import FrameRef
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
 from harness.agents.host.events import PlannerStarted, StepProgress, StepSettled
@@ -3621,10 +3622,12 @@ async def test_closing_early_mints_cancels_the_calls_still_running(
     await asyncio.sleep(0)
     assert len(sends.sent) == 1
 
+    # The harness shutdown shuts the process's gate, then closes the early mints.
+    LIFECYCLE.shut()
     await early.aclose()
 
     assert sends.cancelled == 1
-    # An offer after the close, as a cut segment's owed work can make at
+    # An offer after the gate shut, as a cut segment's owed work can make at
     # shutdown, starts nothing.
     early.offer(_planner_plan(schemas=real_schemas))
     await asyncio.sleep(0)
