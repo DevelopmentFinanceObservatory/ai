@@ -191,7 +191,7 @@ async def _draft(
         not is_first_draft and raw and existing is None
     )
     # `approve` cleared a plan resting on a whole an earlier release compiled
-    # (`harness.plan.model.plan.rests_on_stale_whole`).
+    # (`harness.plan.state.held_plan.rests_on_stale_whole`).
     stale_whole = bool(payload.get("stale_whole"))
     if unreadable:
         refusal = None

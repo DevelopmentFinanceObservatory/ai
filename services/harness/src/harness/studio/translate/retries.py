@@ -49,8 +49,8 @@ def retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
 @dataclass
 class RetryLedger:
     """The failed steps of one segment that a later call can still make good:
-    each kept under the key a later call must share with it (`_retry_key`,
-    `_correction_key`)."""
+    each kept under the key a later call must share with it (`retry_key`,
+    `correction_key`)."""
 
     # The failed steps a later try can still recover, by `retry_key`:
     # each one's wire step id, label and tool.

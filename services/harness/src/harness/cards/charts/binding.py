@@ -111,7 +111,7 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     mapping (scripted fixtures list bare dimension names)
     carries no plurality signal, so it is skipped rather than guessed at. An
     enrichment column (`_party_class`, `_type` and the like) describes a member
-    and splits no series, so it is exempt too, as `harness.cards.frames.rows.drawn_period`
+    and splits no series, so it is exempt too, as `harness.cards.charts.rows.drawn_period`
     reads without it."""
     return {
         str(dim["name"])

@@ -157,7 +157,7 @@ def authored_text(
     two apart.
     Outward text built on the split plan reads through it: the refusals its
     rules raise (`Plan`'s validation), the referrals the translator hands
-    back (`harness.agents.planner.translate.tool.authored_answer`), and the prose of what a run
+    back (`harness.agents.planner.authored.authored_answer`), and the prose of what a run
     reports (`harness.graph.nodes.plan_done.authored_report`).
     """
     if not origins:

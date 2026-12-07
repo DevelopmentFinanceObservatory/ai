@@ -60,7 +60,7 @@ def studio_identity(
 
 def streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -> JSONResponse:
     """The 409 `TRANSIENT_UNAVAILABLE` every claim conflict answers with,
-    whichever guard caught it: the process-local lock (`_acquire_or_conflict`),
+    whichever guard caught it: the process-local lock (`acquire_or_conflict`),
     a live segment lease held by any instance (`SegmentBusy`), or the store's
     compare-and-swap on the `/turn` claim (`ConversationStale`).
     `retry_after_seconds` defaults to a flat 5s for the process-local and
@@ -87,7 +87,7 @@ async def acquire_or_conflict(
     the uncontended fast path, so two concurrent requests cannot both
     pass. A lazily-acquired lock let them race past the 409 guard and
     clobber each other's turn state and cancel event. The request lets go
-    of the hold on every early-exit path (`_release_claim`), or hands it to
+    of the hold on every early-exit path (`release_claim`), or hands it to
     the stream's owner (`harness.studio.stream.stream.open_stream`), which lets go
     once the segment ends. Returns the request's hold on the lock, not a
     conversation, since a lock exists (and can be contended) before this
@@ -157,8 +157,8 @@ async def answer_after_stop(
     *,
     turn: ConversationState | None = None,
 ) -> Response:
-    """Close the turn a live Stop names (`_close_stopped_turn`), let go of
-    `hold` (`_unclaimed`, given `turn`), and answer that close's refusal,
+    """Close the turn a live Stop names (`close_stopped_turn`), let go of
+    `hold` (`unclaimed`, given `turn`), and answer that close's refusal,
     else `then`."""
     refused = await close_stopped_turn(studio, principal, conversation_id)
     return await unclaimed(
@@ -258,7 +258,7 @@ async def _stop_open_turn(
     writes are fenced on the lease id alone.
 
     Raises:
-        _ClaimLost: another request claimed the conversation, or moved its
+        ClaimLost: another request claimed the conversation, or moved its
             turn, since this request found no live lease.
     """
     cursor = await studio.turns.open_cursor(principal, conversation_id)
@@ -295,7 +295,7 @@ async def _stop_turn_at(
     which this exports, since no stream runs to.
 
     Raises:
-        _ClaimLost: the claim lost to another request, the lease was taken
+        ClaimLost: the claim lost to another request, the lease was taken
             over before the writes landed, or the turn moved since `cursor`
             was read.
     """
@@ -406,7 +406,7 @@ async def release_claim_save(
     saving: str | None,
 ) -> None:
     """Let go of a request whose claim save, of the segment `segment_id`,
-    or the work before it ended on `cause` (`_release_claim`). A claim save
+    or the work before it ended on `cause` (`release_claim`). A claim save
     that raised once its write committed, cancelled during the commit say,
     still handed its segment to the live state (`StudioStore.save`), whose
     lease is dropped as any committed claim's. One the live state does not
@@ -443,7 +443,7 @@ async def unclaimed(
     turn: ConversationState | None = None,
 ) -> Response:
     """Answer `response` for a request whose claim save never committed,
-    once it has let go of it (`_release_claim`, given `turn`), so the live
+    once it has let go of it (`release_claim`, given `turn`), so the live
     state stays as loaded."""
     await release_claim(store, principal, conversation_id, hold, None, turn=turn)
     return response

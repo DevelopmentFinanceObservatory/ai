@@ -1,7 +1,7 @@
 """The series that serves a part in another unit, resolved through Search in one call.
 
 A `fetch` of a part whose prices default to constant prices
-(`harness.cards.records.prices.price_default`) calls `get_data` with another series:
+(`harness.cards.units.prices.price_default`) calls `get_data` with another series:
 the part in that unit. `resolve_series` resolves that series and hands back
 its spec_id, its block, the `get_data` scope that fetches it and the link
 that ties it to its part, together. A series already linked is fetched by

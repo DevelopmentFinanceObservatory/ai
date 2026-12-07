@@ -315,7 +315,7 @@ def prices_switched(body: Mapping[str, Any]) -> tuple[str, PriceBasis] | None:
 
 def _switch_stands(state: Any, part: str, basis: PriceBasis) -> bool:
     """Whether a switch of `part`'s prices row to `basis` holds: its replan is
-    under way (`harness.plan.model.plan.decision_pick` names the row), or the plan on
+    under way (`harness.plan.state.held_plan.decision_pick` names the row), or the plan on
     record states the switched prices. A switch whose replan was refused or
     stopped holds neither, so the prices stay as the card shows them."""
     slot = prices_slot(part)
@@ -808,7 +808,7 @@ class CallSession:
 
     def decision_pick(self) -> DecisionPick | None:
         """The pick on the plan card the call's planner entry holds
-        (`harness.plan.model.plan.decision_pick`)."""
+        (`harness.plan.state.held_plan.decision_pick`)."""
         return decision_pick(self.call.state)
 
     def record_unsupported(self, operation: UnsupportedOperation) -> None:

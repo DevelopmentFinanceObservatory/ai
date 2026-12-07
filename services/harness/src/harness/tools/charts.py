@@ -271,7 +271,7 @@ class Chart(BaseModel):
 
 async def _reads_kinds(frame: Mapping[str, Any]) -> bool:
     """Whether a cut of the registered `frame` can read its members' kinds
-    (`harness.cards.frames.rows.reads_kinds`), within the time left of the turn: a dataset
+    (`harness.cards.charts.rows.reads_kinds`), within the time left of the turn: a dataset
     frame with no complete store pair always can, through its fetch asked again
     (`_fetched_again`).
 
@@ -409,7 +409,7 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
 def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
     rolls, and whether its members' kinds can be read where no mint record says
-    (`harness.cards.frames.rows.kinds_known`); else `decide` asks for that when a rule needs
+    (`harness.cards.charts.rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
     reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
     return ChartFacts(rolls=bool(frame["view"].get("rolling")), reads_kinds=reads)
@@ -478,7 +478,7 @@ def _turn_time_spent() -> ChartRefusal:
 @dataclass(frozen=True, kw_only=True)
 class _FrameReader:
     """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
-    (`harness.cards.frames.rows.placement_facts`), its members' kinds (`_member_cells`) and
+    (`harness.cards.charts.rows.placement_facts`), its members' kinds (`_member_cells`) and
     whether they can be read (`_reads_kinds`), and whether it rolls, which Studio reads
     from the view alone, as `_chart_facts` states it up front, so `decide` never asks."""
 
@@ -627,7 +627,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         cut: TopMembers | None,
     ) -> dict[str, Any]:
         """What a drawn card holds and the figures `chart` asks a reply to
-        state of it (`harness.cards.frames.reply_figures.card_result`), from the drawn
+        state of it (`harness.cards.charts.reply_figures.card_result`), from the drawn
         payload of `component`, a write reply's component or `_stored_card`.
         The rows of the frame the card draws (`_drawn_store_ref`) are read
         only for a name in `chart.state_values_for` that matches no series

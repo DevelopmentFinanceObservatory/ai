@@ -132,7 +132,7 @@ HAND_OFF_EDGES = {"plan": "plan", "ask_user": "ask"}
 class CarriedSource(Protocol):
     """Where the `orchestrate` node of a `full` turn reads the conversation
     it extends, and records that it opened from the whole digest instead
-    (`harness.turn.conversation.state.make_carried_history`)."""
+    (`harness.turn.conversation.store.live.make_carried_history`)."""
 
     def history(self, key: TurnKey) -> Mapping[str, Any] | None:
         """The conversation's stored carried conversation

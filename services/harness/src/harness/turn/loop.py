@@ -25,7 +25,7 @@ the turn accepted when the cursor owes it (`Cursor.owed`).
 
 `run_segment` runs `drive` under the conversation's lease (`StudioStore.renew`), renewing it every
 `HEARTBEAT_INTERVAL_S`. The renewal reports the Stop live for the turn, posted from any instance
-(`StudioStore.request_cancel`, `harness.studio.store.standing.StopState`). While a node holds the
+(`StudioStore.request_cancel`, `harness.turn.conversation.store.standing.StopState`). While a node holds the
 turn's `StopScope` armed, the first Stop ends only the scope's work, and the turn's next pause write
 records it taken, which ends it. Any other Stop cancels the node and closes the turn `cancelled`. A
 lost lease cancels the node and leaves the cursor to the instance that holds the lease. Either way

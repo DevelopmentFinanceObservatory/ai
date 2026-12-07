@@ -3,7 +3,7 @@ tool's admission cost, and the public call helpers.
 
 The public parent is a FastMCP server that mounts data-mcp's, analysis-mcp's and
 presentation-mcp's server objects unnamespaced and serves the tools it lists to
-outside MCP clients. `harness.public_mcp.server.combined` builds the one at `/mcp/`. It mounts the
+outside MCP clients. `harness.public_mcp.combined` builds the one at `/mcp/`. It mounts the
 very objects whose lifespans `harness.server.create_app` runs and Studio calls in
 process. FastMCP reference-counts a server's lifespan per object, so a child whose
 lifespan the app runs and that is mounted under the parent starts once. A second

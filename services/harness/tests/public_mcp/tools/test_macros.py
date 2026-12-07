@@ -1,4 +1,4 @@
-"""The `run_steps` macros (`harness.public_mcp.ops.macros`): the stated call each selects from
+"""The `run_steps` macros (`harness.public_mcp.tools.steps.macros`): the stated call each selects from
 the frame's move facts (`harness.public_mcp.ops.stated.choose`), the `share_of_total` whole
 rule, the path a refusal keeps, and where `stated_facts` reads the facts."""
 

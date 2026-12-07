@@ -2,7 +2,7 @@
 a turn ended on.
 
 `harness.studio.translate.fatal` builds the frame, and the turn's record closes on
-the frame's code. `harness.studio.store` records a turn whose closing write
+the frame's code. `harness.turn.conversation.store` records a turn whose closing write
 failed from its cursor's error alone, with the code the frame the client got
 carried (`recorded_code`).
 """

@@ -11,7 +11,7 @@ harness reader of a verb's result reads it from dfo-apis
   key.
 - `derived_file` is the frame's rows as its Parquet file, with whether its
   values are rank positions (`holds_rank_positions`). `make_charts` ranks it
-  and checks a select against it (`harness.cards.frames.rows`).
+  and checks a select against it (`harness.cards.charts.rows`).
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
   which `harness.studio.clients.executor.McpExecutor` adds to a card drawn from
   the frame.

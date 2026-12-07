@@ -864,7 +864,7 @@ def cut_at_word(text: str, cap: int) -> str:
 
 def cut_sentence(cut: Mapping[str, Any]) -> str:
     """What a cut card draws and omits, from the counts its result
-    states in `holds.cut` (`harness.cards.frames.reply_figures.card_holds`): how many
+    states in `holds.cut` (`harness.cards.charts.reply_figures.card_holds`): how many
     members it draws of how many with a value at its period, then how many
     were left out as totals, unallocated amounts or other levels and how many
     for having no value there, each named only when it is more than none."""

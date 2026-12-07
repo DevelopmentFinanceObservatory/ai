@@ -1,6 +1,6 @@
 """How long a call from an outside client may run, and the deadline a call runs under.
 
-The combined server (`harness.public_mcp.server.combined`) cancels a tool call from an outside
+The combined server (`harness.public_mcp.combined`) cancels a tool call from an outside
 client
 at `EXTERNAL_CALL_LIMIT_S` and refuses it. Its outermost middleware starts the call's
 deadline `EXTERNAL_CALL_MARGIN_S` before that limit (`data_mcp.upstream.deadline.use_call_budget`),

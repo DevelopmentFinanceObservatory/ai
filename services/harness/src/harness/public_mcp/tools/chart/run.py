@@ -34,7 +34,7 @@ cut: one whose window counts back from the latest, or on a frame that rolls (its
 refuses `show_over_cap` before any write, and draws once `show` names the values. A cut
 of a typed role ranks by the kind or type cells of the frame's rows. A dataset frame
 whose rows carry none has its own retrieval minted again with them, as Studio does
-(`harness.cards.frames.rows.member_kinds`); a read that runs out, or that `get_data` refuses
+(`harness.cards.charts.rows.member_kinds`); a read that runs out, or that `get_data` refuses
 for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
 none is not cut by that role. A create and a revise each write once, except a headline
 built new, by a create or by a revise to the headline recipe, whose change the
@@ -993,7 +993,7 @@ async def _decided(
 @dataclass(frozen=True, kw_only=True)
 class _McpReader:
     """The chart's reads of its frame for `decide_with_reads`: its stored rows
-    (`harness.cards.frames.rows.placement_facts`), run no later than the call's deadline less
+    (`harness.cards.charts.rows.placement_facts`), run no later than the call's deadline less
     `WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
     cut short giving None; its members' kinds (`kinds`); and whether they can be read
     (`reads_kinds`) and whether it rolls (`rolls`), which `decide` asks for when a rule
@@ -1008,7 +1008,7 @@ class _McpReader:
 
     async def reads_kinds(self) -> bool:
         """Whether a cut of the frame's typed roles can read its members' kinds
-        (`harness.cards.frames.rows.reads_kinds`), read no later than the call's deadline less
+        (`harness.cards.charts.rows.reads_kinds`), read no later than the call's deadline less
         `WRITE_RESERVE_S` (`in_time`).
 
         Raises:
@@ -1049,7 +1049,7 @@ class _McpReader:
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
         """The members' kinds of a dataset frame whose rows carry none, its own
         retrieval minted again with them through `get_data`
-        (`harness.cards.frames.rows.member_kinds`), read no later than the call's deadline less
+        (`harness.cards.charts.rows.member_kinds`), read no later than the call's deadline less
         `WRITE_RESERVE_S` (`in_time`). A `get_data` call already sent when the time
         runs out goes on to its end, since the read is shielded; a read still waiting
         on the frame's mint record then sends none, since the call's record reads end
@@ -1057,7 +1057,7 @@ class _McpReader:
 
         Raises:
             ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
-                of time or fails for now (`harness.cards.frames.rows.KindsUnread`), after the
+                of time or fails for now (`harness.cards.charts.rows.KindsUnread`), after the
                 wait a `get_data` refusal states, else `READS_RETRY_S`.
         """
         read = functools.partial(_served_pairs, self.run)
@@ -1070,7 +1070,7 @@ class _McpReader:
 
 async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The store pair of the frame a kinds read's `get_data` call `arguments` served
-    (`harness.cards.frames.rows.KindRead`), None when the call was refused for good.
+    (`harness.cards.charts.rows.KindRead`), None when the call was refused for good.
 
     Raises:
         KindsUnread: `get_data` refused for now, such as a mint still running or no

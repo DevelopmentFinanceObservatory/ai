@@ -1,4 +1,4 @@
-"""`harness.cards.frames.rows`: one read of a frame gives a chart's placement facts,
+"""`harness.cards.charts.rows`: one read of a frame gives a chart's placement facts,
 and every read runs inside a span stating what it read."""
 
 from __future__ import annotations

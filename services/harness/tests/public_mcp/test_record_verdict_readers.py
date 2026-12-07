@@ -2,7 +2,7 @@
 (`common.materialisation.records.record_verdict`) as this table says: analysis-mcp's root and its
 rebuild, `export_data`, presentation-mcp's send, the `run_steps` macros, `chart`, the
 window both surfaces judge a card's relative period by (`RollingCards.window`), and the
-kinds read both surfaces cut a typed role by (`harness.cards.frames.rows.member_kinds`). A new
+kinds read both surfaces cut a typed role by (`harness.cards.charts.rows.member_kinds`). A new
 outcome fails `test_the_table_covers_every_outcome`, and a new reader
 `test_every_reader_of_a_verdict_is_in_the_table`."""
 
@@ -398,7 +398,7 @@ _UNKINDED_VIEW = {"dimensions": [{"name": "financingProvider"}]}
 
 
 async def _chart_kinds() -> Answer:
-    """The kinds read of a cut of a typed role (`harness.cards.frames.rows.member_kinds`): a read
+    """The kinds read of a cut of a typed role (`harness.cards.charts.rows.member_kinds`): a read
     it sends proceeds, a read that fails for now refuses as Studio refuses it
     (`harness.tools.charts._kinds_unread`), and with no read to send the cut is refused as
     one no ranking cuts. Whether a cut is offered (`frame_rows.reads_kinds`) agrees: it is

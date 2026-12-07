@@ -431,7 +431,7 @@ def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
 def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
     """The `SERIES_IDS` member of a stored entry: the id of every series
     the resolved revision in `component`'s `payload` draws
-    (`harness.cards.frames.reply_figures.drawn_series`). Empty for a component that
+    (`harness.cards.charts.reply_figures.drawn_series`). Empty for a component that
     carries no resolved revision, so its entry states no ids."""
     drawn = (component.get("payload") or {}).get("component")
     if not isinstance(drawn, dict):

@@ -46,9 +46,9 @@ it is open (`WAITING_HISTORY_KEY`), so a closed cursor keeps none of
 them and no later write goes back to it.
 
 A close `cancelled` ends the conversation's unfinished runs in its own
-transaction (`harness.turn.ledger.end_unfinished`), so a cancelled turn
+transaction (`harness.turn.run_tables.end_unfinished`), so a cancelled turn
 leaves no run computing. A close reads no Stop. Closing the turn a Stop
-names ends that Stop (`harness.studio.store.standing.StopState`). A pause write
+names ends that Stop (`harness.turn.conversation.store.standing.StopState`). A pause write
 records the Stop the turn's `StopScope` answered (`stop_taken_id`).
 
 The lineage of each frame the turn's state names is a `turn_frame_lineage`
@@ -78,7 +78,7 @@ lineage no process held has no row: a card drawn on it is withheld, as on
 the instance that fetched it once the lineage is evicted.
 
 The lease itself, the Stop request and the frame numbering live on
-`conversations` and are written by `harness.studio.store.store.StudioStore`.
+`conversations` and are written by `harness.turn.conversation.store.store.StudioStore`.
 """
 
 from __future__ import annotations
@@ -1140,7 +1140,7 @@ class TurnStore:
 
         `committed`, when given, runs with the paused cursor once the write
         commits, and must not await or raise: the caller writes the pause's
-        `studio.turn` line there (`harness.studio.store.turn_lines.write_pause_line`).
+        `studio.turn` line there (`harness.turn.conversation.store.turn_lines.write_pause_line`).
         The commit and it run in one task to the end
         (`harness.db.commit.committing`), so a cut of the caller during the
         commit cannot land the pause without it. A cut before the commit
@@ -1342,7 +1342,7 @@ async def finish_on(
     unfinished run of the conversation in the same transaction
     (`end_unfinished`), stamped `now`, so when that fails the turn stays
     open as stored. A close reads no Stop. `TurnStore.finish` runs it in a
-    transaction of its own; `harness.studio.store.store.StudioStore.close_segment`
+    transaction of its own; `harness.turn.conversation.store.store.StudioStore.close_segment`
     runs it in the transaction that saves the conversation's record.
 
     Raises:
@@ -1376,7 +1376,7 @@ async def close_unleased_on(
     """Close the open turn `cursor` with `status` on `conn` as `finish_on`
     does, with no lease fence and no writer recorded. The caller holds the
     conversation's row lock and found no live lease on it:
-    `harness.studio.store.store.StudioStore.load` closes this way a turn whose
+    `harness.turn.conversation.store.store.StudioStore.load` closes this way a turn whose
     record committed while its cursor stayed open.
 
     Raises:

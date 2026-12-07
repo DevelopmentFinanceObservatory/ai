@@ -4,7 +4,7 @@ A decision (`decided`) is `{"unit", "route", "sibling", "source", "reason"}`
 by part key (`part_key`), so a re-search of the part under another
 window or spec_id finds it. Its `source` says who decided: `default`, the
 part's first read served it through a series in constant prices, `unit` (on
-the `route` `harness.cards.records.prices.PriceDefault` names, `sibling` the constant
+the `route` `harness.cards.units.prices.PriceDefault` names, `sibling` the constant
 reading on the `sibling` route), or the user left a unit question to the
 harness and the part goes on in its start unit; `default_refused`, that read
 served it in `unit`, the unit it is searched in or its scope named (`None`

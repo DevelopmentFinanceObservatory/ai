@@ -43,7 +43,7 @@ def set_turn_sinks(
     (`harness.pipeline.surface.tool_surface.current_spec_uses`) and its model calls
     (`harness.pipeline.surface.context.current_model_usage`). Every request that runs
     part of a turn sets them before anything runs. Each model call writes its
-    own line (`harness.studio.store.turn_lines.write_model_call_line`) with the turn's
+    own line (`harness.turn.conversation.store.turn_lines.write_model_call_line`) with the turn's
     trace id, number and history arm as the turn began, and reads no store."""
     trace_id = conversation.trace_id
     current_spec_uses.set(_spec_use_sink(store, principal, conversation_id, trace_id))

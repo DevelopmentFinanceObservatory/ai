@@ -2,7 +2,7 @@
 revision. These tests cover the model's own contract -- construction,
 validation, serialisation -- in isolation. `/api/studio/interrupt` writes an
 `ApprovalRecord` at the HTTP boundary; that route is tested in
-`tests/studio/test_routes.py`.
+`tests/studio/routes/test_routes.py`.
 """
 
 from __future__ import annotations

@@ -2718,7 +2718,7 @@ async def test_a_timeout_error_a_tool_raises_itself_is_an_internal_error(
 
 
 def _logged_trace_id(caplog: pytest.LogCaptureFixture) -> str:
-    """The trace id on the one ERROR record `harness.public_mcp.server.combined` logged."""
+    """The trace id on the one ERROR record `harness.public_mcp.combined` logged."""
     [record] = [
         r for r in caplog.records if r.name == "harness.combined_mcp" and r.levelno >= logging.ERROR
     ]

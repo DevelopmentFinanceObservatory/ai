@@ -44,17 +44,17 @@ request cancels. For its segment it alone:
   The span carries no input or output. The turn's close and each of its
   pauses are outcome observations of their own, a `turn` and a `turn.pause`,
   written with the turn's `studio.turn` log line by the write that commits
-  them (`harness.studio.store`, `harness.turn.store.TurnStore.pause`).
+  them (`harness.turn.conversation.store`, `harness.turn.store.TurnStore.pause`).
 
 The closing frames are numbered from the conversation's `seq` as the owner
 read it before the closing write, or from the work's ending frame's own
 number when nothing went out after that frame, and that write stores `seq`
 past every number they can take. A later segment numbers from the block its
-claim reserves (`harness.studio.store.store.SEQ_BLOCK`). After the closing write
+claim reserves (`harness.turn.conversation.store.store.SEQ_BLOCK`). After the closing write
 the owner changes no conversation state.
 
 The drive's tool calls meet the conversation in two ways. A tool reads the
-live canvas and digest (`harness.turn.conversation.state.make_canvas_cards` and its
+live canvas and digest (`harness.turn.conversation.store.live.make_canvas_cards` and its
 siblings). The `remove_cards` tool writes the canvas through
 `StudioStore.change_canvas`, since the model reads its result in the same
 model call. The store's write lock orders that write with the owner's, it
@@ -407,7 +407,7 @@ class Work[E, R](Protocol):
 
 
 class SegmentStore(Protocol):
-    """The writes an owner makes (`harness.studio.store.store.StudioStore`)."""
+    """The writes an owner makes (`harness.turn.conversation.store.store.StudioStore`)."""
 
     async def close_segment(
         self, principal: str, conversation_id: str, segment_id: str
@@ -489,7 +489,7 @@ class Events[E]:
 
 class LockHold:
     """One request's hold on its conversation's process-local lock
-    (`harness.studio.store.store.StudioStore.lock_for`), taken by the route and
+    (`harness.turn.conversation.store.store.StudioStore.lock_for`), taken by the route and
     handed to the stream's owner with the segment. Whoever holds it lets go
     through `release`, once: a later call does nothing, so a request that
     let go never releases the lock another request took since.

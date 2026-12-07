@@ -2,14 +2,14 @@
 
 `decide` takes what a caller asks (`ChartRequest`), the frame's view, what is
 known of the frame (`ChartFacts`) and what its rows gave (`Placement`, the
-`harness.cards.frames.rows.PlacementFacts` of each read), and gives the card to write
+`harness.cards.charts.rows.PlacementFacts` of each read), and gives the card to write
 (`ChartIntent`), the refusal of the request (`ChartRefusal`), or the read it
 needs first (`Reads`). It decides the select, the cut to the largest members,
 the window and the period the title states, the order and the change, and
 refuses with one code per rule before any write. Studio's `make_charts` and
 `/mcp`'s `chart` (`harness.public_mcp.tools.chart`) both place their cards through
 it. It reads no rows itself: the caller runs each `Reads`
-(`harness.cards.frames.rows.placement_facts`, and the members' kinds where a cut
+(`harness.cards.charts.rows.placement_facts`, and the members' kinds where a cut
 needs them) and asks again with what it gave.
 
 Every card whose rows it counted is held within the chart limits it is given

@@ -126,7 +126,7 @@ class PendingInterrupt:
     card: PlanProposed | None = None
     # The run the save that recorded this plan interrupt's approval admitted
     # and left for `execute` to compute, `admitted` or `running`
-    # (`harness.studio.routes.router._approval_admission`); None when it admitted none or
+    # (`harness.studio.routes.approvals.approval_admission`); None when it admitted none or
     # the key named a finished run. A retry resuming the same answer names
     # it to `approve` as the first did.
     admitted_run: str | None = None

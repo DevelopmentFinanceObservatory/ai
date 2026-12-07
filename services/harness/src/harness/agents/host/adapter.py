@@ -87,7 +87,7 @@ The brief describes each skill a reading names, this turn's
 (`ORCHESTRATOR_PRIOR_LEDGER_KEY`).
 
 `ctx.state["plan"]` is the graph's own authoritative record;
-`harness.plan.model.plan.save_plan`/`load_plan` read and write a second, namespaced
+`harness.plan.state.held_plan.save_plan`/`load_plan` read and write a second, namespaced
 key (`harness.plan.state.plan_slots.PLAN_STATE_KEY`, `"planner:plan"`) in that same
 `ctx.state` for the planner's own drafting state, so one store holds both keys. The
 turn loop writes the state with the turn's cursor at the node's boundary, a pause on

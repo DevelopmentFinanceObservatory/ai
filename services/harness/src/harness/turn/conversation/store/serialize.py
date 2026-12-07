@@ -146,7 +146,7 @@ def _with_specs_noted_meanwhile(usage: TurnUsage, live: TurnUsage) -> TurnUsage:
 def keep_chain_reset(usage: TurnUsage, noted: TurnUsage) -> None:
     """Give `usage` the chain reset `noted`, the same turn's usage, holds
     when `usage` holds none: the reset the turn's orchestrator recorded on
-    the live state as it opened (`harness.turn.conversation.state.CarriedHistory.reset`),
+    the live state as it opened (`harness.turn.conversation.store.live.CarriedHistory.reset`),
     which a copy taken or a row stored before it lacks."""
     if (noted.history_chain or "").startswith("reset:") and not (
         usage.history_chain or ""

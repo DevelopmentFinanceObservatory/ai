@@ -3,7 +3,7 @@
 `ConversationState` is one conversation's wire bookkeeping: frame `seq`,
 pending interrupt ids, plan version lineage, the composition manifest, the
 turn records, and the digests the models see. `StudioStore`
-(`harness.studio.store.store`) keys those states on (principal,
+(`harness.turn.conversation.store.store`) keys those states on (principal,
 conversation_id) and stores their durable fields. The manifest helpers here
 are the one place a composition changes: `apply_operations` for the user's
 mutations, `next_manifest` for every new revision.
@@ -911,7 +911,7 @@ class ConversationState:
         `/interrupt` answers 404. The record names the turn's `trace_id` and
         its `usage` as they stand at the close, so the store, which writes the
         turn's `TURN_LOG_EVENT` line and `turn` outcome once the write that
-        commits the record lands (`harness.studio.store.store.StudioStore`), names
+        commits the record lands (`harness.turn.conversation.store.store.StudioStore`), names
         this turn even after `begin_turn` has moved on. A record that cannot
         be built is replaced by a minimal one (`turn`, `user`, `assistant`,
         the close's own `error` code when it has one, `trace_id` and `usage`).
@@ -1400,13 +1400,13 @@ class ConversationState:
         turn keeps it. A previous turn this closes as `abandoned`
         keeps its own trace id and usage, and its record rides the new turn's
         claim save, whose commit writes its line
-        (`harness.studio.store.store.StudioStore.save`). It opens no span. The
+        (`harness.turn.conversation.store.store.StudioStore.save`). It opens no span. The
         owner of the segment the claim starts opens that segment's
         (`harness.studio.stream.stream`).
 
         A turn with a cursor whose stream's closing write failed is recorded
         before this, by the load that finds its cursor closed
-        (`harness.studio.store.store.StudioStore.load`). An Edit Card turn has no
+        (`harness.turn.conversation.store.store.StudioStore.load`). An Edit Card turn has no
         cursor, so one whose stream sent its ending frame and whose closing
         write then failed is recorded `abandoned` here, where its stream
         said otherwise."""

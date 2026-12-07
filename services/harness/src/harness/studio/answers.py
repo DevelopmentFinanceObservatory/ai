@@ -80,7 +80,7 @@ def _answer_kinds(question: PendingQuestion) -> frozenset[str]:
     (`_ANSWER_KINDS`), save free text on a unit question sent as a
     `single_select`, which offers none. A unit question that lists its whole units
     as options, as one restored from the conversation row does
-    (`harness.studio.store.store`), also takes a pick of one, the answer of a page that
+    (`harness.turn.conversation.store.store`), also takes a pick of one, the answer of a page that
     was sent it as a `single_select`."""
     kinds = _ANSWER_KINDS[question.input]
     if question.native_input is ElicitationInput.UNIT:

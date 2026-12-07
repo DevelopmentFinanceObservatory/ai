@@ -3,7 +3,7 @@
 data-mcp's `get_data` and every analysis verb put the moves their result's frame admits
 in the result's `_meta` under `common.moves.rules.MOVES_META_KEY` and write no line. The
 public parent registers a `NextLine` with an `Offer`, which projects a result's moves
-into the operations the parent offers (`harness.public_mcp.ops.next_projection`). For a
+into the operations the parent offers (`harness.public_mcp.tools.steps.next_projection`). For a
 successful result carrying moves, `NextLine`:
 
 - projects the moves through the parent's `Offer`;
@@ -23,7 +23,7 @@ An `Offer` whose projection waits on a read returns `Projecting`: Jev ranks the 
 it can offer at once while the read runs, and the line offers the moves the read
 projects, once both end. Jev scores moves by verb, so the read changes how a move is
 written and never which verbs the line names. The line reads the frame's move facts
-this way (`harness.public_mcp.ops.next_projection.fetched_offer`).
+this way (`harness.public_mcp.tools.steps.next_projection.fetched_offer`).
 
 `offered_line` renders one line from a result's `_meta`, as `NextLine` does, for a
 caller that renders lines itself, such as `run_steps`, which renders one per returned

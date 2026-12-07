@@ -25,9 +25,9 @@ tool list is complete before the first request is served. The catalogue's `chart
 which `describe("op:chart")` and a `chart` step read, is built on the same schema.
 
 The `Next:` line offers a frame's moves as `run_steps` operations, complete calls as
-ready steps (`harness.public_mcp.ops.next_projection`): after `get_data` through the
+ready steps (`harness.public_mcp.tools.steps.next_projection`): after `get_data` through the
 parent's `harness.public_mcp.server.next_line.NextLine`, and after `run_steps` once per
-returned frame, each over the facts the macros read (`harness.public_mcp.ops.macros.stated_facts`).
+returned frame, each over the facts the macros read (`harness.public_mcp.tools.steps.macros.stated_facts`).
 
 `search`, `get_data`, `get_skill` and `export_data` are listed shorter than their
 children declare them (`PassthroughListing`): each description cut to its first

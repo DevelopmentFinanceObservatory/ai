@@ -150,7 +150,7 @@ async def served_pairs(
     executor: Executor, arguments: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """The store pairs of the frames a kinds read's `get_data` call `arguments` served
-    through `executor` (`harness.cards.frames.rows.KindRead`), None when the call failed, ran
+    through `executor` (`harness.cards.charts.rows.KindRead`), None when the call failed, ran
     past its deadline or was refused for good.
 
     Raises:
@@ -182,7 +182,7 @@ async def read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, its
-    own retrieval minted again with `place_types` (`harness.cards.frames.rows.member_kinds`),
+    own retrieval minted again with `place_types` (`harness.cards.charts.rows.member_kinds`),
     as `/mcp` reads them, within the time left of the turn, as a fetch's `get_data`
     call is (`turn_time_left`). A dataset frame registered with no complete store pair
     names no mint record, so its fetch is asked again with `place_types`

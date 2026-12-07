@@ -2,7 +2,7 @@
 
 The turn's `studio.turn` line and outcome observation, which a Studio write
 writes once it commits a close and the turn's cursor write once it commits a
-pause (`harness.studio.store.turn_lines.write_pause_line`), are pinned against Postgres
+pause (`harness.turn.conversation.store.turn_lines.write_pause_line`), are pinned against Postgres
 near the bottom of the file, with `common.telemetry.tracing.record_turn_outcome`
 faked to prove the wiring; its own backend handling is covered by
 `packages/common/tests/telemetry/test_telemetry.py`.
@@ -171,7 +171,7 @@ _VISITOR = "ip:" + "b" * 32
 
 
 def _spy_outcomes(monkeypatch) -> list[dict[str, Any]]:
-    """Fake `record_turn_outcome` in `harness.studio.store.turn_lines` and return the
+    """Fake `record_turn_outcome` in `harness.turn.conversation.store.turn_lines` and return the
     arguments of every outcome written."""
     written: list[dict[str, Any]] = []
     monkeypatch.setattr(
