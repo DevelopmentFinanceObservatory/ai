@@ -67,7 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_surface, shared_work_context
-from common.service.flight import FlightClosedError, SingleFlight, wait_within
+from common.service.flight import FlightClosedError, SingleFlight
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -193,7 +193,7 @@ class _VerifiedTables:
     A key names immutable bytes and a deterministic read of them, so an entry
     never goes stale. It is only evicted to stay under `max_bytes`. A table is
     sized by every buffer it references (`pa.Table.get_total_buffer_size`),
-    so a slice counts the whole buffer it keeps alive. `flight` hands every
+    so a slice counts the whole buffer it keeps alive. `fetched` hands every
     caller missing one table through one link the one fetch of it, so all of
     them share its outcome, a failure included.
     """
@@ -228,10 +228,16 @@ class _VerifiedTables:
             _, (_, evicted) = self._tables.popitem(last=False)
             self._held -= evicted
 
-    def flight(
-        self, key: _FlightKey, fetch: Callable[[], Coroutine[Any, Any, pa.Table]]
-    ) -> asyncio.Task[pa.Table]:
-        """The fetch of `key` in flight, started as `fetch()` when none is.
+    async def fetched(
+        self,
+        key: _FlightKey,
+        fetch: Callable[[], Coroutine[Any, Any, pa.Table]],
+        *,
+        seconds: float | None,
+    ) -> pa.Table:
+        """The table the fetch of `key` in flight reads, started as `fetch()` when
+        none is, waited for up to `seconds` (no bound for `None`). The fetch runs on
+        past the wait, for the other callers missing the table.
 
         The fetch runs in `common.service.caller.shared_work_context`, since every
         caller missing the table joins it: its dfo-apis calls name no caller
@@ -248,18 +254,29 @@ class _VerifiedTables:
         flight cancelled before it ran leaves no fetch coroutine unawaited.
 
         Raises:
-            TimeoutError: `aclose` closed the fetches and `reopen` has not run, so no
-                fetch starts, as for a deadline that passed before the fetch started.
+            TimeoutError: `seconds` passed first, or the fetch ran past
+                `_FLIGHT_TIMEOUT_S`. Also when `aclose` closed the fetches and
+                `reopen` has not run, so no fetch starts, as for a deadline that
+                passed before the fetch started, and when `aclose` or `clear` ended
+                the fetch this caller waited on.
+            BaseException: Whatever the fetch raised.
         """
 
         async def bounded() -> pa.Table:
             return await asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S)
 
         try:
-            return self._flights.start(
-                key, bounded, context=lambda: shared_work_context(surface=key.surface)
+            return await self._flights.start_and_wait(
+                key,
+                bounded,
+                seconds=seconds,
+                context=lambda: shared_work_context(surface=key.surface),
             )
         except FlightClosedError as exc:
+            if exc.cancelled_work:
+                raise TimeoutError(
+                    "the statistics fetch ended at shutdown or a cache clear"
+                ) from exc
             raise TimeoutError("the statistics fetches closed at shutdown") from exc
 
     def clear(self) -> None:
@@ -437,7 +454,9 @@ async def fetch_series_statistics_table(
         TimeoutError: `deadline` passed before the fetch started, which it
             then does not, or before the link lookup and the GET finished, or
             the fetch ran past `_FLIGHT_TIMEOUT_S`, or the fetches closed at
-            shutdown (`aclose_statistics_fetches`), which starts none.
+            shutdown (`aclose_statistics_fetches`), which starts none and ends the
+            fetch a read waits on, or `clear_series_statistics_cache` ended that
+            fetch.
     """
     # Imported here, not at module level: `data_mcp.export.artifact_resource` imports
     # `data_mcp.get_data.tool`, which imports `data_mcp.frames.register`, which
@@ -478,10 +497,11 @@ async def fetch_series_statistics_table(
     # A miss joins the fetch in flight for its table through its own link, which
     # `_FLIGHT_TIMEOUT_S` bounds, and waits for it until its own deadline. Shielded,
     # so a caller giving up leaves the fetch to the others.
-    flight = _TABLES.flight(
-        _FlightKey(key, subject_id, content_version, transport, current_surface()), fetch
+    return await _TABLES.fetched(
+        _FlightKey(key, subject_id, content_version, transport, current_surface()),
+        fetch,
+        seconds=deadline.remaining() if deadline is not None else None,
     )
-    return await wait_within(flight, deadline.remaining() if deadline is not None else None)
 
 
 async def _read_bounded(response: httpx2.Response, *, max_bytes: int) -> bytes:

@@ -94,14 +94,21 @@ async def test_work_cancel_all_dropped_leaves_the_next_work_under_its_key(droppe
 
 @pytest.mark.parametrize(
     ("given", "caller", "reported"),
-    [(False, "none", False), (True, "none", True), (True, "left", True), (True, "waiting", False)],
+    [
+        (False, "none", False),
+        (True, "none", True),
+        (True, "left", True),
+        (True, "waiting", False),
+        (True, "waiting_uncounted", True),
+    ],
 )
 async def test_a_failure_is_read_as_it_ends_and_reported_when_no_caller_waits(
     given: bool, caller: str, reported: bool, unretrieved: list[dict[str, Any]]
 ) -> None:
     """A work that fails is read as it ends, so the loop reports no exception left
     unretrieved. Its failure reaches `on_failure`, once, only when no caller waits on
-    it through `join`: one still waiting raises it instead."""
+    it through `join`: one still waiting raises it instead. A caller of
+    `start_and_wait` is not counted, so its failure is reported as well as raised."""
     failures: list[tuple[str, BaseException]] = []
     flight: SingleFlight[str, str] = SingleFlight(
         on_failure=(lambda key, exc: failures.append((key, exc))) if given else None
@@ -113,14 +120,21 @@ async def test_a_failure_is_read_as_it_ends_and_reported_when_no_caller_waits(
         raise RuntimeError("failed")
 
     task = flight.start("k", work)
-    joined = [asyncio.ensure_future(flight.join("k", work)) for _ in range(caller != "none")]
+    joined = [
+        asyncio.ensure_future(
+            flight.start_and_wait("k", work, seconds=None)
+            if caller == "waiting_uncounted"
+            else flight.join("k", work)
+        )
+        for _ in range(caller != "none")
+    ]
     await asyncio.sleep(0)
     if caller == "left":
         joined[0].cancel()
         await asyncio.gather(*joined, return_exceptions=True)
     release.set()
     await _ended(task)
-    if caller == "waiting":
+    if caller.startswith("waiting"):
         with pytest.raises(RuntimeError):
             await joined[0]
     del task, joined
@@ -293,21 +307,31 @@ async def test_aclose_ends_every_work_before_it_returns() -> None:
 
 
 @pytest.mark.parametrize("caller", ["waiting", "cancelled"])
-async def test_a_caller_whose_work_aclose_ends_meets_the_closed_flight(caller: str) -> None:
-    """`aclose` cancels the work a caller of `join` waits on. A caller whose own task is
-    not being cancelled raises `FlightClosedError`, as a caller after `aclose` does,
-    marked `cancelled_work`; a caller that is itself being cancelled is cancelled."""
+@pytest.mark.parametrize("ender", ["aclose", "cancel_all"])
+@pytest.mark.parametrize("wait", ["join", "start_and_wait"])
+async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
+    wait: str, ender: str, caller: str
+) -> None:
+    """`aclose` or `cancel_all` cancels the work a caller of `join` or `start_and_wait`
+    waits on. A caller whose own task is not being cancelled raises `FlightClosedError`,
+    as a caller after `aclose` does, marked `cancelled_work`; a caller that is itself
+    being cancelled is cancelled."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
 
     async def work() -> str:
         await asyncio.Event().wait()
         return "never"
 
-    joined = asyncio.ensure_future(flight.join("k", work))
+    joined = asyncio.ensure_future(
+        flight.join("k", work) if wait == "join" else flight.start_and_wait("k", work, seconds=9)
+    )
     await asyncio.sleep(0)
     if caller == "cancelled":
         joined.cancel()
-    await flight.aclose()
+    if ender == "aclose":
+        await flight.aclose()
+    else:
+        flight.cancel_all()
     (ended,) = await asyncio.gather(joined, return_exceptions=True)
 
     if caller == "cancelled":

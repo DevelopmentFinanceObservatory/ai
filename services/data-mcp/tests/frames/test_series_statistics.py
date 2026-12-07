@@ -680,6 +680,29 @@ async def test_a_read_after_the_fetches_closed_starts_none_until_the_lifespan_st
     assert table["stat_var"].to_pylist() == ["dcid:VarA"]
 
 
+async def test_a_read_waiting_when_the_fetches_close_raises_timeout() -> None:
+    """`aclose_statistics_fetches` ends the fetch a read still waits on. The read raises
+    `TimeoutError`, as a read after the close does, which every reader takes as
+    statistics it could not read."""
+    data = _parquet_bytes([_row(stat_var="dcid:VarA")])
+    gets: list[str] = []
+
+    async def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        gets.append("get")
+        await asyncio.Event().wait()
+        return httpx2.Response(200, content=data)
+
+    waiting = asyncio.create_task(
+        _fetch(data, expected_series=1, get_handler=get_handler, read=fetch_series_statistics_table)
+    )
+    while gets != ["get"]:
+        await asyncio.sleep(0)
+    await aclose_statistics_fetches()
+
+    with pytest.raises(TimeoutError):
+        await waiting
+
+
 # fetch_series_statistics_table -- the checked Arrow table
 
 
@@ -948,7 +971,8 @@ async def test_a_fetch_failing_after_its_caller_gave_up_is_logged_and_retrieved(
 
 async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
     """A read after `clear_series_statistics_cache` fetches again rather than join the
-    fetch that was in flight when the cache was cleared, which ends cancelled."""
+    fetch that was in flight when the cache was cleared, which ends cancelled. A read
+    still waiting on that fetch raises `TimeoutError`, statistics it could not read."""
     data = _parquet_bytes([_row(stat_var="dcid:VarA")])
     digest = digest_of(data)
     artifact = _manifest(rendering={"statistics": "series"}, artifact_digest=digest).artifacts[0]
@@ -980,7 +1004,7 @@ async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
             await asyncio.sleep(0)
         clear_series_statistics_cache()
         table = await fetch_series_statistics_table(**arguments)
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(TimeoutError):
             await stalled
 
     assert requests == ["link", "get", "link", "get"]
@@ -988,8 +1012,9 @@ async def test_clearing_the_cache_cancels_the_fetch_in_flight() -> None:
 
 
 async def test_a_fetch_cancelled_before_it_starts_leaves_no_coroutine_unawaited() -> None:
-    """Clearing the tables in the step that started a fetch cancels it before it runs.
-    Its `fetch()` coroutine is then never built, so none is left unawaited."""
+    """Clearing the tables in the step after a read started a fetch cancels it before
+    it runs. Its `fetch()` coroutine is then never built, so none is left unawaited,
+    and the read raises `TimeoutError`."""
     tables = _VerifiedTables(max_bytes=1 << 20)
     fetched: list[str] = []
 
@@ -1002,8 +1027,12 @@ async def test_a_fetch_cancelled_before_it_starts_leaves_no_coroutine_unawaited(
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        flight = tables.flight(key, fetch)
+        read = asyncio.create_task(tables.fetched(key, fetch, seconds=None))
+        await asyncio.sleep(0)
+        flight = tables._flights[key]
         tables.clear()
+        with pytest.raises(TimeoutError):
+            await read
         await asyncio.wait({flight})
         del flight
         gc.collect()
