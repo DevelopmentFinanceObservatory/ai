@@ -2,10 +2,12 @@
 server applies it, answered by one computation.
 
 `switch_context(state, plan)` reads, once per plan, what every switch of the plan
-needs: the plan as the planner states it (`submission.service.statement`), the
-program the minimal planner stored beside it (`planner.draft.load_program`), the
-turn's readings, the program's lowering and the site of each slot it writes
-(`planner.draft.Site`), with each part's prices (`planner.draft.prices_sites`).
+needs: the plan as the planner states it
+(`harness.agents.planner.submit.pins.statement`), the program the minimal planner
+stored beside it (`harness.agents.planner.draft.program.load_program`), the turn's
+readings, the program's lowering and the site of each slot it writes
+(`harness.agents.planner.draft.lower_ops.Site`), with each part's prices
+(`harness.agents.planner.draft.program.prices_sites`).
 `switch_outcome(context, pick)` answers one pick, writing nothing:
 
 - `Applied`: the server applies it, with the revision of the plan on the card as
@@ -16,18 +18,19 @@ turn's readings, the program's lowering and the site of each slot it writes
 - `Refused`: neither, with why.
 
 On a plan with a stored program the pick edits the program by its slot's site
-(`planner.draft.edited`), and the revision is the whole difference between the
-program's lowering before and after the edit (`proposal_patch`). The outcome mirrors
-admission's pick rules (`submission.service._outside_pick`, `_picked_decision`), so a
-revision the card offers is one admission holds to the pick. On a plan the Pydantic AI
-planner wrote, with no stored program, a pick is restated off the card
+(`harness.agents.planner.draft.program.edited`), and the revision is the whole
+difference between the program's lowering before and after the edit
+(`proposal_patch`). The outcome mirrors admission's pick rules
+(`harness.agents.planner.submit.chain._outside_pick`, `_picked_decision`), so a
+revision the card offers is one admission holds to the pick. On a plan with no
+stored program, written through `propose_plan`, a pick is restated off the card
 (`picked_revision`); a pick it cannot restate is refused, since a redraft holds no
 decision lowering does not write.
 
 The card offers a planner decision's row only where every option the user has not
 chosen comes out `Applied` or `Redraft` (`offered_slots`), and the minimal planner's
 entry applies the outcome for the option picked
-(`harness.planner_adapter.PlannerAdapter._prepare`).
+(`harness.agents.host.adapter.PlannerAdapter._prepare`).
 """
 
 from __future__ import annotations
@@ -215,9 +218,9 @@ def _lowered_after(
         after = lowered(program, readings).proposal
     except DraftError as exc:
         return Refused(f"the edited program lowers to no plan: {exc}")
-    # A plan admission records validates (`harness.plan.model.plan.Plan`); an edit whose
-    # requirements fail a check the program's own pass is refused here, as admission
-    # refuses it (`invalid_plan`).
+    # A plan admission records validates (`harness.plan.model.plan.Plan`); an edit
+    # whose requirements fail a check the program's own passes is refused here, as
+    # admission refuses it (`invalid_plan`).
     assert context.before is not None
     faults = _plan_faults(list(after.evidence_requirements))
     if added := faults - _plan_faults(list(context.before.proposal.evidence_requirements)):
@@ -245,7 +248,7 @@ def _plan_faults(requirements: list[Mapping[str, Any]]) -> frozenset[str]:
 
 def offered_slots(state: Mapping[str, Any], plan: Plan) -> frozenset[str]:
     """The planner decisions of `plan` the card offers as a switch: each of a kind the
-    card switches (`harness.plan_display.offerable_kind`) whose every option the user
+    card switches (`harness.cards.plan_card.display.offerable_kind`) whose every option the user
     has not chosen comes out `Applied` or `Redraft`. A computation that raises hides
     the row, logged as an error."""
     try:
@@ -340,7 +343,8 @@ _CODE_WRITTEN_PREFIXES = ("user_prices_", "user_unit_", "source_", "scope_")
 
 def _pick_rules(pick: DecisionPick, patch: Mapping[str, Any], after: Proposal) -> Refused | None:
     """The refusal admission gives a revision of `patch` holding `pick`
-    (`submission.service._outside_pick`, `_picked_decision`), `None` where it holds:
+    (`harness.agents.planner.submit.chain._outside_pick`, `_picked_decision`), `None`
+    where it holds:
     no requirement or decision the card kept may change or go, and the picked slot,
     where it stays, states the picked option."""
     touched = {r["id"] for r in patch["evidence_requirements"]} | set(
@@ -409,24 +413,26 @@ _PRICES = "prices"
 
 
 def _as_picked(name: str, chosen: str) -> Any:
-    """`chosen`, a card option, as the value of pick `name` of `planner.draft.Picked`,
-    which refuses an option the pick cannot hold."""
+    """`chosen`, a card option, as the value of pick `name` of
+    `harness.agents.planner.draft.model.Picked`, which refuses an option the pick
+    cannot hold."""
     return getattr(Picked.model_validate({name: chosen}), name)
 
 
 # The requirement fields a card pick sets by the option's own words, each with how an
 # option reads as its value: each field a pick a draft carries fixes
-# (`harness.agents.planner.draft.model.PICKED_FIXES`), read as `harness.agents.planner.draft.model.Picked` reads it, so a plan
-# the server revises projects with the pick on its step (`program_of`); and a part's
-# prices (`DecisionFixes.prices`), set on each citing requirement's unit, which
-# admission writes and a program leaves out. A pick of any other field is refused.
+# (`harness.agents.planner.draft.model.PICKED_FIXES`), read as
+# `harness.agents.planner.draft.model.Picked` reads it, so a plan the server revises
+# projects with the pick on its step (`program_of`); and a part's prices (`DecisionFixes.prices`),
+# set on each citing requirement's unit, which admission writes and a program leaves out. A pick of
+# any other field is refused.
 _PICKED_FIELDS: Mapping[str, Callable[[str], Any]] = {
     **{fixed: partial(_as_picked, name) for name, fixed in PICKED_FIXES.items()},
     _PRICES: PRICES_BY_LABEL.__getitem__,
 }
 
 
-# The fields of a `harness.plan.model.plan.DecisionDraft` a card pick restates of the decision.
+# The fields of a `harness.plan.model.decisions.DecisionDraft` a card pick restates of the decision.
 _DRAFT_FIELDS = ("slot", "description", "options", "rationale")
 
 
@@ -434,8 +440,8 @@ def picked_revision(
     stated: Plan, pick: DecisionPick
 ) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
     """The requirements and the decision a card `pick` restates of `stated`, the plan
-    as the planner states it (`submission.service.statement`), or `None` where the
-    server cannot apply it by the option's words alone.
+    as the planner states it (`harness.agents.planner.submit.pins.statement`), or
+    `None` where the server cannot apply it by the option's words alone.
 
     The decision under `pick.slot` must fix one field of `_PICKED_FIELDS`, whose value
     the picked option names. Each requirement citing it takes that value, the prices
@@ -499,10 +505,11 @@ def priced(pick: DecisionPick) -> bool:
 
 def note_switch(state: dict[str, Any], pick: DecisionPick, *, resuming: bool) -> None:
     """Note the switch of `pick`'s row among the session's steps, where admission
-    reads the user's prices off it (`planner.call.prices_answers`). Each entry a switch
-    opens notes it, a switch back to an earlier option or a repeat of the latest
-    included; a run `resuming` the entry on the user's answer notes it only where the
-    latest switch of the row (`planner.call._prices_switched`) picked otherwise."""
+    reads the user's prices off it (`harness.agents.planner.call.prices_answers`). Each
+    entry a switch opens notes it, a switch back to an earlier option or a repeat of
+    the latest included; a run `resuming` the entry on the user's answer notes it
+    only where the latest switch of the row
+    (`harness.agents.planner.call.prices_switched`) picked otherwise."""
     answer = _switch_answer(pick)
     if resuming:
         noted = prices_switched(answer.body)
@@ -524,7 +531,7 @@ def note_switch(state: dict[str, Any], pick: DecisionPick, *, resuming: bool) ->
 
 def user_picks(plan: Plan) -> list[str]:
     """The slots of `plan`'s decisions the user resolved, less those admission writes
-    itself (`planner.plan.is_code_written`), such as the prices they chose: a
+    itself (`harness.plan.model.decisions.is_code_written`), such as the prices they chose: a
     ranking's count, the sum or mean of years, a share's denominator, a sum they
     agreed to add, or any other."""
     return [
@@ -536,7 +543,7 @@ def user_picks(plan: Plan) -> list[str]:
 
 def _switch_answer(pick: DecisionPick) -> Step:
     """The session's answer a switch of `pick`'s row on the plan card is, as Studio
-    answers the approval card (`planner.call._prices_switched`)."""
+    answers the approval card (`harness.agents.planner.call.prices_switched`)."""
     return Step(
         kind="answer",
         body={
@@ -557,7 +564,8 @@ def as_authored(plan: Plan | None) -> dict[str, Any] | None:
     (`Plan.rolling_copies`) and the sums `propose_plan` added over a whole's
     open side (`Plan.whole_sums`), which the model did not write and cannot
     patch by name. The result is the plan without them
-    (`harness.plan_display.shown_plan`, `planner.plan.without_whole_sums`), each
+    (`harness.cards.plan_card.steps.shown_plan`,
+    `harness.plan.model.requirements.without_whole_sums`), each
     reader of a sum reading its whole, and the stored plan is saved as it is.
     A whole stored with the `entities` and `across` its part settles shows
     without them (`without_stated_coverage`), since a proposal stating them is
@@ -592,8 +600,8 @@ def program(prior: Plan | None, state: Mapping[str, Any]) -> Draft | None:
 def program_of(prior: Plan, state: Mapping[str, Any]) -> Draft:
     """`prior` as a draft program, as the model wrote it (`as_authored`): each pin of a
     windowed copy or a compile read as the pin the planner stated
-    (`submission.service.statement`), less the decisions admission writes itself
-    (`planner.plan.is_code_written`).
+    (`harness.agents.planner.submit.pins.statement`), less the decisions admission
+    writes itself (`harness.plan.model.decisions.is_code_written`).
 
     Raises:
         InexpressibleError: Where the draft vocabulary cannot state `prior`, naming why.
@@ -628,14 +636,14 @@ _DRAFTING_PREFIXES = ("planner:", "translator:")
 # The other state a revision writes, which a switch that fails or is stopped
 # puts back too: the plan, and the readings `store_search` stores for the
 # switched sources and for the datasets the revision searches
-# (`harness.agents.host.adapter.store_searched_pin_readings`), with their blocks. Each
+# (`harness.agents.host.answers.store_searched_pin_readings`), with their blocks. Each
 # maps to the value it is put back as when unset, since the readers take the
 # readings and blocks as a list and a mapping. The blocks are the turn's whole
 # spec mapping, which the turn store writes as given (`harness.turn.store`), so
 # a block the revision added is deleted and one it rewrote is put back. A unit
-# row's switch also settles each series it re-read (`harness.graph.nodes.orchestrate.
-# reread_in_unit`), so a switch that fails leaves those unsettled, and records
-# what it read the row's unread parts as (`record_units_reread`), which a
+# row's switch also settles each series it re-read
+# (`harness.graph.nodes.orchestrate.reread_in_unit`), so a switch that fails leaves those unsettled,
+# and records what it read the row's unread parts as (`record_units_reread`), which a
 # stopped switch takes back.
 _RESTORED_KEYS: Mapping[str, Any] = {
     "plan": None,
@@ -648,7 +656,7 @@ _RESTORED_KEYS: Mapping[str, Any] = {
 
 
 def statement_of(plan: Plan, state: SessionState) -> Plan:
-    """`plan` as the planner states it (`submission.service.statement`), read with
+    """`plan` as the planner states it (`harness.agents.planner.submit.pins.statement`), read with
     the windowed copies and alignments `state` holds."""
     return statement(
         plan,

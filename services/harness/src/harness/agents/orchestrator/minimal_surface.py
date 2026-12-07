@@ -5,16 +5,16 @@ characters over four, and each parameter description at most 12 tokens, or
 about 20 where it states a rule the answer depends on (`MINIMAL_RULE_PATHS`).
 `search` adds a second short sentence on `share_of` within the same 30.
 `MINIMAL_FULL_PATHS` keeps the full text of make_charts' chart type, title and
-select, the select as `harness.orchestrator_tools.HYDROGEN_PARAM_DESCRIPTIONS`
-words it. Names, types, enums, required fields
-and structure stay as `orchestrator.declarations.tool_declaration` builds them.
+select, the select as `harness.tools.texts.HYDROGEN_PARAM_DESCRIPTIONS` words
+it. Names, types, enums, required fields and structure stay as
+`harness.agents.orchestrator.declarations.tool_declaration` builds them.
 
 `MINIMAL_PARAM_DESCRIPTIONS` keys each tool's parameters by dotted path, where
 a nested field is reached through the list or model its parent holds
 (`parts.entities.role`). Where the schema describes one path twice, as a
 property and as the docstring of the model it holds, the one text replaces
-both. `ask_user` and `get_skill` take theirs from `harness.shared_tool_texts`,
-which states them for every agent that offers those tools.
+both. `ask_user` and `get_skill` take theirs from `harness.plan.texts`, which
+states them for every agent that offers those tools.
 """
 
 from __future__ import annotations
