@@ -49,7 +49,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict, cast
 
 from common.mcp.refusal import RetryMode
@@ -427,23 +427,8 @@ class Translator:
         # Calls that show only if they fail, by call id: the tool's name and
         # arguments.
         self._quiet_calls: dict[str, tuple[str, dict[str, Any]]] = {}
-        # The failed steps a later try can still recover, by `_retry_key`:
-        # each one's wire step id, label and tool.
-        self._failed: dict[tuple[str, str], list[_FailedStep]] = {}
-        # Failed steps whose refusal asked for a corrected call, by
-        # `_correction_key`, each with the number of calls made before it: a
-        # later call under the same key that completes corrects them.
-        self._uncorrected: dict[_CorrectionKey, list[tuple[int, _FailedStep]]] = {}
-        # Failed `make_charts` steps whose refused charts each asked for a
-        # corrected chart, each with the number of calls made before it and
-        # the `_chart_key` of those charts: a later call that completes and
-        # asks for every one of them again corrects it.
-        self._unredrawn: list[tuple[int, frozenset[ChartKey], _FailedStep]] = []
-        # Quiet calls refused as ones to correct, by `_correction_key`, each
-        # with the number of calls made before it and its failure sentence:
-        # shown at the segment's end unless a later call under the key
-        # completes.
-        self._held: dict[_CorrectionKey, list[tuple[int, str]]] = {}
+        # The failed steps a later call can still make good.
+        self._retries = RetryLedger()
         # The number of agent tool calls made so far, and each open call's
         # place among them, by call id.
         self._calls = 0
@@ -1633,31 +1618,10 @@ class Translator:
         call."""
         step = (frame.step_id, frame.label, frame.tool)
         if correction is not None:
-            self._uncorrected.setdefault(correction, []).append((self._calls, step))
+            self._retries.uncorrected.setdefault(correction, []).append((self._calls, step))
         else:
-            self._failed.setdefault(key, []).append(step)
+            self._retries.failed.setdefault(key, []).append(step)
         return frame
-
-    def _corrected(self, correction: _CorrectionKey, order: int) -> list[_FailedStep]:
-        """The shown steps awaiting correction under `correction` that a
-        completed call, the `order`th made, corrects (`_take_corrected`), and
-        the held refusals it corrects dropped."""
-        _take_corrected(self._held, correction, order)
-        return _take_corrected(self._uncorrected, correction, order)
-
-    def _redrawn(self, args: Mapping[str, Any], order: int) -> list[_FailedStep]:
-        """The failed `make_charts` steps that a completed call of it, the
-        `order`th made with `args`, corrects: those refused before it was made
-        whose refused charts it asks for again, every one."""
-        corrected = self._redraws(listed_charts(args), order)
-        self._unredrawn = [entry for entry in self._unredrawn if entry[2] not in corrected]
-        return corrected
-
-    def _redraws(self, listed: frozenset[ChartKey], order: int) -> list[_FailedStep]:
-        """The failed `make_charts` steps a call, the `order`th made, asking
-        for the charts `listed` draws again: those refused before it was made
-        whose refused charts are all among `listed`."""
-        return [step for before, keys, step in self._unredrawn if before < order and keys <= listed]
 
     def _recover(
         self, *keys: tuple[str, str], corrected: Sequence[_FailedStep] = ()
@@ -1666,7 +1630,7 @@ class Translator:
         each in `corrected`, which a later try just made good. Studio keeps a
         step's latest status, so the failed line settles instead of standing
         beside the answer."""
-        steps = [*corrected, *(step for key in keys for step in self._failed.pop(key, []))]
+        steps = [*corrected, *(step for key in keys for step in self._retries.failed.pop(key, []))]
         return [
             self._step(step_id, label, StepStatus.COMPLETE, tool=tool, detail=_RECOVERED)
             for step_id, label, tool in steps
@@ -1868,7 +1832,7 @@ class Translator:
                 if name == "plan" and not failed:
                     planned = asks_detail(args)
                 if failed and asks_correction(answer):
-                    self._held.setdefault(_correction_key(name, args), []).append(
+                    self._retries.held.setdefault(_correction_key(name, args), []).append(
                         (self._calls, answer_failure(answer))
                     )
                 elif failed:
@@ -1885,7 +1849,7 @@ class Translator:
                         )
                     )
                 else:
-                    corrected = self._corrected(_correction_key(name, args), order)
+                    corrected = self._retries.corrected(_correction_key(name, args), order)
                     frames.extend(self._recover(_retry_key(name, args), corrected=corrected))
                 continue
             opened = self._open_calls.get(response.id or "")
@@ -1915,7 +1879,9 @@ class Translator:
             charted = response.name == "make_charts"
             to_correct = charts_to_correct(args, answer) if charted else frozenset()
             if status is StepStatus.FAILED and to_correct:
-                self._unredrawn.append((self._calls, to_correct, (step_id, label, response.name)))
+                self._retries.unredrawn.append(
+                    (self._calls, to_correct, (step_id, label, response.name))
+                )
                 frames.append(frame)
             elif status is StepStatus.FAILED:
                 correction = _correction_key(response.name or "", args)
@@ -1927,9 +1893,11 @@ class Translator:
             else:
                 frames.append(frame)
                 if status is StepStatus.COMPLETE:
-                    corrected = self._corrected(_correction_key(response.name or "", args), order)
+                    corrected = self._retries.corrected(
+                        _correction_key(response.name or "", args), order
+                    )
                     if charted:
-                        corrected += self._redrawn(args, order)
+                        corrected += self._retries.redrawn(args, order)
                     frames.extend(self._recover(key, corrected=corrected))
             if response.name in READING_STAGES:
                 kept = None if status is StepStatus.FAILED else running
@@ -1961,7 +1929,7 @@ class Translator:
             return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
         if name == "make_charts":
             listed = listed_charts(args)
-            again = bool(listed) and bool(self._redraws(listed, self._calls))
+            again = bool(listed) and bool(self._retries.redraws(listed, self._calls))
             return charts_detail(args, again=again)
         return None
 
@@ -2187,10 +2155,10 @@ class Translator:
         # A held refusal no later call corrected is a failed step after all.
         frames.extend(
             self._step(None, tool_call_label(tool, {}), StepStatus.FAILED, tool=tool, detail=detail)
-            for (tool, _), held in self._held.items()
+            for (tool, _), held in self._retries.held.items()
             for _, detail in held
         )
-        self._held.clear()
+        self._retries.held.clear()
         if self.paused:
             return frames
         set_aside = bool(new_question)
@@ -2362,6 +2330,52 @@ def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
     if name == "plan":
         return (name, "")
     return (name, json.dumps(args, sort_keys=True, default=str))
+
+
+@dataclass
+class RetryLedger:
+    """The failed steps of one segment that a later call can still make good:
+    each kept under the key a later call must share with it (`_retry_key`,
+    `_correction_key`)."""
+
+    # The failed steps a later try can still recover, by `_retry_key`:
+    # each one's wire step id, label and tool.
+    failed: dict[tuple[str, str], list[_FailedStep]] = field(default_factory=dict)
+    # Failed steps whose refusal asked for a corrected call, by
+    # `_correction_key`, each with the number of calls made before it: a
+    # later call under the same key that completes corrects them.
+    uncorrected: dict[_CorrectionKey, list[tuple[int, _FailedStep]]] = field(default_factory=dict)
+    # Failed `make_charts` steps whose refused charts each asked for a
+    # corrected chart, each with the number of calls made before it and
+    # the `_chart_key` of those charts: a later call that completes and
+    # asks for every one of them again corrects it.
+    unredrawn: list[tuple[int, frozenset[ChartKey], _FailedStep]] = field(default_factory=list)
+    # Quiet calls refused as ones to correct, by `_correction_key`, each
+    # with the number of calls made before it and its failure sentence:
+    # shown at the segment's end unless a later call under the key
+    # completes.
+    held: dict[_CorrectionKey, list[tuple[int, str]]] = field(default_factory=dict)
+
+    def corrected(self, correction: _CorrectionKey, order: int) -> list[_FailedStep]:
+        """The shown steps awaiting correction under `correction` that a
+        completed call, the `order`th made, corrects (`_take_corrected`), and
+        the held refusals it corrects dropped."""
+        _take_corrected(self.held, correction, order)
+        return _take_corrected(self.uncorrected, correction, order)
+
+    def redrawn(self, args: Mapping[str, Any], order: int) -> list[_FailedStep]:
+        """The failed `make_charts` steps that a completed call of it, the
+        `order`th made with `args`, corrects: those refused before it was made
+        whose refused charts it asks for again, every one."""
+        corrected = self.redraws(listed_charts(args), order)
+        self.unredrawn = [entry for entry in self.unredrawn if entry[2] not in corrected]
+        return corrected
+
+    def redraws(self, listed: frozenset[ChartKey], order: int) -> list[_FailedStep]:
+        """The failed `make_charts` steps a call, the `order`th made, asking
+        for the charts `listed` draws again: those refused before it was made
+        whose refused charts are all among `listed`."""
+        return [step for before, keys, step in self.unredrawn if before < order and keys <= listed]
 
 
 # Agent tools whose calls show only when they fail.

@@ -646,7 +646,7 @@ def charts_detail(args: Mapping[str, Any], *, again: bool) -> str | None:
     for, or of the first chart that states one when that chart has none, and
     how many more entries its `charts` holds, led by `again: ` when it draws
     charts a refusal asked to correct earlier on the same stream
-    (`Translator._unredrawn`); a redraw after the turn paused for a question
+    (`RetryLedger.unredrawn`); a redraw after the turn paused for a question
     to the user is not led by it."""
     charts = asked_charts(args)
     titles = _texts(charts, "title")
