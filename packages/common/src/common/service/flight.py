@@ -44,8 +44,10 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
 
     def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:
         self._tasks: dict[K, asyncio.Task[T]] = {}
-        # How many callers wait on each task through `join` now.
-        self._waiting: dict[asyncio.Task[T], int] = {}
+        # The shielded wait of each caller of `join` on each task. A caller counts as
+        # waiting while its wait is pending: cancelling the caller cancels its wait at
+        # once, before its `join` returns.
+        self._waiting: dict[asyncio.Task[T], list[asyncio.Future[T]]] = {}
         self._on_failure = on_failure
         self._closed = False
 
@@ -99,20 +101,23 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     ) -> T:
         """The outcome of the work under `key`, started as `start` starts it, awaited
         through `asyncio.shield`, so a caller that goes away leaves it running. The
-        caller counts as waiting until it has the outcome or goes away, and a failure
-        that reaches a waiting caller is not passed to `on_failure`.
+        caller counts as waiting until it has the outcome or is cancelled, and a
+        failure that reaches a waiting caller is not passed to `on_failure`.
 
         Raises:
             FlightClosedError: As `start` raises it.
             BaseException: Whatever the work raised.
         """
         task = self.start(key, work, context=context)
-        self._waiting[task] = self._waiting.get(task, 0) + 1
+        wait = asyncio.shield(task)
+        self._waiting.setdefault(task, []).append(wait)
         try:
-            return await asyncio.shield(task)
+            return await wait
         finally:
-            if (still := self._waiting.pop(task) - 1) > 0:
-                self._waiting[task] = still
+            waits = self._waiting[task]
+            waits.remove(wait)
+            if not waits:
+                del self._waiting[task]
 
     def cancel_all(self) -> None:
         """Cancel every task running and forget it, so the next caller of each key
@@ -155,10 +160,13 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         if task.cancelled():
             return
         # Read as it ends, since every caller may have stopped waiting by then. A
-        # caller still waiting is counted here: its `join` uncounts it only once this
-        # callback has run and the task's outcome has reached it.
+        # caller's wait settles in the shield's callback on the task, which `join`
+        # added after `start` added this one, so a caller still waiting has a pending
+        # wait here. A caller cancelled after the work ended, in the same iteration,
+        # has a cancelled wait, though its `join` has not returned yet.
         exc = task.exception()
-        if exc is not None and self._on_failure is not None and task not in self._waiting:
+        waiting = any(not wait.done() for wait in self._waiting.get(task, ()))
+        if exc is not None and self._on_failure is not None and not waiting:
             self._on_failure(key, exc)
 
 
