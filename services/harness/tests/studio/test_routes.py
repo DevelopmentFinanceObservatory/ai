@@ -2,7 +2,7 @@
 
 Everything runs against a FastAPI app through httpx2's ASGI transport, with
 real routing, real SSE streaming and the real turn engine's run and resume,
-on the turn graph `tests.support.studio.studio_routes.orchestrator_app` wires as
+on the turn graph `testkit.harness.studio_routes.orchestrator_app` wires as
 `harness.server` does. The agent's model answers from a script, and search,
 the executor, the planner and the plan's tool surface are scripted (no
 model, no MCP server). Every frame read off the wire is also validated

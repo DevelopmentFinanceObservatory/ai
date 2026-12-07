@@ -3,7 +3,7 @@ opening and ending an entry, asks, pauses and resumes, refusals and revisions.
 
 Model-free. The served planner's adapter (`tests.support.agents.planner_host.served_planner`) runs
 each entry, its model calls answered by a scripted google-genai client
-(`tests.support.scripted_genai.ScriptedGenai`) in the served planner's reply shape: a `plan`
+(`testkit.harness.scripted_genai.ScriptedGenai`) in the served planner's reply shape: a `plan`
 call (`tests.support.agents.planner_host.plan_call`), an ask (`ask_call`), a skill read, or words.
 A plan that compiles comes from the recorded Malawi ranking task
 (`evals/src/evals/planner_entry`), whose recording answers every tool the draft calls. What

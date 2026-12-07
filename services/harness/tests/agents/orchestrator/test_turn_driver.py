@@ -1,4 +1,4 @@
-"""The scripted turn driver (`tests.support.turn.turn_driver`) runs the real orchestrator
+"""The scripted turn driver (`testkit.harness.turn_driver`) runs the real orchestrator
 through the turn loop on Postgres.
 
 The orchestrator sits in a one-node graph built here: the node runs

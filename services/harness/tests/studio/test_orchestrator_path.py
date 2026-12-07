@@ -3,7 +3,7 @@ scripted model: ask, plan, and what the agent reads after each.
 
 Each turn runs the real nodes a plan call passes through
 (`tests.support.graph.plan_turns.plan_nodes`), the orchestrator on its real tools over a
-scripted Gemini client, on Postgres (`tests.support.turn.turn_driver.TurnDriver`).
+scripted Gemini client, on Postgres (`testkit.harness.turn_driver.TurnDriver`).
 """
 
 from __future__ import annotations

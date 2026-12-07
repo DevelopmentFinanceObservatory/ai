@@ -2,7 +2,7 @@
 publish into published, retryable and final, and how a planned turn whose
 publication is unfinished hands back `pending` and the next turn carries it on.
 
-The turns run on the turn loop (`tests.support.turn.turn_driver.TurnDriver`) over the
+The turns run on the turn loop (`testkit.harness.turn_driver.TurnDriver`) over the
 plan path's nodes (`tests.support.graph.plan_turns.plan_nodes`); the Studio routes'
 own run in `test_run_completion_routes.py`.
 """
