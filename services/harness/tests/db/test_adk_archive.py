@@ -409,6 +409,59 @@ async def test_archive_as_a_role_with_column_grants_refuses_until_its_open_turn_
         assert await table_names(pg_empty_engine) == tables
 
 
+_OPEN_TURN_READS = {
+    "conversations": ("id", "principal", "conversation_id", "turn_state"),
+    "sessions": ("app_name", "user_id", "id"),
+    "turn_cursors": ("conversation", "turn_index"),
+}
+
+
+def _column_grants(*, without: tuple[str, str] | None = None) -> tuple[str, ...]:
+    grants = ["REVOKE ALL ON sessions FROM {role}"]
+    for table, columns in _OPEN_TURN_READS.items():
+        kept = [column for column in columns if (table, column) != without]
+        if kept:
+            grants.append(f"GRANT SELECT ({', '.join(kept)}) ON {table} TO {{role}}")
+    return tuple(grants)
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [(table, column) for table, columns in _OPEN_TURN_READS.items() for column in columns],
+)
+async def test_archive_open_turn_check_needs_each_column_its_refusal_names(
+    pg_empty_engine: AsyncEngine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    table: str,
+    column: str,
+) -> None:
+    """The refusal names the columns the check reads: a role holding exactly
+    them reaches DFA07, and a role short of any one refuses with 42501 and a
+    message that lists every column."""
+    await migrate_through_0004(pg_empty_engine, tmp_path)
+    await execute(
+        pg_empty_engine,
+        *ADK_V1_DDL,
+        *ADK_ROWS,
+        session("c2#t3", app="dfo_analyst_graph"),
+        conversation("c2"),
+    )
+    async with _maintenance_role(pg_empty_engine, *_column_grants()) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        assert "SQLSTATE DFA07" in capsys.readouterr().err
+    async with _maintenance_role(
+        pg_empty_engine, *_column_grants(without=(table, column))
+    ) as as_role:
+        capsys.readouterr()
+        assert await _verb(as_role, "archive") == 1
+        err = capsys.readouterr().err
+    assert "SQLSTATE 42501" in err
+    for granted, columns in _OPEN_TURN_READS.items():
+        assert f"`{granted}` ({', '.join(columns)})" in err
+
+
 async def test_startup_reports_no_archive_beside_a_foreign_table_of_an_archive_name(
     pg_empty_engine: AsyncEngine, tmp_path: Path
 ) -> None:
