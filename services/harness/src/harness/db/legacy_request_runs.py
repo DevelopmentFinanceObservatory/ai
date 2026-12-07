@@ -8,7 +8,7 @@ digest from a stored workflow, as the writer's `graph_digest` computed it: the
 SHA-256 of the canonical JSON of the workflow's revision content, each field
 hashed only once set left out while it holds its default.
 
-The workflow is read against the shapes `planner.legacy_steps` freezes.
+The workflow is read against the shapes `harness.db.legacy_steps` freezes.
 """
 
 from __future__ import annotations

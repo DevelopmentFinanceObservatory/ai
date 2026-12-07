@@ -31,8 +31,8 @@ beside another form of reference refuses `request_invalid`, naming it in `fix.ar
 listed schema (`Catalogue.child_schema`) before it is sent, and a problem refuses
 `request_invalid`, each problem's field named by the public argument it came from
 (`_PUBLIC_ARGUMENT`). Every child call runs through an
-`harness.public_mcp.ops.OpExecutor`. A child's success comes back as it gave it, and its
-refusal as `describe`'s own (`harness.public_mcp.ops.public_refusal`).
+`harness.public_mcp.ops.ops.OpExecutor`. A child's success comes back as it gave it, and its
+refusal as `describe`'s own (`harness.public_mcp.ops.ops.public_refusal`).
 """
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
-"""The public parent's middleware: result shaping, argument checks, bare-spec registration and refusal of raised errors."""
+"""The public parent's middleware: result shaping, argument checks, bare-spec registration
+and refusal of raised errors."""
 
 from __future__ import annotations
 
@@ -34,8 +35,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from harness.public_mcp.server.admission import refusal
 
-# The public parent logs under the logger name `/mcp`'s request lines have always
-# carried, so a reader that selects them by logger keeps finding them.
+# The logger name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
 
 # How the public parent shows and calls each tool whose form differs from its
@@ -184,7 +184,7 @@ class PublicArguments(Middleware):
     `public_arguments`.
 
     The `ValidationError` `public_arguments` raises for a hidden argument reaches
-    `_RefuseRaisedErrors`, which refuses it as `request_invalid`."""
+    `RefuseRaisedErrors`, which refuses it as `request_invalid`."""
 
     @override
     async def on_list_tools(
@@ -237,7 +237,7 @@ class RegisterBareSpecs(Middleware):
     the parent lists. A registration dfo-apis refuses with a 4xx answers the call. A name
     outside them, disabled or misspelt, never reaches dfo-apis. The parent's own tools,
     such as `run_steps`, `chart` and `describe`, check their arguments first, and their
-    `harness.public_mcp.ops.ChildExecutor` registers before each child call it sends.
+    `harness.public_mcp.ops.ops.ChildExecutor` registers before each child call it sends.
     """
 
     def __init__(self, *, tools: frozenset[str]) -> None:

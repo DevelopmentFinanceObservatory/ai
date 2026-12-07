@@ -6,7 +6,7 @@ signature, and the text a client reads.
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
-`harness.public_parent.public_tool` lists them, so the catalogue cannot
+`harness.public_mcp.server.middleware.public_tool` lists them, so the catalogue cannot
 drift from the server a step finally calls. The macros (`top_n`, `share_of_total`,
 `change_over`, `total_by`) and the chart recipes exist only here, so pydantic models
 below declare them. Signatures, the op enum and the `run_steps` description are
@@ -337,7 +337,7 @@ def recipe_caps(limits: ChartLimits) -> dict[Recipe, int]:
     """The most series or bars each chart recipe draws under `limits`: a `line_chart`
     select's most values, and the most series the assembler draws in one component. A
     table draws fewer when its series over the periods its window draws pass
-    `limits.table_rows` rows (`harness.chart_binding.chart_draws`)."""
+    `limits.table_rows` rows (`harness.cards.charts.binding.chart_draws`)."""
     return {
         "trend": limits.line_chart_series,
         "ranked_bar": limits.series_per_component,
@@ -651,7 +651,7 @@ async def read_catalogue(
     """The catalogue over every tool `children` serve, each as `shape` lists it, its
     `chart` op built on `chart` as `Catalogue.from_public_tools` builds it.
 
-    Pass `harness.public_parent.public_tool` as `shape`, and call this once every
+    Pass `harness.public_mcp.server.middleware.public_tool` as `shape`, and call this once every
     child has its tools."""
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools((shape(tool) for tool in tools), chart=chart)

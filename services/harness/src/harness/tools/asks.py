@@ -233,9 +233,9 @@ def _held_party_repair(role: str) -> str:
     """What a `plan` call adds to its asks to name `role`, a party a search reading held open.
 
     A `PARTY_ROLES` word is the party to add. A role column
-    (`planner.parties.open_party`) holds a different party in each kind of
+    (`harness.plan.terms.parties.open_party`) holds a different party in each kind of
     flow, so the repair lists the column's parties
-    (`planner.parties.column_party_roles`) for the one this flow has.
+    (`harness.plan.terms.parties.column_party_roles`) for the one this flow has.
     """
     parties = column_party_roles(role).split("/")
     if len(parties) == 1:
@@ -379,7 +379,7 @@ def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, 
     """Record `action` as the turn's pending action, unless one is pending.
 
     A recorded action ends the agent's run on the call, which waits deferred
-    for its hand-back (`orchestrator.agent`): the planner's result or the
+    for its hand-back (`harness.agents.orchestrator.agent`): the planner's result or the
     user's answer becomes the call's result. The refusal of a second hand-off
     goes back to the model.
     """

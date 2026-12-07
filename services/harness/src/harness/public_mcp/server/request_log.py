@@ -1,4 +1,5 @@
-"""The public parent's request log: the per-request middleware and the `combined mcp` log lines."""
+"""The public parent's request log: the per-request middleware and the `combined mcp` log
+lines."""
 
 from __future__ import annotations
 
@@ -20,8 +21,7 @@ from fastmcp.tools.base import ToolResult
 from mcp import types as mt
 from presentation_mcp.tools import view_support
 
-# The public parent logs under the logger name `/mcp`'s request lines have always
-# carried, so a reader that selects them by logger keeps finding them.
+# The logger name is fixed: readers select `/mcp`'s request lines by it.
 logger = logging.getLogger("harness.combined_mcp")
 
 
@@ -50,13 +50,14 @@ class RequestLog(Middleware):
     client info when it chooses to. Every client-supplied string is cut to
     `_CLIENT_TEXT_LIMIT` characters and written as a JSON string, so it cannot
     forge another field. The caller is written bare when it is a plain token, and
-    otherwise as a JSON string with no space in it (`_loggable_caller`). A resource read logs its URI as `uri`: a `ui://` URI
-    whole, and any other URI as its scheme and host alone.
+    otherwise as a JSON string with no space in it (`_loggable_caller`). A resource read
+    logs its URI as `uri`: a `ui://` URI whole, and any other URI as its scheme and host
+    alone.
 
     fastmcp opens a SERVER span per request around this whole chain, and an
     `internal_error`'s logged trace id (`common.mcp.refusal.log_unexpected_error`) is
-    that span's trace. `common.telemetry.tracing.use_request_span` covers the two cases where
-    that trace would not open in the backend: under Langfuse, which exports
+    that span's trace. `common.telemetry.tracing.use_request_span` covers the two cases
+    where that trace would not open in the backend: under Langfuse, which exports
     only its own spans, it adds a Langfuse observation in the same trace; with
     no tracer provider it makes one random id current, so the log lines of one
     call still agree. A tool call's observation is named for the tool as

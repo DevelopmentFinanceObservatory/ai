@@ -4,27 +4,29 @@ A recipe names one presentation-mcp member type, one to one (`MEMBER`): `trend` 
 `line_chart`, `ranked_bar` a `bar_chart`, `headline` a `stat_card` and `table` a
 `table`. A create reads the frame's dimensions through `describe_frame`, binds the
 dimension drawn as series (`bind`), and passes it and the call's `show` to Studio's
-compiler (`harness.chart_intent.decide`, `_drawn`), which binds them into the select
-(`harness.chart_intent.bound_select`: a compare the chart draws whole is listed whole) and
+compiler (`harness.cards.charts.intent.decide`, `_drawn`), which binds them into the select
+(`harness.cards.charts.intent.bound_select`: a compare the chart draws whole is listed whole) and
 decides the rest from the frame's rows: the cut to the largest values, the window, the
 order and a headline's change. Its reads run through the driver Studio shares
-(`harness.chart_intent.decide_with_reads`, at most two). With no compare the chart draws
-the frame's one StatVar (`_one_series`). The chart writes one `write_component` intent.
+(`harness.cards.charts.read_protocol.decide_with_reads`, at most two). With no compare the chart
+draws
+the frame's one StatVar (`one_series`). The chart writes one `write_component` intent.
 
 Each recipe draws at most the series or bars the admitted release's limits allow it
-(`harness.public_mcp.catalogue.recipe_caps` over `harness.model_facing_limits.limits`),
+(`harness.public_mcp.catalogue.recipe_caps` over `harness.cards.charts.limits.limits`),
 and a table no more series than fit the release's table rows over the periods its
-window draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
+window draws (`harness.cards.charts.binding.chart_draws`). A `show` naming more values than that
+refuses
 `show_over_cap`, except on a headline, which draws one value and refuses a `show` of
 several, or of none, `headline_needs_one_series`. Before the write, when the view's bound
 could pass a limit, the series a select resolves to, and a table's rows, are counted
-from the frame's rows as dfo-apis counts them (`harness.chart_binding.count_series`,
-`harness.chart_binding.kept_points` on a frame keeping a selection in each period), and
+from the frame's rows as dfo-apis counts them (`harness.cards.charts.binding.count_series`,
+`harness.cards.charts.binding.kept_points` on a frame keeping a selection in each period), and
 a chart over a limit is cut or refused `chart_over_limit`. A chart whose rows could not
 be read, and one whose window counts back from the latest on a frame that rolls, is
 written as asked, and the platform's refusal of it reaches the caller. With no `show`, a
 compare holding more values is cut to the largest at the period most of them hold
-(`harness.chart_binding.top_members`), inside a stated window, and its answer says so;
+(`harness.cards.charts.binding.top_members`), inside a stated window, and its answer says so;
 with no column of one value to bind beside it, the chart refuses `show_over_cap`, since
 its select would ask for every series. A chart whose period moves with the data is not
 cut: one whose window counts back from the latest, or on a frame that rolls (its
@@ -32,44 +34,44 @@ cut: one whose window counts back from the latest, or on a frame that rolls (its
 refuses `show_over_cap` before any write, and draws once `show` names the values. A cut
 of a typed role ranks by the kind or type cells of the frame's rows. A dataset frame
 whose rows carry none has its own retrieval minted again with them, as Studio does
-(`harness.frame_rows.member_kinds`); a read that runs out, or that `get_data` refuses
+(`harness.cards.frames.rows.member_kinds`); a read that runs out, or that `get_data` refuses
 for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
 none is not cut by that role. A create and a revise each write once, except a headline
 built new, by a create or by a revise to the headline recipe, whose change the
 platform refuses, which writes twice. A cut bar chart
 is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
-grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
+grain, so a year holds each month or day of it (`harness.cards.charts.binding.period_inside`). A
 headline built new, by a create or by a revise to the headline recipe, states the percent
-change (`harness.chart_intent.new_headline_change`), or on a series in a percent unit
-the difference in percentage points (`harness.chart_intent.stated_change`), from the
+change (`harness.cards.charts.revise.new_headline_change`), or on a series in a percent unit
+the difference in percentage points (`harness.cards.charts.facts.stated_change`), from the
 period before the one it draws, between a stated window's ends read at the frame's grain, or, on a frame that
 rolls, from the period before the latest to the latest, counted from the latest. A revise
 of a headline keeps the change stored, its basis worked out again over a new window, on
 another frame drawn under any window but the stored one, or over a frame whose coverage
 may not hold a period the stored chart states
-(`harness.chart_intent.frame_moves_periods`), and
-adds none to a headline stored without one (`harness.chart_intent.revised_change`), as
+(`harness.cards.charts.revise.frame_moves_periods`), and
+adds none to a headline stored without one (`harness.cards.charts.revise.revised_change`), as
 Studio's Edit Card does. A revise of a headline on a series in a percent unit states
 the difference in place of a stored percent change: `decide` judges the unit by the rows it
-reads, else by the frame's view (`harness.chart_intent.series_unit`), and a stored
+reads, else by the frame's view (`harness.cards.charts.facts.series_unit`), and a stored
 change kept over rows that went unread keeps that derivation
-(`harness.chart_intent.revise_patch`). A revise naming nothing the chart draws, such as
+(`harness.cards.charts.revise.revise_patch`). A revise naming nothing the chart draws, such as
 a title alone, reads no frame, so it judges the unit by the unit the stored select
 names, else by the one series the stored chart's `fact_summary` lists, and leaves the
 change as stored when neither names one
-(`harness.chart_intent.stored_stated_change`), as Studio's Edit Card does. A fixed basis of a
+(`harness.cards.charts.facts.stored_stated_change`), as Studio's Edit Card does. A fixed basis of a
 percent change needs a positive value at its first end; otherwise the headline states its
 value alone, and says why only when that value is not positive. A chart with no compare that asks for every
 series refuses `service_unavailable`, to repeat after a wait, when the frame's rows
 cannot be read, and `chart_dimension_unbound` when no dimension names every series.
 Each of `decide`'s refusals is worded by the rule that refused it (`_REFUSAL_WORDS`), and
 a bar's answer says it draws every value only when it does
-(`harness.chart_intent.ChartIntent.members`).
+(`harness.cards.charts.facts.ChartIntent.members`).
 
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent: the
-call is an edit of it (`harness.chart_intent.Edit`), and
-`harness.chart_intent.revised_request` states what the chart draws. In place, a revise
+call is an edit of it (`harness.cards.charts.revise.Edit`), and
+`harness.cards.charts.revise.revised_request` states what the chart draws. In place, a revise
 keeps every member, window and order the call does not send. A recipe or frame_ref equal
 to the stored one names nothing, and neither does a new title, so a revise sending only
 those reads no frame and keeps the stored select and window. A window revise keeps the
@@ -90,7 +92,7 @@ stored list and the fixes a revise takes: `show` with fewer values, or `compare`
 to draw the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
-  members that came out different (`harness.chart_intent.revise_patch`), each whole,
+  members that came out different (`harness.cards.charts.revise.revise_patch`), each whole,
   since the platform puts each top-level member a patch names in place of the stored
   one. A stored member the chart does not write, such as a `scale`, is left as it is,
   and so is a headline's change when only an unread row kept it from being checked.
@@ -107,10 +109,10 @@ follows it. `OpResult.expansion` names the writes a chart sent, in order:
 written once more without its refused change. The
 `describe_frame`, `describe_component` and `get_data` reads that bind and place it are
 left out, and a `run_steps` step lists the analysis verbs alone
-(`harness.public_mcp.steps.account`).
+(`harness.public_mcp.tools.steps.run.StepResult.account`).
 
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
-both run their child calls through an `harness.public_mcp.ops.OpExecutor`. The tool
+both run their child calls through an `harness.public_mcp.ops.ops.OpExecutor`. The tool
 declares the MCP App view `write_component` declares (`app_meta`), and its answer
 carries the write's `structuredContent` and `_meta`, so a host that draws views draws
 the chart. `run_steps` declares no view, so a chart step's write asks for the
@@ -118,11 +120,11 @@ projection in full (`include_projection` `full`) and its answer carries the Mark
 table a host drawing views would otherwise leave out.
 
 A frame whose recipe states a period against the latest data (a rolling `ops_` frame) is
-drawn as Studio draws it. With a `harness.rolling_cards.RollingCards` given, every write, a
+drawn as Studio draws it. With a `harness.cards.rolling.cards.RollingCards` given, every write, a
 create's and a revise's patch, passes `RollingCards.admit` (`_Run.write`), which writes the
 card on the frame of the series it draws and refuses a title naming a period the card will
 move past. A revise's stored intent is read through the `describe_component` the revise has
-already sent (`_ReadOnce`, `_stored_body`). The window a card's frame was fetched with is
+already sent (`ReadOnce`, `stored_body`). The window a card's frame was fetched with is
 read as Studio reads it (`RollingCards.window`), only where the closed-window rule judges the
 write, and a card stating a relative period on data defined to end at a stated year refuses.
 When no stored object states the window, the call fails closed, to correct by stating the
@@ -134,23 +136,23 @@ for one it did not serve (`artifact_expired`, `snapshot_not_found`, `snapshot_re
 store or a slow read refuses `service_unavailable` to repeat, and the read goes on so the
 retry finds its answer. The differences from Studio are three. The first is a revise that
 names the frame the stored card was replayed from: the component records no link back to it,
-so the revise names another frame than the card's and creates a new component, saying so
-(`test_a_revise_naming_the_frame_a_card_was_replayed_from_creates_a_new_component`).
+so the revise names another frame than the card's and creates a new component, saying so.
 The second and third are in placement: a headline a create draws asks for its change,
 which a stat card Studio's `make_charts` draws does not, and `/mcp` reads a frame's recipe
 to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`).
-`run_chart` starts the call's deadline before any read. Every read before the write, the frame's view and record, a stored
-chart, the frame's recipe and its rows, ends no later than it less `_WRITE_RESERVE_S`,
+`run_chart` starts the call's deadline before any read. Every read before the write, the
+frame's view and record, a stored chart, the frame's recipe and its rows, ends no later than it
+less `WRITE_RESERVE_S`,
 and the rules wait on a replay no later than that. A read before the write still running
-then refuses `service_unavailable`, to repeat after `_READS_RETRY_S` (`_in_time`), except
+then refuses `service_unavailable`, to repeat after `READS_RETRY_S` (`in_time`), except
 the recipe read, whose lateness leaves whether the frame rolls unknown and refuses
-`rolling_replay_pending` (`harness.rolling_cards.recipe_pending`); a read of the rows
-that runs out leaves them unread (`_within_reserve`). A frame the platform no
+`rolling_replay_pending` (`harness.cards.rolling.cards.recipe_pending`); a read of the rows
+that runs out leaves them unread (`within_reserve`). A frame the platform no
 longer holds is rebuilt by the first `describe_frame` read of it, which the public profile
-asks to rebuild, and the chart reads it once (`_ReadOnce`), so the rebuild is not asked for
+asks to rebuild, and the chart reads it once (`ReadOnce`), so the rebuild is not asked for
 again; a rebuild that loses the frame again refuses as the read does. A rolling frame whose
 latest period is not yet worked out refuses `rolling_replay_pending`, which
-`harness.public_mcp.refusals.PUBLIC_REFUSALS` words for `/mcp`.
+`harness.public_mcp.ops.refusals.PUBLIC_REFUSALS` words for `/mcp`.
 
 Before any child call, the chart refuses with its own code what presentation-mcp would
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
@@ -159,10 +161,10 @@ admit, and a `component_id` or `write_token` outside presentation-mcp's patterns
 `show` that names a value no select can name (empty, or over 200 characters), or a list
 that names a value missing from the frame's full list of that dimension, refuses
 `show_not_in_frame`. A value `show` repeats is drawn once
-(`harness.chart_intent.ChartRequest`), and a list of more values than the recipe draws
+(`harness.cards.charts.facts.ChartRequest`), and a list of more values than the recipe draws
 refuses `show_over_cap`, each before the write.
 
-A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
+A refusal of a child call is the chart's own (`harness.public_mcp.ops.ops.public_refusal`):
 it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
 the chart argument whose value the child refused, where one did. A write the platform
 refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
@@ -410,10 +412,10 @@ class _Run:
         frame the intent named.
 
         The rules wait on a replay no later than the call's deadline less
-        `_WRITE_RESERVE_S`, so what the call already spent reading counts against it.
+        `WRITE_RESERVE_S`, so what the call already spent reading counts against it.
 
         Raises:
-            _ChildRefusedError: A rule withheld the card (`_withheld`), `describe_frame`
+            ChildRefusedError: A rule withheld the card (`withheld`), `describe_frame`
                 refused the frame a rule reads the view of, or the window a rule reads
                 could not be read (`_window_unread`).
             _RecordRefusedError: The record of the frame whose window a rule reads
@@ -479,7 +481,7 @@ class _Run:
         """The `describe_frame` view of `frame`, `None` for one that is not JSON.
 
         Raises:
-            _ChildRefusedError: `describe_frame` refused.
+            ChildRefusedError: `describe_frame` refused.
         """
         read = await self.executor.call("describe_frame", {"frame_ref": dict(frame)})
         if not read.ok:
@@ -785,8 +787,8 @@ async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
 
 async def _write_new(drawn: Drawn, *, recipe: str, run: _Run) -> OpResult:
     """Write `drawn` as a new component and answer with its handles and note. A
-    headline whose change the platform refuses (`harness.chart_intent.change_refused`)
-    is written once more without it (`_Drawn.unchanged_intent`), as Studio's
+    headline whose change the platform refuses (`harness.cards.charts.revise.change_refused`)
+    is written once more without it (`Drawn.unchanged_intent`), as Studio's
     `make_charts` writes it."""
     try:
         written = await run.write({"intent": drawn.intent})
@@ -818,11 +820,11 @@ async def _drawn(
     title: str | None,
     run: _Run,
 ) -> Drawn:
-    """The intent a create of `recipe` draws of the frame `view` describes (`_Drawn`).
+    """The intent a create of `recipe` draws of the frame `view` describes (`Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
     the cut to the largest values, the window, the order and a headline's change are
-    decided as Studio decides them (`harness.chart_intent.decide`), from the frame's
+    decided as Studio decides them (`harness.cards.charts.intent.decide`), from the frame's
     rows (`_decided`)."""
     bound = bind(view, recipe=recipe, compare=compare)
     listed = None if bound is None else await _shown(view, bound, show=show, run=run)
@@ -852,16 +854,16 @@ async def _drawn_of(
 ) -> Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
     frame's rows (`_decided`), a headline asking for `change`: on a create or a revise
-    to the headline recipe the default (`harness.chart_intent.new_headline_change`), and
+    to the headline recipe the default (`harness.cards.charts.revise.new_headline_change`), and
     on any other revise, to another frame included, the stored one
-    (`harness.chart_intent.revised_change`), as Studio's Edit Card asks, so a headline
+    (`harness.cards.charts.revise.revised_change`), as Studio's Edit Card asks, so a headline
     stored with no change gains none; on another frame drawn under any window but the
     stored one, or on a frame whose coverage may not hold its basis or window
-    (`harness.chart_intent.frame_moves_periods`), its basis is worked out again.
+    (`harness.cards.charts.revise.frame_moves_periods`), its basis is worked out again.
     `kept` marks an in-place revise, True when its list is the stored one, which its
-    refusal of a list over the cap words as a revise (`_decide_refused`); None for a
+    refusal of a list over the cap words as a revise (`decide_refused`); None for a
     create. `window_named` says the call named a window, which a revise's request
-    carries from the stored chart otherwise (`_note`)."""
+    carries from the stored chart otherwise (`note`)."""
     check_window(request.window)
     if recipe == "headline":
         request = dataclasses.replace(request, change=None if change is None else dict(change))
@@ -901,7 +903,7 @@ async def _drawn_of(
 
 def _refuses_change(drawn: Drawn, refusal: ChildRefusal | None) -> bool:
     """Whether `refusal`, of the write of `drawn`, refuses the change `drawn` asked
-    for, so it is written once more without it (`harness.chart_intent.change_refused`)."""
+    for, so it is written once more without it (`harness.cards.charts.revise.change_refused`)."""
     return (
         refusal is not None
         and refusal.tool == WRITE
@@ -977,7 +979,7 @@ async def _decided(
     run: _Run,
 ) -> ChartIntent | ChartRefusal | None:
     """`decide` of `request` on the frame `view` describes, its reads run by the
-    driver Studio's `make_charts` shares (`harness.chart_intent.decide_with_reads`)
+    driver Studio's `make_charts` shares (`harness.cards.charts.read_protocol.decide_with_reads`)
     through `_McpReader`."""
     decided, _ = await decide_with_reads(
         request,
@@ -994,8 +996,8 @@ async def _decided(
 @dataclass(frozen=True, kw_only=True)
 class _McpReader:
     """The chart's reads of its frame for `decide_with_reads`: its stored rows
-    (`harness.frame_rows.placement_facts`), run no later than the call's deadline less
-    `_WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
+    (`harness.cards.frames.rows.placement_facts`), run no later than the call's deadline less
+    `WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
     cut short giving None; its members' kinds (`kinds`); and whether they can be read
     (`reads_kinds`) and whether it rolls (`rolls`), which `decide` asks for when a rule
     needs it."""
@@ -1009,8 +1011,8 @@ class _McpReader:
 
     async def reads_kinds(self) -> bool:
         """Whether a cut of the frame's typed roles can read its members' kinds
-        (`harness.frame_rows.reads_kinds`), read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`).
+        (`harness.cards.frames.rows.reads_kinds`), read no later than the call's deadline less
+        `WRITE_RESERVE_S` (`in_time`).
 
         Raises:
             ChartRefusalError: `service_unavailable`, to repeat, for a read still
@@ -1021,12 +1023,12 @@ class _McpReader:
     async def rolls(self) -> bool:
         """Whether the frame rolls: its view says so, or `RollingCards.frame` finds
         that its recipe does, read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`). A recipe read still running then leaves
+        `WRITE_RESERVE_S` (`in_time`). A recipe read still running then leaves
         whether the frame rolls unknown, as a retryable read does, and refuses
-        `rolling_replay_pending` (`harness.rolling_cards.recipe_pending`).
+        `rolling_replay_pending` (`harness.cards.rolling.cards.recipe_pending`).
 
         Raises:
-            _ChildRefusedError: Whether the frame rolls is not known yet.
+            ChildRefusedError: Whether the frame rolls is not known yet.
         """
         rolling = self.run.rolling
         if self.view.rolling or rolling is None:
@@ -1050,16 +1052,16 @@ class _McpReader:
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
         """The members' kinds of a dataset frame whose rows carry none, its own
         retrieval minted again with them through `get_data`
-        (`harness.frame_rows.member_kinds`), read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`). A `get_data` call already sent when the time
+        (`harness.cards.frames.rows.member_kinds`), read no later than the call's deadline less
+        `WRITE_RESERVE_S` (`in_time`). A `get_data` call already sent when the time
         runs out goes on to its end, since the read is shielded; a read still waiting
         on the frame's mint record then sends none, since the call's record reads end
         with it (`common.materialisation.records.record_verdict.lookups_for_call`).
 
         Raises:
             ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
-                of time or fails for now (`harness.frame_rows.KindsUnread`), after the
-                wait a `get_data` refusal states, else `_READS_RETRY_S`.
+                of time or fails for now (`harness.cards.frames.rows.KindsUnread`), after the
+                wait a `get_data` refusal states, else `READS_RETRY_S`.
         """
         read = functools.partial(_served_pairs, self.run)
         try:
@@ -1071,11 +1073,11 @@ class _McpReader:
 
 async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The store pair of the frame a kinds read's `get_data` call `arguments` served
-    (`harness.frame_rows.KindRead`), None when the call was refused for good.
+    (`harness.cards.frames.rows.KindRead`), None when the call was refused for good.
 
     Raises:
         KindsUnread: `get_data` refused for now, such as a mint still running or no
-            mint slot free, with the wait it states (`_retry_after`).
+            mint slot free, with the wait it states (`retry_after`).
     """
     read = await run.executor.call("get_data", arguments)
     if (retry_after_s := retry_after(read)) is not None:
@@ -1092,9 +1094,9 @@ async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, 
 async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None:
     """The chart's refusal of the `spec_` frame `frame` whose mint record read refuses
     (`common.materialisation.records.record_verdict.frame_verdict`, read once per frame), as the macros refuse
-    it (`harness.public_mcp.ops.record_refusal`); `None` for any other frame or verdict.
+    it (`harness.public_mcp.ops.ops.record_refusal`); `None` for any other frame or verdict.
     The verdict is read once per call, no later than the call's deadline less
-    `_WRITE_RESERVE_S` (`_in_time`)."""
+    `WRITE_RESERVE_S` (`in_time`)."""
     if not frame["spec_id"].startswith("spec_"):
         return None
     pair = (frame["spec_id"], frame["content_version"])
@@ -1108,8 +1110,8 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
 
 async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     """Read the stored component and patch it, or create a new one when the frame or the
-    type changes. The call's arguments are an `harness.chart_intent.Edit` of the stored
-    intent (`_edit_of`), and `harness.chart_intent.revised_request` states what the
+    type changes. The call's arguments are an `harness.cards.charts.revise.Edit` of the stored
+    intent (`edit_of`), and `harness.cards.charts.revise.revised_request` states what the
     chart draws. A revise naming nothing the chart draws, such as a new title alone,
     reads no frame and checks none; any other checks the frame first
     (`_frame_refused`)."""
@@ -1227,18 +1229,18 @@ async def _bound_edit(
     """`edit` with the compare, members and order it draws bound on the frame `view`
     describes. On a create, and in place when the call names a compare or a show, the
     compare is the one the call names, else the stored one
-    (`harness.chart_intent.stored_compare`), bound as a create binds it (`bind`), and
+    (`harness.cards.charts.revise.stored_compare`), bound as a create binds it (`bind`), and
     `show` is resolved to the values it names (`_shown`). A compare that binds no
-    dimension, such as the years, draws the frame's one series (`_one_series`), named
+    dimension, such as the years, draws the frame's one series (`one_series`), named
     as the edit's select. In place with neither named, the stored select stands and
     nothing is bound.
 
     `/mcp` names no order, so every order it writes is derived. A create names the
     order a create of its members takes, largest first on a ranked bar and none on any
     other chart. In place, an edit naming other members names the order
-    `harness.chart_intent.members_order` gives, as Studio's Edit Card does; one whose
-    `show` selects what is stored (`harness.chart_intent.shown_select`), or naming no
-    members, leaves the stored order to `harness.chart_intent.revised_request`'s
+    `harness.cards.charts.revise.members_order` gives, as Studio's Edit Card does; one whose
+    `show` selects what is stored (`harness.cards.charts.revise.shown_select`), or naming no
+    members, leaves the stored order to `harness.cards.charts.revise.revised_request`'s
     period rule."""
     creates = edit.type is not None or edit.new_frame
     if not (creates or edit.compare is not None or edit.show is not None):

@@ -69,7 +69,7 @@ def held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str
     lines data-mcp's get_data digest shows, read from the manifests `surface`
     recorded (`retrieval_manifest`). The line naming the `include` that serves
     a run left out is not among them, since `fetch` sets `include` from the
-    user's words (`_licensed_window`). Empty when no run is reached or
+    user's words (`licensed_window`). Empty when no run is reached or
     `surface` records no manifests."""
     manifest_of = getattr(surface, "retrieval_manifest", None)
     if manifest_of is None:
@@ -84,9 +84,9 @@ def held_entry(surface: ToolSurface | None, data: Mapping[str, Any]) -> dict[str
 
 
 async def _turn_licence(call: OrchestratorCall, reader: StatedScopeReader | None) -> Licence:
-    """The licence the turn holds (`planner.stated_scope.turn_licence`), once the
-    read Studio started as the turn opened (`harness.graph.seed.seed_node`) is
-    taken (`settle_stated_scope_read`) and the words read with `reader` where one
+    """The licence the turn holds (`harness.pipeline.stated_scope.turn_licence`), once the
+    read Studio started as the turn opened is taken (`settle_stated_scope_read`) and the words read
+    with `reader` where one
     is configured. `read_stated_scope` answers a held reading or failure without
     calling Search, except that it reads a first failure that can pass once more.
     A read that raises, such as a reading outside the reader's contract, is logged
@@ -113,9 +113,9 @@ async def licensed_window(
     `include` serves a source's partly reported or projected years
     (`common.apis.held_back`). Whatever the model or Search wrote, it is replaced by
     the one a plan's retrieval of the same years would carry
-    (`planner.licence.include_for`, over the runs `block`, the spec block, states
+    (`harness.plan.terms.licence.include_for`, over the runs `block`, the spec block, states
     and the licence `_turn_licence` reads). Only a range with both ends carries
-    one (`planner.licence.closed_range`). A chip's turn reads the licence
+    one (`harness.plan.terms.licence.closed_range`). A chip's turn reads the licence
     unchanged, and a typed turn whose words could not be read licenses none.
     The note names the classes `window`'s own `include` asked for that the
     licence does not grant and the read reaches a run of, or, where no block
@@ -150,7 +150,7 @@ async def served_pairs(
     executor: Executor, arguments: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
     """The store pairs of the frames a kinds read's `get_data` call `arguments` served
-    through `executor` (`harness.frame_rows.KindRead`), None when the call failed, ran
+    through `executor` (`harness.cards.frames.rows.KindRead`), None when the call failed, ran
     past its deadline or was refused for good.
 
     Raises:
@@ -182,7 +182,7 @@ async def read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, its
-    own retrieval minted again with `place_types` (`harness.frame_rows.member_kinds`),
+    own retrieval minted again with `place_types` (`harness.cards.frames.rows.member_kinds`),
     as `/mcp` reads them, within the time left of the turn, as a fetch's `get_data`
     call is (`turn_time_left`). A dataset frame registered with no complete store pair
     names no mint record, so its fetch is asked again with `place_types`

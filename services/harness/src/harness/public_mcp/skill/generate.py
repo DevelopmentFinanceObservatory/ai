@@ -8,11 +8,11 @@ so the skill cannot drift from it:
   and `describe` schemas (`harness.public_mcp.catalogue.Catalogue`);
 - the operation table and the signature block, one row and one line per op, in the
   catalogue's op order, with its gloss and signature, and its types line;
-- the role words the macros take, from `harness.public_mcp.roles.ROLE_WORDS`;
-- the plan limits, from `harness.public_mcp.steps` and the `run_steps` schema;
+- the role words the macros take, from `harness.public_mcp.ops.roles.ROLE_WORDS`;
+- the plan limits, from `harness.public_mcp.tools.steps.run` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
-  `harness.public_mcp.steps.validate_plan` accepts;
+  `harness.public_mcp.tools.steps.validate.validate_plan` accepts;
 - the source-skill index, one line per skill of the Skills API's listing that search
   can name (`SkillSummary.searchable`, `source_skill_lines`), where `skills/list` names
   the advertised ones. Without a listing the skill has no index.

@@ -573,8 +573,9 @@ def migrate_plan(raw: JsonValue) -> dict[str, JsonValue]:
 
 
 def migrate_submission(raw: JsonValue) -> dict[str, JsonValue]:
-    """The run submission `raw` holds (`executor.run.Submission`), as an object or a
-    JSON string, with every workflow step in the op shape and nothing else changed.
+    """The run submission `raw` holds (`harness.pipeline.execution.records.Submission`),
+    as an object or a JSON string, with every workflow step in the op shape and
+    nothing else changed.
 
     Its `revision` stays as stored.
 
@@ -590,8 +591,9 @@ def migrate_submission(raw: JsonValue) -> dict[str, JsonValue]:
 
 
 def migrate_run_record(raw: JsonValue) -> dict[str, JsonValue]:
-    """The run record `raw` holds (`executor.ledger.RunRecord`), as an object or a JSON
-    string, with every tool holder in its outcome naming its op by its bare name.
+    """The run record `raw` holds (`harness.pipeline.execution.ledger.RunRecord`), as an
+    object or a JSON string, with every tool holder in its outcome naming its op by
+    its bare name.
 
     The holders are each `StepRecord` (an accepted outcome's `steps`, any outcome's
     `completed`), a `MethodChoiceNeeded` and a `RediscoveryNeeded`, at any depth of
@@ -620,7 +622,8 @@ def migrate_run_record(raw: JsonValue) -> dict[str, JsonValue]:
 
 
 def legacy_revision(raw_plan: JsonValue) -> str:
-    """The revision the stored plan `raw_plan` was stored under (`planner.plan.plan_revision`).
+    """The revision the stored plan `raw_plan` was stored under
+    (`harness.plan.model.plan.plan_revision`).
 
     It hashes the stored JSON as stored, less the fields a revision leaves out and
     each field its writer hashed only once set that holds its `_WHEN_SET` default
@@ -645,7 +648,7 @@ def legacy_revision_content(raw_plan: JsonValue) -> JsonValue:
 def legacy_digest(record: JsonValue, submission: JsonValue) -> str:
     """The `submission_digest` a run `record` was admitted under, recomputed from its
     stored `submission` and its authorisation's source policy
-    (`executor.ledger.submission_digest`).
+    (`harness.pipeline.execution.ledger.submission_digest`).
 
     The submission is hashed as `legacy_revision` hashes a plan, its when-set fields
     at their default left out. The source policy is hashed whole, as its writer
@@ -674,7 +677,7 @@ def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> st
 
     The key is the SHA-256 of the canonical JSON of caller, conversation id, task
     and generation, cut to 32 hex digits behind `rk_`. A run under a plan approval
-    (`executor.run.approved_work`) is keyed by its
+    (`harness.pipeline.execution.entry.approved_work`) is keyed by its
     approver for the approved revision. A run under a request authorisation, which
     ran one reviewed recipe without a plan, was keyed by the principal whose turn
     ran it for `direct:<recipe_id>:<recipe_revision>:<submission_digest>`, the
@@ -682,8 +685,9 @@ def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> st
 
     `principal` is the `principal` column of the run's `conversations` row (the row
     `runs.conversation` names). `conversation_id` is the ledger conversation id the
-    run was admitted under: `harness.conversation.ledger_conversation_id` of the
-    principal and that row's `conversation_id`.
+    run was admitted under:
+    `harness.pipeline.surface.context.ledger_conversation_id` of the principal and
+    that row's `conversation_id`.
 
     Raises:
         UnreadablePlanError: If the record holds no authorisation of a known kind,
@@ -711,7 +715,7 @@ def legacy_key(record: JsonValue, *, principal: str, conversation_id: str) -> st
 
 
 def _run_key(*, caller: str, conversation_id: str, task: str) -> str:
-    """The run key `executor.ledger.idempotency_key` writes at generation 0."""
+    """The run key `harness.pipeline.execution.ledger.idempotency_key` writes at generation 0."""
     content = {
         "caller": caller,
         "conversation_id": conversation_id,
@@ -838,7 +842,7 @@ def _require_fields(stored: Mapping[str, JsonValue], model: str) -> None:
 def _check(value: JsonValue, shape: str | None, path: str, *, canonical: bool) -> None:
     """Refuse `value` where it nests more than `_MAX_DEPTH` levels and, with
     `canonical`, where it holds a value canonical JSON cannot encode, at the path
-    `_walked` names."""
+    `walked` names."""
     walked(value, shape, path, 0, drop_unset=False, canonical=canonical)
 
 

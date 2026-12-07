@@ -8,13 +8,13 @@ several, and a chart's sends presentation-mcp's. Every handler reaches a child o
 through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
 and arguments the child rejects, come back as an `OpResult` whose `child` is the
-refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text
+refusal narrowed to a `harness.public_mcp.ops.refusals.ChildRefusal`, which holds no text
 a caller is shown.
 
 A public tool or op answers a child's refusal with one it builds from that value
-(`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.refusals`). The tool's
+(`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.ops.refusals`). The tool's
 boundary (`as_tool_result`) converts a refusal no handler converted, names the tool and
-its arguments in `fix` (`harness.public_mcp.refusals.stamped`), and renders the one
+its arguments in `fix` (`harness.public_mcp.ops.refusals.stamped`), and renders the one
 text block, the envelope and the `_meta` a caller reads.
 
 `OpResult.expansion` names the child tools an op ran, in order, so a macro's result
@@ -25,14 +25,15 @@ each call it sent.
 server that serves a tool directly, through that child's own middleware, as `mount()`
 does, so the public parent's admission, call limit and `Next:` line do not run again
 for an op. Under the public profile (`Profile`) it applies the public call helpers of
-`harness.public_parent` as a public call does: `public_arguments` writes each forced
+`harness.public_mcp.server.middleware` as a public call does: `public_arguments` writes each forced
 argument over what the step sent, and `register_bare_specs` registers a `spec_` id
 passed alone. The op runs under the `run_steps` call's own deadline
 (`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
 
 Studio calls the same children in process through a vouched executor's `raw_call`
-(`compiler.parent_surface.call_child`, for `compiler.parent_surface.ParentSurface`
-and for `harness.mcp_client`'s `McpResolver` and `McpExecutor`), which sends its
+(`harness.pipeline.surface.parent.call_child`, for
+`harness.pipeline.surface.parent.ParentSurface` and for `McpResolver` and `McpExecutor` in
+`harness.studio.clients`), which sends its
 arguments as the child takes them and answers with the child's whole result.
 """
 
@@ -132,7 +133,7 @@ class OpResult:
         expansion: The child tools the op ran, in the order it ran them.
         warnings: The caveats a success states: an analysis verb's structured
             `warnings` (`op_result`), and a chart's caveats on the card it wrote
-            (`harness.public_mcp.chart`).
+            (`harness.public_mcp.tools.chart.run.card_warnings`).
         component: The `{component_id, write_token}` handle of the component a chart
             wrote or left as it was, `None` for any other op.
     """
@@ -206,7 +207,8 @@ class Profile(StrEnum):
     Studio's: arguments pass as sent, as the child takes them, so
     `rolling` and `anchor_key` reach `growth`, `rank` and `filter`,
     `rebuild_lost_frames` and `rolling_follows_tree` stay as Studio set them, and
-    `place_types` is Studio's. A vouched call registers nothing. `/mcp` builds a public executor only (`harness.combined_mcp`).
+    `place_types` is Studio's. A vouched call registers nothing. `/mcp` builds a public executor
+    only (`harness.public_mcp.server.combined`).
     """
 
     PUBLIC = "public"
@@ -619,7 +621,7 @@ def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> T
 def verb_handler(verb: str) -> OpHandler:
     """The handler of an analysis verb: one call to the child tool of its name. A
     refusal is converted where the step is answered
-    (`harness.public_mcp.steps.render_plan`)."""
+    (`harness.public_mcp.tools.steps.run.render_plan`)."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         return await executor.call(verb, arguments)
@@ -643,6 +645,6 @@ def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
 
 def vouched_executor(server: FastMCP) -> ChildExecutor:
     """A `ChildExecutor` over `server` alone under `Profile.VOUCHED`: the harness's
-    own calls in process (`compiler.parent_surface.ParentSurface` and
-    `harness.mcp_client`'s `McpResolver` and `McpExecutor`)."""
+    own calls in process (`harness.pipeline.surface.parent.ParentSurface` and
+    `McpResolver` and `McpExecutor` in `harness.studio.clients`)."""
     return ChildExecutor(servers=[server], profile=Profile.VOUCHED)

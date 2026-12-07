@@ -17,7 +17,7 @@ whole call.
   composed unit, no rank positions and no shares, and they are stated additive across
   entities. A menu with no sums says why (`Menu.no_sums`).
 - `resolve` turns a word into a column, and is the only reader of
-  `harness.public_mcp.roles.ROLE_WORDS`: a word equal to a column is that column, a role
+  `harness.public_mcp.ops.roles.ROLE_WORDS`: a word equal to a column is that column, a role
   word is its first candidate among the columns, and any other word refuses
   `role_unresolved`, listing the columns.
 - `choose` selects one entry of a verb with the caller's words and returns its

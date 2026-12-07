@@ -12,7 +12,8 @@ from pydantic_settings import NoDecode
 # Where `harness.server.create_app` serves presentation-mcp's theme stylesheet,
 # which a view's iframe loads (`PRESENTATION_PUBLIC_URL` names it).
 PRESENTATION_MCP_MOUNT_PATH = "/mcp/presentation"
-# The combined server (`harness.public_mcp.server.combined`) that outside MCP clients call.
+# The combined server (`harness.public_mcp.server.combined`) that outside MCP
+# clients call.
 # Its MCP endpoint is the prefix itself, `/mcp/`, and it is mounted after the
 # stylesheet mount above so the longer prefix matches first.
 COMBINED_MCP_MOUNT_PATH = "/mcp"
@@ -38,7 +39,7 @@ DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 type StudioHistory = Literal["digest", "full"]
 # `STUDIO_HISTORY` names one arm for every turn, or `split`, which gives each
 # conversation the arm stored with it, assigned on its first turn under `split`
-# (`harness.turn.conversation.state.history_arm`).
+# (`harness.turn.conversation.usage.history_arm`).
 type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
@@ -50,7 +51,7 @@ class HistorySettings(BaseServiceSettings):
     conversations `split` assigns the `full` arm, from 0 to 1; blank means the
     default. A settings class of its own, read once at startup, where a bad
     value refuses it (`harness.server.create_app`), and handed to every turn's
-    begin through `harness.studio.StudioRunner.history`."""
+    begin through `harness.studio.runner.StudioRunner.history`."""
 
     studio_history: StudioHistorySetting = DEFAULT_STUDIO_HISTORY
     studio_history_full_share: float = Field(
@@ -104,7 +105,7 @@ class Settings(BaseServiceSettings):
 
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) and the live
-    refresh (`harness.live_refresh.build_live_refresh`) call.
+    refresh (`harness.studio.refresh.build_live_refresh`) call.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set
@@ -133,32 +134,36 @@ class Settings(BaseServiceSettings):
     gate the combined server at `/mcp/` (`common.service.auth`).
 
     `mcp_call_timeout_s` and `mcp_list_timeout_s` feed
-    `harness.agents.studio_deadlines`, which turns them (plus
-    `compiler.capabilities.call_timeouts()`'s per-tool overrides) into the
-    deadlines of every child call this service makes: the surface
-    `harness.agents.build_studio_surface` builds for the translator, compiler
-    and `execute` node, and `harness.mcp_client`'s `McpResolver` /
-    `McpExecutor` (the served request path) alike. `mcp_call_timeout_s` bounds a
-    tool call a capability row's own `call_timeout_s` does not override, and
-    `mcp_list_timeout_s` bounds a `list_tools` read. Each must be a finite
+    `harness.agents.host.surface.studio_deadlines`, which turns them (plus
+    `harness.pipeline.surface.capabilities.call_timeouts()`'s per-tool overrides)
+    into the deadlines of every child call this service makes: the surface
+    `harness.agents.host.surface.build_studio_surface` builds for the
+    translator, the pipeline and the `execute` node, and the `McpResolver` and
+    `McpExecutor` of `harness.studio.clients` (the served request path) alike.
+    `mcp_call_timeout_s` bounds a tool call a capability row's own
+    `call_timeout_s` does not override, and `mcp_list_timeout_s` bounds a
+    `list_tools` read. Each must be a finite
     number greater than zero: a zero, negative or non-finite deadline has no
     sane meaning.
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
-    clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
+    clients can ask of the combined server at `/mcp/`
+    (`harness.public_mcp.server.combined`).
     They size one token bucket per instance, refilled at
     `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`, that
     every tool call to `/mcp/` draws its tokens from
-    (`harness.public_parent.AdmissionCost`). Initialize, `tools/list`, resource
-    reads and pings do not draw on it. It is one bucket for every caller, a service-wide ceiling on spend.
+    (`harness.public_mcp.server.admission.AdmissionCost`). Initialize,
+    `tools/list`, resource reads and pings do not draw on it. It is one bucket
+    for every caller, a service-wide ceiling on spend.
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
-    therefore shares, and can exhaust, one limit. A tool call over it refuses `rate_limited`. `search` spends a Gemini
-    call in apis on every request, which is what the bucket protects. The defaults,
-    20 a second with a burst of 60, are the values production runs, where about one
-    outside tool call in 900 refuses `rate_limited`, from this bucket or the in-flight
-    cap. The apis mint slots outside `get_data` calls can hold are capped in
-    data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
+    therefore shares, and can exhaust, one limit. A tool call over it refuses
+    `rate_limited`. `search` spends a Gemini call in apis on every request,
+    which is what the bucket protects. The
+    defaults, 20 a second with a burst of 60, are the values production runs,
+    where about one outside tool call in 900 refuses `rate_limited`, from this
+    bucket or the in-flight cap. The apis mint slots outside `get_data` calls
+    can hold are capped in data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
     (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
     mint until apis has stopped running it. None of these limits applies
     to Studio's in-process calls.
@@ -173,12 +178,14 @@ class Settings(BaseServiceSettings):
     waiting. The cap is per instance because nothing shares a count across
     instances, so n instances run up to n times it. The default, 16, sits far
     below the 160 requests Cloud Run sends an instance, and
-    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
+    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it,
+    by the frame row budget
+    (`frame_rows_in_flight_max`), and most
     calls in flight wait on dfo-apis, so the cap bounds open upstream connections
     and the work queued on the event loop.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the bearer
-    `POST /api/studio/refresh` takes (`harness.live_refresh`), and the principal
+    `POST /api/studio/refresh` takes (`harness.studio.refresh`), and the principal
     this service presents to apis' frame refresh and render routes. Unset or
     blank, the route refuses every caller. It must differ from
     `studio_api_token`: the studio routes refuse it, so one value for both would
@@ -209,8 +216,8 @@ class Settings(BaseServiceSettings):
 
     The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
-    `harness.turn_budget.TurnBudget`, which every orchestrator and planner
-    model call reads (`harness.turn_budget.bounded_by`):
+    `harness.turn.budget.TurnBudget`, which every orchestrator and planner
+    model call reads (`harness.turn.budget.bounded_by`):
 
     - `turn_model_time_s` (90) meters model time: the seconds the request's
       model calls spend waiting on their streams, from the moment each request
@@ -224,7 +231,7 @@ class Settings(BaseServiceSettings):
     - `turn_wall_s` (600) meters wall-clock time from the request's start, tool
       time included, below Cloud Run's 900 s request limit. It cuts only model
       calls and the discovery calls inside a planner entry, which may take
-      what is left of it (`planner.plan.discovery_time_left`). Other tool
+      what is left of it (`harness.plan.state.plan_slots.discovery_time_left`). Other tool
       calls keep their own timeouts, and the next model call finds the bound
       spent.
     - `model_first_chunk_s` (12) is how long a streamed call may wait for its
@@ -233,10 +240,10 @@ class Settings(BaseServiceSettings):
       the caller. 0.61% of dev calls waited longer.
 
     A spent budget, cap or wall bound ends the request with its sentence
-    (`harness.sentences.STOP_SENTENCES`) as the final message, with no further
+    (`harness.cards.plan_card.sentence_tables.STOP_SENTENCES`) as the final message, with no further
     model call.
-    `harness.graph.state.BUDGETS` counts tool calls apart from these.
-    The Edit Card's one model call (`harness.generative.GeminiEdit`) carries
+    `harness.turn.slots.budgets.BUDGETS` counts tool calls apart from these.
+    The Edit Card's one model call (`harness.studio.edit.generative.GeminiEdit`) carries
     `turn_model_time_s` as its HTTP timeout.
     """
 
@@ -263,7 +270,7 @@ class Settings(BaseServiceSettings):
     mcp_list_timeout_s: float = 15.0
     # The dev-time shared secret for the studio bearer check (`harness.studio.auth`).
     # Unset means any non-empty token is accepted (the token stays required
-    # either way -- contract delta 5).
+    # either way).
     studio_api_token: str | None = None
     # The orchestrator's reasoning effort (`ORCHESTRATOR_THINKING_LEVEL`),
     # read case-insensitively. Unset or blank means the default.
@@ -276,10 +283,10 @@ class Settings(BaseServiceSettings):
     # real agent on another port). Empty sends no CORS headers: the deployed
     # service is reached same-origin through the website's proxy.
     studio_cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # How many of one plan's wave's tool calls `harness.pipeline.execution.run._Run` may hold
-    # in flight against the MCP servers at once (`harness.graph.workflow.
-    # studio_graph(max_concurrent_steps=...)`); a wave wider than
-    # this queues at the point of call rather than opening every call at once.
+    # How many of one plan's wave's tool calls the executor
+    # (`harness.pipeline.execution.entry`) may hold in flight against the MCP
+    # servers at once (`harness.graph.workflow.studio_graph(max_concurrent_steps=...)`);
+    # a wave wider than this queues at the point of call.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
     # How long the stream that carried a card waits for the card's retrievals,
     # sent before the user approves it (`harness.pipeline.early_mint`), before it closes

@@ -109,14 +109,14 @@ def _read_ended(task: asyncio.Task[Any]) -> None:
 
 async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None = None) -> T:
     """`read`'s answer, waited on no later than the call's deadline less
-    `_WRITE_RESERVE_S`, so every read before the write leaves the write its time.
+    `WRITE_RESERVE_S`, so every read before the write leaves the write its time.
 
-    The read is shielded, as `harness.rolling_cards` shields the work it shares: a read
+    The read is shielded, as `harness.cards.rolling.cards` shields the work it shares: a read
     still running then goes on to its end, so a retry that joins work in flight, such as
     the recipe read `RollingCards.frame` shares, finds it going or done.
 
     Raises:
-        ChartRefusalError: `service_unavailable`, to repeat after `_READS_RETRY_S`, for
+        ChartRefusalError: `service_unavailable`, to repeat after `READS_RETRY_S`, for
             a read still running then, unless `late` gives the read's own refusal.
     """
     current = current_call_deadline()
@@ -149,7 +149,7 @@ def reads_out_of_time(retry_after_s: float = READS_RETRY_S) -> ChartRefusalError
 
 def retry_after(read: OpResult) -> float | None:
     """The seconds after which a child call refused for now may be repeated: its
-    `retry_after_s`, else `_READS_RETRY_S`. None for a call that answered or was
+    `retry_after_s`, else `READS_RETRY_S`. None for a call that answered or was
     refused for good."""
     if read.child is not None:
         mode, after = read.child.retry_mode, read.child.retry_after_s
@@ -164,7 +164,7 @@ def retry_after(read: OpResult) -> float | None:
 
 async def within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
     """`read`'s answer, None for a frame left unread or a read still running at the
-    call's deadline less `_WRITE_RESERVE_S`."""
+    call's deadline less `WRITE_RESERVE_S`."""
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
     try:

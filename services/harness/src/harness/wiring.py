@@ -2,7 +2,7 @@
 
 The one place that knows which implementation stands behind the workflow's
 `PlannerModel`: the minimal planner and its translation, behind
-`harness.planner_adapter.PlannerAdapter`. `harness.server.create_app` calls this.
+`harness.agents.host.adapter.PlannerAdapter`. `harness.server.create_app` calls this.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ def build_planner(
     stated_scope: StatedScopeReader | None = None,
 ) -> PlannerAdapter:
     """The planner adapter: the minimal planner with the translation from
-    `translator.tool.build_translate` run on each of its `plan` calls, adapted by
-    `harness.planner_adapter.PlannerAdapter`. `surface` is the tool surface the
-    translation discovers on, the compiler checks against, and the planner's
-    `get_skill` calls through. Pass the one
-    `harness.server.create_app` already built for the `execute` node, so the
-    two compile against one set of schemas, read once.
+    `harness.agents.planner.translate.tool.build_translate` run on each of its
+    `plan` calls, adapted by `PlannerAdapter`. `surface` is the tool surface the
+    translation discovers on, the pipeline checks against, and the planner's
+    `get_skill` calls through. Pass the one `harness.server.create_app` already
+    built for the `execute` node, so the two compile against one set of schemas,
+    read once.
     `stated_scope` is the reader a `plan` call reads the provider scope the
     user's words state through (`build_stated_scope_reader`); `None` reads none.
     """

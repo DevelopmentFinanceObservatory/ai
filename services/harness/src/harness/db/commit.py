@@ -3,7 +3,7 @@
 `run_to_completion` runs a coroutine to its end in a task of its own, so a
 cancel of the caller cannot cut it short. `committing` runs one transaction
 whose COMMIT, and the work that must follow every commit that lands (the
-`studio.turn` lines of what it committed, `harness.studio_store` and
+`studio.turn` lines of what it committed, `harness.studio.store.store` and
 `harness.turn.store.TurnStore.pause`), run that way, so a caller cancelled
 during the commit cannot land the write without that work. Every runtime
 connection bounds each statement, the COMMIT included, with asyncpg's

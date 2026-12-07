@@ -8,7 +8,7 @@ their own verb; `write_component` as `chart`; and `compare`, `share_of` and `fil
 under their own names.
 
 `restate` turns a stated call into the macro arguments that restate it. The projection
-runs the macro's own expansion (`harness.public_mcp.macros.expand`) on exactly those
+runs the macro's own expansion (`harness.public_mcp.ops.macros.expand`) on exactly those
 arguments and compares the call it returns with the stated one:
 
 - A complete `rank` or `growth` renders as a ready `run_steps` step of its macro,
@@ -16,7 +16,7 @@ arguments and compares the call it returns with the stated one:
   own call, frame aside, and runs. Otherwise a complete `growth` is offered as a
   `growth` step with its stated arguments, and a `rank` is named.
 - A named `rank`, `growth` or `aggregate` is offered under its macro's name only when
-  some entry of that verb on the frame's menu (`harness.public_mcp.stated.menu`) runs,
+  some entry of that verb on the frame's menu (`harness.public_mcp.ops.stated.menu`) runs,
   restates, and expands to its own arguments, a rank's with the default `limit`.
   Otherwise it is named under its own verb, which states what it computes when called.
 
@@ -27,11 +27,12 @@ place. Named operations follow the complete calls in the order `valid_moves` nam
 verbs (`_NAMED_ORDER`).
 
 The facts a line reads are the facts the macro it offers reads, through the macros' own
-`FactsOf` (`harness.public_mcp.macros.stated_facts`), with `fetched_offer`. `get_data`'s
-line renders through `harness.next_line.NextLine`, since the facts the mint response
+`FactsOf` (`harness.public_mcp.ops.macros.stated_facts`), with `fetched_offer`. `get_data`'s
+line renders through `harness.public_mcp.server.next_line.NextLine`, since the facts the mint
+response
 carried can differ from the file's. `run_steps` renders one line per returned frame
 through `step_line`, once the plan has ended and outside its step facts
-(`harness.public_mcp.steps.step_facts`), so the line reads the facts dfo-apis states over
+(`harness.public_mcp.tools.steps.run.step_facts`), so the line reads the facts dfo-apis states over
 the frame, as a macro over it in a later call does, and never the facts the step's
 result carried. The read starts when the frame's pair is known and runs beside the Jev
 exchange; the line waits for it at most `FACTS_WAIT_S` from its start. Without facts,

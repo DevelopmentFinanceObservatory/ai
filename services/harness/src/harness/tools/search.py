@@ -37,7 +37,7 @@ _SKILLS_SHOWN = 5
 
 class Resolver(Protocol):
     """Stands in for data-mcp `search`: the question and its search parts ->
-    the search digest (`harness.tool_contracts.resolver_digest`).
+    the search digest (`harness.pipeline.contracts.resolver_digest`).
 
     A parsed search sends its parts, with `question` the user's words sent
     beside them, which Search echoes and does not read, or `None`. A raw-text

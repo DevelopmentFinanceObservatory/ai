@@ -72,7 +72,7 @@ async def frame_view(
     `None` for a frame no argument names, such as a ranked one.
 
     Raises:
-        _ChildRefusedError: `describe_frame` refused.
+        ChildRefusedError: `describe_frame` refused.
         ChartRefusalError: `describe_frame` answered in a shape it cannot read.
     """
     read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
@@ -147,7 +147,7 @@ def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
 
 def one_series(view: FrameView) -> dict[str, Any]:
     """The select of a chart naming no compare: the frame's one StatVar, else `{}`,
-    which asks `harness.chart_intent.decide` for every series."""
+    which asks `harness.cards.charts.intent.decide` for every series."""
     stat_var = view.dimensions.get("stat_var")
     return {"stat_var": stat_var.values[0]} if stat_var and stat_var.values else {}
 
@@ -176,7 +176,7 @@ class Drawn:
     """What a chart draws: the `write_component` `intent`, the `compare` it binds, the
     `note` on how its values were chosen, and the change it asked for, in the
     derivation the series' unit states it in (`asked_change`,
-    `harness.chart_intent.ChartIntent.asked_change`), with why `decide` dropped it
+    `harness.cards.charts.facts.ChartIntent.asked_change`), with why `decide` dropped it
     (`change_dropped`). A headline written with a change carries the intent of the
     same card without it (`unchanged_intent`), which a write the platform refuses
     that change on sends."""
@@ -320,14 +320,14 @@ def decide_refused(
 
 
 # `decide`'s refusals in the chart's words, by the rule that refused
-# (`harness.cards.charts.intent.RefusalRule`), from the facts the refusal carries: a list over
+# (`harness.cards.charts.facts.RefusalRule`), from the facts the refusal carries: a list over
 # the cap as `show_over_cap`, offering to leave `show` out only where `decide` found a cut
 # would follow (`ChartRefusal.cuts_without_show`); a moving chart over the cap, and a
 # compare past it with nothing to bind beside it, as `show_over_cap`, naming `show`; a
 # headline naming no one value as `headline_needs_one_series`; an empty select no select
 # names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
 # plural dimension to its first values as `bind` gives it; an empty select whose rows
-# could not be read as `service_unavailable`, to repeat after `_READS_RETRY_S`; a decision
+# could not be read as `service_unavailable`, to repeat after `words.READS_RETRY_S`; a decision
 # past its reads as `chart_not_drawn`, not to repeat; a type a frame of one span cannot
 # draw as `frame_holds_one_span`, naming `recipe` and the recipes that draw it. A shape
 # the platform refuses (`select_shape`) keeps decide's own words, as does a window a
@@ -349,7 +349,7 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
 def edit_of(
     arguments: Mapping[str, Any], stored: Mapping[str, Any], *, recipe: str, new_frame: bool
 ) -> Edit:
-    """The `harness.chart_intent.Edit` a revise's `arguments` name of the `stored` intent,
+    """The `harness.cards.charts.revise.Edit` a revise's `arguments` name of the `stored` intent,
     read before any frame: a type only when `recipe`'s differs from the stored one, the
     call's compare and raw `show`, and its window (`_window_edit`). `/mcp` names no
     order: a ranked bar drawn anew is ordered largest first (`_bound_edit`)."""
@@ -367,7 +367,7 @@ def edit_of(
 def _window_edit(window: Any) -> Named[dict[str, Any]]:
     """A revise's `window` as an `Edit` names it: absent or null, not named; one naming
     neither end (`{}`), cleared, so the chart is drawn as one created with no window;
-    any other, set, its null ends dropped (`harness.chart_intent.window_of`)."""
+    any other, set, its null ends dropped (`harness.cards.charts.intent.window_of`)."""
     if window is None:
         return None
     return window_of(window) or CLEARED
@@ -429,7 +429,7 @@ def checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
 
 def require_resolved(written: OpResult, arguments: Mapping[str, Any]) -> None:
     """Withhold a reply that stored a card but carries no resolved revision to draw it from,
-    as Studio does (`McpExecutor._write`).
+    as Studio does (`harness.studio.clients.executor.McpExecutor`).
 
     The stored card's handle goes back in `fix`, from the reply and else from the call's own
     `component_id` and `write_token`, so the caller revises it. A reply and a call that name
