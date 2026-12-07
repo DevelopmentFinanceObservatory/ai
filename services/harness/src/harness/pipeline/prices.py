@@ -62,7 +62,8 @@ from harness.plan.model.requirements import (
     Unit,
 )
 from harness.plan.search.envelope import readable_source
-from harness.plan.state.plan_slots import PinSource, SessionState
+from harness.plan.state.plan_slots import PinSource
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 

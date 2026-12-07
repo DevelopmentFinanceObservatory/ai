@@ -62,7 +62,7 @@ from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.records import StrictModel
 

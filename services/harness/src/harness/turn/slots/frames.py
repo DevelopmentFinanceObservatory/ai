@@ -7,14 +7,14 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
     FRAME_PLAN_REVISION,
     FRAME_PLAN_STEP,
-    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_FRAMES_KEY,
+    ORCHESTRATOR_FRAMES_SLOT,
     PLAN_MEMBERS,
-    stored_mapping,
 )
 from harness.turn.store import FrameKey, FrameKeys
 
@@ -89,7 +89,7 @@ def register_frames(
     after those calls is not refused for them. Synchronous, so no other tool
     call runs between the read of the frames and the writes.
     """
-    frames = dict(stored_mapping(state, ORCHESTRATOR_FRAMES_KEY))
+    frames = dict(ORCHESTRATOR_FRAMES_SLOT.read(state))
     added = False
     entries = []
     for ref, view, store_ref in described:
@@ -108,12 +108,12 @@ def register_frames(
             frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
             frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
         entries.append({"frame": frame_id, "view": view})
-    state[ORCHESTRATOR_FRAMES_KEY] = frames
-    calls = state.get(ORCHESTRATOR_CALLS_KEY) or {}
+    ORCHESTRATOR_FRAMES_SLOT.write(state, frames)
+    calls = ORCHESTRATOR_CALLS_SLOT.read(state)
     if added and calls.get("make_charts_failed"):
-        state[ORCHESTRATOR_CALLS_KEY] = {
-            tool: count for tool, count in calls.items() if tool != "make_charts_failed"
-        }
+        ORCHESTRATOR_CALLS_SLOT.write(
+            state, {tool: count for tool, count in calls.items() if tool != "make_charts_failed"}
+        )
     return entries
 
 
@@ -128,7 +128,7 @@ def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
     """Drop the plan step from the entries of `frame_ids` in `state`
     (`ORCHESTRATOR_FRAMES_KEY`), for frames handed out again outside a plan,
     as a `fetch` the turn already made gives its frames back."""
-    frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
+    frames = ORCHESTRATOR_FRAMES_SLOT.read(state)
     marked = [
         f
         for f in frame_ids
@@ -136,13 +136,16 @@ def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
     ]
     if not marked:
         return
-    state[ORCHESTRATOR_FRAMES_KEY] = {
-        **frames,
-        **{
-            frame_id: {k: v for k, v in frames[frame_id].items() if k not in PLAN_MEMBERS}
-            for frame_id in marked
+    ORCHESTRATOR_FRAMES_SLOT.write(
+        state,
+        {
+            **frames,
+            **{
+                frame_id: {k: v for k, v in frames[frame_id].items() if k not in PLAN_MEMBERS}
+                for frame_id in marked
+            },
         },
-    }
+    )
 
 
 def stated_store_ref(entry: Mapping[str, Any]) -> dict[str, Any] | None:

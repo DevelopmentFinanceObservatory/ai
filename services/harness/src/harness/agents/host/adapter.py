@@ -179,10 +179,10 @@ from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    SessionState,
     current_discovery_time_left,
     save_plan_rounds,
 )
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.node import NodeCtx

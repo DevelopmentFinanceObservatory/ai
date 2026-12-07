@@ -35,7 +35,6 @@ from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
-    SessionState,
     aligned_pins,
     aligned_stated_pins,
     load_ask_breakdowns,
@@ -43,13 +42,14 @@ from harness.plan.state.plan_slots import (
     load_asks_across_years,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_ALIGNED_SERVED_KEY,
     ORCHESTRATOR_AMENDMENTS_KEY,
-    ORCHESTRATOR_CALLS_KEY,
+    ORCHESTRATOR_CALLS_SLOT,
     ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
@@ -287,12 +287,12 @@ def _give_plan_back(ctx: NodeCtx[GraphEvent]) -> bool:
     (`harness.pipeline.execution.outcomes.remedy`). Answers whether it gave the
     call back, and the turn's second call answers no. The workflow's own replan
     cap is untouched."""
-    calls = dict(ctx.state.get(ORCHESTRATOR_CALLS_KEY) or {})
+    calls = dict(ORCHESTRATOR_CALLS_SLOT.read(ctx.state))
     if calls.get("plan_given_back"):
         return False
     calls["plan"] = 0
     calls["plan_given_back"] = True
-    ctx.state[ORCHESTRATOR_CALLS_KEY] = calls
+    ORCHESTRATOR_CALLS_SLOT.write(ctx.state, calls)
     return True
 
 

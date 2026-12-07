@@ -52,7 +52,7 @@ from harness.plan.search.scope_choices import (
     measure_changing_drops,
     part_scope,
 )
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import flow_side
 
 # The status a search held for an unpinned input states when its definite part left

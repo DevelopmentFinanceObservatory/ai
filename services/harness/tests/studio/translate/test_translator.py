@@ -86,7 +86,8 @@ from harness.plan.model.requirements import (
     WholeOf,
 )
 from harness.plan.search.scope_choices import PartScope, carried_entries
-from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource, SessionState
+from harness.plan.state.plan_slots import PLAN_STATE_KEY, PinSource
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
     EntityCandidate,

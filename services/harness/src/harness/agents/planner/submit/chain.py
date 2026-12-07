@@ -221,7 +221,6 @@ from harness.plan.state.plan_slots import (
     PinSource,
     PinVerdict,
     RecordedDefinition,
-    SessionState,
     WindowedPin,
     aligned_input,
     aligned_pins,
@@ -242,6 +241,7 @@ from harness.plan.state.plan_slots import (
     windowed_pin,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources, include_block
 from harness.plan.terms.parties import PARTY_ROLES, across_party, party_role
 from harness.plan.terms.records import (

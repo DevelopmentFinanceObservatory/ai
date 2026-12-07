@@ -87,12 +87,12 @@ from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
     AlignedPin,
     PinSource,
-    SessionState,
     current_recorded_identity,
     pin_sources,
     save_pin_sources,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import Period, RankAmong, RankDirection, Reduction, StatVarReading
 from harness.plan.terms.workflow import ReadingSetBy
 from harness.settings import Settings

@@ -26,7 +26,8 @@ from harness.cards.units.prices import PricesForm, open_prices, prices_form
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
-from harness.plan.state.plan_slots import SessionState, earlier_block, earlier_blocks
+from harness.plan.state.plan_slots import earlier_block, earlier_blocks
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY

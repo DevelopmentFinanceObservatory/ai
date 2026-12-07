@@ -63,7 +63,8 @@ from harness.pipeline.translation.discovery.deadline import DefinitionNotResolve
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
 from harness.plan.model.plan import Plan
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState, current_recorded_identity
+from harness.plan.state.plan_slots import current_recorded_identity
+from harness.plan.state.slot import SessionState
 from harness.settings import Settings
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall

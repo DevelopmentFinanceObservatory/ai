@@ -23,7 +23,8 @@ from harness.pipeline.translation.referral import Referral, ReferralKind, StaleP
 from harness.plan.model.plan import Plan, restated_to_anchors, restated_translation
 from harness.plan.model.requirements import DatasetRequirement, UnsupportedOperation
 from harness.plan.shapes.roles import pooling_remedy
-from harness.plan.state.plan_slots import SessionState, record_optional_decline
+from harness.plan.state.plan_slots import record_optional_decline
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import EvidenceIssueCode, RollingPlanError
 from harness.plan.terms.workflow import Workflow

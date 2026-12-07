@@ -23,9 +23,9 @@ from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     AlignedPin,
     CompileWarnings,
-    SessionState,
     aligned_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings
 from harness.plan.terms.records import StrictModel
 

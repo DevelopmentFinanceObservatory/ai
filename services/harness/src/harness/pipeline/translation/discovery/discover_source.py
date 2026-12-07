@@ -168,7 +168,6 @@ from harness.plan.state.plan_slots import (
     CompileKey,
     PinSource,
     PinVerdict,
-    SessionState,
     WindowedPin,
     aligned_pins,
     alignments,
@@ -179,6 +178,7 @@ from harness.plan.state.plan_slots import (
     scope_unread,
     windowed_pins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.state.source_saves import save_searched_sources
 from harness.plan.state.standing import (
     FOUND_BY_BLOCK_KEY,

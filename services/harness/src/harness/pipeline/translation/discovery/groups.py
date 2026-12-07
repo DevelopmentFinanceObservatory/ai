@@ -25,7 +25,7 @@ from harness.plan.model.plan import (
 )
 from harness.plan.model.requirements import DatasetRequirement, Entity
 from harness.plan.state.held_plan import save_plan
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import flow_side, party_role
 from harness.plan.terms.workflow import SelectedSource
 

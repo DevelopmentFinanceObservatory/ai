@@ -42,7 +42,7 @@ from harness.cards.units.switch import UnitRefused, UnitResubmitted, resubmit_un
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.plan.search.scope_choices import mark_planner_axes
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause, TurnKey
 from harness.turn.slots.asks import (
     AskOption,

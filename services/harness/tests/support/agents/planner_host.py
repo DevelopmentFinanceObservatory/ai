@@ -43,12 +43,8 @@ from harness.graph.nodes.planning import planner_ask_pause
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSurface
 from harness.plan.model.asks import AskBreakdown
-from harness.plan.state.plan_slots import (
-    SessionState,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-)
+from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.turn import transcript

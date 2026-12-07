@@ -94,10 +94,10 @@ from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AlignedPin,
-    SessionState,
     current_earlier_blocks,
     current_recorded_identity,
 )
+from harness.plan.state.slot import SessionState
 from harness.public_mcp.catalogue import compact_json
 from harness.settings import Settings
 from harness.turn import transcript

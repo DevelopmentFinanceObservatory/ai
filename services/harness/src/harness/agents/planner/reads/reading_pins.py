@@ -21,11 +21,11 @@ from harness.cards.records.text import SearchReading
 from harness.plan.state.plan_slots import (
     EarlierBlocks,
     PinSource,
-    SessionState,
     current_earlier_blocks,
     earlier_blocks,
     warning_codes,
 )
+from harness.plan.state.slot import SessionState
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,

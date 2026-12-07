@@ -72,7 +72,8 @@ from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.plan import plan_revision
 from harness.plan.search.scope_choices import served_facts
-from harness.plan.state.plan_slots import SessionState, aligned_pins, windowed_origins
+from harness.plan.state.plan_slots import aligned_pins, windowed_origins
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.records import EvidenceIssue, EvidenceIssueCode
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (

@@ -59,7 +59,7 @@ from harness.pipeline.translation.referral import (
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, plan_revision, split_of
 from harness.plan.state.held_plan import load_plan
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.texts import ASK_USER_NAME, PLANNER_ASK
 
 logger = logging.getLogger(__name__)

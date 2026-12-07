@@ -14,7 +14,7 @@ from data_mcp.search.tool import SearchPart
 from pydantic import TypeAdapter, ValidationError
 
 from harness.pipeline.contracts import HarnessCode
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.tools.budgets import budgets, failed, used
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import (

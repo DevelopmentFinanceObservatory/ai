@@ -36,7 +36,7 @@ from harness.plan.model.requirements import (
     side_entities,
 )
 from harness.plan.search.envelope import DiscoveryStatus, PartWarning
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.parties import FlowSide, flow_side, party_role
 from harness.plan.terms.records import (
     AmbiguousEntityReading,

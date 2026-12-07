@@ -12,7 +12,7 @@ from harness.cards.units.offer import unit_offer
 from harness.cards.units.prices import PricesForm
 from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.settings import StudioHistory
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
 from harness.turn.slots.units import open_parts, prices_forms

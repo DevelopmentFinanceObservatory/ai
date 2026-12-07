@@ -80,12 +80,8 @@ from harness.plan.model.decisions import ResolvedBy, is_code_written
 from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import without_stated_coverage, without_whole_sums
 from harness.plan.state.held_plan import save_decision_pick
-from harness.plan.state.plan_slots import (
-    SessionState,
-    alignments,
-    windowed_origins,
-    windowed_pins,
-)
+from harness.plan.state.plan_slots import alignments, windowed_origins, windowed_pins
+from harness.plan.state.slot import SessionState
 from harness.turn.node import NodeCtx
 from harness.turn.slots.keys import (
     ORCHESTRATOR_SEARCHES_KEY,

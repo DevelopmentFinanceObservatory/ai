@@ -17,7 +17,8 @@ from harness.agents.planner.submit.alignment.pins import Realignment
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, planner_axes
-from harness.plan.state.plan_slots import PinSource, SessionState, aligned_pins, save_pin_sources
+from harness.plan.state.plan_slots import PinSource, aligned_pins, save_pin_sources
+from harness.plan.state.slot import SessionState
 
 from ....support.agents.basis_alignment import (
     TOTAL,

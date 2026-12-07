@@ -27,7 +27,7 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.plan.search.envelope import with_origin_showing_keys
 from harness.plan.search.groups import wire_groups
-from harness.plan.state.plan_slots import SessionState
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import ResolvedGroup
 
 RESOLVE_DEFINITION = "resolve_definition"

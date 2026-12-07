@@ -30,7 +30,7 @@ from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call, turn_budgets
 from harness.turn.slots.frames import frame_store_ref, stated_store_ref
-from harness.turn.slots.keys import ORCHESTRATOR_CALLS_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_CALLS_SLOT
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +224,7 @@ def budgets(call: OrchestratorCall) -> dict[str, int]:
 
 
 def used(call: OrchestratorCall, key: str) -> int:
-    return int((call.state.get(ORCHESTRATOR_CALLS_KEY) or {}).get(key, 0))
+    return int(ORCHESTRATOR_CALLS_SLOT.read(call.state).get(key, 0))
 
 
 def failed(code: HarnessCode, error: str, *, retry_mode: RetryMode | None = None) -> dict[str, Any]:

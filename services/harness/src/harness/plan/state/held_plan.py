@@ -8,12 +8,12 @@ from harness.plan.state.plan_slots import (
     DECISION_PICK_STATE_KEY,
     FOUND_SOURCES_STATE_KEY,
     PLAN_STATE_KEY,
-    SessionState,
     WindowedPin,
     found_sources,
     stale_whole_pins,
     windowed_origins,
 )
+from harness.plan.state.slot import SessionState
 from harness.plan.terms.workflow import SelectedSource
 
 
