@@ -212,7 +212,8 @@ def _elicitation_reply(
     """The `answers` the runner sends for an elicitation, and the miss that
     stops it when it cannot answer. `scripted` is the turn's
     `elicitation_answers`, one entry per question by position: `{"option": n}`
-    picks the question's nth option (from 1), `{"text": ...}` answers in the
+    picks the question's nth option (from 1) and ticks it alone on a
+    multi-select question, `{"text": ...}` answers in the
     user's words, `{"skipped": true}` leaves the question to the agent, and
     `{"options": [n, ...]}` ticks the nth options (from 1) of a multi-select
     question, `{"unit": {...}}` answers a unit question with the unit its chips start
@@ -222,7 +223,11 @@ def _elicitation_reply(
     for position, question in enumerate(pause["questions"]):
         offer = question.get("unit")
         default: dict[str, Any] = {"unit": {}} if offer else {"option": 1}
-        entry = scripted[position] if position < len(scripted) else default
+        entry: dict[str, Any] = scripted[position] if position < len(scripted) else default
+        if question.get("input") == "multi_select" and "option" in entry:
+            # A multi-select question takes ticks, never a single `option`
+            # (docs/studio-contract-v1.md); a pick is one tick.
+            entry = {"options": [entry["option"]]}
         options = question.get("options") or []
         if "text" in entry:
             reply[question["id"]] = {"kind": "text", "text": entry["text"]}
