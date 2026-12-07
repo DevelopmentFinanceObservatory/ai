@@ -9,8 +9,9 @@ after it starts afresh; a result worth keeping is kept by the work itself, in a
 cache its callers read before they join. Every failure goes to the owner's
 `on_failure` once, as the work ends, whether or not a caller still waits on it.
 `aclose` closes the flight as well as ending its work: no work starts under any key
-until `reopen`, so none runs on what the owner closes after it. `cancel_all` ends the
-work and leaves the flight open. A caller of `join` whose work `aclose` or
+until `reopen`, and `aclose` returns once every work it or an earlier `cancel_all` or
+`aclose` cancelled has ended, so none runs on what the owner closes after it.
+`cancel_all` ends the work and leaves the flight open. A caller of `join` whose work `aclose` or
 `cancel_all` ends raises `FlightClosedError` (`cancelled_work`), unless its own task
 is being cancelled.
 
@@ -57,6 +58,9 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         # The tasks `cancel_all` cancelled, which a caller still waiting on one reads
         # once its wait wakes, after the task left the map.
         self._dropped: weakref.WeakSet[asyncio.Task[T]] = weakref.WeakSet()
+        # The tasks `cancel_all` cancelled that have not ended, which every `aclose`
+        # waits for.
+        self._draining: set[asyncio.Task[T]] = set()
 
     def __getitem__(self, key: K) -> asyncio.Task[T]:
         return self._tasks[key]
@@ -135,17 +139,18 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         for task in self._tasks.values():
             task.cancel()
             self._dropped.add(task)
+            self._draining.add(task)
         self._tasks.clear()
 
     async def aclose(self) -> None:
         """Close the flight, then cancel every task running, forget it, and wait for
-        each to end, so no work, running or new, uses what its owner closes next. A
-        caller of `join` waiting on the work raises `FlightClosedError`, unless its own
-        task is being cancelled."""
+        it and every task an earlier `cancel_all` or `aclose` cancelled to end, so no
+        work, running or new, uses what its owner closes next, however many closes
+        overlap. A caller of `join` waiting on the work raises `FlightClosedError`,
+        unless its own task is being cancelled."""
         self._closed = True
-        tasks = list(self._tasks.values())
         self.cancel_all()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*self._draining, return_exceptions=True)
 
     def reopen(self) -> None:
         """Let work start again after `aclose`, for an owner whose lifecycle starts
@@ -181,6 +186,7 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         # A task cancelled before its first step never entered `_run`: forget it here,
         # and close its coroutine, which nothing awaited (a no-op once it ran).
         self._forget(key, task)
+        self._draining.discard(task)
         coro.close()
         if task.cancelled():
             return

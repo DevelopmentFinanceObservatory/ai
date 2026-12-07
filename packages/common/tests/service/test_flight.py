@@ -300,6 +300,47 @@ async def test_aclose_ends_every_work_before_it_returns() -> None:
     assert len(flight) == 0
 
 
+@pytest.mark.parametrize("earlier", ["aclose", "cancel_all"])
+async def test_aclose_waits_for_work_an_earlier_close_cancelled(earlier: str) -> None:
+    """A work an earlier `aclose` or `cancel_all` cancelled, still cleaning up after it
+    left the map, holds a later `aclose` until it ends, so the later caller closes
+    nothing under it."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    order: list[str] = []
+
+    async def work() -> str:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+            order.append("work ended")
+        return "never"
+
+    async def close() -> None:
+        await flight.aclose()
+        order.append("closed")
+
+    flight.start("k", work)
+    await asyncio.sleep(0)
+    first = asyncio.create_task(flight.aclose()) if earlier == "aclose" else None
+    if first is None:
+        flight.cancel_all()
+    await cleaning.wait()
+    later = asyncio.create_task(close())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    order.append("released")
+    release.set()
+    await later
+    if first is not None:
+        await first
+
+    assert order == ["released", "work ended", "closed"]
+
+
 @pytest.mark.parametrize("caller", ["waiting", "cancelled"])
 @pytest.mark.parametrize("ender", ["aclose", "cancel_all"])
 @pytest.mark.parametrize("seconds", [None, 9.0])
