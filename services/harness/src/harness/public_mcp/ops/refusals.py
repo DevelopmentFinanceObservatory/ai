@@ -901,70 +901,9 @@ def narrowed(
 ) -> ChildRefusal:
     """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
     `upstream_code`, `limit_name` and `detail` are the ones the refusal's `_meta` states;
-    with no `detail` there, the envelope's `fix.detail` is read.
-
-    An envelope `RefusalEnvelope.read` reads, whose code is a token and whose wait is
-    absent or finite and not negative, is taken field for field; any other is read by
-    `_tolerant_narrowed`."""
-    read = RefusalEnvelope.read(envelope)
-    if read is None or not _TOKEN.match(read.code) or not _usable_wait(read.retry_after_s):
-        return _tolerant_narrowed(
-            tool, envelope, upstream_code=upstream_code, limit_name=limit_name, detail=detail
-        )
-    row = PUBLIC_REFUSALS.get((tool, read.code))
-    keys = row.data if row is not None else ()
-    fix = read.fix
-    argument = next(
-        (fix[key] for key in ("argument", "parameter") if isinstance(fix.get(key), str)), None
-    )
-    return ChildRefusal(
-        tool=tool,
-        code=read.code,
-        retry_mode=read.retry_mode,
-        retry_after_s=float(read.retry_after_s) if read.retry_after_s is not None else None,
-        upstream_code=upstream_code
-        if isinstance(upstream_code, str) and _TOKEN.match(upstream_code)
-        else None,
-        data=MappingProxyType({key: _capped(row, key, fix[key]) for key in keys if key in fix}),
-        argument=argument,
-        limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
-        diagnostics=_diagnostics(fix, detail=detail),
-    )
-
-
-def _usable_wait(wait: float | None) -> bool:
-    """Whether `wait`, an envelope's `retry_after_s`, is absent or a finite number of
-    seconds that is not negative."""
-    return wait is None or (math.isfinite(wait) and wait >= 0)
-
-
-def _tolerant_narrowed(
-    tool: str,
-    envelope: Mapping[str, Any],
-    *,
-    upstream_code: object,
-    limit_name: object,
-    detail: object,
-) -> ChildRefusal:
-    """`narrowed` of an envelope of any shape: a code that is not a token is
-    `internal_error`, an unknown retry mode `do_not_retry`, an unusable wait none, and a
-    fix that is not a mapping empty."""
-    code = envelope.get("code")
-    code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
-    try:
-        retry_mode = RetryMode(envelope.get("retry_mode"))
-    except ValueError:
-        retry_mode = RetryMode.DO_NOT_RETRY
-    retry_after_s = envelope.get("retry_after_s")
-    if not (
-        isinstance(retry_after_s, int | float)
-        and not isinstance(retry_after_s, bool)
-        and math.isfinite(retry_after_s)
-        and retry_after_s >= 0
-    ):
-        retry_after_s = None
-    fix = envelope.get("fix")
-    fix = fix if isinstance(fix, Mapping) else {}
+    with no `detail` there, the envelope's `fix.detail` is read. The envelope's own
+    fields are read by `_child_fields`."""
+    code, retry_mode, retry_after_s, fix = _child_fields(envelope)
     row = PUBLIC_REFUSALS.get((tool, code))
     keys = row.data if row is not None else ()
     argument = next(
@@ -983,6 +922,50 @@ def _tolerant_narrowed(
         limit_name=limit_name if isinstance(limit_name, str) and _LIMIT.match(limit_name) else None,
         diagnostics=_diagnostics(fix, detail=detail),
     )
+
+
+# A child refusal's code, retry mode, wait and fix, as `narrowed` reads them.
+type _ChildFields = tuple[str, RetryMode, float | None, Mapping[str, Any]]
+
+
+def _child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
+    """The code, retry mode, wait and fix of `envelope`: field for field for an
+    envelope `RefusalEnvelope.read` reads whose code is a token and whose wait is
+    absent or finite and not negative, and as `_tolerant_child_fields` reads any
+    other."""
+    read = RefusalEnvelope.read(envelope)
+    if read is None or not _TOKEN.match(read.code) or not _usable_wait(read.retry_after_s):
+        return _tolerant_child_fields(envelope)
+    return read.code, read.retry_mode, read.retry_after_s, read.fix
+
+
+def _usable_wait(wait: float | None) -> bool:
+    """Whether `wait`, an envelope's `retry_after_s`, is absent or a finite number of
+    seconds that is not negative."""
+    return wait is None or (math.isfinite(wait) and wait >= 0)
+
+
+def _tolerant_child_fields(envelope: Mapping[str, Any]) -> _ChildFields:
+    """`_child_fields` of an envelope of any shape: a code that is not a token is
+    `internal_error`, an unknown retry mode `do_not_retry`, an unusable wait none, and a
+    fix that is not a mapping empty."""
+    code = envelope.get("code")
+    code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
+    try:
+        retry_mode = RetryMode(envelope.get("retry_mode"))
+    except ValueError:
+        retry_mode = RetryMode.DO_NOT_RETRY
+    retry_after_s = envelope.get("retry_after_s")
+    if not (
+        isinstance(retry_after_s, int | float)
+        and not isinstance(retry_after_s, bool)
+        and math.isfinite(retry_after_s)
+        and retry_after_s >= 0
+    ):
+        retry_after_s = None
+    fix = envelope.get("fix")
+    fix = fix if isinstance(fix, Mapping) else {}
+    return code, retry_mode, retry_after_s, fix
 
 
 def _diagnostics(fix: Mapping[str, Any], *, detail: object) -> Mapping[str, str]:
