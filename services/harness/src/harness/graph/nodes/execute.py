@@ -105,7 +105,7 @@ def record_served_scopes(
     `link_evidence`) gives its `served_facts`, which every reading of the
     record's spec_id with scope choices keeps on its fetch
     (`SearchReading.with_served`), as a `fetch` of it would. A record of a
-    windowed copy (`harness.plan.state.plan_slots.windowed_pins`) serves the readings of the
+    windowed copy (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) serves the readings of the
     spec_id it was copied from too, the ones the turn's search read. The
     readings are written back only when one changed. A record of a compile
     alignment moved inputs onto (`harness.plan.state.plan_slots.aligned_pins`), which no

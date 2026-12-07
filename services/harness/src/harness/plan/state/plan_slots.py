@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from contextvars import ContextVar
 from datetime import datetime
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Final, NamedTuple, Protocol
 
 from data_mcp.definitions.identity import IdentityMismatch
 from data_mcp.definitions.writes import IdentityUnusable, caller_definition, windowed_identity
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.requirements import (
@@ -20,28 +20,42 @@ from harness.plan.model.requirements import (
     open_window,
 )
 from harness.plan.search.envelope import source_from_spec_block, warning_code
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, tuple_of, valid_entries, view_of
 from harness.plan.terms.records import (
     Period,
     ResolvedSourceMention,
     SpecId,
     StrictModel,
     TitlelessEnum,
-    warn_left_out,
 )
 from harness.plan.terms.workflow import ResolvedGroup
 
 logger = logging.getLogger(__name__)
 
+
+def _operations(raw: Any) -> frozenset[UnsupportedOperation]:
+    """The operations a declines slot stores as their codes."""
+    return frozenset(UnsupportedOperation(code) for code in raw or ())
+
+
+def _codes(operations: Iterable[UnsupportedOperation]) -> list[str]:
+    """The codes of `operations`, sorted, as a declines slot stores them."""
+    return sorted(operation.value for operation in operations)
+
+
 # The session-state slot holding the current `Plan`. One key, because a plan is
 # filled in stages by more than one agent and each stage reads the last.
 PLAN_STATE_KEY = "planner:plan"
+PLAN_SLOT: Final[Slot[str | None]] = Slot(PLAN_STATE_KEY)
 
 # The session-state slot counting how many plans the planner has proposed in its
 # current entry (see `MAX_PLAN_ROUNDS`). Kept beside the plan rather than on it:
 # a count on `Plan` would enter `plan_revision`, and every re-proposal would
-# change the very hash it counts.
+# change the very hash it counts. Unset, no plan was proposed.
 PLAN_ROUNDS_STATE_KEY = "planner:rounds"
+PLAN_ROUNDS_SLOT: Final[Slot[int]] = Slot(
+    PLAN_ROUNDS_STATE_KEY, load=lambda raw: int(raw) if raw else 0
+)
 
 # The session-state slot holding the `UnsupportedOperation` of every
 # `unsupported` answer `propose_plan` or its `translation` gave in the
@@ -49,6 +63,9 @@ PLAN_ROUNDS_STATE_KEY = "planner:rounds"
 # Cleared with `PLAN_ROUNDS_STATE_KEY` when an entry starts, so an
 # ask-the-user resume inside one entry keeps it.
 UNSUPPORTED_STATE_KEY = "planner:unsupported"
+UNSUPPORTED_SLOT: Final[Slot[frozenset[UnsupportedOperation], Iterable[UnsupportedOperation]]] = (
+    Slot(UNSUPPORTED_STATE_KEY, load=_operations, dump=_codes)
+)
 
 # The session-state slot saying whether the planner's current entry opened
 # with the user's own amendment of the plan at the approval card.
@@ -56,17 +73,24 @@ UNSUPPORTED_STATE_KEY = "planner:unsupported"
 # when an entry starts, so an ask-the-user resume inside one entry keeps it.
 # Unset, the entry carries no amendment.
 AMENDMENT_ENTRY_STATE_KEY = "planner:amendment_entry"
+AMENDMENT_ENTRY_SLOT: Final[Slot[bool]] = Slot(AMENDMENT_ENTRY_STATE_KEY, load=bool)
 # The steps holding a user's pick that a draft of the planner's current entry left
 # out, each named once in a problem on an amendment
 # (`harness.agents.planner.carried.carried_picks`); an entry that opens clears it
 # (`harness.agents.host.answers.open_entry`).
 PICKS_WARNED_STATE_KEY = "planner:picks_warned"
+PICKS_WARNED_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    PICKS_WARNED_STATE_KEY, load=tuple_of
+)
 # The steps holding a user's picked share denominator that a draft of the current
 # entry made a share of one total, each named once in a problem on an amendment
 # (`harness.agents.planner.carried.carried_picks`). An entry that opens clears it, and so does
 # a run resumed on the user's answer, whose model never read those problems
 # (`harness.agents.host.adapter.PlannerAdapter._run_planner`).
 PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
+PICKS_WARNED_ONE_TOTAL_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    PICKS_WARNED_ONE_TOTAL_STATE_KEY, load=tuple_of
+)
 
 # The session-state slot holding the option the user picked for a planner
 # decision on the plan card, as a `DecisionPick` dump, when the planner's
@@ -75,6 +99,7 @@ PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
 # starts, so an ask-the-user resume inside one entry keeps it. Admission
 # refuses a plan that does not state the pick (`harness.agents.planner.submit.chain.admit`).
 DECISION_PICK_STATE_KEY = "planner:decision_pick"
+DECISION_PICK_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(DECISION_PICK_STATE_KEY)
 
 # The session-state slot holding the `UnsupportedOperation` of every decline
 # earned in the planner's current entry that the recorded plan may make but
@@ -83,16 +108,25 @@ DECISION_PICK_STATE_KEY = "planner:decision_pick"
 # holds for the rest of the entry, whatever later plans change, and no plan owes it. Cleared and
 # kept with `UNSUPPORTED_STATE_KEY`.
 OPTIONAL_DECLINES_STATE_KEY = "planner:optional_declines"
+OPTIONAL_DECLINES_SLOT: Final[
+    Slot[frozenset[UnsupportedOperation], Iterable[UnsupportedOperation]]
+] = Slot(OPTIONAL_DECLINES_STATE_KEY, load=_operations, dump=_codes)
 
 # Optional declines that may end the entry when every ask is declined and
 # no evidence requirements remain, including first-draft asks no kind states.
 TERMINAL_DECLINES_STATE_KEY = "planner:terminal_declines"
+TERMINAL_DECLINES_SLOT: Final[
+    Slot[frozenset[UnsupportedOperation], Iterable[UnsupportedOperation]]
+] = Slot(TERMINAL_DECLINES_STATE_KEY, load=_operations, dump=_codes)
 
 # The asks a `period_reduction_unstated` refusal named in the planner's
 # current entry, by number. No optional decline covers one of them
 # (`harness.agents.planner.submit.pins._declinable`). Cleared and kept with
 # `UNSUPPORTED_STATE_KEY`.
 REDUCTION_REFUSED_ASKS_STATE_KEY = "planner:reduction_refused_asks"
+REDUCTION_REFUSED_ASKS_SLOT: Final[Slot[frozenset[int], Iterable[int]]] = Slot(
+    REDUCTION_REFUSED_ASKS_STATE_KEY, load=lambda raw: frozenset(raw or ()), dump=sorted
+)
 
 # Every spec_id the executor refused since the session's last first-draft
 # entry, as a list of bare spec_ids. `harness.agents.host.adapter.PlannerAdapter` writes
@@ -100,11 +134,15 @@ REDUCTION_REFUSED_ASKS_STATE_KEY = "planner:reduction_refused_asks"
 # pinning one still in force (`harness.agents.planner.submit.chain.refused_in_force`,
 # `harness.agents.planner.submit.chain.admit`).
 REFUSED_SPECS_STATE_KEY = "planner:refused_spec_ids"
+REFUSED_SPECS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(
+    REFUSED_SPECS_STATE_KEY, load=tuple_of
+)
 # Each refused spec_id's `RefusedSpec`, its code and time, by spec_id. Kept
 # under a key of its own so `REFUSED_SPECS_STATE_KEY` keeps the shape a build
 # that reads only the ids expects; a spec_id with no entry here reads as
 # refused with no code or time (`load_refused_specs`).
 REFUSAL_DETAILS_STATE_KEY = "planner:refused_spec_details"
+REFUSAL_DETAILS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(REFUSAL_DETAILS_STATE_KEY, load=view_of)
 # The time of the latest Search call made that settled on each spec_id, by
 # spec_id: the search for an input the planner pinned no dataset for
 # (`harness.agents.planner.reads.source_reads.pin_by_search`) and each compile
@@ -114,16 +152,30 @@ REFUSAL_DETAILS_STATE_KEY = "planner:refused_spec_details"
 # moves nothing (`record_spec_searched`). Kept beside the pins, whose stored
 # shape it leaves as it was.
 SPEC_SEARCHED_STATE_KEY = "planner:spec_searched_at"
+SPEC_SEARCHED_SLOT: Final[Slot[dict[str, datetime], Mapping[str, datetime]]] = Slot(
+    SPEC_SEARCHED_STATE_KEY,
+    load=lambda raw: {spec_id: datetime.fromisoformat(at) for spec_id, at in (raw or {}).items()},
+    dump=lambda held: {spec_id: at.isoformat() for spec_id, at in held.items()},
+)
 
 # The session-state slot holding a `PinSource` for every spec_id the
-# planner was shown this entry, keyed by spec_id in the order it was shown
-# (`pin_sources`). `harness.agents.host.adapter` writes it from the search
+# planner was shown this entry, keyed by spec_id in the order it was shown.
+# `harness.agents.host.adapter` writes it from the search
 # readings its first message renders, one entry per spec_id they name.
 # `propose_plan` (`harness.agents.planner.tools`) reads a settled entry's measure choice and
 # the identity its block carries, and
 # `harness.pipeline.translation.discovery.discover_source.build_discover_source` builds a pinned
 # requirement's source from an entry with no `search` call.
 PIN_SOURCES_STATE_KEY = "planner:pin_sources"
+PIN_SOURCES_SLOT: Final[Slot[dict[str, PinSource], Mapping[str, PinSource]]] = Slot(
+    PIN_SOURCES_STATE_KEY,
+    load=lambda raw: {
+        spec_id: PinSource.model_validate(source) for spec_id, source in (raw or {}).items()
+    },
+    dump=lambda sources: {
+        spec_id: source.model_dump(mode="json") for spec_id, source in sources.items()
+    },
+)
 
 # The session-state slot holding a `WindowedPin` for every pin of a dataset
 # whose identity a search in the conversation recorded
@@ -132,8 +184,18 @@ PIN_SOURCES_STATE_KEY = "planner:pin_sources"
 # `harness.pipeline.translation.discovery.discover_source.build_discover_source` takes such a
 # requirement's source from Search's answer for the copy's identity, with no `search` call. Each
 # is stored whole, its identity included.
-# Unset until a plan pins such a copy.
+# Unset until a plan pins such a copy. A copy stored in a shape `WindowedPin`
+# rejects, one a release with other fields wrote, is left out, and the omission
+# is logged; a requirement pinned to it is then discovered through `search`.
 WINDOWED_PINS_STATE_KEY = "planner:windowed_pins"
+WINDOWED_PINS_SLOT: Final[Slot[dict[str, WindowedPin], Iterable[WindowedPin]]] = Slot(
+    WINDOWED_PINS_STATE_KEY,
+    load=lambda raw: {
+        pin.spec_id: pin
+        for pin in valid_entries(raw, WindowedPin, logger=logger, state_key=WINDOWED_PINS_STATE_KEY)
+    },
+    dump=lambda pins: [pin.model_dump(mode="json") for pin in pins],
+)
 
 # The session-state slot holding each pin compiled to put a calculation's
 # inputs on one measure basis or provider scope, or a declared whole over its
@@ -141,6 +203,11 @@ WINDOWED_PINS_STATE_KEY = "planner:windowed_pins"
 # reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes
 # (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
 ALIGNED_PINS_STATE_KEY = "planner:aligned_pins"
+ALIGNED_PINS_SLOT: Final[Slot[tuple[AlignedPin, ...], Iterable[AlignedPin]]] = Slot(
+    ALIGNED_PINS_STATE_KEY,
+    load=lambda raw: tuple(AlignedPin.model_validate(pin) for pin in raw or ()),
+    dump=lambda pins: [pin.model_dump(mode="json") for pin in pins],
+)
 
 # The session-state slot holding the spec block of each source a referral
 # offers the planner in place of a pin
@@ -148,6 +215,9 @@ ALIGNED_PINS_STATE_KEY = "planner:aligned_pins"
 # read answered (`harness.agents.planner.reads.source_reads.read_scope`), by spec_id. `held_sources`
 # reads it. Recording a plan drops each block it cannot pin (`keep_found_sources`).
 FOUND_SOURCES_STATE_KEY = "planner:found_sources"
+FOUND_SOURCES_SLOT: Final[Slot[dict[str, dict[str, Any]], Mapping[str, Mapping[str, Any]]]] = Slot(
+    FOUND_SOURCES_STATE_KEY, load=lambda raw: dict(raw or {})
+)
 
 # The key a spec block carries when Search served it other than as a definite
 # search part's own spec, as a candidate, a nearest series or a resolve posting
@@ -163,20 +233,45 @@ SCOPE_UNREAD_BLOCK_KEY = "_scope_unread"
 # `AlignedPin`, so a build that predates it still loads the compiles. A
 # compile with no entry was held before the slot existed.
 ALIGNED_PIN_WARNINGS_STATE_KEY = "planner:aligned_pin_warnings"
+ALIGNED_PIN_WARNINGS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ALIGNED_PIN_WARNINGS_STATE_KEY, load=tuple_of
+)
 
 # The session-state slot holding an `AlignedInput` for every dataset
 # requirement of the plan `propose_plan` (`harness.agents.planner.tools.propose`) last recorded that
 # admission pinned to a compiled pin (`AlignedPin`) in place of the pin it
-# states. Unset until a plan holds one.
+# states. Unset until a plan holds one. An entry stored in a shape
+# `AlignedInput` rejects is left out, and the omission is logged; its
+# requirement then reads as pinned to the compile.
 ALIGNMENTS_STATE_KEY = "planner:alignments"
+ALIGNMENTS_SLOT: Final[Slot[dict[str, AlignedInput], Iterable[AlignedInput]]] = Slot(
+    ALIGNMENTS_STATE_KEY,
+    load=lambda raw: {
+        entry.requirement_id: entry
+        for entry in valid_entries(raw, AlignedInput, logger=logger, state_key=ALIGNMENTS_STATE_KEY)
+    },
+    dump=lambda entries: [entry.model_dump(mode="json") for entry in entries],
+)
 
 # The session-state slot holding a `PinVerdict` for every pinned dataset
 # requirement of the plan `propose_plan` (`harness.agents.planner.tools.propose`) last
 # recorded: whether admission judged its pin to answer a narrower question
 # than the one asked
 # (`harness.agents.planner.submit.chain._pin_verdicts`), which the translator reads in place
-# of judging it again. Unset until a plan is recorded with them.
+# of judging it again. Unset until a plan is recorded with them. An entry
+# stored in a shape `PinVerdict` rejects is left out, and the omission is
+# logged; the translator then judges that pin itself.
 PIN_VERDICTS_STATE_KEY = "planner:pin_verdicts"
+PIN_VERDICTS_SLOT: Final[Slot[dict[str, PinVerdict], Iterable[PinVerdict]]] = Slot(
+    PIN_VERDICTS_STATE_KEY,
+    load=lambda raw: {
+        verdict.requirement_id: verdict
+        for verdict in valid_entries(
+            raw, PinVerdict, logger=logger, state_key=PIN_VERDICTS_STATE_KEY
+        )
+    },
+    dump=lambda verdicts: [verdict.model_dump(mode="json") for verdict in verdicts],
+)
 
 # The session-state slot holding what `propose_plan` (`harness.agents.planner.tools.propose`)
 # read about every year a pinned dataset holds, by the pin's spec_id, as its
@@ -185,10 +280,22 @@ PIN_VERDICTS_STATE_KEY = "planner:pin_verdicts"
 # One read answers every requirement and every later proposal of the turn that
 # pins the dataset. Unset until a start that follows the newest data needs one.
 FULL_HISTORIES_STATE_KEY = "planner:full_histories"
+FULL_HISTORIES_SLOT: Final[
+    Slot[dict[str, FullHistory | None], Mapping[str, FullHistory | None]]
+] = Slot(
+    FULL_HISTORIES_STATE_KEY,
+    load=lambda raw: {
+        spec_id: None if history is None else FullHistory(history["first_year"], history["rows"])
+        for spec_id, history in (raw or {}).items()
+    },
+    dump=lambda held: {
+        spec_id: None if history is None else history._asdict() for spec_id, history in held.items()
+    },
+)
 
 # The session-state slot holding the outputs the user asked for, as a JSON
 # list of strings numbered by position, at most `MAX_PLAN_ASKS` of at most
-# `MAX_ASK_CHARS` characters each (`load_asks`). The orchestrator's
+# `MAX_ASK_CHARS` characters each (`ASKS_SLOT`). The orchestrator's
 # `plan_start` node writes it beside the brief on every plan call, and the
 # `plan` tool refuses a call that lists none
 # (`harness.tools.asks.asks_refusal`). `harness.agents.host.adapter` lists the asks in the
@@ -196,20 +303,30 @@ FULL_HISTORIES_STATE_KEY = "planner:full_histories"
 # every plan it records, so `Plan` refuses one that does not account for each
 # exactly once. Unset, a plan carries no asks and no ask is accounted for.
 ASKS_STATE_KEY = "orchestrator:asks"
+ASKS_SLOT: Final[Slot[tuple[str, ...], Sequence[str]]] = Slot(ASKS_STATE_KEY, load=tuple_of)
 
 # The session-state slot holding the parties the asks break down by, as a JSON
-# list of `AskBreakdown`, one per ask that names any (`load_ask_breakdowns`).
+# list of `AskBreakdown`, one per ask that names any (`ASK_BREAKDOWNS_SLOT`).
 # `plan_start` writes it beside `ASKS_STATE_KEY`, and `propose_plan` copies it
 # onto every plan it records beside the asks. Unset, no ask breaks down by a
 # party.
 ASK_BREAKDOWNS_STATE_KEY = "orchestrator:ask_breakdowns"
+ASK_BREAKDOWNS_SLOT: Final[Slot[tuple[AskBreakdown, ...], Sequence[Mapping[str, Any]] | None]] = (
+    Slot(
+        ASK_BREAKDOWNS_STATE_KEY,
+        load=lambda raw: tuple(AskBreakdown.model_validate(breakdown) for breakdown in raw or ()),
+    )
+)
 
 # The session-state slot holding the numbers of the asks the user put to one
 # figure, or one ranking, over several years taken together, as a JSON list of
-# ints (`load_asks_across_years`). `plan_start` writes it beside
+# ints (`ASKS_ACROSS_YEARS_SLOT`). `plan_start` writes it beside
 # `ASKS_STATE_KEY`, and `propose_plan` copies it onto every plan it records
 # beside the asks. Unset, no ask is across years.
 ASKS_ACROSS_YEARS_STATE_KEY = "orchestrator:asks_across_years"
+ASKS_ACROSS_YEARS_SLOT: Final[Slot[tuple[int, ...], Sequence[int] | None]] = Slot(
+    ASKS_ACROSS_YEARS_STATE_KEY, load=tuple_of
+)
 
 # How many plans one entry into the planner may propose -- a first draft and
 # three more, each patching the recorded plan. Each proposal
@@ -356,23 +473,9 @@ class WindowedPin(StrictModel):
     groups: tuple[ResolvedGroup, ...] = Field(default=(), exclude_if=lambda groups: not groups)
 
 
-def full_histories(state: SessionState) -> dict[str, FullHistory | None]:
-    """What `FULL_HISTORIES_STATE_KEY` holds, by spec_id; empty when unset.
-
-    A spec_id held with `None` was read, and its answer stated no first year.
-    """
-    stored = state.get(FULL_HISTORIES_STATE_KEY) or {}
-    return {
-        spec_id: None if raw is None else FullHistory(raw["first_year"], raw["rows"])
-        for spec_id, raw in stored.items()
-    }
-
-
 def save_full_history(state: SessionState, spec_id: str, history: FullHistory | None) -> None:
     """Record `history` as what a read of the dataset `spec_id` over no window stated."""
-    stored = dict(state.get(FULL_HISTORIES_STATE_KEY) or {})
-    stored[spec_id] = None if history is None else history._asdict()
-    state[FULL_HISTORIES_STATE_KEY] = stored
+    FULL_HISTORIES_SLOT.write(state, {**FULL_HISTORIES_SLOT.read(state), spec_id: history})
 
 
 def block_identity(block: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -396,35 +499,9 @@ def windowed_pin(
     )
 
 
-def windowed_pins(state: SessionState) -> dict[str, WindowedPin]:
-    """The copies `WINDOWED_PINS_STATE_KEY` holds, by spec_id; empty when unset.
-
-    A copy stored in a shape `WindowedPin` rejects, one a release with other
-    fields wrote, is left out, and the omission is logged. A requirement
-    pinned to it is then discovered through `search`.
-    """
-    pins: dict[str, WindowedPin] = {}
-    errors: list[ValidationError] = []
-    for raw in state.get(WINDOWED_PINS_STATE_KEY) or []:
-        try:
-            pin = WindowedPin.model_validate(raw)
-        except ValidationError as exc:
-            errors.append(exc)
-        else:
-            pins[pin.spec_id] = pin
-    if errors:
-        warn_left_out(logger, WINDOWED_PINS_STATE_KEY, errors, entries=len(errors))
-    return pins
-
-
 def windowed_origins(state: SessionState) -> dict[str, str]:
-    """Each windowed copy's spec_id and the origin it was copied from (`windowed_pins`)."""
-    return {pin.spec_id: pin.windowed_from for pin in windowed_pins(state).values()}
-
-
-def save_windowed_pins(state: SessionState, pins: Iterable[WindowedPin]) -> None:
-    """Record `pins` as the copies the recorded plan pins."""
-    state[WINDOWED_PINS_STATE_KEY] = [pin.model_dump(mode="json") for pin in pins]
+    """Each windowed copy's spec_id and the origin it was copied from (`WINDOWED_PINS_SLOT`)."""
+    return {pin.spec_id: pin.windowed_from for pin in WINDOWED_PINS_SLOT.read(state).values()}
 
 
 # The spec block an earlier turn of a conversation stored, by spec_id: a
@@ -664,44 +741,6 @@ class PinVerdict(StrictModel):
     narrowed: bool
 
 
-def pin_verdicts(state: SessionState) -> dict[str, PinVerdict]:
-    """The verdicts `PIN_VERDICTS_STATE_KEY` holds, by requirement id; empty when unset.
-
-    An entry stored in a shape `PinVerdict` rejects is left out, and the
-    omission is logged; the translator then judges that pin itself.
-    """
-    held: dict[str, PinVerdict] = {}
-    errors: list[ValidationError] = []
-    for raw in state.get(PIN_VERDICTS_STATE_KEY) or []:
-        try:
-            verdict = PinVerdict.model_validate(raw)
-        except ValidationError as exc:
-            errors.append(exc)
-        else:
-            held[verdict.requirement_id] = verdict
-    if errors:
-        warn_left_out(logger, PIN_VERDICTS_STATE_KEY, errors, entries=len(errors))
-    return held
-
-
-def save_pin_verdicts(state: SessionState, verdicts: Iterable[PinVerdict]) -> None:
-    """Record `verdicts` as admission's judgement of the recorded plan's pins."""
-    state[PIN_VERDICTS_STATE_KEY] = [verdict.model_dump(mode="json") for verdict in verdicts]
-
-
-def pin_sources(state: SessionState) -> dict[str, PinSource]:
-    """The datasets `PIN_SOURCES_STATE_KEY` holds, by spec_id in the order shown; empty when unset."""
-    stored = state.get(PIN_SOURCES_STATE_KEY) or {}
-    return {spec_id: PinSource.model_validate(raw) for spec_id, raw in stored.items()}
-
-
-def save_pin_sources(state: SessionState, sources: Mapping[str, PinSource]) -> None:
-    """Record `sources` as the datasets the planner was shown this entry."""
-    state[PIN_SOURCES_STATE_KEY] = {
-        spec_id: source.model_dump(mode="json") for spec_id, source in sources.items()
-    }
-
-
 class AlignedPin(StrictModel):
     """A pin compiled from the pin `origin` on the options `option_ids`, which Search answered as `spec_id`.
 
@@ -762,7 +801,7 @@ def aligned_pins(state: SessionState) -> tuple[AlignedPin, ...]:
     and its compile replaces the old pin
     (`harness.agents.planner.submit.alignment.pins.save_aligned_pin`).
     """
-    pins = [AlignedPin.model_validate(raw) for raw in state.get(ALIGNED_PINS_STATE_KEY) or ()]
+    pins = ALIGNED_PINS_SLOT.read(state)
     stale = [pin.spec_id for pin in pins if not pin.current]
     if stale:
         logger.debug(
@@ -778,16 +817,7 @@ def stale_whole_pins(state: SessionState) -> frozenset[str]:
     """The spec_ids of the whole pins `ALIGNED_PINS_STATE_KEY` holds that
     `aligned_pins` leaves out, as compiled by an earlier release
     (`AlignedPin.current`)."""
-    return frozenset(
-        pin.spec_id
-        for raw in state.get(ALIGNED_PINS_STATE_KEY) or ()
-        if not (pin := AlignedPin.model_validate(raw)).current
-    )
-
-
-def found_sources(state: SessionState) -> dict[str, dict[str, Any]]:
-    """The spec blocks `FOUND_SOURCES_STATE_KEY` holds, by spec_id; empty when unset."""
-    return dict(state.get(FOUND_SOURCES_STATE_KEY) or {})
+    return frozenset(pin.spec_id for pin in ALIGNED_PINS_SLOT.read(state) if not pin.current)
 
 
 def states_scope_choices(block: Mapping[str, Any]) -> bool:
@@ -850,39 +880,14 @@ def aligned_input(requirement: DatasetRequirement, pin: AlignedPin) -> AlignedIn
     )
 
 
-def alignments(state: SessionState) -> dict[str, AlignedInput]:
-    """The entries `ALIGNMENTS_STATE_KEY` holds, by requirement id; empty when unset.
-
-    An entry stored in a shape `AlignedInput` rejects is left out, and the
-    omission is logged. Its requirement then reads as pinned to the compile.
-    """
-    held: dict[str, AlignedInput] = {}
-    errors: list[ValidationError] = []
-    for raw in state.get(ALIGNMENTS_STATE_KEY) or []:
-        try:
-            entry = AlignedInput.model_validate(raw)
-        except ValidationError as exc:
-            errors.append(exc)
-        else:
-            held[entry.requirement_id] = entry
-    if errors:
-        warn_left_out(logger, ALIGNMENTS_STATE_KEY, errors, entries=len(errors))
-    return held
-
-
 def aligned_stated_pins(state: SessionState) -> dict[str, set[str]]:
     """The pins the inputs alignment moved onto each compile state, by the
-    compile's spec_id (`alignments`, `AlignedInput.stated_pin`)."""
+    compile's spec_id (`ALIGNMENTS_SLOT`, `AlignedInput.stated_pin`)."""
     stated: dict[str, set[str]] = {}
-    for entry in alignments(state).values():
+    for entry in ALIGNMENTS_SLOT.read(state).values():
         if entry.stated_pin is not None:
             stated.setdefault(entry.spec_id, set()).add(entry.stated_pin)
     return stated
-
-
-def save_alignments(state: SessionState, entries: Iterable[AlignedInput]) -> None:
-    """Record `entries` as the requirements the recorded plan pins to compiled pins."""
-    state[ALIGNMENTS_STATE_KEY] = [entry.model_dump(mode="json") for entry in entries]
 
 
 def compiled_pin(state: SessionState, entry: AlignedInput) -> AlignedPin | None:
@@ -895,50 +900,12 @@ def dataset_of(identity: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in identity.items() if key != "requested_window"}
 
 
-def load_asks(state: SessionState) -> tuple[str, ...]:
-    """Return the asks session `state` holds (`ASKS_STATE_KEY`); empty when none are."""
-    return tuple(state.get(ASKS_STATE_KEY) or ())
-
-
-def load_ask_breakdowns(state: SessionState) -> tuple[AskBreakdown, ...]:
-    """Return the ask breakdowns session `state` holds (`ASK_BREAKDOWNS_STATE_KEY`); empty when none are."""
-    return tuple(
-        AskBreakdown.model_validate(raw) for raw in state.get(ASK_BREAKDOWNS_STATE_KEY) or ()
-    )
-
-
-def load_asks_across_years(state: SessionState) -> tuple[int, ...]:
-    """Return the ask numbers session `state` holds across years (`ASKS_ACROSS_YEARS_STATE_KEY`); empty when none are."""
-    return tuple(state.get(ASKS_ACROSS_YEARS_STATE_KEY) or ())
-
-
 def clear_plan(state: MutableMapping[str, Any]) -> None:
     """Clear the plan `state` holds and remove the alignments that belong to it
     (`ALIGNMENTS_STATE_KEY`), so the next plan reads none of them. A state with
     no alignments holds no such key."""
-    state[PLAN_STATE_KEY] = None
+    PLAN_SLOT.write(state, None)
     state.pop(ALIGNMENTS_STATE_KEY, None)
-
-
-def load_plan_rounds(state: SessionState) -> int:
-    """Return how many plans the planner has proposed in its current entry; 0 when none."""
-    raw = state.get(PLAN_ROUNDS_STATE_KEY)
-    return int(raw) if raw else 0
-
-
-def save_plan_rounds(state: SessionState, rounds: int) -> None:
-    """Record `rounds` as the number of plans the planner has proposed in its current entry."""
-    state[PLAN_ROUNDS_STATE_KEY] = rounds
-
-
-def amendment_entry(state: SessionState) -> bool:
-    """Whether the planner's current entry opened with the user's amendment (`AMENDMENT_ENTRY_STATE_KEY`)."""
-    return bool(state.get(AMENDMENT_ENTRY_STATE_KEY))
-
-
-def save_amendment_entry(state: SessionState, amended: bool) -> None:
-    """Record whether the planner's current entry opened with the user's amendment of the plan."""
-    state[AMENDMENT_ENTRY_STATE_KEY] = amended
 
 
 class NewQuestionSource(TitlelessEnum):
@@ -953,51 +920,23 @@ class NewQuestionSource(TitlelessEnum):
     ANSWER = "answer"
 
 
-def load_unsupported(state: SessionState) -> frozenset[UnsupportedOperation]:
-    """Return every `unsupported` answer's operation in the planner's current entry."""
-    return frozenset(UnsupportedOperation(code) for code in state.get(UNSUPPORTED_STATE_KEY) or ())
-
-
 def record_unsupported(state: SessionState, operation: UnsupportedOperation) -> None:
     """Add `operation` to the `unsupported` answers of the planner's current entry."""
-    recorded = load_unsupported(state) | {operation}
-    state[UNSUPPORTED_STATE_KEY] = sorted(code.value for code in recorded)
-
-
-def load_optional_declines(state: SessionState) -> frozenset[UnsupportedOperation]:
-    """Return every decline the planner's current entry earned without requiring it."""
-    return frozenset(
-        UnsupportedOperation(code) for code in state.get(OPTIONAL_DECLINES_STATE_KEY) or ()
-    )
-
-
-def load_terminal_declines(state: SessionState) -> frozenset[UnsupportedOperation]:
-    """Return the optional declines that may close this planner entry on their own."""
-    return frozenset(
-        UnsupportedOperation(code) for code in state.get(TERMINAL_DECLINES_STATE_KEY) or ()
-    )
+    UNSUPPORTED_SLOT.write(state, UNSUPPORTED_SLOT.read(state) | {operation})
 
 
 def record_optional_decline(
     state: SessionState, operation: UnsupportedOperation, *, terminal: bool = False
 ) -> None:
     """Permit `operation` optionally, and with `terminal` allow it to close the entry alone."""
-    recorded = load_optional_declines(state) | {operation}
-    state[OPTIONAL_DECLINES_STATE_KEY] = sorted(code.value for code in recorded)
+    OPTIONAL_DECLINES_SLOT.write(state, OPTIONAL_DECLINES_SLOT.read(state) | {operation})
     if terminal:
-        state[TERMINAL_DECLINES_STATE_KEY] = sorted(
-            code.value for code in load_terminal_declines(state) | {operation}
-        )
-
-
-def load_reduction_refused_asks(state: SessionState) -> frozenset[int]:
-    """Return every ask a `period_reduction_unstated` refusal named in the planner's current entry."""
-    return frozenset(state.get(REDUCTION_REFUSED_ASKS_STATE_KEY) or ())
+        TERMINAL_DECLINES_SLOT.write(state, TERMINAL_DECLINES_SLOT.read(state) | {operation})
 
 
 def record_reduction_refused_asks(state: SessionState, asks: Iterable[int]) -> None:
     """Add `asks` to those a `period_reduction_unstated` refusal named in the planner's current entry."""
-    state[REDUCTION_REFUSED_ASKS_STATE_KEY] = sorted(load_reduction_refused_asks(state) | set(asks))
+    REDUCTION_REFUSED_ASKS_SLOT.write(state, REDUCTION_REFUSED_ASKS_SLOT.read(state) | set(asks))
 
 
 class RefusedSpec(StrictModel):
@@ -1015,12 +954,12 @@ class RefusedSpec(StrictModel):
 
 def load_refused_specs(state: SessionState) -> tuple[RefusedSpec, ...]:
     """Return every spec_id the executor refused since the session's last first-draft entry, with its code and time where held."""
-    details = state.get(REFUSAL_DETAILS_STATE_KEY) or {}
+    details = REFUSAL_DETAILS_SLOT.read(state)
     return tuple(
         RefusedSpec.model_validate(details[spec_id])
         if spec_id in details
         else RefusedSpec(spec_id=spec_id)
-        for spec_id in state.get(REFUSED_SPECS_STATE_KEY) or ()
+        for spec_id in REFUSED_SPECS_SLOT.read(state)
     )
 
 
@@ -1031,38 +970,30 @@ def save_refused_specs(state: SessionState, refused: Iterable[RefusedSpec]) -> N
     under `REFUSAL_DETAILS_STATE_KEY`.
     """
     ordered = sorted(refused, key=lambda spec: spec.spec_id)
-    state[REFUSED_SPECS_STATE_KEY] = [spec.spec_id for spec in ordered]
-    state[REFUSAL_DETAILS_STATE_KEY] = {
-        spec.spec_id: spec.model_dump(mode="json")
-        for spec in ordered
-        if spec.code is not None or spec.refused_at is not None
-    }
-
-
-def spec_searched_at(state: SessionState) -> dict[str, datetime]:
-    """When a Search call made last settled on each spec_id (`SPEC_SEARCHED_STATE_KEY`)."""
-    return {
-        spec_id: datetime.fromisoformat(at)
-        for spec_id, at in (state.get(SPEC_SEARCHED_STATE_KEY) or {}).items()
-    }
+    REFUSED_SPECS_SLOT.write(state, [spec.spec_id for spec in ordered])
+    REFUSAL_DETAILS_SLOT.write(
+        state,
+        {
+            spec.spec_id: spec.model_dump(mode="json")
+            for spec in ordered
+            if spec.code is not None or spec.refused_at is not None
+        },
+    )
 
 
 def record_spec_searched(state: SessionState, spec_id: str, at: datetime | None) -> None:
     """Hold that a Search call made at `at` settled on `spec_id`, unless a later one is held; `None` holds nothing."""
     if at is None:
         return
-    held = spec_searched_at(state)
+    held = SPEC_SEARCHED_SLOT.read(state)
     if spec_id in held and held[spec_id] >= at:
         return
-    state[SPEC_SEARCHED_STATE_KEY] = {
-        **(state.get(SPEC_SEARCHED_STATE_KEY) or {}),
-        spec_id: at.isoformat(),
-    }
+    SPEC_SEARCHED_SLOT.write(state, {**held, spec_id: at})
 
 
 def clear_unsupported(state: SessionState) -> None:
     """Forget the `unsupported` answers, optional declines and refused asks, as a new planner entry starts."""
-    state[UNSUPPORTED_STATE_KEY] = []
-    state[OPTIONAL_DECLINES_STATE_KEY] = []
-    state[TERMINAL_DECLINES_STATE_KEY] = []
-    state[REDUCTION_REFUSED_ASKS_STATE_KEY] = []
+    UNSUPPORTED_SLOT.write(state, ())
+    OPTIONAL_DECLINES_SLOT.write(state, ())
+    TERMINAL_DECLINES_SLOT.write(state, ())
+    REDUCTION_REFUSED_ASKS_SLOT.write(state, ())

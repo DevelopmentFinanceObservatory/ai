@@ -106,19 +106,18 @@ from harness.plan.search.families import pinned_stat_var
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY, StatedDrop
 from harness.plan.state.held_plan import keep_found_sources
 from harness.plan.state.plan_slots import (
+    FOUND_SOURCES_SLOT,
+    PIN_SOURCES_SLOT,
+    PIN_VERDICTS_SLOT,
     PLAN_STATE_KEY,
     SCOPE_UNREAD_BLOCK_KEY,
+    WINDOWED_PINS_SLOT,
     PinSource,
     PinVerdict,
     WindowedPin,
     current_discovery_time_left,
     current_earlier_blocks,
     current_recorded_identity,
-    found_sources,
-    pin_sources,
-    save_pin_sources,
-    save_pin_verdicts,
-    save_windowed_pins,
 )
 from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import (
@@ -802,7 +801,7 @@ async def test_an_answer_that_is_not_definite_arrives_with_the_action_to_take(
     # a `source_mismatch` referral, which a requirement stating no source
     # never draws, and a nearest series is offered with no spec_id to pin.
     assert [
-        list(found_sources(context.state))
+        list(FOUND_SOURCES_SLOT.read(context.state))
         for context in (definite_context, candidates_context, no_data_context, unsupported_context)
     ] == [[], [SPEC_OTHER, SPEC_THIRD], [], []]
 
@@ -1031,9 +1030,9 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
         },
     )
     if earlier_turn:
-        sources = pin_sources(context.state)
+        sources = PIN_SOURCES_SLOT.read(context.state)
         sources[SPEC_KENYA] = PinSource(settled=True, earlier_turn=True)
-        save_pin_sources(context.state, sources)
+        PIN_SOURCES_SLOT.write(context.state, sources)
         current_earlier_blocks.set(lambda: {SPEC_KENYA: block}.get)
     else:
         _shown(context, SPEC_KENYA, block)
@@ -1053,9 +1052,9 @@ async def test_a_pin_of_a_shown_dataset_builds_the_source_with_no_search(
 
 def _shown(context: Any, spec_id: str, block: dict[str, Any] | None, *warnings: str) -> None:
     """Add `spec_id` to the datasets the planner was shown, with `block` and `warnings`."""
-    sources = pin_sources(context.state)
+    sources = PIN_SOURCES_SLOT.read(context.state)
     sources[spec_id] = PinSource(block=block, warnings=warnings, settled=True)
-    save_pin_sources(context.state, sources)
+    PIN_SOURCES_SLOT.write(context.state, sources)
 
 
 async def test_two_requirements_pinning_one_shown_dataset_both_search(
@@ -1370,7 +1369,7 @@ async def test_a_pin_whose_identity_is_on_record_is_read_from_searchs_answer_wit
     if on_record == "copy":
         earlier = _KENYA_OVER["2015-2023"]["spec_id"]
         copied = WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)
-        save_windowed_pins(context.state, [copied])
+        WINDOWED_PINS_SLOT.write(context.state, [copied])
     if on_record == "shown":
         shown = copy.deepcopy(answered)
         shown["resolved"]["coverage"] = {"kind": "breadth", "has_data": True}
@@ -1433,11 +1432,11 @@ async def test_admissions_verdict_on_a_copied_pin_is_the_one_the_translator_read
             ],
         )
     )
-    save_windowed_pins(
+    WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
     _shown(context, earlier, None, "role_text_not_recognised")
-    save_pin_verdicts(
+    PIN_VERDICTS_SLOT.write(
         context.state,
         [
             PinVerdict(
@@ -1506,7 +1505,7 @@ async def test_a_copy_with_no_end_year_is_read_from_the_year_the_plan_retrieves_
         )
     )
     earlier = _KENYA_OVER["2015-2023"]["spec_id"]
-    save_windowed_pins(
+    WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
     resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
@@ -1565,7 +1564,7 @@ async def test_a_copy_opting_into_a_partial_year_is_honoured_wherever_its_origin
         _shown(context, earlier, origin)
     else:
         save_found_sources(context.state, {earlier: origin})
-    save_windowed_pins(
+    WINDOWED_PINS_SLOT.write(
         context.state, [WindowedPin(spec_id=spec_id, identity=identity, windowed_from=earlier)]
     )
     resolving = DataMcpDefinitions(InMemoryDefinitionStore(), served=[answered])
@@ -1824,9 +1823,9 @@ def test_a_later_search_in_new_words_refreshes_a_found_blocks_rows(held_by: str)
     elif held_by == "a-search-before-blocks-were-marked":
         save_found_sources(state, {searched.spec_id: block})
     else:
-        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+        PIN_SOURCES_SLOT.write(state, {searched.spec_id: PinSource(block=block, settled=True)})
         save_read_sources(state, {searched.spec_id: block})
-        save_pin_sources(state, {})
+        PIN_SOURCES_SLOT.write(state, {})
 
     save_searched_sources(state, {searched.spec_id: newer}, revision="draft-2")
 
@@ -1860,10 +1859,10 @@ def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked:
     state: dict[str, Any] = {}
     read = dict(block)
     if on_record == "shown":
-        save_pin_sources(state, {searched.spec_id: PinSource(block=block, settled=True)})
+        PIN_SOURCES_SLOT.write(state, {searched.spec_id: PinSource(block=block, settled=True)})
     elif on_record == "found-by-a-search":
         save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
-        read = found_sources(state)[searched.spec_id]
+        read = FOUND_SOURCES_SLOT.read(state)[searched.spec_id]
     elif on_record == "found-by-a-search-other-rows":
         save_searched_sources(state, {searched.spec_id: block}, revision="draft-1")
         read = {**block, "_bound_refs": _rows_of(_of_france(searched))}
@@ -1872,7 +1871,7 @@ def test_a_scope_read_marks_only_rows_no_search_recorded(on_record: str, marked:
 
     save_read_sources(state, {searched.spec_id: read})
 
-    assert bool(found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)) is marked
+    assert bool(FOUND_SOURCES_SLOT.read(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)) is marked
 
 
 def _rows_of(source: SelectedSource) -> list[dict[str, Any]]:
@@ -1886,10 +1885,10 @@ def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> N
     searched, block = _kenya_search()
     state: dict[str, Any] = {}
     shown = {**block, "_bound_refs": _rows_of(_of_france(searched))}
-    save_pin_sources(state, {searched.spec_id: PinSource(block=shown, settled=True)})
+    PIN_SOURCES_SLOT.write(state, {searched.spec_id: PinSource(block=shown, settled=True)})
     save_read_sources(state, {searched.spec_id: shown})
-    save_pin_sources(state, {})
-    assert found_sources(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)
+    PIN_SOURCES_SLOT.write(state, {})
+    assert FOUND_SOURCES_SLOT.read(state)[searched.spec_id].get(READ_ROWS_BLOCK_KEY)
 
     save_read_sources(
         state,
@@ -1902,7 +1901,7 @@ def test_a_search_block_read_over_marked_rows_holds_its_own_rows_unmarked() -> N
         },
     )
 
-    held = found_sources(state)[searched.spec_id]
+    held = FOUND_SOURCES_SLOT.read(state)[searched.spec_id]
     assert held["_bound_refs"] == block["_bound_refs"]
     assert held[FOUND_BY_BLOCK_KEY] == "draft-1"
     assert READ_ROWS_BLOCK_KEY not in held
@@ -2111,7 +2110,7 @@ async def test_a_windowed_pin_search_could_not_be_asked_about_is_retryable(
         identity=answered["definition"]["identity"],
         windowed_from=_KENYA_OVER["2015-2023"]["spec_id"],
     )
-    save_windowed_pins(context.state, [copied])
+    WINDOWED_PINS_SLOT.write(context.state, [copied])
 
     result = await _discover(surface_down(), context)
 

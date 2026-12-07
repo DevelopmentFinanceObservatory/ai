@@ -55,7 +55,7 @@ from harness.plan.model.asks import AskBreakdown
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import UnsupportedOperation
-from harness.plan.state.plan_slots import load_asks
+from harness.plan.state.plan_slots import ASKS_SLOT
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import NodeDone, Paused
 from harness.turn.ledger import StudioRunLedger
@@ -712,7 +712,7 @@ async def test_a_plan_call_given_back_keeps_the_stopped_plans_asks(
     assert second.pause.kind == "approve"
     state = second.cursor.state
     assert state[ORCHESTRATOR_BRIEF_KEY] == f"{_BRIEF}, from another source"
-    assert load_asks(state) == (_ASK,)
+    assert ASKS_SLOT.read(state) == (_ASK,)
 
 
 async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(
@@ -739,7 +739,7 @@ async def test_a_plan_call_after_the_user_answers_again_takes_its_own_asks(
     )
 
     assert second.pause.kind == "approve"
-    assert load_asks(second.cursor.state) == (f"{_ASK} from 2015 to 2022",)
+    assert ASKS_SLOT.read(second.cursor.state) == (f"{_ASK} from 2015 to 2022",)
 
 
 def test_the_asks_kept_for_a_plan_given_back_leave_out_those_the_user_removed() -> None:

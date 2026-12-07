@@ -18,7 +18,7 @@ from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from harness.plan.model.plan import Plan
 from harness.plan.state.plan_slots import (
-    alignments,
+    ALIGNMENTS_SLOT,
     current_earlier_blocks,
     current_recorded_identity,
     windowed_origins,
@@ -190,7 +190,7 @@ def _pick_input(turn: _Turn, plan: Plan, slot: str, chosen: str) -> dict[str, An
         choice_id=switch["choice_id"],
         option_id=switch["option_id"],
         to_origin=windowed_origins(turn.state),
-        alignments=alignments(turn.state),
+        alignments=ALIGNMENTS_SLOT.read(turn.state),
     )
     assert pick is not None
     return {

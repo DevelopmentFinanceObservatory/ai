@@ -23,7 +23,7 @@ from harness.plan.search.scope_choices import (
     StatedDrop,
     measure_changing_drops,
 )
-from harness.plan.state.plan_slots import pin_sources
+from harness.plan.state.plan_slots import PIN_SOURCES_SLOT
 
 _RECORDED = json.loads(
     (
@@ -79,7 +79,7 @@ async def test_both_searches_mark_the_same_axes_for_the_same_part(
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
-    searched = pin_sources(state)[spec_id].block
+    searched = PIN_SOURCES_SLOT.read(state)[spec_id].block
     found = found_blocks(outcome_from_envelope(envelope))[spec_id]
 
     assert searched.get(PLANNER_AXES_BLOCK_KEY) == found.get(PLANNER_AXES_BLOCK_KEY) == marked

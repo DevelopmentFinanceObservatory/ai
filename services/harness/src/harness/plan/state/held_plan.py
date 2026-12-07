@@ -5,11 +5,11 @@ from collections.abc import Collection, Iterable
 from harness.plan.model.plan import DecisionPick, Plan, pick_of, stored_plan
 from harness.plan.model.requirements import AlignedInput, DatasetRequirement
 from harness.plan.state.plan_slots import (
-    DECISION_PICK_STATE_KEY,
-    FOUND_SOURCES_STATE_KEY,
+    DECISION_PICK_SLOT,
+    FOUND_SOURCES_SLOT,
+    PLAN_SLOT,
     PLAN_STATE_KEY,
     WindowedPin,
-    found_sources,
     stale_whole_pins,
     windowed_origins,
 )
@@ -70,7 +70,7 @@ def keep_found_sources(
     holds the blocks each search it makes offers. Writes nothing when
     nothing drops.
     """
-    held = found_sources(state)
+    held = FOUND_SOURCES_SLOT.read(state)
     pinned = {
         *(
             requirement.source_spec_id
@@ -83,17 +83,17 @@ def keep_found_sources(
     }
     kept = {spec_id: block for spec_id, block in held.items() if spec_id in pinned}
     if len(kept) < len(held):
-        state[FOUND_SOURCES_STATE_KEY] = kept
+        FOUND_SOURCES_SLOT.write(state, kept)
 
 
 def load_plan(state: SessionState) -> Plan | None:
     """Return the plan held in session `state`, or `None` when none is (`stored_plan`)."""
-    return stored_plan(state.get(PLAN_STATE_KEY), state_key=PLAN_STATE_KEY)
+    return stored_plan(PLAN_SLOT.read(state), state_key=PLAN_STATE_KEY)
 
 
 def save_plan(state: SessionState, plan: Plan) -> None:
     """Record `plan` as the one session `state` holds."""
-    state[PLAN_STATE_KEY] = plan.model_dump_json()
+    PLAN_SLOT.write(state, plan.model_dump_json())
 
 
 def decision_pick(state: SessionState) -> DecisionPick | None:
@@ -103,9 +103,9 @@ def decision_pick(state: SessionState) -> DecisionPick | None:
     Raises:
         UnreadablePickError: If the slot holds a pick this release cannot read.
     """
-    return pick_of(state.get(DECISION_PICK_STATE_KEY))
+    return pick_of(DECISION_PICK_SLOT.read(state))
 
 
 def save_decision_pick(state: SessionState, pick: DecisionPick | None) -> None:
     """Record the pick the planner's current entry holds, or clear it with `None`."""
-    state[DECISION_PICK_STATE_KEY] = None if pick is None else pick.model_dump(mode="json")
+    DECISION_PICK_SLOT.write(state, None if pick is None else pick.model_dump(mode="json"))

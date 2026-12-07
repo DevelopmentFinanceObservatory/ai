@@ -40,7 +40,11 @@ from harness.cards.records.chips import named_spec_ids
 from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
-from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
+from harness.plan.state.plan_slots import (
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+)
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 # The longest a skill's description runs in the brief, as the search digest cuts it.
@@ -147,11 +151,11 @@ def listed_readings(
 
 
 def _asks(state: dict[str, Any]) -> str:
-    asks = load_asks(state)
+    asks = ASKS_SLOT.read(state)
     if not asks:
         return ""
-    breakdowns = {breakdown.ask: breakdown for breakdown in load_ask_breakdowns(state)}
-    across = set(load_asks_across_years(state))
+    breakdowns = {breakdown.ask: breakdown for breakdown in ASK_BREAKDOWNS_SLOT.read(state)}
+    across = set(ASKS_ACROSS_YEARS_SLOT.read(state))
     lines = ["Asks:"]
     for number, text in enumerate(asks):
         marks: list[str] = []

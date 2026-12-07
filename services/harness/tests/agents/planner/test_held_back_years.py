@@ -43,12 +43,12 @@ from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
     ASKS_STATE_KEY,
+    PIN_SOURCES_SLOT,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     PinSource,
     current_recorded_identity,
     retrieves_period,
-    save_pin_sources,
-    windowed_pins,
 )
 from harness.plan.terms.records import Period
 from harness.studio.answers import turn_opening
@@ -170,7 +170,7 @@ def _propose(
         words=WORDS,
         readings={WORDS: TextReading(named_years=tuple(named_years), projection=projection)},
     ).model_dump(mode="json")
-    save_pin_sources(state, {**_pins(*held_back), **(more_pins or {})})
+    PIN_SOURCES_SLOT.write(state, {**_pins(*held_back), **(more_pins or {})})
     ctx = SimpleNamespace(state=state, function_call_id=None, run_ended=False, records=[])
     tools = planner_tools()
     series = all(isinstance(r, DatasetRequirement) for r in requirements)
@@ -281,7 +281,7 @@ def test_a_partial_year_a_model_written_search_served_is_refused_and_re_pinned_w
         [_aid(Period(start=2023, end=2024), spec=_SEARCHED_SPEC)], [decision()], **kwargs
     )
     assert changed["outcome"] == Outcome.OK.value, changed
-    copy = next(iter(windowed_pins(state).values()))
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
     assert copy.identity["requested_window"] == _range(2023, 2024)
 
 
@@ -524,7 +524,7 @@ def _retrieved_window(
         state=state,
     )
     assert result["outcome"] == Outcome.OK.value, result
-    copy = next(iter(windowed_pins(state).values()))
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
     window = copy.identity["requested_window"]
     assert spec_id_for(canonicalize(copy.identity)) == copy.spec_id
     return window, copy.spec_id
@@ -646,7 +646,7 @@ def test_a_windowed_copy_restated_in_an_amendment_keeps_its_include(
     kwargs: dict[str, Any] = {"held_back": [_CRS_PARTIAL], "named_years": (2025,), "state": state}
     first = _propose([_aid(Period(start=2025, end=2025))], [decision()], **kwargs)
     assert first["outcome"] == Outcome.OK.value, first
-    copy = next(iter(windowed_pins(state).values()))
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
 
     again = _propose(
         [_aid(Period(start=2025, end=2025), spec=copy.spec_id)],
@@ -657,7 +657,8 @@ def test_a_windowed_copy_restated_in_an_amendment_keeps_its_include(
 
     assert again["outcome"] == Outcome.OK.value, again
     assert {
-        pin.spec_id: pin.identity["requested_window"] for pin in windowed_pins(state).values()
+        pin.spec_id: pin.identity["requested_window"]
+        for pin in WINDOWED_PINS_SLOT.read(state).values()
     } == {copy.spec_id: _range(2025, 2025, "partial")}
 
 
@@ -668,7 +669,7 @@ def test_a_windowed_copy_pinning_an_unnamed_held_back_year_is_still_refused(
     kwargs: dict[str, Any] = {"held_back": [_CRS_PARTIAL], "state": state}
     first = _propose([_aid(Period(start=2023, end=2024))], [decision()], **kwargs)
     assert first["outcome"] == Outcome.OK.value, first
-    copy = next(iter(windowed_pins(state).values()))
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
 
     again = _propose(
         [_aid(Period(start=2023, end=2025), spec=copy.spec_id)],
@@ -791,7 +792,7 @@ async def test_admission_and_discovery_read_a_compiled_pins_include_alike(
     )
 
     assert result["outcome"] == Outcome.OK.value, result
-    copy = next(iter(windowed_pins(state).values()))
+    copy = next(iter(WINDOWED_PINS_SLOT.read(state).values()))
     assert copy.identity["requested_window"] == _range(2023, 2025, "partial")
     plan = load_plan(state)
     assert plan is not None

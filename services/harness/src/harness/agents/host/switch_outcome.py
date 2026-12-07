@@ -80,7 +80,11 @@ from harness.plan.model.decisions import ResolvedBy, is_code_written
 from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import without_stated_coverage, without_whole_sums
 from harness.plan.state.held_plan import save_decision_pick
-from harness.plan.state.plan_slots import alignments, windowed_origins, windowed_pins
+from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    WINDOWED_PINS_SLOT,
+    windowed_origins,
+)
 from harness.plan.state.slot import SessionState
 from harness.turn.node import NodeCtx
 from harness.turn.slots.keys import (
@@ -159,7 +163,9 @@ def switch_context(state: Mapping[str, Any], plan: Plan) -> SwitchContext:
     """What every switch of `plan` reads in `state` (`SwitchContext`). A stored
     program that lowers to no plan is logged as an error and read as none."""
     session = cast(SessionState, state)
-    stated = statement(plan, to_origin=windowed_origins(session), alignments=alignments(session))
+    stated = statement(
+        plan, to_origin=windowed_origins(session), alignments=ALIGNMENTS_SLOT.read(session)
+    )
     program = load_program(state, plan)
     if program is None:
         return SwitchContext(state, plan, stated)
@@ -604,7 +610,9 @@ def program_of(prior: Plan, state: Mapping[str, Any]) -> Draft:
         InexpressibleError: Where the draft vocabulary cannot state `prior`, naming why.
     """
     session = cast(SessionState, state)
-    stated = statement(prior, to_origin=windowed_origins(session), alignments=alignments(session))
+    stated = statement(
+        prior, to_origin=windowed_origins(session), alignments=ALIGNMENTS_SLOT.read(session)
+    )
     shown = as_authored(stated)
     if shown is None:
         raise InexpressibleError("the plan shows no authored form")
@@ -657,8 +665,10 @@ def statement_of(plan: Plan, state: SessionState) -> Plan:
     the windowed copies and alignments `state` holds."""
     return statement(
         plan,
-        to_origin={copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()},
-        alignments=alignments(state),
+        to_origin={
+            copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+        },
+        alignments=ALIGNMENTS_SLOT.read(state),
     )
 
 

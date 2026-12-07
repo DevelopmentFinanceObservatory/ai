@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
+from typing import Any, Final
 
 from common.telemetry.tracing import record_event
 from pydantic import ValidationError
@@ -72,9 +73,8 @@ from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.model.text import Restatement
 from harness.plan.state.held_plan import save_plan
 from harness.plan.state.plan_slots import discovery_time_left
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, valid_entries
 from harness.plan.terms.operations import Translation
-from harness.plan.terms.records import warn_left_out
 from harness.plan.terms.workflow import SelectedSource, Workflow
 from harness.turn.price_gate import UnitNotServed, price_plan_reads
 
@@ -91,6 +91,7 @@ type AnchorReader = Callable[
 # (`harness.pipeline.execution.records.HeldAnchor`), by key, which the next translation's read
 # stands on in place of running their retrievals again.
 ANCHOR_READS_STATE_KEY = "translator:anchor_reads"
+ANCHOR_READS_SLOT: Final[Slot[object, Mapping[str, Any]]] = Slot(ANCHOR_READS_STATE_KEY)
 
 
 def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
@@ -98,7 +99,7 @@ def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
 
     A value that is no mapping of groups holds none, and the omission is logged.
     """
-    stored = state.get(ANCHOR_READS_STATE_KEY) or {}
+    stored = ANCHOR_READS_SLOT.read(state) or {}
     if not isinstance(stored, Mapping):
         logger.warning(
             "%s: left out a stored value that is no mapping, a %s",
@@ -106,25 +107,21 @@ def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
             type(stored).__name__,
         )
         return ()
-    held: list[HeldAnchor] = []
-    errors: list[ValidationError] = []
-    for value in stored.values():
-        try:
-            held.append(HeldAnchor.model_validate(value))
-        except ValidationError as exc:
-            errors.append(exc)
-    if errors:
-        warn_left_out(logger, ANCHOR_READS_STATE_KEY, errors, entries=len(errors))
-    return tuple(held)
+    return tuple(
+        valid_entries(stored.values(), HeldAnchor, logger=logger, state_key=ANCHOR_READS_STATE_KEY)
+    )
 
 
 def save_anchor_reads(state: SessionState, read: Sequence[AnchorRead]) -> None:
     """Keep the groups `read` resolved, in place of those an earlier read kept."""
-    state[ANCHOR_READS_STATE_KEY] = {
-        group.held.key: group.held.model_dump(mode="json")
-        for group in read
-        if group.held is not None
-    }
+    ANCHOR_READS_SLOT.write(
+        state,
+        {
+            group.held.key: group.held.model_dump(mode="json")
+            for group in read
+            if group.held is not None
+        },
+    )
 
 
 def _translatable_draft(state: SessionState) -> Plan | dict[str, object]:

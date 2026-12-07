@@ -32,10 +32,10 @@ from harness.plan.model.decisions import is_code_written
 from harness.plan.model.plan import Plan, authored
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.plan_slots import (
-    DECISION_PICK_STATE_KEY,
+    AMENDMENT_ENTRY_SLOT,
+    DECISION_PICK_SLOT,
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
-    amendment_entry,
 )
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.tools.shared import get_skill_fields
@@ -204,12 +204,12 @@ _PICK_FIELDS = ("n", "years", "scope")
 
 def entry_kind(state: Mapping[str, Any]) -> EntryKind:
     """Who opened the planner's current entry, read off the marks the entry opened
-    with: the user's words (`harness.plan.state.plan_slots.amendment_entry`), a pick on the card
+    with: the user's words (`harness.plan.state.plan_slots.AMENDMENT_ENTRY_SLOT`), a pick on the card
     (`DECISION_PICK_STATE_KEY`, which only a prices pick leaves to the planner), or
     neither, a repair."""
-    if amendment_entry(cast(Any, state)):
+    if AMENDMENT_ENTRY_SLOT.read(cast(Any, state)):
         return "amendment"
-    if state.get(DECISION_PICK_STATE_KEY) is not None:
+    if DECISION_PICK_SLOT.read(state) is not None:
         return "pick"
     return "repair"
 

@@ -9,7 +9,7 @@ from data_mcp.refusals.refusal import ToolRefusal as DataRefusal
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOperation
-from harness.plan.state.plan_slots import load_asks
+from harness.plan.state.plan_slots import ASKS_SLOT
 from testkit.harness.scripted import ScriptedPlannerModel, ScriptedSurface
 
 # The spec_id `testkit.harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
@@ -22,7 +22,7 @@ class AskingPlanner(ScriptedPlannerModel):
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         plan = Plan.model_validate((await super().__call__(**kwargs))["plan"])
-        asks = load_asks(kwargs["ctx"].state)
+        asks = ASKS_SLOT.read(kwargs["ctx"].state)
         final = plan.evidence_requirements[-1].id
         plan = plan.model_copy(
             update={

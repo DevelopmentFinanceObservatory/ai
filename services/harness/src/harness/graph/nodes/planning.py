@@ -24,9 +24,9 @@ from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.held_plan import save_decision_pick
 from harness.plan.state.plan_slots import (
-    ASK_BREAKDOWNS_STATE_KEY,
-    ASKS_ACROSS_YEARS_STATE_KEY,
-    ASKS_STATE_KEY,
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
     NewQuestionSource,
 )
 from harness.plan.state.slot import SessionState
@@ -472,9 +472,9 @@ async def _plan_start(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> N
     call's, and no earlier call's kept asks or amendments are listed. The
     planner's first-draft entry is an empty payload."""
     ORCHESTRATOR_BRIEF_SLOT.write(ctx.state, node_input["brief"])
-    ctx.state[ASKS_STATE_KEY] = node_input["asks"]
-    ctx.state[ASK_BREAKDOWNS_STATE_KEY] = node_input.get("ask_breakdowns") or None
-    ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = node_input.get("asks_across_years") or None
+    ASKS_SLOT.write(ctx.state, node_input["asks"])
+    ASK_BREAKDOWNS_SLOT.write(ctx.state, node_input.get("ask_breakdowns") or None)
+    ASKS_ACROSS_YEARS_SLOT.write(ctx.state, node_input.get("asks_across_years") or None)
     ORCHESTRATOR_KEPT_ASKS_SLOT.write(ctx.state, None)
     ORCHESTRATOR_REPLANNED_STOP_SLOT.write(ctx.state, None)
     ORCHESTRATOR_AMENDMENTS_SLOT.write(ctx.state, None)

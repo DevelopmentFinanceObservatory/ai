@@ -44,15 +44,15 @@ from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    PIN_SOURCES_SLOT,
+    PIN_VERDICTS_SLOT,
+    PLAN_ROUNDS_SLOT,
+    WINDOWED_PINS_SLOT,
     earlier_blocks,
-    pin_sources,
     record_optional_decline,
     record_reduction_refused_asks,
     record_unsupported,
-    save_alignments,
-    save_pin_verdicts,
-    save_plan_rounds,
-    save_windowed_pins,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
@@ -219,7 +219,7 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     earlier = earlier_blocks()
     measures = {
         spec_id: measure_key(block)
-        for spec_id, source in pin_sources(call.state).items()
+        for spec_id, source in PIN_SOURCES_SLOT.read(call.state).items()
         if (block := source.spec_block(spec_id, earlier)) is not None
     }
     reads = unit_reads(call.state)
@@ -829,9 +829,9 @@ class CallSession:
         state = self.call.state
         state[PLAN_READ_STATE_KEY] = self.call.records_read()
         if admission.windowed_pins is not None:
-            save_windowed_pins(state, admission.windowed_pins)
-        save_alignments(state, admission.alignments)
-        save_pin_verdicts(state, admission.pin_verdicts)
+            WINDOWED_PINS_SLOT.write(state, admission.windowed_pins)
+        ALIGNMENTS_SLOT.write(state, admission.alignments)
+        PIN_VERDICTS_SLOT.write(state, admission.pin_verdicts)
         # Each admission replaces the record; a state that never held one
         # gains none until a row absorbs a part.
         if admission.unit_rows or UNIT_ROWS_SLOT.read(state) is not None:
@@ -844,6 +844,6 @@ class CallSession:
             windowed_pins=admission.windowed_pins or (),
             offered=load_log(state).offered_for(admission.plan),
         )
-        save_plan_rounds(state, admission.rounds)
+        PLAN_ROUNDS_SLOT.write(state, admission.rounds)
         # A new proposal supersedes whatever the translator referred back.
         clear_referral(state)

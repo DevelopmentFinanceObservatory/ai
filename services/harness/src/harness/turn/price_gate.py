@@ -64,11 +64,10 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import (
+    WINDOWED_PINS_SLOT,
     WindowedPin,
-    save_windowed_pins,
     scope_unread,
     windowed_origins,
-    windowed_pins,
 )
 from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
@@ -604,8 +603,11 @@ class PricedPlan:
                 for decision in plan.decisions
                 if decision.fixes is not None
             }
-            held_copies = {**windowed_pins(state), **{copy.spec_id: copy for copy in self.copies}}
-            save_windowed_pins(
+            held_copies = {
+                **WINDOWED_PINS_SLOT.read(state),
+                **{copy.spec_id: copy for copy in self.copies},
+            }
+            WINDOWED_PINS_SLOT.write(
                 state, [copy for spec_id, copy in held_copies.items() if spec_id in pinned]
             )
         if self.found:

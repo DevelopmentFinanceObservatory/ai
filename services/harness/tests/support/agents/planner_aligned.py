@@ -21,8 +21,8 @@ from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entit
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
+    PIN_SOURCES_SLOT,
     PinSource,
-    save_pin_sources,
 )
 from harness.plan.terms.records import Period, Reduction
 
@@ -149,7 +149,7 @@ async def _gross_compared_with_net_average(
     left on net, both on one DAC1 part. The sides differ by their operation, a sum
     against a mean, so the net input is aligned on gross, which Search compiles to
     the spec_id of the user's gross pin. Returns the plan on record."""
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             _GROSS["spec_id"]: PinSource(block=_GROSS, settled=True),

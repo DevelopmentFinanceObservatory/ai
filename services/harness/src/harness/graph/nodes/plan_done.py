@@ -35,12 +35,12 @@ from harness.pipeline.execution.outcomes import Remedy, StepRecord, remedy
 from harness.plan.model.plan import Plan, split_of
 from harness.plan.model.text import authored_text
 from harness.plan.state.plan_slots import (
+    ASK_BREAKDOWNS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
+    WINDOWED_PINS_SLOT,
     aligned_pins,
     aligned_stated_pins,
-    load_ask_breakdowns,
-    load_asks,
-    load_asks_across_years,
-    windowed_pins,
 )
 from harness.plan.state.slot import SessionState
 from harness.turn.executor import Executor
@@ -387,14 +387,14 @@ def _stopped_asks(state: SessionState, plan: Plan | None) -> dict[str, Any]:
     `PendingPlan` states them: `plan`'s asks without those the user's
     amendment removed, numbered afresh, with the parties and the years each
     kept ask was put to. With no plan to read, or one that records no asks,
-    the asks the plan call stated (`load_asks`)."""
+    the asks the plan call stated (`ASKS_SLOT`)."""
     if plan is None or not plan.asks:
         return {
-            "asks": list(load_asks(state)),
+            "asks": list(ASKS_SLOT.read(state)),
             "ask_breakdowns": [
-                breakdown.model_dump(mode="json") for breakdown in load_ask_breakdowns(state)
+                breakdown.model_dump(mode="json") for breakdown in ASK_BREAKDOWNS_SLOT.read(state)
             ],
-            "asks_across_years": list(load_asks_across_years(state)),
+            "asks_across_years": list(ASKS_ACROSS_YEARS_SLOT.read(state)),
         }
     kept = [number for number in range(len(plan.asks)) if number not in plan.dropped_asks]
     renumbered = {number: index for index, number in enumerate(kept)}
@@ -920,7 +920,9 @@ def record_plan(
         },
         failed_steps=frozenset(stopped.values()),
         run_id=run_id,
-        windowed_from={copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()},
+        windowed_from={
+            copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+        },
         aligned_from=aligned_stated_pins(state),
         aligned_bases=_aligned_bases(state),
     )
@@ -1112,7 +1114,7 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
             removed = set(stopped_plan.dropped_asks) if stopped_plan is not None else set()
             numbers = sorted({*map(int, kept), *removed})
             if numbers:
-                brief_asks = load_asks(ctx.state)
+                brief_asks = ASKS_SLOT.read(ctx.state)
                 entries: list[dict[str, Any]] = []
                 for number in numbers:
                     if number in removed:

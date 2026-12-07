@@ -35,7 +35,7 @@ from harness.graph.nodes.planning import planner_node
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.state.plan_slots import (
-    alignments,
+    ALIGNMENTS_SLOT,
     current_earlier_blocks,
     current_recorded_identity,
     windowed_origins,
@@ -203,7 +203,7 @@ async def test_a_pick_on_the_old_planners_card_is_applied_on_the_served_planner(
         choice_id=switch["choice_id"],
         option_id=switch["option_id"],
         to_origin=windowed_origins(turn.state),
-        alignments=alignments(turn.state),
+        alignments=ALIGNMENTS_SLOT.read(turn.state),
     )
     assert pick is not None
     await turn.script([])

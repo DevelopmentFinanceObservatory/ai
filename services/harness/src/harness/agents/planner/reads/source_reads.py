@@ -92,18 +92,17 @@ from harness.plan.search.scope_choices import (
     switch_entries,
 )
 from harness.plan.state.plan_slots import (
+    FULL_HISTORIES_SLOT,
+    PIN_SOURCES_SLOT,
     AlignedPin,
     FullHistory,
     PinSource,
     aligned_pins,
-    full_histories,
     full_history,
-    pin_sources,
     record_optional_decline,
     record_spec_searched,
     record_unsupported,
     save_full_history,
-    save_pin_sources,
     warning_codes,
 )
 from harness.plan.state.slot import SessionState
@@ -290,7 +289,7 @@ async def compile_on_basis(  # noqa: PLR0911 -- one distinct refusal per way the
     (`harness.pipeline.contracts.resolver_digest`), its block marking those
     axes as the planner's, beside any axis the origin's block marks
     (`harness.plan.search.scope_choices.mark_planner_axes`). The datasets the planner was
-    shown (`harness.plan.state.plan_slots.pin_sources`) are left as shown, so a requirement
+    shown (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`) are left as shown, so a requirement
     pinning the answer's spec_id directly takes none of the origin's
     `harness.plan.state.plan_slots.PinSource` fields (settled, warnings, asked roles,
     provenance ref). Where it was not shown that spec_id it reads the
@@ -591,7 +590,7 @@ def _origin_warnings(state: SessionState, origin: str) -> tuple[str, ...]:
     return pin_warnings(
         origin,
         entry=None,
-        shown=pin_sources(state),
+        shown=PIN_SOURCES_SLOT.read(state),
         compiled=aligned_pins(state),
         recorded=compile_warnings(state),
     )
@@ -851,7 +850,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     (`harness.plan.search.scope_choices.mark_planner_axes`). A `definite` answer is
     shown to the planner as a source of its own, with the codes of its
     part's warnings and the request's
-    (`harness.pipeline.contracts.graph_envelope`; `harness.plan.state.plan_slots.save_pin_sources`),
+    (`harness.pipeline.contracts.graph_envelope`; `harness.plan.state.plan_slots.PIN_SOURCES_SLOT`),
     and held as a
     `harness.agents.planner.submit.alignment.pins.SearchedPin` with its digest, and the time the
     search was made as one settling on its spec_id
@@ -931,7 +930,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
     )
 
     def hold(into: SessionState) -> None:
-        save_pin_sources(into, {**pin_sources(into), spec_id: shown})
+        PIN_SOURCES_SLOT.write(into, {**PIN_SOURCES_SLOT.read(into), spec_id: shown})
         save_searched_pin(into, searched.model_copy(update={"spec_id": spec_id, "digest": digest}))
         record_spec_searched(into, spec_id, searched_at)
 
@@ -1057,7 +1056,7 @@ async def _after_source_reads(  # noqa: PLR0911 -- one return per kind of read a
         result = propose()
         pin = _first_year_wanted(result)
         if pin is not None:
-            if pin in full_histories(state):
+            if pin in FULL_HISTORIES_SLOT.read(state):
                 return result
             identity = first_year_identity(pin, state)
             if identity is None:
