@@ -35,6 +35,8 @@ import pytest
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.search.result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.upstream import resolution
+from harness.agents.planner import authored as authored_
+from harness.agents.planner.authored import authored_answer
 from harness.agents.planner.entry_ends import not_ready
 from harness.agents.planner.reads.source_reads import compile_on_basis
 from harness.agents.planner.submit.alignment.pins import Realignment, save_aligned_pin
@@ -51,7 +53,7 @@ from harness.agents.planner.translate.repairs import (
     permitted_repair,
     referral_payload,
 )
-from harness.agents.planner.translate.tool import authored_answer, build_translate
+from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.sentence_tables import refusal_sentence
 from harness.pipeline.compilation.issues import CompileIssue, CompileIssueCode, CompileResult
 from harness.pipeline.contracts import resolver_digest
@@ -2802,9 +2804,7 @@ def test_a_referral_joins_what_it_offers_a_copy_and_its_origin(
         "stale_pins": [{"requirement_id": step_id, **entries[step_id]} for step_id in stale_ids],
     }
 
-    mapped = harness.agents.planner.translate.tool.authored_answer(
-        answer, split_of(split_draft(decision))
-    )
+    mapped = authored_.authored_answer(answer, split_of(split_draft(decision)))
 
     joined = {
         "candidates": [_offer(SPEC_KENYA), _offer(SPEC_OTHER)],

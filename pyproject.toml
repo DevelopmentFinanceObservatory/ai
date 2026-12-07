@@ -259,9 +259,13 @@ layers = [
     "run",
     "tools | carried",
     "prompt",
-    "draft",
-    "reads",
+    "draft | translate",
+    "reads | session",
+    "call",
+    "submit",
+    "authored | entry_ends | pydantic_run",
 ]
+exhaustive = true
 
 [tool.ruff]
 target-version = "py313"
