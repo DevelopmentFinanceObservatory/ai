@@ -7,12 +7,9 @@ compare them field for field: `mismatches` is what `harness.pipeline.compilation
 requirement a plan states is carried out, exactly once, by an operation that
 repeats its calculation fields rather than merely naming it.
 
-This lives in its own module, not in `harness.plan.terms.operations`, to break a cycle:
-`harness.plan.model.plan` already imports `Translation` from `harness.plan.terms.operations` at
-module level, so `harness.plan.terms.operations` cannot import the requirement classes
-from `harness.plan.model.plan` at module level in return. `harness.plan.model.proof` imports both
-and is itself imported lazily, inside `_translation_and_workflow_agree`,
-never at `harness.plan.model.plan`'s own module level.
+This lives in the model package, not in `harness.plan.terms.operations`, because it
+reads the requirement classes (`harness.plan.model.requirements`) and `harness.plan.terms`
+sits below `harness.plan.model`.
 """
 
 from __future__ import annotations

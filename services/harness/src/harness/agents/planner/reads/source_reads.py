@@ -79,7 +79,6 @@ from harness.pipeline.translation.discovery.resolution import (
 )
 from harness.pipeline.translation.stated_drop import STATED_DROP_STATUS, stated_drop_answer
 from harness.plan.model.requirements import UnsupportedOperation
-from harness.plan.model.text import save_read_sources
 from harness.plan.search.families import open_entity_axes_of
 from harness.plan.search.groups import WHOLE_COLUMNS, open_side_column, readable_wire_groups
 from harness.plan.search.scope_choices import (
@@ -108,6 +107,7 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
     warning_codes,
 )
+from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import compile_warnings, held_sources
 from harness.plan.terms.records import (
     OpenPeriodFault,

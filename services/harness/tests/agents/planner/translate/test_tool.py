@@ -96,7 +96,6 @@ from harness.plan.model.requirements import (
     UnsupportedOperation,
     WholeOf,
 )
-from harness.plan.model.text import save_read_sources, save_searched_sources
 from harness.plan.search.envelope import (
     DiscoveryStatus,
     outcome_from_envelope,
@@ -117,6 +116,7 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
     save_windowed_pins,
 )
+from harness.plan.state.source_saves import save_read_sources, save_searched_sources
 from harness.plan.state.standing import save_found_sources
 from harness.plan.terms.operations import Translation
 from harness.plan.terms.records import (
