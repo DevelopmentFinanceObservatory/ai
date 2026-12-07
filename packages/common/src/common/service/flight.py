@@ -48,20 +48,23 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         key: K,
         work: Callable[[], Coroutine[Any, Any, T]],
         *,
-        context: contextvars.Context | None = None,
+        context: Callable[[], contextvars.Context] | None = None,
     ) -> asyncio.Task[T]:
         """The task running the work under `key`, started from `work` when none is.
 
-        When work under `key` is running, its task is returned and `work` is not
-        called, so a joiner builds no coroutine and evaluates none of its arguments.
-        Otherwise `work()` is called here, in the caller, so its arguments are read in
-        the caller's context, and only the coroutine's body runs in `context` (the
-        caller's own, copied, when `None`).
+        When work under `key` is running, its task is returned and neither `work` nor
+        `context` is called, so a joiner builds no coroutine and no context and
+        evaluates none of their arguments. Otherwise `work()` is called here, in the
+        caller, so its arguments are read in the caller's context, and only the
+        coroutine's body runs in the context `context()` builds then (the caller's
+        own, copied, when `context` is `None`).
         """
         if (task := self._tasks.get(key)) is not None:
             return task
         coro = work()
-        task = asyncio.create_task(self._run(key, coro), context=context)
+        task = asyncio.create_task(
+            self._run(key, coro), context=None if context is None else context()
+        )
         self._tasks[key] = task
         task.add_done_callback(functools.partial(self._ended, key, coro))
         return task
@@ -71,7 +74,7 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         key: K,
         work: Callable[[], Coroutine[Any, Any, T]],
         *,
-        context: contextvars.Context | None = None,
+        context: Callable[[], contextvars.Context] | None = None,
     ) -> T:
         """The outcome of the work under `key`, started as `start` starts it, awaited
         through `asyncio.shield`, so a caller that goes away leaves it running.

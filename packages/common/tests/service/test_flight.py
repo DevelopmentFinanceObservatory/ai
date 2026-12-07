@@ -4,6 +4,7 @@ failure reading, and `wait_within`'s bound."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import gc
 import warnings
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -11,6 +12,8 @@ from typing import Any
 
 import pytest
 from common.service.flight import SingleFlight, wait_within
+
+_RAN_IN: contextvars.ContextVar[str] = contextvars.ContextVar("_RAN_IN", default="")
 
 
 @pytest.fixture
@@ -114,29 +117,39 @@ async def test_a_failure_no_caller_waits_for_is_read_as_it_ends(
 
 
 async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
-    """A caller that finds the key running joins it: its `work` is never called."""
-    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    """A caller that finds the key running joins it: neither its `work` nor its
+    `context` is called. The work runs in the context the first caller's builds."""
+    flight: SingleFlight[str, tuple[str, str]] = SingleFlight(on_failure=None)
     release = asyncio.Event()
     built: list[str] = []
 
-    async def run(name: str) -> str:
+    async def run(name: str) -> tuple[str, str]:
         await release.wait()
-        return name
+        return name, _RAN_IN.get()
 
-    def work(name: str) -> Callable[[], Coroutine[Any, Any, str]]:
-        def build() -> Coroutine[Any, Any, str]:
-            built.append(name)
+    def work(name: str) -> Callable[[], Coroutine[Any, Any, tuple[str, str]]]:
+        def build() -> Coroutine[Any, Any, tuple[str, str]]:
+            built.append(f"{name} work")
             return run(name)
 
         return build
 
-    first = asyncio.ensure_future(flight.join("k", work("first")))
-    second = asyncio.ensure_future(flight.join("k", work("second")))
+    def context(name: str) -> Callable[[], contextvars.Context]:
+        def build() -> contextvars.Context:
+            built.append(f"{name} context")
+            made = contextvars.copy_context()
+            made.run(_RAN_IN.set, f"{name}'s context")
+            return made
+
+        return build
+
+    first = asyncio.ensure_future(flight.join("k", work("first"), context=context("first")))
+    second = asyncio.ensure_future(flight.join("k", work("second"), context=context("second")))
     await asyncio.sleep(0)
     release.set()
 
-    assert await asyncio.gather(first, second) == ["first", "first"]
-    assert built == ["first"]
+    assert await asyncio.gather(first, second) == [("first", "first's context")] * 2
+    assert built == ["first work", "first context"]
 
 
 async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:

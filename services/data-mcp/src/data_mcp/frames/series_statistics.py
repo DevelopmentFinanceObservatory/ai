@@ -251,7 +251,9 @@ class _VerifiedTables:
         async def bounded() -> pa.Table:
             return await asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S)
 
-        return self._flights.start(key, bounded, context=shared_work_context(surface=key.surface))
+        return self._flights.start(
+            key, bounded, context=lambda: shared_work_context(surface=key.surface)
+        )
 
     def clear(self) -> None:
         """Forget every table, and cancel and forget every fetch in flight."""

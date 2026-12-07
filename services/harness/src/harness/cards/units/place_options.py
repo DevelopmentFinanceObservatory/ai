@@ -164,7 +164,7 @@ class ApisPlaceOptions:
         return await self._running.join(
             key,
             lambda: self._read(key, identity=identity, role=role),
-            context=shared_work_context(surface=None),
+            context=lambda: shared_work_context(surface=None),
         )
 
     async def _read(

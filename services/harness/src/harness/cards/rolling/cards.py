@@ -1056,7 +1056,7 @@ class RollingCards:
             return window
 
         return await self._window_flights.join(
-            key, keep, context=shared_work_context(surface=self._surface)
+            key, keep, context=lambda: shared_work_context(surface=self._surface)
         )
 
     def _keep_fixed(self, key: _FrameKey, recipe: Mapping[str, Any]) -> None:
@@ -1577,7 +1577,7 @@ class RollingCards:
             lambda: self._replay_kept(
                 frame, populations, key=key, minted=minted, deadline=deadline
             ),
-            context=shared_work_context(surface=self._surface),
+            context=lambda: shared_work_context(surface=self._surface),
         )
 
     def _check_replay_room(self, frame: RollingFrame) -> None:
@@ -1740,7 +1740,7 @@ class RollingCards:
         return await self._reading.join(
             key,
             lambda: self._read_columns(frame, deadline=deadline),
-            context=shared_work_context(surface=self._surface),
+            context=lambda: shared_work_context(surface=self._surface),
         )
 
     async def _read_columns(
