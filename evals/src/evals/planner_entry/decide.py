@@ -6,7 +6,7 @@ sees in both places. `decide` applies it to an eval run's records: the arm, the
 baseline and the same-day `baseline-replica` (the A/A arm), whose gaps from the
 baseline set the noise allowances on p90 wall time and on long reasoning.
 
-    uv run --package harness python evals/src/evals/planner_entry/decide.py --run RUN --arm ARM
+    uv run --package evals python -m evals.planner_entry.decide --run RUN --arm ARM
 
 `RUN` is the directory one `run.py ARM` invocation wrote, which holds all three arms.
 

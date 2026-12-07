@@ -28,9 +28,9 @@ telemetry, so its planner spans are exported nowhere and no planner entry trace 
 to link to, and the client sends on a tracer provider of its own, so a push from
 `run.py` exports none either.
 
-    uv run --env-file .env --package harness python evals/src/evals/planner_entry/langfuse_store.py \\
+    uv run --env-file .env --package evals python -m evals.planner_entry.langfuse_store \\
         push evals/src/evals/planner_entry/.results/<run>
-    uv run --env-file .env --package harness python evals/src/evals/planner_entry/langfuse_store.py \\
+    uv run --env-file .env --package evals python -m evals.planner_entry.langfuse_store \\
         pull '<experiment name>' --out <file>.jsonl
 """
 

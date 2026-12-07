@@ -37,7 +37,7 @@ A run needs a model key and, to translate and score plans, deployed dev. The eva
 1. Refresh the searches and references on dev, then run against that set:
 
 ```bash
-uv run --package harness python evals/src/evals/planner_entry/refresh.py
+uv run --package evals python -m evals.planner_entry.refresh
 just eval-planner-entry baseline --live --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 ```
 
@@ -61,7 +61,7 @@ A run pairs against a pushed baseline by its experiment's name, exactly as again
 just eval-planner-entry baseline-replica --baseline-langfuse '<base run>/baseline <revision> <experiment> <records>'
 ```
 
-`uv run --env-file .env --package harness python evals/src/evals/planner_entry/langfuse_store.py pull '<name>' --out <file>` writes a pushed experiment's records to a file.
+`uv run --env-file .env --package evals python -m evals.planner_entry.langfuse_store pull '<name>' --out <file>` writes a pushed experiment's records to a file.
 
 An item run's trace holds the task's records and no planner spans. The eval sets up no telemetry, so no entry trace exists to link to, and the push sends on a tracer provider of its own, so `--push` exports none either.
 
@@ -104,7 +104,7 @@ Per arm: the runs scored and the attempts made, retries included; the runs that 
 - The triggers are the conditions for adding a refusal-driven extension tier to the planner's declaration: first-proposal acceptance down 5 points or more with the interval below zero, kind pass down two or more tasks, p90 wall time up 10 s or more, or more than two more runs closed by the turn budget than the baseline, all compared over the tasks both arms scored. Compiled and result match each have a trigger where both arms know them: more than five tasks lost net, or the sign test over the tasks that differ favouring the baseline at p below 0.1, a task passing on more than half its runs. Any run the budget closed in either arm is reported apart, as a budget alarm naming the bounds that closed them, since a single model call that stalls fires it in identical arms.
 - The trigger section names the tasks whose runs errored or missed their recording.
 
-`summarise.py` rebuilds a summary from any records: `uv run --package harness python evals/src/evals/planner_entry/summarise.py --records <files> --arm <arm> --out <dir>`. It refuses an arm whose records come from more than one experiment.
+`summarise.py` rebuilds a summary from any records: `uv run --package evals python -m evals.planner_entry.summarise --records <files> --arm <arm> --out <dir>`. It refuses an arm whose records come from more than one experiment.
 
 ## Tasks
 
@@ -152,7 +152,7 @@ records every task with no recording or a stale one, running data-mcp in process
 Dev's search answers move with apis releases, and a spec id moves whenever a definition's identity does, a netting basis or a provenance facet included. A live run that replayed a weeks-old recording would pin definitions dev no longer offers, and its correct plans would be refused (`stat_var_family_moved`, `choice_required`). So a live run reads a set made on dev on the day it runs:
 
 ```bash
-uv run --package harness python evals/src/evals/planner_entry/refresh.py --all
+uv run --package evals python -m evals.planner_entry.refresh --all
 just eval-planner-entry baseline --live --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 ```
 
@@ -233,5 +233,5 @@ of its attempts than the baseline by more than the replica's gap from the baseli
 ```
 
 ```bash
-uv run --package harness python evals/src/evals/planner_entry/decide.py --run <run> --arm ARM
+uv run --package evals python -m evals.planner_entry.decide --run <run> --arm ARM
 ```
