@@ -98,7 +98,7 @@ DECIDED_KEYS = ("select", "window", "order", "change")
 # The longest one read before an edit's write may take: the card's lineage, or its
 # frame's rows; a kinds read runs under `_time_before_writes` instead. The edit
 # request's outer limit is its turn budget's wall bound (`Settings.turn_wall_s`, 600 s,
-# started for the request by `harness.studio.routes._set_turn_context`), inside Cloud Run's
+# started for the request by `harness.studio.routes.router._set_turn_context`), inside Cloud Run's
 # 900 s request timeout; the website's Studio proxy sets none. A read is cut shorter so
 # that the edit's writes still fit inside the wall bound: the revise, then the rebuild
 # that follows a revise refused for another frame (`_EDIT_WRITES`), each bounded by

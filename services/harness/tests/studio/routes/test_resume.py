@@ -23,8 +23,8 @@ from fastapi.responses import JSONResponse
 from google.genai import types
 from harness.cards.units.moves import unit_move
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.studio import routes as studio_module
-from harness.studio.routes import (
+from harness.studio.routes import router as studio_module
+from harness.studio.routes.router import (
     _answer_again,
     _carried_answer,
     _conversation_read,
@@ -71,8 +71,8 @@ from testkit.harness.studio_routes import (
 )
 from testkit.harness.turn_driver import CONVERSATION
 
-from ..support.studio.store_clock import StoreClock
-from ..support.studio.studio_resume import (
+from ...support.studio.store_clock import StoreClock
+from ...support.studio.studio_resume import (
     DEADLINE_S,
     decoded_frames,
     leave_once,

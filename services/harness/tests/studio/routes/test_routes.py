@@ -40,7 +40,7 @@ import harness.graph.nodes.approve as approve_module
 import harness.graph.nodes.execute as execute_module
 import harness.graph.nodes.switch as switch_module
 import harness.pipeline.surface.tool_surface as surface_module
-import harness.studio.routes as studio_module
+import harness.studio.routes.router as studio_module
 import harness.studio.stream.stream as studio_stream_module
 import harness.turn.conversation.state as studio_state_module
 import harness.turn.conversation.store.store as studio_store_module
@@ -127,7 +127,7 @@ from harness.studio.answers import answer_turn_lines, switch_answer
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide, swap
 from harness.studio.edit.swap import _canvas_is_behind
-from harness.studio.routes import _acquire_or_conflict, _spec_use_sink, create_studio_router
+from harness.studio.routes.router import _acquire_or_conflict, _spec_use_sink, create_studio_router
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail, stream_fatal
 from harness.studio.translate.recording import RecordingExecutor
@@ -197,24 +197,24 @@ from testkit.harness.studio_routes import (
 )
 from testkit.harness.turn_driver import CONVERSATION
 
-from ..support.agents.planner_host import served_planner
-from ..support.cards.turn_records import (
+from ...support.agents.planner_host import served_planner
+from ...support.cards.turn_records import (
     top_donors_plan,
 )
-from ..support.db.legacy_plans import (
+from ...support.db.legacy_plans import (
     bound_refs_as_a_map,
     rolling_past_the_data,
     store_legacy,
     whole_over_the_sector,
 )
-from ..support.graph.graph_turns import agent_read
-from ..support.graph.scope_scenarios import _hashed_scope, _switched_answer
-from ..support.resolved_revision import resolved_revision
-from ..support.runner_frames import hold_root
-from ..support.studio.failure_text import classed_sentence, is_user_sentence
-from ..support.studio.stand_in_child import serve_children
-from ..support.studio.store_clock import StoreClock
-from ..support.studio.studio_app import (
+from ...support.graph.graph_turns import agent_read
+from ...support.graph.scope_scenarios import _hashed_scope, _switched_answer
+from ...support.resolved_revision import resolved_revision
+from ...support.runner_frames import hold_root
+from ...support.studio.failure_text import classed_sentence, is_user_sentence
+from ...support.studio.stand_in_child import serve_children
+from ...support.studio.store_clock import StoreClock
+from ...support.studio.studio_app import (
     COMPONENT,
     FRAME_A,
     PRINCIPAL,
@@ -249,7 +249,7 @@ from ..support.studio.studio_app import (
     turn_endpoint,
     view_with,
 )
-from ..support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
+from ...support.tools.orchestrator_tools import FRANCE_KENYA, FRANCE_KENYA_NET, _net_family_envelope
 
 # The frame `ScriptedSurface`'s plan hands back to the agent once it has run.
 PLAN_FRAME = frame_id_for({"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32})
@@ -3777,7 +3777,7 @@ async def test_a_raise_building_the_approval_record_leaves_the_pending_entry_for
         plan = frame_of(first, "plan.proposed")
 
         with monkeypatch.context() as patch:
-            patch.setattr("harness.studio.routes.ApprovalRecord", _boom)
+            patch.setattr("harness.studio.routes.router.ApprovalRecord", _boom)
             with pytest.raises(RuntimeError, match="approval record construction failed"):
                 await stream_frames(
                     client,
@@ -3914,7 +3914,7 @@ async def test_a_failure_before_a_resume_streams_keeps_the_answer_for_a_same_ans
 
             # The answer's turn lines are built before the save; the answer
             # the graph reads, after it.
-            patch.setattr("harness.studio.routes.resume_answer", _boom)
+            patch.setattr("harness.studio.routes.router.resume_answer", _boom)
             with pytest.raises(RuntimeError, match="resume answer failed"):
                 await stream_frames(client, "/api/studio/interrupt", body)
 
@@ -9417,7 +9417,7 @@ _UNIT_DECISION = PlanDecision.model_validate(
         decision
         for decision in json.loads(
             (
-                Path(__file__).parents[1]
+                Path(__file__).parents[2]
                 / "wire_fixtures"
                 / "studio"
                 / "event-22-plan-proposed-unit.json"
@@ -13713,7 +13713,7 @@ async def test_a_seed_past_the_size_cap_fails_its_step_and_the_turn_answers_the_
 # to Kenya": a CRS flow with Kenya bound under `destination`.
 _KENYA_SPEC = json.loads(
     (
-        Path(__file__).parents[1] / "fixtures" / "studio" / "seed_education_aid_kenya.json"
+        Path(__file__).parents[2] / "fixtures" / "studio" / "seed_education_aid_kenya.json"
     ).read_text()
 )["spec"]
 

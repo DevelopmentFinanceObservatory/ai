@@ -1322,7 +1322,7 @@ class Translator:
         if shown is not None and shown.frames:
             # A stream whose client never read this pause translated it and
             # stored what it sent: the replay of the pause
-            # (`harness.studio.routes._replay_pause`) sends the same frames, the
+            # (`harness.studio.routes.router._replay_pause`) sends the same frames, the
             # lineage as that stream left it, under fresh `seq`s.
             return [
                 frame.model_copy(update={"seq": conversation.next_seq()}) for frame in shown.frames

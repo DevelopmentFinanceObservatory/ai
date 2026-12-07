@@ -261,7 +261,7 @@ def scope_chips(
 
 
 # What a chip that does not apply to its answer says: the studio's refusal of
-# it (`harness.studio.routes`) and the turn that finds it stale (`harness.graph.nodes.switch`).
+# it (`harness.studio.routes.router`) and the turn that finds it stale (`harness.graph.nodes.switch`).
 CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so nothing changed."
 
 

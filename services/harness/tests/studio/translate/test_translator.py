@@ -95,7 +95,7 @@ from harness.plan.terms.records import (
 from harness.plan.texts import ASK_USER_NAME
 from harness.studio.answers import _chip_label
 from harness.studio.clients.summaries import _held_periods
-from harness.studio.routes import _closed_turn
+from harness.studio.routes.router import _closed_turn
 from harness.studio.runner import _close_work
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module

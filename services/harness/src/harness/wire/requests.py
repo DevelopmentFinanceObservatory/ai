@@ -64,7 +64,7 @@ MAX_SEEDS = 6
 # stat_var items the block lists and its trace; a population block, 42 KB.
 MAX_SEED_SPEC_BYTES = 1_048_576
 
-# The largest `/api/studio/turn` body the route reads (`harness.studio.routes`'s
+# The largest `/api/studio/turn` body the route reads (`harness.studio.routes.router`'s
 # `_BoundedTurnRoute`): six seeds at the cap, and room for the rest of the
 # request.
 MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
@@ -77,7 +77,7 @@ MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
 MAX_INTERRUPT_TEXT_CHARS = 16_000
 
 # The validation context key under which an interrupt `/interrupt` stored is rebuilt
-# (`harness.studio.routes._answer_again`). `MAX_INTERRUPT_TEXT_CHARS` holds for a request's
+# (`harness.studio.routes.router._answer_again`). `MAX_INTERRUPT_TEXT_CHARS` holds for a request's
 # own words, and a stored answer is carried whole, whatever its length.
 STORED_INTERRUPT = "stored_interrupt"
 
@@ -85,7 +85,7 @@ STORED_INTERRUPT = "stored_interrupt"
 # elicitation (`ElicitationRequest.questions`).
 _MAX_TEXT_ANSWERS = 3
 
-# The largest `/api/studio/interrupt` body the route reads (`harness.studio.routes`'s
+# The largest `/api/studio/interrupt` body the route reads (`harness.studio.routes.router`'s
 # `_BoundedInterruptRoute`): room for a free-text answer to each question at the cap,
 # each character escaped as a JSON surrogate pair at worst (12 bytes), and for the
 # rest of the request.
@@ -470,7 +470,7 @@ MutationOperation = Annotated[
 ]
 
 
-# The largest `/api/studio/composition` body the route reads (`harness.studio.routes`'s
+# The largest `/api/studio/composition` body the route reads (`harness.studio.routes.router`'s
 # `_BoundedCompositionRoute`): 1 MiB. The largest request a client sends removes or
 # pins blocks of one canvas, an operation per block. A `remove` or `pin` names one
 # component id in about 60 bytes of JSON, so the cap holds about 17,000 of them.
@@ -500,7 +500,7 @@ class CompositionMutation(WireModel):
 
 
 # The largest `/api/studio/cancel` and `/api/studio/resume` bodies the routes read
-# (`harness.studio.routes`'s `_BoundedCancelRoute` and `_BoundedResumeRoute`): 4 KiB. Each
+# (`harness.studio.routes.router`'s `_BoundedCancelRoute` and `_BoundedResumeRoute`): 4 KiB. Each
 # request is its kind, its schema version, a conversation id and a turn index,
 # optional on a cancel, about 100 bytes.
 MAX_CANCEL_REQUEST_BYTES = 4_096
