@@ -66,7 +66,7 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 __all__ = [
     "PICKED_FIXES",
@@ -541,7 +541,7 @@ class Readings:
         record = stated_scope_record(session)
         words = record.readings.get(record.words) if record is not None else None
         return cls(
-            question=str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""),
+            question=str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""),
             asks=asks,
             readings=found,
             picks={**combine_picks(state), **(picks or {})},

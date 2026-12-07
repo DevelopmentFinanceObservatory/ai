@@ -48,17 +48,17 @@ from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.frames import PlanStepRef, frame_id_for, plan_step_ref, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_ALIGNED_SERVED_SLOT,
-    ORCHESTRATOR_AMENDMENTS_KEY,
+    ORCHESTRATOR_AMENDMENTS_SLOT,
     ORCHESTRATOR_CALLS_SLOT,
-    ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
-    ORCHESTRATOR_KEPT_ASKS_KEY,
+    ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT,
+    ORCHESTRATOR_KEPT_ASKS_SLOT,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_READINGS_SLOT,
-    ORCHESTRATOR_REPLANNED_STOP_KEY,
-    ORCHESTRATOR_RETRY_NOTE_KEY,
+    ORCHESTRATOR_REPLANNED_STOP_SLOT,
+    ORCHESTRATOR_RETRY_NOTE_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
     ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
@@ -357,8 +357,8 @@ def _after_stop(
     """
     past = remedy(failed)
     if past is Remedy.REPLAN and _give_plan_back(ctx):
-        ctx.state[ORCHESTRATOR_RETRY_NOTE_KEY] = _retry_note(plan, failed)
-        ctx.state[ORCHESTRATOR_GIVEN_BACK_ASKS_KEY] = _stopped_asks(ctx.state, plan)
+        ORCHESTRATOR_RETRY_NOTE_SLOT.write(ctx.state, _retry_note(plan, failed))
+        ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT.write(ctx.state, _stopped_asks(ctx.state, plan))
         return " A brief that avoids the failure may be planned once more.", True
     advice = _user_remedy(failed)
     sentence = _user_cause(failed) if advice else _user_sentence(failed)
@@ -1028,16 +1028,16 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
         # `execute` writes the kept asks when a run of this plan call stops,
         # and `plan_start` clears them, so a mapping here, even an empty one,
         # says a run of this call stopped.
-        stopped_kept: dict[str, Any] | None = ctx.state.get(ORCHESTRATOR_KEPT_ASKS_KEY)
+        stopped_kept: dict[str, Any] | None = ORCHESTRATOR_KEPT_ASKS_SLOT.read(ctx.state)
         kept = stopped_kept or {}
-        ctx.state[ORCHESTRATOR_KEPT_ASKS_KEY] = None
-        replanned_stop: Mapping[str, Any] | None = ctx.state.get(ORCHESTRATOR_REPLANNED_STOP_KEY)
-        ctx.state[ORCHESTRATOR_REPLANNED_STOP_KEY] = None
+        ORCHESTRATOR_KEPT_ASKS_SLOT.write(ctx.state, None)
+        replanned_stop: Mapping[str, Any] | None = ORCHESTRATOR_REPLANNED_STOP_SLOT.read(ctx.state)
+        ORCHESTRATOR_REPLANNED_STOP_SLOT.write(ctx.state, None)
         # The user's words for each amendment of this plan call's plan, which
         # the agent reads nowhere else.
         amendments = (
             {"amendments": list(words)}
-            if (words := ctx.state.get(ORCHESTRATOR_AMENDMENTS_KEY))
+            if (words := ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state))
             else {}
         )
         hand_back = HandBack(

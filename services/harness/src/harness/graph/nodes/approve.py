@@ -27,7 +27,7 @@ from harness.plan.state.held_plan import rests_on_stale_whole
 from harness.plan.state.plan_slots import alignments, windowed_origins
 from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause
-from harness.turn.slots.keys import APPROVE_PAUSE, APPROVED_RUN_KEY
+from harness.turn.slots.keys import APPROVE_PAUSE, APPROVED_RUN_SLOT
 from harness.turn.slots.searches import readable_plan
 from harness.turn.slots.units import save_card_unit_offers, unit_row_offers
 from harness.wire.units import UnitOffer
@@ -205,7 +205,7 @@ def decide(
     approved = plan.approve(at=approved_at)
     ctx.state["plan"] = approved.model_dump_json()
     run_id = answer.get("run_id")
-    ctx.state[APPROVED_RUN_KEY] = run_id if isinstance(run_id, str) else None
+    APPROVED_RUN_SLOT.write(ctx.state, run_id if isinstance(run_id, str) else None)
 
     async def record_approval() -> None:
         amended = approved.version > 1

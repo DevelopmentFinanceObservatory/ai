@@ -182,7 +182,7 @@ from harness.plan.terms.workflow import ResolvedGroup
 from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_APPLIED_KEY,
+    ORCHESTRATOR_APPLIED_SLOT,
     ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
@@ -1586,11 +1586,14 @@ async def apply_stored_choice(
         fetched = await _fetched(ctx, fetch, spec_id=switched.spec_id, reading=reading, label=label)
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
-    ctx.state[ORCHESTRATOR_APPLIED_KEY] = {
-        **args,
-        "from_option_id": choice.active,
-        "spec_id": switched.spec_id,
-    }
+    ORCHESTRATOR_APPLIED_SLOT.write(
+        ctx.state,
+        {
+            **args,
+            "from_option_id": choice.active,
+            "spec_id": switched.spec_id,
+        },
+    )
     logger.info(
         "scope choice applied: choice_id=%s option_id=%s from=%s",
         choice_id,
@@ -1673,7 +1676,9 @@ async def _apply_other_count(
         fetched = await _fetched(ctx, fetch, spec_id=option_id, reading=reading, label=label)
     except SwitchFailedError as exc:
         return _not_applied(record_step, args=args, label=label, error=exc)
-    ctx.state[ORCHESTRATOR_APPLIED_KEY] = {**args, "from_option_id": spec_id, "spec_id": option_id}
+    ORCHESTRATOR_APPLIED_SLOT.write(
+        ctx.state, {**args, "from_option_id": spec_id, "spec_id": option_id}
+    )
     logger.info(
         "count choice applied: choice_id=%s option_id=%s from=%s", choice_id, option_id, spec_id
     )

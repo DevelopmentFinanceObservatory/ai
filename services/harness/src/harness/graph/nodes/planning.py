@@ -33,13 +33,13 @@ from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
-    NEW_QUESTION_KEY,
-    ORCHESTRATOR_AMENDMENTS_KEY,
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_KEPT_ASKS_KEY,
-    ORCHESTRATOR_REPLANNED_STOP_KEY,
-    ORCHESTRATOR_RETRY_NOTE_KEY,
-    PICK_REPLAN_KEY,
+    NEW_QUESTION_SLOT,
+    ORCHESTRATOR_AMENDMENTS_SLOT,
+    ORCHESTRATOR_BRIEF_SLOT,
+    ORCHESTRATOR_KEPT_ASKS_SLOT,
+    ORCHESTRATOR_REPLANNED_STOP_SLOT,
+    ORCHESTRATOR_RETRY_NOTE_SLOT,
+    PICK_REPLAN_SLOT,
 )
 from harness.turn.slots.searches import (
     STALE_WHOLE_NOTE,
@@ -157,7 +157,7 @@ async def _draft(
     copies the context it starts in.
     """
     raw = ctx.state.get("plan")
-    question = ctx.state.get(ORCHESTRATOR_BRIEF_KEY, "")
+    question = ORCHESTRATOR_BRIEF_SLOT.read(ctx.state) or ""
     payload = node_input if isinstance(node_input, dict) else {}
     refusal = payload.get("refusal")
     amendment_answer = payload.get("answer")
@@ -253,7 +253,7 @@ async def _draft(
         # replan keeps its state for the resume, and records what to put
         # back should the resumed replan not land.
         if before is not None:
-            ctx.state[PICK_REPLAN_KEY] = before
+            PICK_REPLAN_SLOT.write(ctx.state, before)
         return planner_ask_pause(asked)
     refused = drafted.get("refused") if isinstance(drafted, dict) else None
     if pick is not None and (failed is not None or refused is not None):
@@ -282,18 +282,21 @@ async def _draft(
     planner_plan = PlannerPlan.model_validate(drafted["plan"])
     ctx.state["plan"] = planner_plan.model_dump_json()
     if amendment:
-        ctx.state[ORCHESTRATOR_AMENDMENTS_KEY] = [
-            *(ctx.state.get(ORCHESTRATOR_AMENDMENTS_KEY) or ()),
-            cut_user_text(str(amendment), MAX_QUESTION_CHARS),
-        ]
+        ORCHESTRATOR_AMENDMENTS_SLOT.write(
+            ctx.state,
+            [
+                *ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state),
+                cut_user_text(str(amendment), MAX_QUESTION_CHARS),
+            ],
+        )
     if pick is not None:
         _end_pick_entry(ctx)
     notes = [STALE_WHOLE_NOTE if stale_whole else UNREADABLE_PLAN_NOTE] if unreadable else []
-    if is_first_draft and (retry := ctx.state.get(ORCHESTRATOR_RETRY_NOTE_KEY)):
+    if is_first_draft and (retry := ORCHESTRATOR_RETRY_NOTE_SLOT.read(ctx.state)):
         # `plan_done` gave the plan call back after an approved plan stopped.
         # The card says which step stopped and why it needs approving again.
         notes.append(str(retry))
-        ctx.state[ORCHESTRATOR_RETRY_NOTE_KEY] = None
+        ORCHESTRATOR_RETRY_NOTE_SLOT.write(ctx.state, None)
     return Next(
         "ok",
         plan_card(
@@ -333,10 +336,11 @@ def _refused_entry(
         # ends here, and the client sends the user's own message as the
         # next turn.
         typed = _typed_answer(answer)
-        ctx.state[NEW_QUESTION_KEY] = (
+        NEW_QUESTION_SLOT.write(
+            ctx.state,
             typed
             if refused.get("new_question_in") == NewQuestionSource.ANSWER and typed
-            else str(amendment)
+            else str(amendment),
         )
         return Next("new_question")
     text = str(refused.get("text", ""))
@@ -426,7 +430,7 @@ def _pick_snapshot(ctx: NodeCtx[GraphEvent], *, resuming: bool) -> dict[str, Any
     ask reads back the copy the pause recorded under `PICK_REPLAN_KEY`,
     since the asking run has written drafting state and readings since.
     """
-    held = ctx.state.get(PICK_REPLAN_KEY)
+    held = PICK_REPLAN_SLOT.read(ctx.state)
     if resuming and isinstance(held, dict):
         return held
     return switch_outcome.restorable_state(ctx)
@@ -440,7 +444,7 @@ def _end_pick_entry(ctx: NodeCtx[GraphEvent], *, before: dict[str, Any] | None =
     if before is not None:
         switch_outcome.restore(ctx, before)
     save_decision_pick(cast(SessionState, ctx.state), None)
-    ctx.state[PICK_REPLAN_KEY] = None
+    PICK_REPLAN_SLOT.write(ctx.state, None)
 
 
 def _pick_refused(refused: dict[str, Any], pick: DecisionPick) -> SwitchFailedError:
@@ -467,13 +471,13 @@ async def _plan_start(ctx: NodeCtx[GraphEvent], node_input: dict[str, Any]) -> N
     cleared when the call lists none, so no plan is held to an earlier
     call's, and no earlier call's kept asks or amendments are listed. The
     planner's first-draft entry is an empty payload."""
-    ctx.state[ORCHESTRATOR_BRIEF_KEY] = node_input["brief"]
+    ORCHESTRATOR_BRIEF_SLOT.write(ctx.state, node_input["brief"])
     ctx.state[ASKS_STATE_KEY] = node_input["asks"]
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = node_input.get("ask_breakdowns") or None
     ctx.state[ASKS_ACROSS_YEARS_STATE_KEY] = node_input.get("asks_across_years") or None
-    ctx.state[ORCHESTRATOR_KEPT_ASKS_KEY] = None
-    ctx.state[ORCHESTRATOR_REPLANNED_STOP_KEY] = None
-    ctx.state[ORCHESTRATOR_AMENDMENTS_KEY] = None
+    ORCHESTRATOR_KEPT_ASKS_SLOT.write(ctx.state, None)
+    ORCHESTRATOR_REPLANNED_STOP_SLOT.write(ctx.state, None)
+    ORCHESTRATOR_AMENDMENTS_SLOT.write(ctx.state, None)
     return Next("next", {})
 
 

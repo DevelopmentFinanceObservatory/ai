@@ -41,7 +41,7 @@ from harness.cards.records.search import newest_per_spec_id
 from harness.cards.records.text import SearchReading
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.plan_slots import load_ask_breakdowns, load_asks, load_asks_across_years
-from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
 # The longest a skill's description runs in the brief, as the search digest cuts it.
 SKILL_DESCRIPTION_CHARS = 160
@@ -90,7 +90,7 @@ def render_brief(
     held = held if held is not None else HeldReadings.from_state(state)
     readings, cut = listed_readings(state, referenced=referenced, held=held)
     lowered = Readings.from_state(state, held=held)
-    question = cut_user_text(str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""), MAX_QUESTION_CHARS)
+    question = cut_user_text(str(ORCHESTRATOR_BRIEF_SLOT.read(state) or ""), MAX_QUESTION_CHARS)
     sections = [f"Question: {question}"]
     if asks := _asks(state):
         sections.append(asks)

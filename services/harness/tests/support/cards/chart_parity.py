@@ -52,7 +52,7 @@ from harness.tools.call import OrchestratorCall
 from harness.tools.charts import Chart
 from harness.tools.fetch import FetchScope
 from harness.turn.slots.frames import frame_id_for, register_frames
-from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_SLOT
 
 from .chart_parity_platform import Exchange, Platform
 
@@ -183,7 +183,7 @@ class Surfaces:
     tools: dict[str, Any]
 
     def _registered(self, frame: str) -> Held:
-        entry = stored_mapping(self.call.state, ORCHESTRATOR_FRAMES_KEY)[frame]
+        entry = ORCHESTRATOR_FRAMES_SLOT.read(self.call.state)[frame]
         return Held(frame=frame, ref=dict(entry["ref"]), view=dict(entry["view"]))
 
     async def fetched(self, spec_id: str, *, every_year: bool = False) -> Held:

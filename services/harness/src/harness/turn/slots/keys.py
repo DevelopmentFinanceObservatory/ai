@@ -1,8 +1,8 @@
 """The turn's state contract.
 
 The keys and statuses the turn's nodes and the orchestrator's tools
-(`harness.tools`) read and write, and the read-only reads of the large
-containers (`stored_mapping`, `stored_sequence`). The inputs a turn opens with
+(`harness.tools`) read and write, each with its slot
+(`harness.plan.state.slot.Slot`). The inputs a turn opens with
 (`TurnInput`) and the answers to the agent's question (`resume_answers`) are
 in `harness.turn.slots.asks`, the pending action (`pending_action`) and the
 tools' budgets (`BUDGETS`) in `harness.turn.slots.budgets`, and the stored
@@ -12,10 +12,9 @@ plan (`readable_plan`) in `harness.turn.slots.searches`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from types import MappingProxyType
 from typing import Any, Final, Required, TypedDict
 
-from harness.plan.state.slot import SessionState, Slot, tuple_of, view_of
+from harness.plan.state.slot import Slot, tuple_of, view_of
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 
 # The kind of the pause the `approve` node puts the plan card to the user
@@ -60,9 +59,11 @@ ORCHESTRATOR_SPECS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ORCHESTRATOR_SPEC
 # The action the agent's `plan` or `ask_user` call recorded, which the
 # `orchestrate` node takes once the run hands off (`pending_action`).
 ORCHESTRATOR_PENDING_KEY = "orchestrator:pending"
+ORCHESTRATOR_PENDING_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(ORCHESTRATOR_PENDING_KEY)
 ORCHESTRATOR_CALLS_KEY = "orchestrator:calls"  # tool name -> calls this turn
 ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(ORCHESTRATOR_CALLS_KEY, load=view_of)
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
+ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_KEY)
 ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
 ORCHESTRATOR_READINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
     ORCHESTRATOR_READINGS_KEY, load=view_of
@@ -179,6 +180,7 @@ ORCHESTRATOR_PRIOR_LEDGER_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # `harness.agents.orchestrator.run.StoredHistory` JSON, written and taken by the
 # `orchestrate` node. The write that closes the turn drops it.
 ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
+ORCHESTRATOR_HISTORY_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(ORCHESTRATOR_HISTORY_KEY)
 # On a `full` turn whose orchestrator could not open on the conversation
 # its inputs name (`TurnInput.carried_from`), the reason it opened from the
 # whole digest instead: `unloadable`, `model_changed` when another model wrote
@@ -189,11 +191,13 @@ ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
 # instance, and `harness.turn.conversation.store.writes.keep_turn_records` records it as the
 # turn's `history_chain`.
 ORCHESTRATOR_CHAIN_RESET_KEY = "orchestrator:chain_reset"
+ORCHESTRATOR_CHAIN_RESET_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_CHAIN_RESET_KEY)
 # True on a `full` turn whose orchestrator answered with a conversation to
 # carry (the `answered` edge's output), so a turn whose closing write failed
 # is told apart from one that had nothing to carry
 # (`harness.turn.conversation.store.writes.record_closed_turn`).
 ORCHESTRATOR_CARRIES_KEY = "orchestrator:carries"
+ORCHESTRATOR_CARRIES_SLOT: Final[Slot[bool | None, bool]] = Slot(ORCHESTRATOR_CARRIES_KEY)
 # spec_id -> the refusal message of a fetch or a plan step that read it and
 # was refused `capability_unavailable` this turn; `fetch` refuses it again
 # without a call.
@@ -207,6 +211,7 @@ ORCHESTRATOR_UNAVAILABLE_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
 # (`harness.graph.nodes.switch.apply_stored_choice`) and `turn_budgets` reads it,
 # the orchestrator's tools included, so it is state rather than an input.
 APPLY_CHOICE_STATE_KEY = "apply_choice"
+APPLY_CHOICE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(APPLY_CHOICE_STATE_KEY)
 # The chip `seed` applied this turn: `{"choice_id", "option_id", "from_option_id", "spec_id"}`,
 # the option it moved from and the spec_id
 # Search compiled. For a count chip, they are the spec_ids of the count it
@@ -214,31 +219,43 @@ APPLY_CHOICE_STATE_KEY = "apply_choice"
 # (`ConversationState.turn_applied_choice`), where the next turn reads whether
 # the user kept it.
 ORCHESTRATOR_APPLIED_KEY = "orchestrator:applied_choice"
+ORCHESTRATOR_APPLIED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_APPLIED_KEY, load=view_of
+)
 # Ask number -> the terminal frames of the latest run of this plan call that
 # computed that ask (`_kept_asks`), written by `execute` when a run stops and
 # read by `plan_done`; cleared by `plan_start` and `plan_done`.
 ORCHESTRATOR_KEPT_ASKS_KEY = "orchestrator:kept_asks"
+ORCHESTRATOR_KEPT_ASKS_SLOT: Final[Slot[dict[str, Any] | None]] = Slot(ORCHESTRATOR_KEPT_ASKS_KEY)
 # The `failed_step` (`harness.pipeline.execution.outcomes.failed_step`) of the latest run of this
 # plan call that stopped and went back to the planner, written by `execute` on
 # its `"replan"` edge. `plan_done` reads its remedy when the planner then
 # refuses. `plan_start` and `plan_done` clear it.
 ORCHESTRATOR_REPLANNED_STOP_KEY = "orchestrator:replanned_stop"
+ORCHESTRATOR_REPLANNED_STOP_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(
+    ORCHESTRATOR_REPLANNED_STOP_KEY
+)
 # The run the studio's interrupt route admitted with the approval of the
 # plan `approve` last approved (`harness.studio.routes.approvals.approval_admission`), or None when it admitted
 # none: written by `approve.decide` on every approval and read by `execute`,
 # which then finds the run and its stored plan already there.
 APPROVED_RUN_KEY = "orchestrator:approved_run"
+APPROVED_RUN_SLOT: Final[Slot[str | None]] = Slot(APPROVED_RUN_KEY)
 # The user's words for each amendment of this plan call's plan that the
 # planner drafted, in order, each cut to `harness.plan.model.text.MAX_QUESTION_CHARS`.
 # Written by the `planner` node, cleared by `plan_start`, and handed to the
 # agent by `plan_done`, since the amendment reaches the planner alone.
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
+ORCHESTRATOR_AMENDMENTS_SLOT: Final[Slot[tuple[str, ...], Sequence[str] | None]] = Slot(
+    ORCHESTRATOR_AMENDMENTS_KEY, load=tuple_of
+)
 # Why the turn's next plan card is a new attempt. It names the step the
 # approved plan stopped at and what happened there, with no advice, since the
 # new plan is the way past it. `plan_done` writes it when it gives the plan call
 # back, and the `planner` node takes it onto the next first draft as its
 # `refusal_note`, which Studio shows before the card.
 ORCHESTRATOR_RETRY_NOTE_KEY = "orchestrator:retry_note"
+ORCHESTRATOR_RETRY_NOTE_SLOT: Final[Slot[str | None]] = Slot(ORCHESTRATOR_RETRY_NOTE_KEY)
 # The asks of the plan that stopped when `plan_done` gave the plan call back,
 # as the `PendingPlan` fields `asks`, `ask_breakdowns` and `asks_across_years`.
 # The call given back may change the brief only, so the `plan` tool holds the
@@ -246,40 +263,24 @@ ORCHESTRATOR_RETRY_NOTE_KEY = "orchestrator:retry_note"
 # question this turn (`harness.graph.nodes.orchestrate`) clears it, since the user
 # may then ask for other outputs.
 ORCHESTRATOR_GIVEN_BACK_ASKS_KEY = "orchestrator:given_back_asks"
+ORCHESTRATOR_GIVEN_BACK_ASKS_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(
+    ORCHESTRATOR_GIVEN_BACK_ASKS_KEY
+)
 # The user's words typed on the plan card that the planner read as a new
 # question (a `plan` call with `new_question`), written by the `planner` node as it ends the
 # turn on its `new_question` edge. The stream's `done` frame hands them to
 # the client to send as the next turn (`harness.studio.translate.translator`).
 NEW_QUESTION_KEY = "orchestrator:new_question"
+NEW_QUESTION_SLOT: Final[Slot[str | None]] = Slot(NEW_QUESTION_KEY)
 # The state a planner entry replanning for a pick on the plan card puts back
 # when the replan does not land (`harness.graph.nodes.planning`), written when the
 # replan pauses on a planner-side ask and cleared when the entry ends, so it
 # is set only while such a replan is paused. Outside the drafting prefixes
 # the restore resets (`harness.agents.host.switch_outcome._DRAFTING_PREFIXES`).
 PICK_REPLAN_KEY = "switch:pick_replan"
+PICK_REPLAN_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(PICK_REPLAN_KEY)
 # The status a plan hand-back carries when the planner made no plan, and
 # when the approved plan ran; `harness.studio.translate.translator` shows the first as
 # a failed step and the second as nothing.
 ORCHESTRATOR_PLAN_FAILED_STATUS = "Reading why no plan was made"
 ORCHESTRATOR_PLAN_RAN_STATUS = "Reading the plan's results"
-
-
-def stored_mapping(state: SessionState, key: str) -> Mapping[str, Any]:
-    """The dict `state` holds under `key` as a read-only view, empty when
-    the key is unset.
-
-    For the large containers a turn reads many times (frames, spec blocks,
-    readings, the prior ledger). An assignment through the view raises
-    `TypeError`, so every change is an assignment to the key, which the
-    orchestrator's `harness.agents.models.gemini_agent.RecordingState` records. Its
-    entries are the stored objects, so a change is built on a copy
-    (`dict(view)`, `{**entry, ...}`) and assigned to the key.
-    """
-    return MappingProxyType(state.get(key) or {})
-
-
-def stored_sequence(state: SessionState, key: str) -> tuple[Any, ...]:
-    """The list `state` holds under `key` as a tuple, empty when the key is
-    unset. A tuple has no method that changes it in place, as
-    `stored_mapping`'s view has none."""
-    return tuple(state.get(key) or ())

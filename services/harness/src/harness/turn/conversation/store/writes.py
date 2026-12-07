@@ -64,10 +64,11 @@ from harness.turn.conversation.store.serialize import (
 from harness.turn.conversation.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
 from harness.turn.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.slots.keys import (
-    NEW_QUESTION_KEY,
+    NEW_QUESTION_SLOT,
     ORCHESTRATOR_APPLIED_KEY,
-    ORCHESTRATOR_CARRIES_KEY,
-    ORCHESTRATOR_CHAIN_RESET_KEY,
+    ORCHESTRATOR_APPLIED_SLOT,
+    ORCHESTRATOR_CARRIES_SLOT,
+    ORCHESTRATOR_CHAIN_RESET_SLOT,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
     ORCHESTRATOR_PRICE_DECISIONS_SLOT,
@@ -463,8 +464,8 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn_unit_defaults, ORCHESTRATOR_UNIT_DEFAULTS_SLOT.read(state)
     )
     if ORCHESTRATOR_APPLIED_KEY in state:
-        conversation.turn_applied_choice = dict(state[ORCHESTRATOR_APPLIED_KEY] or {})
-    if reset := state.get(ORCHESTRATOR_CHAIN_RESET_KEY):
+        conversation.turn_applied_choice = dict(ORCHESTRATOR_APPLIED_SLOT.read(state))
+    if reset := ORCHESTRATOR_CHAIN_RESET_SLOT.read(state):
         conversation.turn_usage.history_chain = f"reset:{reset}"
         conversation.turn_usage.carried_tokens = None
 
@@ -473,7 +474,7 @@ def set_aside_question(cursor: Cursor) -> str | None:
     """The user's words turn `cursor` ended on when it closed `done` with
     its plan card set aside for them, a different question
     (`harness.turn.slots.keys.NEW_QUESTION_KEY`), else `None`."""
-    typed = cursor.state.get(NEW_QUESTION_KEY)
+    typed = NEW_QUESTION_SLOT.read(cursor.state)
     if cursor.status is TurnStatus.DONE and isinstance(typed, str) and typed:
         return typed
     return None
@@ -494,7 +495,7 @@ def record_closed_turn(conversation: ConversationState, cursor: Cursor) -> str:
     keep_turn_records(conversation, cursor.state)
     error = closed_turn_error(cursor)
     carry_lost = (
-        cursor.status is TurnStatus.DONE and cursor.state.get(ORCHESTRATOR_CARRIES_KEY) is True
+        cursor.status is TurnStatus.DONE and ORCHESTRATOR_CARRIES_SLOT.read(cursor.state) is True
     )
     conversation.close_turn(
         final_text="",

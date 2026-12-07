@@ -587,7 +587,7 @@ def _written_state(deps: OrchestratorDeps, held: Mapping[str, Any]) -> dict[str,
     blocks. A block the calls wrote (one that is not the object `held`, the
     blocks before the response, holds under its id) is copied deep, and the
     rest are shared. A writer replaces a block whole
-    (`harness.turn.slots.keys.stored_mapping`), so a shared block stays as the
+    (`harness.plan.state.slot.view_of`), so a shared block stays as the
     event read it."""
     written: dict[str, Any] = {}
     for key in deps.view.written:

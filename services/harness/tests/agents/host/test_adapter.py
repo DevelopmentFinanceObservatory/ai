@@ -148,10 +148,10 @@ from harness.turn.slots.budgets import pending_action
 from harness.turn.slots.keys import (
     ORCHESTRATOR_PENDING_KEY,
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
 )
 from harness.turn.store import AgentRecord
 from harness.wiring import handing_back_planner_failures
@@ -1314,7 +1314,7 @@ async def _entry_state(
     (the blocks and warnings `search` keeps, and the earlier turns' ledger) already
     in session state, answering `refusal` or the user's `amendment`."""
     harness = PlannerHarness({**(stored or {}), ORCHESTRATOR_SEARCHES_KEY: searches})
-    earlier = stored_mapping(dict(stored or {}), ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", [])
+    earlier = ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(dict(stored or {})).get("readings", [])
     await harness.run(
         served_planner(ScriptedGenai([_says("stop")] * 2)),
         question=plan.question,

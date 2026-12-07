@@ -40,7 +40,7 @@ from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
 from harness.turn.conversation.state import ConversationState, tool_error_response
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import (
-    APPLY_CHOICE_STATE_KEY,
+    APPLY_CHOICE_SLOT,
     ORCHESTRATOR_PRIOR_LEDGER_SLOT,
 )
 from harness.wire.base import ErrorCode, ToolError
@@ -603,7 +603,7 @@ def turn_opening(
         state[LICENCE_STATE_KEY] = dict(conversation.licence)
     if body.apply_choice is not None:
         # `graph.seed` applies the chip, and the turn neither searches nor plans.
-        state[APPLY_CHOICE_STATE_KEY] = body.apply_choice.model_dump(mode="json")
+        APPLY_CHOICE_SLOT.write(state, body.apply_choice.model_dump(mode="json"))
     return inputs.model_dump(mode="json"), state, text
 
 
