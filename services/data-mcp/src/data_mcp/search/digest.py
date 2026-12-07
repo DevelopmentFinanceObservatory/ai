@@ -319,7 +319,7 @@ def _render_no_data_part(part: Mapping[str, Any], *, sources_pointer: str) -> st
 def _no_data_header(no_data: Mapping[str, Any]) -> str:
     """Search's `message` for a `no_data` part, else a header naming no reason code."""
     if message := no_data.get("message"):
-        return str(message)
+        return _capitalised(str(message))
     if no_data.get("category") == "unresolved":
         return "Search could not resolve this ask."
     if no_data.get("reason") == "qualifier_not_bound" and no_data.get("flagged_match"):
@@ -586,8 +586,9 @@ def _scope_choice_lines(spec: Mapping[str, Any]) -> list[str]:
     search in words reaches an option, so the lines name no option id.
     """
     lines = []
+    served = _served_span(spec)
     for choice in scope_choices(spec):
-        others = [_offered_label(option) for option in choice["other_options"]]
+        others = [_offered_label(option, served) for option in choice["other_options"]]
         if others:
             lines.append(
                 f"Also published, in place of {choice['active']['label']}: {'; '.join(others)}."
@@ -597,9 +598,21 @@ def _scope_choice_lines(spec: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _offered_label(option: Mapping[str, Any]) -> str:
+def _served_span(spec: Mapping[str, Any]) -> tuple[Any, Any] | None:
+    """The years the coverage line prints for the data, `(start, end)`, or `None`."""
+    coverage = (spec.get("resolved") or {}).get("coverage") or {}
+    window = coverage.get("window")
+    if coverage.get("kind") != "exact" or not isinstance(window, Mapping):
+        return None
+    served = served_window(window, held_back_of(coverage))
+    return served.get("start_year"), served.get("end_year")
+
+
+def _offered_label(option: Mapping[str, Any], served: tuple[Any, Any] | None) -> str:
+    """The option's label, with the years it covers when they are fewer than the
+    years the digest already states for the data."""
     years = option.get("years") or []
-    if not years:
+    if not years or [tuple(span) for span in years] == [served]:
         return str(option["label"])
     covered = ", ".join(span_words(start, end) for start, end in years)
     return f"{option['label']} ({covered} only)"
@@ -793,8 +806,8 @@ def _skills_section(envelope: Mapping[str, Any]) -> str | None:
     if not ordered:
         return None
     lines = [
-        "Skills for these results; load the relevant ones with `get_skill` alongside"
-        " `get_data`, so you have more context before formulating your reply:"
+        "Skills for these results; load the relevant ones with `get_skill` (argument"
+        " `skill_id`) alongside `get_data`, so you have more context before formulating your reply:"
     ]
     lines.extend(_skill_line(skill_id, skills[skill_id]) for skill_id in ordered)
     return "\n".join(lines)
@@ -846,8 +859,14 @@ def _warning_lines(
             specs.pop(message)
             continue
         named = list(specs.pop(message))
+        message = _capitalised(message)
         lines.append(message if message in bare else _prefixed(message, named))
     return [line for line in lines if line]
+
+
+def _capitalised(text: str) -> str:
+    """`text` with its first letter upper-case, for a sentence Search sent in lower case."""
+    return text[:1].upper() + text[1:]
 
 
 _DIRECTION_DISCARDED = "direction_discarded"

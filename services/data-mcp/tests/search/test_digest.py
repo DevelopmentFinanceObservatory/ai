@@ -443,7 +443,7 @@ def test_part_own_warning_renders_inside_its_block() -> None:
             {
                 "code": "role_text_not_recognised",
                 "severity": "warning",
-                "message": "role could not be resolved",
+                "message": "Role could not be resolved",
             }
         ],
         spec=_spec(),
@@ -451,26 +451,26 @@ def test_part_own_warning_renders_inside_its_block() -> None:
 
     digest = render_digest(envelope)
 
-    assert "role could not be resolved" in digest
+    assert "Role could not be resolved" in digest
 
 
 def test_diagnostics_warning_renders_as_a_trailer_with_spec_id() -> None:
     envelope = _envelope(
         "no_data",
-        warnings=[{"code": "x", "severity": "warning", "message": "a note", "spec_id": "spec_1"}],
+        warnings=[{"code": "x", "severity": "warning", "message": "A note", "spec_id": "spec_1"}],
         no_data={"reason": "no_observations", "category": "absent"},
     )
 
     digest = render_digest(envelope)
 
-    assert "a note" in digest
+    assert "A note" in digest
     assert "spec_1" in digest
 
 
 _TOTAL = {
     "code": "whole_total_available",
     "severity": "info",
-    "message": "a sum of the listed donors differs from it.",
+    "message": "A sum of the listed donors differs from it.",
     "spec_id": "spec_1",
 }
 
@@ -521,7 +521,7 @@ def test_a_harness_only_warning_leaves_the_digest_and_stays_in_the_answer(where:
     digest = render_digest(envelope)
     answer = render_answer(envelope)
 
-    assert _DEFAULTED["message"] in digest
+    assert "No place was named; the answer was resolved as a worldwide total." in digest
     assert _WEAK["message"] not in digest
     assert _SKILLS["message"] not in digest
     stated = answer["warnings"] if where == "diagnostics" else answer["parts"][0]["warnings"]
@@ -679,6 +679,28 @@ def test_a_scope_choice_with_no_other_option_prints_nothing_and_a_partial_option
         "Also published, in place of gross disbursements: grant equivalents.",
     ]
     assert not any("health" in line for line in lines)
+
+
+def test_a_partial_option_covering_the_years_the_digest_states_does_not_repeat_them() -> None:
+    spec = _scope_spec()
+    spec["resolved"]["coverage"] = _exact(2011, 2024)
+    choices = spec["resolved"]["scope_choices"]["choices"]
+    choices[1]["options"][0]["availability"] = {"status": "partial", "years": [[2011, 2024]]}
+
+    lines = render_digest(_envelope("definite", spec=spec)).splitlines()
+
+    assert "data for 2011 to 2024" in lines[1]
+    assert (
+        "Also published, in place of African countries only: African countries and regional flows."
+        in lines
+    )
+    assert not any("only)" in line for line in lines)
+
+
+def test_a_search_warning_sent_in_lower_case_starts_a_sentence() -> None:
+    digest = render_digest(_envelope("definite", warnings=[_DEFAULTED]))
+
+    assert "\nNo place was named; the answer was resolved as a worldwide total." in digest
 
 
 def test_the_structured_answer_carries_the_scope_choices_of_a_definite_spec() -> None:
@@ -1406,7 +1428,7 @@ def test_unsupported_part_renders_only_caller_input_warnings() -> None:
             {
                 "code": "default_not_declared",
                 "severity": "info",
-                "message": "the unit fell back to a deployment default",
+                "message": "The unit fell back to a deployment default",
             },
         ],
         unsupported={
@@ -1419,7 +1441,7 @@ def test_unsupported_part_renders_only_caller_input_warnings() -> None:
 
     digest = render_digest(envelope)
 
-    assert "the unit fell back to a deployment default" in digest
+    assert "The unit fell back to a deployment default" in digest
     assert "an unrelated disambiguation note from an earlier step" not in digest
 
 
@@ -1430,7 +1452,7 @@ def test_no_data_part_keeps_every_warning_regardless_of_code() -> None:
             {
                 "code": "time_window_defaulted",
                 "severity": "info",
-                "message": "a disambiguation note that is not a caller-input code",
+                "message": "A disambiguation note that is not a caller-input code",
             }
         ],
         no_data={"reason": "no_observations", "category": "absent"},
@@ -1439,7 +1461,7 @@ def test_no_data_part_keeps_every_warning_regardless_of_code() -> None:
 
     digest = render_digest(envelope)
 
-    assert "a disambiguation note that is not a caller-input code" in digest
+    assert "A disambiguation note that is not a caller-input code" in digest
 
 
 # No observation values ever leak
@@ -1475,7 +1497,7 @@ def test_no_observation_values_leak_from_a_malicious_envelope() -> None:
 def test_skills_render_by_id_and_description_between_the_blocks_and_the_warnings() -> None:
     envelope = _envelope(
         "definite",
-        warnings=[{"code": "x", "severity": "warning", "message": "a trailing note"}],
+        warnings=[{"code": "x", "severity": "warning", "message": "A trailing note"}],
         spec=_with_skills(_spec(), "health-financing"),
     )
     envelope["skills"] = {
@@ -1485,13 +1507,13 @@ def test_skills_render_by_id_and_description_between_the_blocks_and_the_warnings
     digest = render_digest(envelope)
 
     skills_section = (
-        "Skills for these results; load the relevant ones with `get_skill` alongside"
-        " `get_data`, so you have more context before formulating your reply:\n"
+        "Skills for these results; load the relevant ones with `get_skill` (argument"
+        " `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n"
         "- health-financing: Health aid purpose codes."
     )
     assert skills_section in digest
     assert digest.index("[spec_1]") < digest.index(skills_section)
-    assert digest.index(skills_section) < digest.index("a trailing note")
+    assert digest.index(skills_section) < digest.index("A trailing note")
 
 
 def test_skills_follow_first_appearance_across_candidates_most_specific_first() -> None:
@@ -1921,7 +1943,7 @@ _CRS = "provenance/OECDCreditorReportingSystem"
 _TIME_HINT = {
     "code": "time_window_defaulted",
     "severity": "warn",
-    "message": "no time_text was given; the answer was resolved across every period with data.",
+    "message": "No time_text was given; the answer was resolved across every period with data.",
 }
 
 
@@ -2021,7 +2043,10 @@ def test_an_entity_not_resolved_refusal_drops_the_defaulted_time_window_hint_too
 
 
 def test_a_refusal_keeps_the_warnings_about_the_callers_input() -> None:
-    warning = {"code": "time_text_not_parsed", "message": "time_text 'sometime' was not parsed."}
+    warning = {
+        "code": "time_text_not_parsed",
+        "message": "The time_text 'sometime' was not parsed.",
+    }
 
     digest = render_digest(_refused(_UNRESOLVED_SOURCE, warnings=[_TIME_HINT, warning]))
 

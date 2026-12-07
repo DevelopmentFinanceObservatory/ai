@@ -260,12 +260,8 @@ def describe(component: Mapping[str, Any]) -> str:
             )
         case "table":
             rows = component["rows"]
-            dimensions = [
-                _clip(column["label"], MAX_LABEL_CHARS)
-                for column in component["columns"]
-                if column["key"] not in ("period", "value")
-            ]
-            by = f" by {_named(dimensions)}" if dimensions else ""
+            dimensions = [_clip(label, MAX_LABEL_CHARS) for label in _row_labels(component)]
+            by = f" by {_named(dimensions)}"
             text = f"Table of {len(rows):,} rows{by}, {_span(sorted({r['period'] for r in rows}))}"
         case "stat_card":
             text = (
@@ -427,6 +423,21 @@ def _bar_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
     return _unit_closed(lines, units)
 
 
+def _row_labels(component: Mapping[str, Any]) -> list[str]:
+    """What a table's rows are by: the label of each dimension column whose value
+    differs between rows, else "period", since a table with one value in every
+    dimension column has one row per period. A column constant across the rows
+    names the table's subject, not its rows, and its label may be an internal name."""
+    rows = component["rows"]
+    labels = [
+        column["label"]
+        for column in component["columns"]
+        if column["key"] not in ("period", "value")
+        and len({str((row.get("dimensions") or {}).get(column["key"])) for row in rows}) > 1
+    ]
+    return labels or ["period"]
+
+
 def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
     """What the table holds, and where its values are.
 
@@ -438,12 +449,7 @@ def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
     rows = component["rows"]
     lines = []
     if envelope.get("description") is not None:
-        dimensions = [
-            one_line(column["label"])
-            for column in component["columns"]
-            if column["key"] not in ("period", "value")
-        ]
-        by = f" by {_and(dimensions)}" if dimensions else ""
+        by = f" by {_and([one_line(label) for label in _row_labels(component)])}"
         periods = sorted({str(row["period"]) for row in rows})
         span = span_words(periods[0], periods[-1]) if periods else ""
         lines.append(_md(f"Table of {len(rows):,} rows{by}{f', {span}' if span else ''}."))
@@ -456,13 +462,17 @@ def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
 def _table_units(units: set[UnitReading]) -> list[str]:
     """The unit a table's values are in, by its whole label, since the table prints
     no figure to carry a sign: "Values are in constant 2020 prices, US dollars.", or
-    each unit's label for a table in several. A unit with no label adds nothing."""
+    each unit's label for a table in several, counted as listed. Rows with no unit
+    are named as such."""
     labels = sorted({unit.label for unit in units if unit.label})
     if not labels:
         return []
-    if len(units) == 1:
-        return [_md(f"Values are in {labels[0]}.")]
-    return [_md(f"Values are in {len(units)} units: {_and(labels)}.")]
+    unlabelled = any(not unit.label for unit in units)
+    if len(labels) == 1:
+        text = f"Values are in {labels[0]}"
+        return [_md(f"{text}; some rows carry no unit." if unlabelled else f"{text}.")]
+    text = f"Values are in {len(labels)} units: {_and(labels)}"
+    return [_md(f"{text}; some rows carry no unit." if unlabelled else f"{text}.")]
 
 
 def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
@@ -753,15 +763,9 @@ def _subject(envelope: Mapping[str, Any]) -> str:
             text = f"{one_line(component['value_axis']['label'])} for {_counted(envelope)}, {span}"
         case "table":
             rows = component["rows"]
-            dimensions = [
-                one_line(column["label"])
-                for column in component["columns"]
-                if column["key"] not in ("period", "value")
-            ]
+            dimensions = [one_line(label) for label in _row_labels(component)]
             periods = sorted({str(row["period"]) for row in rows})
-            text = f"{len(rows):,} rows"
-            if dimensions:
-                text = f"{text} by {_and(dimensions)}"
+            text = f"{len(rows):,} rows by {_and(dimensions)}"
             if periods:
                 text = f"{text}, {span_words(periods[0], periods[-1])}"
         case "stat_card":

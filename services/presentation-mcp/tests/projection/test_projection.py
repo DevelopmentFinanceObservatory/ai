@@ -375,6 +375,46 @@ def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
     assert not any("describe" in line for line in lines[1:])
 
 
+def test_a_table_with_one_value_in_every_dimension_column_is_by_period() -> None:
+    """A column constant across the rows names the table's subject, so the rows are
+    periods; its label, here an internal dimension name, stays out of the size."""
+    envelope = resolved_revision("table")
+    component = envelope["component"]
+    component["columns"][0] = {"key": "variable", "label": "Variable"}
+    for row in component["rows"]:
+        row["dimensions"] = {"variable": "net_oda"}
+
+    first = text_projection(envelope).splitlines()[0]
+
+    assert "by period" in first
+    assert "Variable" not in first
+
+
+def test_a_table_counts_the_units_it_lists() -> None:
+    """Two readings that share a label are one unit in the count and in the list."""
+    envelope = _priced("table", _CURRENT_USD)
+    rows = envelope["component"]["rows"]
+    rows[0]["unit"] = _CURRENT_USD
+    rows[1]["unit"] = {**_CURRENT_USD, "magnitude": "billions"}
+    rows[2]["unit"] = _CONSTANT_USD
+
+    lines = text_projection(envelope).splitlines()
+
+    assert (
+        "Values are in 2 units: constant 2020 prices, US dollars and current prices, US dollars."
+        in lines
+    )
+
+
+def test_a_table_says_when_some_rows_carry_no_unit() -> None:
+    envelope = _priced("table", _CURRENT_USD)
+    envelope["component"]["rows"][0]["unit"] = None
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "Values are in current prices, US dollars; some rows carry no unit." in lines
+
+
 def test_a_table_with_no_whole_frame_pair_names_no_export() -> None:
     envelope = resolved_revision("table")
     envelope["provenance"]["inputs"] = [{"spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790"}]
