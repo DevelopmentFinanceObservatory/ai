@@ -306,7 +306,7 @@ async def _component_reply(
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
     # A write reply's period members leave the model vocabulary for `_meta`. A read passes
-    # the platform's body to the model whole, as it did before writes stated them.
+    # the platform's body to the model whole.
     period = period_members(payload) if isinstance(reply, WriteReply) else {}
     if isinstance(reply, WriteReply):
         for key in PERIOD_KEYS:
@@ -366,7 +366,7 @@ async def _chart_image(
 
     The caller has already limited this to a client that cannot draw the
     view. `include_projection="none"` asks for no lead, and the image counts
-    as one. Only an envelope that `plots_as_chart` goes to `_chart_worker`,
+    as one. Only an envelope that `plots_as_chart` goes to `chart_worker`,
     so a table, a stat card, or a log-axis chart skips the worker's queue
     and its envelope stays in the server process. The render runs in the
     worker's process, off the event loop, and a chart past `chart_image`'s

@@ -68,7 +68,7 @@ def _validated_call(
     summary: Mapping[str, Any], *, kind: str, parameters: Facts, caps: Caps
 ) -> _Call:
     """`summary`'s bounded result and its checked `parameters`, read into the facts of
-    its `kind`, each list folded with its count and its stamped cap (`_folded`).
+    its `kind`, each list folded with its count and its stamped cap (`folded`).
 
     Raises:
         pydantic.ValidationError: The result does not fit its kind's facts.

@@ -7,7 +7,7 @@ period once, over the populations of a question (`analysis_mcp.opspec.types.Popu
 and its root frames, and stores it as an anchor record
 (`common.materialisation.records.anchor_record.AnchorRecord`) under `dfo_analysis_engine.rolling.anchor_key`.
 `verbs.resolve_anchor` registers the signature and docstring here, runs
-`_too_many` and `_unmatched`, and asks dfo-apis' analysis runner for the period
+`too_many` and `unmatched`, and asks dfo-apis' analysis runner for the period
 (`analysis_mcp.runner.client.find_anchor`).
 
 An expression of more than `MAX_DISTINCT_POPULATIONS` distinct populations, flat

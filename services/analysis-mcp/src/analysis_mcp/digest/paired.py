@@ -26,7 +26,7 @@ from analysis_mcp.summary.models import KeyPairs, OneSidedPair, PairedCell, Pair
 
 
 def _paired_label(result: PairedFacts, *, summed: bool, on: Mapping[str, str]) -> str:
-    """What a paired result's StatVar measures (`_sides_label`), each side's own key
+    """What a paired result's StatVar measures (`sides_label`), each side's own key
     columns left out of its entities. `on` is the call's canonical pairing, each
     `data`-side column to the other side's, so the data side keys on `on`'s columns
     and the other side on its values, as dfo-apis reads each side's members."""
@@ -37,7 +37,7 @@ def _paired_label(result: PairedFacts, *, summed: bool, on: Mapping[str, str]) -
 
 def _paired_line(cell: PairedCell, *, compare: bool, points_places: int | None = None) -> str:
     """A paired cell's two values and their delta or sum; a delta between two values of
-    a per-cent kind in percentage points (`points_places`, `_points_text`)."""
+    a per-cent kind in percentage points (`points_places`, `points_text`)."""
     left, right, value = (
         format_number(number) for number in (cell.left_value, cell.right_value, cell.value)
     )
@@ -113,7 +113,7 @@ def render_paired_digest(
     What the result leaves out comes straight after the label
     (`_paired_left_out_lines`), as the keyed `share_of` digest places it. The
     cells follow under their members' keys: the `LIST_CAP` cells of largest
-    magnitude across every member, which `PairedFacts.cells` already holds, so
+    magnitude across every member, which `PairedFacts.cells` holds, so
     the shown cells are bounded however many members and periods pair.
     """
     compare = verb == "compare"

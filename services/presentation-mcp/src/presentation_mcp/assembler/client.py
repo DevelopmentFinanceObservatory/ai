@@ -83,7 +83,7 @@ from presentation_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
 # A fixed scope name, independent of this module's path, so spans keep one
-# instrumentation scope when the module moves.
+# instrumentation scope.
 tracer = trace.get_tracer("presentation_mcp.client")
 
 _COMPONENTS_ROUTE = "/api/presentation/components"
@@ -391,7 +391,7 @@ class PlatformAssembler:
         is another or no record states it, or the refusal of a frame neither can build. A
         bare read holds the frame's rows only when its mint record states the default rows.
         A pair that is no frame's refuses as `lost`, and any other verdict as
-        `_verdict_refusal` says.
+        `refusals.verdict_refusal` says.
 
         The verdict is the one read when the pair was sent (`sent.read`), so a call asks
         dfo-apis for it once. The route does not check revocation, so it reads only
@@ -418,7 +418,7 @@ class PlatformAssembler:
 
         The route works out the rendering from dfo-apis' own records and renders an expired
         file again, so it takes `held`, the pair dfo-apis holds. It does not
-        check revocation, so only a frame `_frame_lost` passed may reach it. A queued
+        check revocation, so only a frame `refusals.frame_lost` passed may reach it. A queued
         rebuild and a retryable failure refuse retryably. Any other failure, an unknown
         version, a rendering its records cannot say or a deployment with no
         `live_refresh_principal`, refuses `rendering_not_recorded`.
@@ -507,10 +507,8 @@ class PlatformAssembler:
         caller: Caller,
     ) -> WriteReply | Refusal:
         # `caller` picks the headers that name who the card counts against
-        # (`_card_write_headers`). A revise names the component
-        # it targets and merges the same patch into the same stored intent
-        # every time -- a repeated identical patch is the platform's
-        # structural no-op, so it is safe to retry.
+        # (`_card_write_headers`). A repeated identical patch is the platform's
+        # structural no-op, so a revise is safe to retry.
         refusal = component_id_refusal(component_id) or write_token_refusal(write_token)
         if refusal is not None:
             return refusal
@@ -678,7 +676,7 @@ class PlatformAssembler:
     async def release(self) -> Mapping[str, Any]:
         """The platform's release document, fetched fresh every call.
 
-        Raises `PlatformError`/`PlatformTransportError` on failure -- the one
+        Raises `PlatformError`/`PlatformTransportError` on failure; it is the one
         `Assembler` call with no `Refusal` path. On success, caches this
         document's `retry_modes` table for `_refusal` to compose a retry mode
         from.
@@ -702,7 +700,7 @@ class PlatformAssembler:
         """The wire's create/revise reply, mapped onto `WriteReply`.
 
         `catalog_version`, `composition_id`, and `composition_revision` are
-        deliberately omitted from `WriteReply`. A reply that minted a revision
+        omitted from `WriteReply`. A reply that minted a revision
         under a `catalog_version` other than the one presentation-mcp admitted
         at startup (`held_release`) logs an ERROR, once per distinct value: the
         harness counts charts against the admitted release's limits, which the
@@ -713,7 +711,7 @@ class PlatformAssembler:
         `_meta`. `write_token` is present on a create's reply alone.
 
         The wire's `affordance` is the REST door's line naming its `PATCH`
-        and `GET` routes. This service omits it too. The equivalent
+        and `GET` routes. This service omits it; the equivalent
         guidance lives in `assembler/tool_schema.py`'s parameter descriptions, which
         reach a model through `tools/list`.
         """
@@ -819,15 +817,14 @@ class PlatformAssembler:
         self, body: Mapping[str, Any]
     ) -> tuple[Mapping[str, Any], Sent | None] | Refusal:
         """The intent `body` with its `frame_ref` turned into the pair the platform
-        holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
-        refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
-        `get_frame_view`'s own `frame_ref` argument, the one under `body` is
-        never locally validated at all (`assembler/contract.py`'s own
-        docstring: intents and patches stay opaque to this client, `frame_ref`
-        being the one exception `get_frame_view` reads). Reads only the two
-        fields it needs to decide whether to act -- `body` itself for anything
-        that isn't a mapping carrying both as strings, deferring entirely to
-        whatever the platform's own intent validation makes of it.
+        holds, with what was sent for it (`None` when nothing was looked up), or the
+        refusal of a frame_ref no pair can be sent for (`_platform_pair`).
+
+        The `frame_ref` under `body` is not validated locally: intents are opaque to
+        this client (see `assembler/contract.py`). Only a `frame_ref` mapping that
+        carries both `spec_id` and `content_version` as strings is looked up;
+        anything else goes through as given, for the platform's own intent
+        validation to judge.
         """
         frame_ref = body.get("frame_ref")
         if not isinstance(frame_ref, Mapping):
@@ -853,8 +850,9 @@ class PlatformAssembler:
 
     async def _platform_pair(self, spec_id: str, content_version: str) -> Sent | Refusal:
         """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
-        of the record read that named it (`common.materialisation.records.record_verdict.frame_verdict`), or the
-        refusal of a frame no pair can be sent for (`_verdict_refusal`).
+        of the record read that named it
+        (`common.materialisation.records.record_verdict.frame_verdict`),
+        or the refusal of a frame no pair can be sent for (`refusals.verdict_refusal`).
 
         A record names the dataset pair (`MintRecord.dataset`); one holding an option no
         read carries refuses `rendering_not_recorded`, since the platform holds the
@@ -1022,8 +1020,8 @@ class PlatformAssembler:
         """Classify a non-2xx response into a `PlatformError`.
 
         Falls back to treating any unparsed 5xx as retryable and any
-        unparsed 4xx as not, leaving `code` as `None` either way -- `code` is
-        only ever read off the wire.
+        unparsed 4xx as not, leaving `code` as `None` either way; `code` is
+        only read off the wire.
         """
         problem = parse_problem_json(response.content)
         if problem is None:
@@ -1058,8 +1056,9 @@ class PlatformAssembler:
         """Whether `error` is eligible for another attempt.
 
         Every call this client makes is safe to repeat: a read changes nothing,
-        a revise merges the same patch into the same stored intent, and a create carries its own write token, so
-        the platform answers a repeat with the draft the first attempt stored.
+        a revise merges the same patch into the same stored intent, and a create
+        carries its own write token, so the platform answers a repeat with the
+        draft the first attempt stored.
         A transport error is therefore always eligible, and so is a received
         5xx that reports `retryable: true` (a platform `timeout` 504 can arrive
         while the worker still commits). A 4xx describes the request, so

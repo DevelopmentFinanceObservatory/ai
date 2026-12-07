@@ -38,11 +38,10 @@ wins over every layered rule. Its selectors stay on Prefab's theme tokens
 into each chart series and legend swatch. Views force light mode, so there is
 no dark variant.
 
-Colours, sizes and weights are website's Default Studio theme
-(`src/lib/studio/theme.ts`, `Card.module.scss`, `CardChrome.module.scss`,
-`ChartCard.module.scss`, `chartSetup.ts`). The info icon and the DFO logo are
-the website's `src/assets/svg/info.svg` and `logo.svg`, inlined as `data:`
-masks, which the MCP Apps default CSP admits under `img-src`, so they cost no
+Colours, sizes and weights are the website's Default Studio theme and its
+card and chart styles. The info icon and the DFO logo are the website's
+`info.svg` and `logo.svg`, inlined as `data:` masks, which the MCP Apps default CSP admits under
+`img-src`, so they cost no
 request.
 """
 

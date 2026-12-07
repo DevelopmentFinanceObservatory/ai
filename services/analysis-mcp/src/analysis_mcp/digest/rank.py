@@ -64,7 +64,7 @@ def _rank_time_line(
     the analysis runner's `rank` stamps it). `None` for a plain `Observation` or an
     absent `time`.
 
-    `per_period=True` states which periods were ranked instead, since each
+    `per_period=True` states which periods were ranked, since each
     row carries the period it was ranked in: each of them, or, when the list is
     cut, how many and the first and the latest. `None` when `periods_in_window`
     is empty, which a real call never has but a hand-built `RankFacts` in a
@@ -252,10 +252,10 @@ def render_rank_digest(
     """Render `result` (the `RankFacts` the analysis runner's reply
     states) into the digest text a successful `rank` tool call returns.
 
-    `result.per_period=True` renders one block per period instead of one
-    ranking overall -- each entity's own `value` here is still the measured
+    `result.per_period=True` renders one block per period, not one
+    ranking overall. Each entity's own `value` is the measured
     value (`EntityRank.value`), not the rank position the output *frame*'s
-    own column carries with no `limit`; `_derived_note` states that
+    own column carries with no `limit`; `derived_note` states that
     distinction when `derived["ordinal"]` is set.
 
     `result.limit` adds the kept and ranked counts to the header, and the rank

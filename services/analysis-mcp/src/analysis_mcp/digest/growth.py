@@ -26,23 +26,19 @@ from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 
 
 def _signed_number_text(value: float) -> str:
-    """`_format_number`, with an explicit leading `+` for a non-negative
-    value -- `repr`'s own text already carries the `-` for a negative one,
-    so nothing is added there. Used for an absolute growth's difference,
-    where the sign is the point (an increase vs. a decrease) and a relative
-    growth's per cent reading does not apply."""
+    """`format_number` with an explicit leading `+` for a non-negative value.
+    Used for an absolute growth's difference, where the sign is the point (an
+    increase or a decrease) and a relative growth's per cent reading does not apply."""
     text = format_number(value)
     return text if text.startswith("-") else f"+{text}"
 
 
 def _places_text(value: float) -> str:
-    """An ordinal growth's own difference, stated in words rather than left
-    as a bare signed number: 12th -> 5th is `-7`, and a negative number for
-    an improvement is the single most misreadable value this toolkit
-    produces. `"N places better"` for a negative change (the rank number
-    went down), `"N places worse"` for a positive one, `"no change"` at
-    zero. `value` is always a whole number of places (a difference of two
-    integers), so `int()` never truncates a real fraction here.
+    """An ordinal growth's difference in words, since a negative number for an
+    improvement (12th -> 5th is `-7`) misreads. `"N places better"` for a
+    negative change (the rank number went down), `"N places worse"` for a
+    positive one, `"no change"` at zero. `value` is a difference of two
+    integers, so `int()` truncates nothing.
     """
     places = abs(int(value))
     unit = "place" if places == 1 else "places"
@@ -142,8 +138,8 @@ def render_growth_digest(
         result.resolved_unit is None and derived is not None and derived.get("dimensionless")
     ):
         # The input was a relative growth rate, a fraction in
-        # `RELATIVE_CHANGE_UNIT` or, as a runner before that unit wrote it,
-        # with none, so a difference of two rates is a fraction too.
+        # `RELATIVE_CHANGE_UNIT` or with no unit,
+        # so a difference of two rates is a fraction too.
         unit_line = (
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)"

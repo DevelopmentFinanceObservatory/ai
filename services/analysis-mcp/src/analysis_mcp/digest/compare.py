@@ -32,7 +32,7 @@ from analysis_mcp.summary.models import (
 
 def _comparison_line(comparison: PeriodComparison, *, points_places: int | None = None) -> str:
     """A compared period's two values and their delta, in percentage points between
-    two values of a per-cent kind (`points_places`, `_points_text`)."""
+    two values of a per-cent kind (`points_places`, `points_text`)."""
     delta = (
         format_number(comparison.delta)
         if points_places is None
@@ -46,13 +46,13 @@ def _comparison_line(comparison: PeriodComparison, *, points_places: int | None 
 
 def _difference_label(result: CompareFacts) -> str:
     """What an un-keyed `compare` result's StatVar measures, in the order `delta`
-    subtracts: right minus left (`_sides_label`)."""
+    subtracts: right minus left (`sides_label`)."""
     return sides_label(result, summed=False, keys=(frozenset(), frozenset()))
 
 
 def _sum_label(result: SumOfFacts) -> str:
     """What an un-keyed `sum_of` result's StatVar measures, left plus right
-    (`_sides_label`)."""
+    (`sides_label`)."""
     return sides_label(result, summed=True, keys=(frozenset(), frozenset()))
 
 

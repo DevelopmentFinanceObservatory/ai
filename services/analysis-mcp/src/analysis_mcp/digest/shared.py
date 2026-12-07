@@ -1,7 +1,7 @@
 """Renders each verb's result into its own model-facing digest.
 
 The harness reads `structuredContent` in code, so a model only ever sees
-this digest. `executor.run` reads a verb's declared shape and row count out
+this digest. The harness's step runner reads a verb's declared shape and row count out
 of it, keeps this digest text as its step's `StepRecord.digest`, and
 `harness.graph` carries that into `narrate`'s `step_summaries`. Everything
 the model needs to act on has to be in this text: the result's own
@@ -26,7 +26,7 @@ states which end of the ranking the caller wants. Every other renderer lists
 its entries in an order the framework sets (canonical, chronological, or by
 grain), which says nothing about what the caller wants, so those show the
 entries of largest magnitude, as the shared rule picks them.
-Each renderer's `_truncation_note` call names which rule it used. A list with
+Each renderer's `truncation_note` call names which rule it used. A list with
 one entry per period shows its first and its latest periods, and a digest
 names the periods it leaves out by their count. A list of lists (a keyed
 `share_of`, a `rank` per period) shows one heading per outer entry with its
@@ -73,10 +73,8 @@ EXECUTION_IDENTITY_PREFIX = "execution_identity: "
 
 def format_number(value: float) -> str:
     """Exact, minimal, reproducible: `repr`'s own round-trip string, with a
-    bare trailing `.0` dropped. `-0.0` normalises to `0.0` first --
-    IEEE-754 addition of `-0.0 + 0.0` is defined to produce positive zero,
-    which is a shorter, more portable normalisation than a separate
-    equality check.
+    bare trailing `.0` dropped. `-0.0` normalises to `0.0` first, since
+    IEEE-754 `-0.0 + 0.0` is positive zero.
     """
     value = value + 0.0
     text = repr(value)
@@ -136,7 +134,7 @@ def result_warnings(digest: str) -> tuple[str, ...]:
 
 def _cell(column: str, value: str) -> str:
     """The text of the cell `value` of `column`: a cell's label with its value after it
-    where one was read (`_cell_label`), else the value, escaped and capped
+    where one was read (`cell_label`), else the value, escaped and capped
     (`common.reading.breakdown_labels.cell_text`)."""
     return cell_text(cell_label.get()(column, value), value)
 
@@ -244,7 +242,7 @@ def private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str]
 
 
 def unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> list[str]:
-    """The line counting the pooled roles a cut `pooled` does not show, so `_private_lines`
+    """The line counting the pooled roles a cut `pooled` does not show, so `private_lines`
     over its shown roles never reads as every role the sum pooled; no line when it is whole."""
     if pooled.complete:
         return []
@@ -411,7 +409,7 @@ def absent_clause(interval: Interval) -> str:
 def time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
     """`time: labels stand for the span {start} to {end}...` when `time` is
     an `Interval`, covering which periods the union spans and, via
-    `_absent_clause`, which are missing. `per_item_note` points to a
+    `absent_clause`, which are missing. `per_item_note` points to a
     per-group window shown elsewhere on the digest, when the renderer has
     one. `None` for a plain `Observation` or an absent `time`.
     """
@@ -430,10 +428,10 @@ def artifact_sections(
     time_line: str | None,
 ) -> list[str]:
     """The `exclusions:`/`time:` sections every renderer appends after its
-    own `warnings:` block and before `_derived_note`, in that order. The
+    own `warnings:` block and before `derived_note`, in that order. The
     exclusions are `exclusion_counts` when `exclusions` is `None`
     (`_exclusions_block`). `time_line` is pre-rendered by the caller:
-    `_time_line`, or `_rank_time_line` for rank."""
+    `time_line`, or `_rank_time_line` for rank."""
     sections: list[str] = []
     exclusions_block = _exclusions_block(exclusions, exclusion_counts)
     if exclusions_block is not None:
@@ -495,8 +493,8 @@ def finish_sections(
     content_version: str,
     execution_identity: ExecutionIdentity,
 ) -> str:
-    """The digest of `sections` followed by the `_artifact_sections`, the `_derived_note`
-    when there is one, and the `_identity_block`, joined by blank lines."""
+    """The digest of `sections` followed by the `artifact_sections`, the `derived_note`
+    when there is one, and the `identity_block`, joined by blank lines."""
     finished = [*sections, *artifact_sections(exclusions=exclusions, time_line=time_line)]
     note = derived_note(derived)
     if note is not None:
@@ -519,7 +517,7 @@ def rows(count: int) -> str:
 def points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) -> int | None:
     """How many places a difference of two values in `unit` moves to read in percentage
     points: 2 for a fraction in `RELATIVE_CHANGE_UNIT`, or with no unit on a
-    `dimensionless` input, as a runner before that unit wrote a relative growth; 0 for
+    `dimensionless` input, a relative growth stated without its unit; 0 for
     a value in `PERCENT_UNIT`; `None` for any other unit, whose difference is no
     percentage."""
     if unit == RELATIVE_CHANGE_UNIT or (
@@ -555,8 +553,8 @@ def signed_figure(figure: str) -> str:
 
 def points_text(difference: float, *, places: int, signed: bool = False) -> str:
     """A difference of two per-cent-kind values in percentage points, its figure read
-    by `_per_cent_figure` after moving `places` places (`_points_places`), with its
-    sign where `signed` asks (`_signed_figure`). The stored number follows in
+    by `per_cent_figure` after moving `places` places (`points_places`), with its
+    sign where `signed` asks (`signed_figure`). The stored number follows in
     `(value ...)` where it differs from that figure, which is where a reader finds the
     exact number: 0.4 between two relative growths reads `40 percentage points (value
     0.4)`, 12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
@@ -569,7 +567,7 @@ def points_text(difference: float, *, places: int, signed: bool = False) -> str:
 
 
 def compared_points_places(left: UnitCell | None, right: UnitCell | None) -> int | None:
-    """`_points_places` of a compare's two sides when they share a per-cent-kind unit,
+    """`points_places` of a compare's two sides when they share a per-cent-kind unit,
     else `None`."""
     return points_places(left, None) if left == right else None
 
@@ -738,7 +736,7 @@ def sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str:
     read from different sources (`_two_sources`), such as a sector's flows over another
     dataset's total, naming each. Empty when they share one, when the names as shown no
     longer tell the sources apart, or when `head` and the clause pass `LEAD_CHARS`: the
-    result's warnings then keep the engine's own statement (`_shown_warnings`)."""
+    result's warnings then keep the engine's own statement (`shown_warnings`)."""
     sources = _two_sources(result)
     if sources is None:
         return ""
@@ -751,7 +749,7 @@ def sources_clause(result: QuotientOfFacts | ShareOfFacts, *, head: str) -> str:
 
 def shown_warnings(result: QuotientOfFacts | ShareOfFacts, *, clause: str) -> tuple[str, ...]:
     """The result's warnings, less the engine's warning that the sides' sources differ
-    when the header's `clause` names both (`_sources_clause`): the one that opens with
+    when the header's `clause` names both (`sources_clause`): the one that opens with
     that axis and quotes both sources."""
     sources = _two_sources(result)
     if sources is None or not clause:

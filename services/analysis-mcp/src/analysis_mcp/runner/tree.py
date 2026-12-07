@@ -33,7 +33,7 @@ sent as a version read with no columns, and an INFO line names the pair: a canon
 frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
 hold, which the runner client reads as the frame not held. Every other verdict of the
 record read (`common.materialisation.records.record_verdict.Verdict`) refuses as `_refused` says: a record that
-does not decode `frame_integrity_failed`, a frame whose file dfo-apis no longer serves
+does not decode `frame_integrity_failed`, a frame whose file dfo-apis does not serve
 `frame_expired` saying `get_data` returns a new frame_ref (`ToolRefusal.frame_file_gone`),
 which, read for a rebuild, also says the server could not rebuild it, a dataset version
 dfo-apis took down `snapshot_revoked` (`ToolRefusal.frame_revoked`), and a failed read of
@@ -124,8 +124,8 @@ _SECOND_SLOT: Mapping[Verb, str] = {
 # The op-spec frame slots, which the tree's `inputs` fill in place of `arguments`.
 _FRAME_SLOTS = frozenset({"verb", "frame_ref", *_SECOND_SLOT.values()})
 
-# Arguments a tree states only when set, so a call that leaves them at their default
-# sends the tree it sent before they existed, and the runner reads the default.
+# Arguments a tree states only when set: a call that leaves them at their default sends
+# the tree without them, and the runner reads the default.
 _SENT_WHEN_SET: Mapping[str, object] = {
     "partition_by": (),
     "allow_sparse_breakdowns": False,

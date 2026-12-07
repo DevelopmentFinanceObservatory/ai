@@ -16,7 +16,7 @@ the read) is sent once more when a send as long as the first, and the work after
 ends before the call's deadline, which the combined server starts for an outside client
 (`common.service.call_limit.current_call_deadline`). A second such refusal, or one with too little
 time left, answers the call as the runner wrote it (`_sent_again_once`). A frame the runner
-no longer holds (`ToolRefusal.lost_frames`) is rebuilt and the call sent again: a `spec_`
+does not hold (`ToolRefusal.lost_frames`) is rebuilt and the call sent again: a `spec_`
 frame as the Spec root that fetches it at its newest version in its recorded rendering
 (`analysis_mcp.runner.tree.spec_root`), an `ops_` frame as the pair the runner computes from its
 stored recipe on current data (`analysis_mcp.runner.client.replay_derived`). The runner names one
@@ -80,9 +80,8 @@ logger = logging.getLogger(__name__)
 def build_op_spec_or_refusal[T: BaseModel](build: Callable[[], T]) -> T | ToolResult:
     """Call `build` -- a verb's own op-spec constructor, bound to its
     already-parsed parameters -- catching the `pydantic.ValidationError`
-    every verb maps to the identical `op_spec_invalid` refusal. Every verb's
-    own body calls this first, before anything else. `resolve_anchor` builds
-    its request model through it for the same refusal.
+    every verb maps to the identical `op_spec_invalid` refusal. `resolve_anchor`
+    builds its request model through it for the same refusal.
     """
     try:
         return build()
@@ -315,14 +314,14 @@ async def _run_on_runner(
     `op_spec` under `analysis_mcp.runner.tree.newest_ref` and read at their newest version. With
     `rebuild_lost_frames`, the public server's, a lost frame is rebuilt and a call the
     upstream refreshed under is sent once more (see the module docstring). Without it,
-    the runner's refusal is returned: the harness's executor sends again a step bound
-    to no evidence and refers a bound one to the planner (`executor.run._repost_recovers`).
+    the runner's refusal is returned as it stands, and the harness decides whether to
+    send the step again.
     `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
     given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
     name.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
-    digest rendered from its facts, as the in-process tools built both. `_meta` names
+    digest rendered from its facts. `_meta` names
     the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
     returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal

@@ -118,10 +118,10 @@ def render_share_of_digest(
     header names. An un-keyed call states its first and latest share on the
     line after the header, ahead of everything a reader keeping only the
     digest's start could lose, then renders one flat, magnitude-capped list
-    of period shares. A keyed call (`numerator_by` non-empty) instead
+    of period shares. A keyed call (`numerator_by` non-empty)
     renders one block per key, its heading stating that key's first and
-    latest share -- `result.period_shares` is already grouped by key, then
-    by period, in the order `run_share_of` built it (sorted keys, sorted
+    latest share -- `result.period_shares` is grouped by key, then
+    by period, in the order `run_share_of` builds it (sorted keys, sorted
     periods within each), so grouping here needs no re-sort. The keys shown
     are those whose own largest-magnitude share is largest, the same
     selection rule every other renderer's own grouped list uses. A keyed

@@ -59,24 +59,24 @@ class ToolErrorCode(StrEnum):
 # `do_not_retry` codes share one shape: nothing about the call's arguments
 # was wrong, so retrying unchanged reaches the identical failure.
 # `non_finite_result`/`internal_error`: no specific argument to change.
-# `mixed_time_grain`: the frame `frame_ref` names doesn't change between calls.
+# `mixed_time_grain`: the frame `frame_ref` names is fixed between calls.
 # `derived_input_unrecoverable`: a derived input whose root dfo-apis does not
 # hold, so only a fresh run from the source data fixes it.
-# `derived_input_ordinal` stays `correct_and_retry`: `growth` retries with
-# `change="absolute"` over the identical frame_ref, `rank` retries over the
-# frame_ref the per-period rank read, and `share_of` and `quotient_of` retry
-# with a frame_ref that isn't itself a per-period rank's own output -- the
-# same "a different input fixes this" shape `derived_input_unusable` has.
 # `frame_integrity_failed`: a corrupted or tampered stored object, so the
 # identical frame_ref reaches the identical bytes.
-# `rolling_grain_unsupported`: the root frames' periods don't change between calls.
-# `service_unavailable` is `retry_after_delay`, since the identical call succeeds
+# `rolling_grain_unsupported`: the root frames' periods are fixed between calls.
+# `derived_input_ordinal` is `correct_and_retry`: `growth` retries with
+# `change="absolute"` over the identical frame_ref, `rank` retries over the
+# frame_ref the per-period rank read, and `share_of` and `quotient_of` retry
+# with a frame_ref that is not a per-period rank's own output. A different
+# input fixes it, as for `derived_input_unusable`.
+# `service_unavailable` is `retry_after_delay`: the identical call succeeds
 # once the wait it names has passed.
 # Every other code names something a caller can change (a different
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
 # `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
-# it again, then retry) is absent from this table. Only a runner refusal takes
-# it (`analysis_mcp.runner.client._FIXED_MODES`).
+# it again, then retry) has no entry here; only a runner refusal takes it
+# (`analysis_mcp.runner.client._FIXED_MODES`).
 RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
@@ -124,6 +124,6 @@ RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.INTERNAL_ERROR: RetryMode.DO_NOT_RETRY,
 }
 if set(RETRY_MODE_BY_CODE) != set(ToolErrorCode):
-    # A plain `raise`, not `assert` -- `python -O` strips asserts, and this
-    # import-time guard should hold even under `-O`.
+    # A `raise`, since `python -O` strips asserts and this import-time guard
+    # holds under `-O`.
     raise AssertionError("every ToolErrorCode needs exactly one RETRY_MODE_BY_CODE entry")
