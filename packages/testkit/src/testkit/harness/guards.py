@@ -49,6 +49,7 @@ from analysis_mcp.runner.derived import runner_holder
 from common.materialisation.stores.holder import set_store as set_frame_store
 from common.service import auth as mcp_auth
 from common.service.caller import set_supplied_caller, set_supplied_turn
+from common.service.settings import reset_settings
 from data_mcp.definitions.holder import set_store as set_definition_store
 from data_mcp.upstream import nodes as node_lookup
 from data_mcp.upstream import resolution
@@ -63,7 +64,6 @@ from harness.pipeline.surface.context import (
     current_turn_id,
 )
 from harness.settings import Settings
-from presentation_mcp.settings import settings as presentation_settings
 
 from testkit.harness.chart_limits import LIMITS, admit
 
@@ -120,14 +120,14 @@ _UNREACHABLE_APIS = "http://127.0.0.1:9"
 def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
     test reaches no dfo-apis on any machine. Every settings object reads
-    `DFO_APIS_URL`; presentation-mcp caches its own (`presentation_mcp.settings.settings`),
-    so the cache is cleared before the test and after it, and the next read sees the
+    `DFO_APIS_URL`, and each service caches its own in a `SettingsAccessor`, so every
+    accessor is emptied before the test and after it, and the next read sees the
     origin the test runs under. A test that needs a platform patches
     `presentation_mcp.assembler.client.PlatformAssembler` or sets the origin itself."""
     monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
-    presentation_settings.set(None)
+    reset_settings()
     yield
-    presentation_settings.set(None)
+    reset_settings()
 
 
 @pytest.fixture(autouse=True)
