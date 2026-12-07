@@ -23,8 +23,8 @@ baseline's, and a task counts as better, worse or the same. The p-value is a two
 exact sign test over the tasks that differ; the interval on a mean difference is a 95%
 bootstrap over tasks, since the repetitions of one task are not independent.
 
-    uv run --package harness python evals/planner_entry/summarise.py \\
-        --records RUN/records.jsonl --arm baseline-replica --out RUN
+    uv run --package evals python -m evals.planner_entry.summarise \\
+        --records <run>/records.jsonl --arm baseline-replica --out <run>
 """
 
 from __future__ import annotations

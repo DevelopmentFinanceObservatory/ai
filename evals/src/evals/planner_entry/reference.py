@@ -25,8 +25,8 @@ Needs dev's dfo-apis behind `just apis-proxy` at `DFO_APIS_URL`
 (`http://localhost:8083` by default); it refuses to start, and stops mid-run, when
 the proxy does not answer.
 
-    uv run --package harness python evals/planner_entry/reference.py --only share-health-oda-kenya
-    uv run --package harness python evals/planner_entry/reference.py --all
+    uv run --package evals python -m evals.planner_entry.reference --only share-health-oda-kenya
+    uv run --package evals python -m evals.planner_entry.reference --all
 """
 
 from __future__ import annotations

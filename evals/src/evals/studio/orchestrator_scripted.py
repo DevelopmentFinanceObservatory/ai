@@ -4,11 +4,11 @@ This module builds the studio `harness.server` serves and replaces only what
 a model or an upstream would answer:
 
 - the orchestrator agent is the real Pydantic AI agent
-  (`orchestrator.agent.orchestrator_agent`) on its real model
+  (`harness.agents.orchestrator.agent.orchestrator_agent`) on its real model
   (`harness.agents.models.gemini_model.gemini_model`), whose google-genai client
   (`testkit.harness.scripted.scripted_client`) answers from a script of tool calls
   and text, one entry per model call, across every turn of a case;
-- the planner is the served one (`harness.planner_adapter.PlannerAdapter`),
+- the planner is the served one (`harness.agents.host.adapter.PlannerAdapter`),
   its model calls answered by a scripted google-genai client from the case's
   `planner` script, in the planner's own calls (`plan`, `ask_user`, `get_skill`).
   Each `plan` call goes through the served lowering, admission and translation,
@@ -16,7 +16,7 @@ a model or an upstream would answer:
   compiles against the real servers' tool schemas, so the graph's approval,
   execution and hand-back nodes run on the plan the planner compiled;
 - search answers from the case's canned envelopes, run through the digest the
-  served resolver builds (`harness.tool_contracts.resolver_digest`);
+  served resolver builds (`harness.pipeline.contracts.resolver_digest`);
 - the tool surface and executor are `testkit.harness.scripted`'s, wrapped to log
   every call and to refuse a retrieval the case names;
 - the release presentation-mcp admits at startup is the one it recorded from
@@ -25,9 +25,10 @@ a model or an upstream would answer:
   served.
 
 Every model call is recorded as a plain dict (`log`), next to the calls the
-plan's steps make and each translation's answer, so `checks.py`'s request
-checks read what each model was shown without any model having run. The studio is driven over its own HTTP
-routes (`create_studio_router`), the surface a browser uses.
+plan's steps make and each translation's answer, so `case_checks.py`'s request
+checks read what each model was shown without any model having run. The studio
+is driven over its own HTTP routes (`create_studio_router`), the surface a
+browser uses.
 """
 
 from __future__ import annotations
@@ -113,8 +114,7 @@ class Log:
     "ok" | "refused", "code": ...}`; a translation entry is `{"kind": "call",
     "layer": "translation", "tool": "translate", "outcome", "code", "response"}`,
     the whole answer each translation of a `plan` call gave (`translated`); a
-    `{"kind": "turn", "index": n}` marker opens
-    each message turn.
+    `{"kind": "turn", "index": n}` marker opens each message turn.
     """
 
     def __init__(self) -> None:
@@ -266,10 +266,10 @@ def _spec_block(part: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class CannedResolver:
-    """`harness.orchestrator_tools.Resolver` answering from the case's search results, in order.
+    """`harness.tools.search.Resolver` answering from the case's search results, in order.
 
     Builds the digest from each envelope with `resolver_digest`, as
-    `harness.mcp_client.McpResolver` does.
+    `harness.studio.clients.resolver.McpResolver` does.
     """
 
     def __init__(self, results: list[Mapping[str, Any]]) -> None:
@@ -421,7 +421,7 @@ def _recorded_release() -> AdmittedRelease:
 
 
 class CannedStatedScope:
-    """Search's reader of stated scope answering each text as dfo-apis' route did
+    """Search's reader of stated scope answering each text as dfo-apis' route does
     (`stated_scope_readings.json`), recording each call's texts in `calls`. A text
     with no recorded answer fails the call: a scripted run reads no live route, so it
     holds whatever `DFO_APIS_URL` says."""
@@ -482,8 +482,8 @@ def _planner_adapter(
 ) -> PlannerAdapter:
     """The served planner's adapter (`harness.wiring.build_planner`), built with
     `settings`, over `surface`, its model calls answered by `script`, and each answer
-    of its translation (`translator.tool.build_translate` over `surface`) logged.
-    `stated_scope` is the reader of the provider scope the user's words state, as
+    of its translation (`harness.agents.planner.translate.tool.build_translate` over `surface`)
+    logged. `stated_scope` is the reader of the provider scope the user's words state, as
     production's planner has (`harness.wiring.build_stated_scope_reader`)."""
     return PlannerAdapter(
         settings=settings,

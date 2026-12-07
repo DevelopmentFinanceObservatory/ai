@@ -5,10 +5,10 @@ planner's own plan pipeline (`accepted_run`): the recording replays, the
 orchestrator's tools take the searches and the hand-off, the served planner opens its
 entry on that state with a scripted model that drafts nothing
 (`minimal_entry.served_run`), and the payload goes to `propose_plan`'s admission
-(`planner.tools.propose_and_translate`), the function the planner's `plan` tool hands
+(`harness.agents.planner.tools.propose_and_translate`), the function the planner's `plan` tool hands
 each lowered draft to. Each accepted plan then goes through production's translation
-(`translator.tool.build_translate`) as admission runs it: each dataset requirement's
-source found by `discover_source` (its pin's block, the windowed copy, a pin set
+(`harness.agents.planner.translate.tool.build_translate`) as admission runs it: each dataset
+requirement's source found by `discover_source` (its pin's block, the windowed copy, a pin set
 aside, a fresh search), entity names resolved, and the workflow compiled against the
 real tool schemas. Its calls are answered only from what the recording holds under
 the exact arguments they send now, so a payload whose translation asks anything
@@ -295,14 +295,15 @@ async def accepted_run(
     aligned: Sequence[Mapping[str, Any]] = (),
 ) -> Admitted:
     """`payload` proposed in the served planner's entry on `task` over `recording`
-    (`served_state`), through `planner.tools.propose_and_translate`, the function the
+    (`served_state`), through `harness.agents.planner.tools.propose_and_translate`, the function the
     planner's `plan` tool sends each lowered draft to, on the call that tool serves
-    (`planner.minimal.agent.DraftCall`). A payload refused for a sum the user was not
+    (`harness.agents.planner.run.DraftCall`). A payload refused for a sum the user was not
     asked about is proposed again once the user, asked, picks adding them, the
     refusal, the ask and the pick kept as the served planner keeps them. With
     `translation`, the recorded plan is translated over those calls; without, the
-    proposal is admitted and not translated (`planner.tools.propose_reading_sources`).
-    With `surface`, the planner's tool calls go to it, and the entry holds the
+    proposal is admitted and not translated
+    (`harness.agents.planner.tools.propose_reading_sources`). With `surface`, the planner's tool
+    calls go to it, and the entry holds the
     compiled pins `aligned` names. The proposals are cut after `timeout_s`."""
     surface = surface if surface is not None else RecordedSurface(recording.get("tools") or {})
     if payload.asks is not None:
@@ -565,9 +566,9 @@ async def check_new_question(task: Task) -> list[str]:
     """Every fault in amendment task `task` asking a new question: the served planner,
     scripted to ask about the amendment first where the task scripts an answer, then
     to read it as a new question, has to end `new_question`, handing back the words of
-    the message it takes (`planner.minimal.agent`): the user's answer on a run that
-    resumed on one, else the amendment. The task's `new_question_in` has to accept
-    that message, or no served run names the message right."""
+    the message it takes (`harness.agents.planner.carried`, `harness.agents.planner.run`): the
+    user's answer on a run that resumed on one, else the amendment. The task's `new_question_in` has
+    to accept that message, or no served run names the message right."""
     amendment = task.amendment
     assert amendment is not None
     script: list[Step] = [[("plan", {"steps": [], "new_question": True})]]

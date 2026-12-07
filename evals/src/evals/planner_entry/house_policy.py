@@ -1,7 +1,7 @@
 """The house policy a reference and a plan are held to: Search's own elections.
 
 Search elects one option on each scope axis of a part (`resolved.scope_choices`,
-read with `harness.scope_choices.PartScope.from_search`): its default under a
+read with `harness.plan.search.scope_choices.PartScope.from_search`): its default under a
 declared rule, or the option the words it read state. A plan follows the policy
 when every choice it reads holds Search's default, or an option the user's words
 state. An option Search offers that the words never state is a departure. This
@@ -23,12 +23,12 @@ license an option in three ways:
 reference's pin, a part of the task's own searches, into the spec id the policy
 gives it: the part's compiled spec where the words state nothing it does not
 hold, else Search's compile of the stated option (`switch_entries` over the part's
-base, posted through `translator.discovery.resolve_definition_at`), as a switch on
-the plan card compiles it.
+base, posted through `harness.pipeline.translation.discovery.resolution.resolve_definition_at`), as
+a switch on the plan card compiles it.
 
 A scope record this release cannot read fails closed: `departures` parses each
 block itself and names a block whose record does not validate, or whose choices
-`PartScope.from_search` leaves out (`harness.scope_choices._readable_choices`), so a
+`PartScope.from_search` leaves out (`harness.plan.search.scope_choices._readable_choices`), so a
 choice on an axis it cannot read is never passed unseen.
 """
 
@@ -180,7 +180,7 @@ def departures(
     default with no licence in `texts` or `picks`.
 
     A choice is checked when its provenance is not `default`, or its axis is one the
-    planner settled (`harness.scope_choices.planner_axes`). A calculation's input
+    planner settled (`harness.plan.search.scope_choices.planner_axes`). A calculation's input
     compiled onto the option another source holds follows that source
     (`_realigned`). A block with no scope
     choices, as for GDP or population, holds nothing to check. A block of `None`, a
@@ -242,8 +242,8 @@ def _realigned(
     source's option, which the policy follows as it follows that source.
 
     The plan's admission compiles an input of a calculation on the option another
-    input holds, so both count alike (`planner.source_reads.compile_on_basis`), as
-    an explicit entry from the choice (`harness.scope_choices.ChoiceOrigin`). Such a
+    input holds, so both count alike (`harness.agents.planner.reads.source_reads.compile_on_basis`),
+    as an explicit entry from the choice (`data_mcp.search.scope.ChoiceOrigin`). Such a
     choice is licensed when another source of the plan holds the same option on
     the same axis and that source's choice departs from nothing.
     """
@@ -265,9 +265,9 @@ def plan_sources(
     searched: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The spec block of each of `spec_ids`, the sources a plan reads: the block on
-    record in `state` (`planner.plan.held_sources`), else, for a copy of a pin over
-    a requirement's window (`planner.plan.windowed_pins`), its pin's, else the block a
-    search in the planner's words answered (`searched`, `SearchWatch.blocks`),
+    record in `state` (`harness.plan.state.standing.held_sources`), else, for a copy of a pin over
+    a requirement's window (`harness.plan.state.plan_slots.windowed_pins`), its pin's, else the
+    block a search in the planner's words answered (`searched`, `SearchWatch.blocks`),
     else the block on record whose identity is the source's (its workflow
     `SelectedSource.identity`) apart from the requested window; `None` for one
     with none of these.
@@ -319,8 +319,8 @@ class SearchWatch:
     """A tool surface that passes every call to `surface` and keeps the spec block of
     each part a `search` answered (`blocks`), by spec id, the first answer's,
     marked as a search in the planner's words marks it
-    (`harness.scope_choices.mark_searched_axes`), as translation's discovery holds
-    a block it found (`translator.discovery.found_blocks`)."""
+    (`harness.plan.search.scope_choices.mark_searched_axes`), as translation's discovery holds
+    a block it found (`harness.pipeline.translation.discovery.discover_source.found_blocks`)."""
 
     def __init__(self, surface: Any) -> None:
         self._surface = surface
@@ -382,7 +382,7 @@ class PinRead:
     none, with `failure` saying why, Search's code where it gave one), a row per
     axis (`axes`), `tags` naming an open policy question the pin meets, the spec
     block it reads (`block`), and, for a stated compile, the pin as production holds
-    a compiled one (`planner.plan.AlignedPin` as JSON, `aligned`)."""
+    a compiled one (`harness.plan.state.plan_slots.AlignedPin` as JSON, `aligned`)."""
 
     spec_id: str | None
     how: str
@@ -413,7 +413,7 @@ def axis_rows(
     scope: PartScope, *, held: PartScope | None, switched: Collection[str]
 ) -> list[dict[str, Any]]:
     """A row per choice of `scope`: its axis, rule, the option the held part's choice
-    on that axis held (`old_active`, `None` where it had none), the one it holds now,
+    on that axis held (`old_active`, `None` where it had none), the one it holds,
     its provenance, whether the words switched it, and both rule versions. A
     default that moved under one rule version moved with the data; under another,
     with the policy."""

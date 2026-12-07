@@ -103,8 +103,8 @@ INTERNAL_CODE = "internal"
 
 def refusal_is_dev_fault(*, cause: str | None = None, code: str | None = None) -> bool:
     """Whether a refusal is dev's rather than the arm's or the data's: the executor's
-    cause for it (`executor.outcomes.stop_cause`) is transient or the harness's, or its
-    `code` is `internal`. The execute stage reads it off a stop, the draft off a tool's
+    cause for it (`harness.pipeline.execution.outcomes.stop_cause`) is transient or the harness's,
+    or its `code` is `internal`. The execute stage reads it off a stop, the draft off a tool's
     answer (`tool_refusal_is_dev_fault`)."""
     return cause in {StopCause.TRANSIENT.value, StopCause.HARNESS.value} or code == INTERNAL_CODE
 

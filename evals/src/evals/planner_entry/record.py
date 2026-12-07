@@ -5,11 +5,11 @@ so that platform has to be reachable. Each task's searches go through the
 orchestrator's own `search` tool, as `entry.orchestrator_state` replays them, so the
 recording holds exactly the calls a replay makes. Then every skill a search names, and
 `dfo-faq`, is read with each file it lists, page by page, and each first-year read
-`propose_plan` can make for a dataset the planner is shown (`submission.service.first_year_reads`).
-Then every call `propose_plan` makes while it admits each of the task's payloads, and
-the re-draft of each plan-change amendment of it (`entry.plan_changes_on`), such as
-the `resolve_definition` call that checks a `whole_of` total can be counted.
-Last, every call production's translation makes for each of those payloads: the
+`propose_plan` can make for a dataset the planner is shown
+(`harness.agents.planner.submit.chain.first_year_reads`). Then every call `propose_plan` makes while
+it admits each of the task's payloads, and the re-draft of each plan-change amendment of it
+(`entry.plan_changes_on`), such as the `resolve_definition` call that checks a `whole_of` total can
+be counted. Last, every call production's translation makes for each of those payloads: the
 search `discover_source` sends for each dataset requirement, with its warnings, each
 definition it resolves or describes, each entity name it resolves, and each code node
 it reads to climb a breakdown's named codes up their hierarchy.
@@ -80,7 +80,7 @@ from evals.planner_entry.validate import (
 
 class RecordingResolver:
     """The orchestrator's `Resolver` over in-process data-mcp, keeping every call and
-    answer. Its arguments are the ones `harness.mcp_client.McpResolver` sends."""
+    answer. Its arguments are the ones `harness.studio.clients.resolver.McpResolver` sends."""
 
     def __init__(self, client: Any) -> None:
         self._client = client
@@ -97,7 +97,7 @@ class RecordingResolver:
     ) -> dict[str, Any]:
         # A raw-text search sends its words alone. A parsed search sends its parts, with
         # the question beside them as `raw_query`, which Search echoes and does not read
-        # (`harness.studio.clients.executor.McpResolver`).
+        # (`harness.studio.clients.resolver.McpResolver`).
         arguments: dict[str, Any] = {"raw_query": question} if raw_text else {"parts": parts}
         if not raw_text and question is not None:
             arguments["raw_query"] = question
@@ -131,8 +131,8 @@ class RecordingResolver:
 
 
 def _result(result: Any) -> dict[str, Any]:
-    """A tool result as `compiler.parent_surface.ParentSurface` hands it on, without
-    `_meta`."""
+    """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
+    without `_meta`."""
     structured = result.structured_content
     return {
         "is_error": result.is_error,
@@ -142,8 +142,8 @@ def _result(result: Any) -> dict[str, Any]:
 
 
 def _call_result(result: Any) -> dict[str, Any]:
-    """A tool result as `compiler.parent_surface.ParentSurface` hands it on, `_meta` included,
-    where `search` puts the envelope `discover_source` reads."""
+    """A tool result as `harness.pipeline.surface.parent.ParentSurface` hands it on,
+    `_meta` included, where `search` puts the envelope `discover_source` reads."""
     return {**_result(result), "meta": dict(result.meta) if result.meta else None}
 
 
@@ -291,7 +291,7 @@ async def _translation_calls(
 ) -> dict[str, Any]:
     """Every call the translation of each of `task`'s payloads makes, as the recording's
     `translation` holds them: answered from `recording` where it holds the call under
-    the same arguments, and made now otherwise. Calls no payload makes any more are left
+    the same arguments, and made now otherwise. Calls no payload makes are left
     out. Each entry may take `wall_s`, a served request's wall-clock bound.
 
     Raises:

@@ -319,7 +319,7 @@ def period_reductions(plan: Plan) -> list[dict[str, Any]]:
     """Each step of `plan` that turns several years into one figure, with those years
     and whether `propose_plan` refuses it.
 
-    Both readings are `planner.plan.unstated_period_reductions`, the rule `propose_plan`
+    Both readings are `harness.plan.model.plan.unstated_period_reductions`, the rule `propose_plan`
     enforces at a first entry: once on the plan with no ask marked across years and no
     licence, which reports every reduction, and once on the plan as it stands, which
     reports those it refuses.
@@ -350,9 +350,9 @@ def record_period_reduction(record: Mapping[str, Any], task: Task) -> PeriodRedu
     `None` when it accepted none or its plan fails to validate.
 
     A record without `period_reduction` holds a plan with no ask
-    marked across years, since the revision that wrote it had no mark. Its plan is read with the
-    asks `task` marks, the marks the orchestrator hands a run of the current revision,
-    so a baseline stored from that revision is scored on the same asks as the arm.
+    marked across years, since the revision that wrote it had no mark. Its plan is read
+    with the asks `task` marks, the marks the orchestrator hands a run, so a stored
+    baseline is scored on the same asks as the arm.
     A stored plan that `Plan` refuses to validate is not read; `summarise` counts it
     as an accepted plan that misses its task's years.
     """

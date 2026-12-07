@@ -19,7 +19,7 @@ class ModelRequest:
     """One request the planner's model client is sent, in google-genai's types.
 
     The planner sends the system instruction as a string and every declaration in
-    one `Tool` (`harness.gemini_wire.in_canonical_form`). `system_text` reads that
+    one `Tool` (`harness.agents.models.gemini_wire.in_canonical_form`). `system_text` reads that
     string, and `declarations` reads the declarations whichever `Tool` holds them.
     """
 
@@ -206,5 +206,5 @@ class _ProbedClient(Client):
 def live_client() -> Client:
     """The google-genai client a live entry's planner calls go through, built from the
     environment with the HTTP retries the served planner's model makes
-    (`harness.gemini_wire.model_retry_options`)."""
+    (`harness.agents.models.gemini_wire.model_retry_options`)."""
     return Client(http_options=types.HttpOptions(retry_options=model_retry_options()))

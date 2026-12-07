@@ -6,14 +6,14 @@ sees in both places. `decide` applies it to an eval run's records: the arm, the
 baseline and the same-day `baseline-replica` (the A/A arm), whose gaps from the
 baseline set the noise allowances on p90 wall time and on long reasoning.
 
-    uv run --package harness python evals/planner_entry/decide.py --run RUN --arm ARM
+    uv run --package harness python evals/src/evals/planner_entry/decide.py --run RUN --arm ARM
 
 `RUN` is the directory one `run.py ARM` invocation wrote, which holds all three arms.
 
 Exit status: 0 when the arm is adopted, 1 when it is not, 2 when the records cannot
-be decided, whatever the cause, an unreadable file or a schema error included: a directory that is not one experiment's three arms, a cell that is
-unscored or has only error records and is not named by `--leave-out-task`, or any
-other refusal in `RULE`. A task passes
+be decided, whatever the cause: an unreadable file, a schema error, a directory that
+is not one experiment's three arms, a cell that is unscored or has only error records
+and is not named by `--leave-out-task`, or any other refusal in `RULE`. A task passes
 when its result matches the reference on more than half of its repetitions; tasks
 with no reference are left out. Only repetitions 1 to `ENTRY_REPS` are read, and the
 three arms have to hold the same ones. `cells.scored_cells` says which cells count.
@@ -234,9 +234,7 @@ def _refuse_a_joined_run(records: Sequence[Mapping[str, Any]]) -> None:
 
 def _voids(records: Sequence[Mapping[str, Any]], arms: Sequence[str]) -> dict[str, tuple[int, int]]:
     """Each arm's voided attempts (error records) and its records, over repetitions 1
-    to `ENTRY_REPS`, and refuse an arm that voids more than the baseline by more than
-    the replica does: a dev that fails an arm's drafts more often than the baseline's
-    has not tried the arm alike."""
+    to `ENTRY_REPS`."""
     counts = {
         name: (
             sum(r["status"] == "error" for r in found),

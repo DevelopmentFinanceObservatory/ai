@@ -41,9 +41,9 @@ anyway, and the experiment digest says so. `--break` is the control that shows a
 reads as one: it throws away the arm's output before it is translated into a workflow
 (`broken`), so the summary has to show the arm compiling nothing.
 
-    uv run --package harness python evals/planner_entry/refresh.py --only share-health-oda-kenya
+    uv run --package evals python -m evals.planner_entry.refresh --only share-health-oda-kenya
     just eval-planner-entry baseline --live --reps 1 --only share-health-oda-kenya \
-        --recordings evals/planner_entry/.results/recordings/<day>
+        --recordings evals/src/evals/planner_entry/.results/recordings/<day>
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ def experiment(
 ) -> str:
     """A digest of everything a run of `arm` is treated with besides its task: the arm,
     the model, the code at `revision`, the turn budget each request runs under
-    (`harness.turn_budget.TurnBudget`), the planner's thinking level,
+    (`harness.turn.budget.TurnBudget`), the planner's thinking level,
     `PLANNER_RUNNER`, the eval's own time limit, the translation every entry runs,
     whether the arm runs `broken`, whether it reads dev (`live`) or the recording,
     the recording set it reads (`recordings`, by name, when not the committed one),

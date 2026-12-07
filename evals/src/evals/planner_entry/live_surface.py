@@ -2,8 +2,8 @@
 
 `open_live_surface` serves data-mcp and analysis-mcp in process
 (`data_mcp.server.mcp`, `analysis_mcp.server.mcp`) through the harness's own
-`compiler.parent_surface.ParentSurface`, with the call deadlines the served harness
-uses (`harness.agents.studio_deadlines`). Both services reach dfo-apis at
+`harness.pipeline.surface.parent.ParentSurface`, with the call deadlines the served
+harness uses (`harness.agents.host.surface.studio_deadlines`). Both services reach dfo-apis at
 `DFO_APIS_URL`, which has to be a loopback address: dev's Cloud Run service answers
 a laptop only through `just apis-proxy` (`gcloud run services proxy dfo-dev-apis`).
 The process listening there has to be that proxy to a `dfo-dev-` host, so a run
@@ -29,7 +29,7 @@ server for its whole block, which keeps their lifespans and stores up.
 `LiveSurface` answers as `entry.TranslationCalls` does (`list_tools`, `call_tool`,
 `resolve_entities`, `describe_nodes`, `misses`), so production's translation runs on
 it, and as the executor's `ToolSurface`. `read_frame` reads a run's result frame: a
-derived (`ops_`) frame from dfo-apis' analysis runner (`harness.derived_frames`), any
+derived (`ops_`) frame from dfo-apis' analysis runner (`harness.cards.frames.derived`), any
 other from the process's materialisation store, where `get_data` put it.
 
 Nothing here writes to dev beyond what a served plan's run writes: searches, mints
@@ -307,7 +307,7 @@ class LiveSurface:
 
         Raises:
             LookupError: The process's store holds no frame under `ref`.
-            analysis_mcp.runner.client.DerivedUnread: dfo-apis serves no such
+            analysis_mcp.runner.derived.DerivedUnread: dfo-apis serves no such
                 derived frame.
         """
         self.watchdog.raise_if_down()
@@ -416,7 +416,7 @@ async def open_live_surface(
 
     Raises:
         NotDevApisError: As `apis_url` and `check_dev_target`.
-        DevApisUnavailableError: Dev's dfo-apis does not answer now.
+        DevApisUnavailableError: Dev's dfo-apis does not answer.
     """
     url = apis_url()
     check_dev_target(url, trust_listener=trust_listener)

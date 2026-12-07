@@ -3,20 +3,22 @@
 The orchestrator's searches and hand-off replay from the recording
 (`entry.orchestrator_state`), and the graph's `plan_start` node writes the brief and
 asks, so the planner opens on the state a Studio turn hands it. The planner runs
-through Studio's own adapter (`harness.planner_adapter.PlannerAdapter`), so each
-run's brief, model calls and endings are Studio's.
-Its model calls go through the probe's client (`entry.Probe.client`), which applies
-the arm's request edits (`entry.RequestEdit`) and keeps each generation's usage in
-`calls`. `get_skill`, Search and the source reads go to `surface.tools`; translation
-runs on `surface.translation` (`translator.tool.build_translate`). A tool that raised
-ends its run refused, as it does in Studio (`planner.minimal.agent.TOOL_FAILED`); the
-entry raises what it raised, so a fault of the eval's own is reported as one.
+through Studio's own adapter (`harness.agents.host.adapter.PlannerAdapter`), so each
+run's brief, model calls and endings are Studio's. Its model calls go through the
+probe's client (`entry.Probe.client`), which applies the arm's request edits
+(`entry.RequestEdit`) and keeps each generation's usage in `calls`. `get_skill`,
+Search and the source reads go to `surface.tools`; translation runs on
+`surface.translation` (`harness.agents.planner.translate.tool.build_translate`). A
+tool that raised ends its run refused, as it does in Studio
+(`harness.agents.planner.run.TOOL_FAILED`); the entry raises what it raised, so a
+fault of the eval's own is reported as one.
 
 One builder reads every arm's record (`entry.attempt_run`); this entry builds its
 `entry.Attempt` and nothing more. `proposals` holds one entry per `plan` call. A
 call refused before admission is recorded as admission records a `propose_plan`
 call it refuses on its arguments: `invalid_input` and its first problem's code. A
-call cut off before it answered is `None` (`planner.minimal.agent.MinimalRun.proposals`).
+call cut off before it answered is `None`
+(`harness.agents.planner.run.MinimalRun.proposals`).
 The final translation is read where it left a plan standing (`_ending`): it compiled
 the plan, or it was interrupted (it raised, the entry's time limit cancelled it, or
 the session state it read could not be stored). The plan it read is the plan
@@ -51,12 +53,12 @@ stated-scope reader among them, and whether the run had a reader
 `DOORS`, and every other one in `NOT_DOORS`.
 
 An amendment task drafts the whole program again: the brief carries the prior plan
-as a draft (`harness.switch_outcome.program_of`), where the draft vocabulary states
+as a draft (`harness.agents.host.switch_outcome.program_of`), where the draft vocabulary states
 it (`prior_projected`, as the served run projected it), else as the card's
 steps in words (`replanned`), and the user's change. A run that reads the change as
 a new question ends `new_question`, with the words it hands back under
 `new_question`: the user's answer on a run that resumed on one, else the change
-(`planner.minimal.agent`). A run that ends on an ask resumes once on the answer the
+(`harness.agents.planner.run`). A run that ends on an ask resumes once on the answer the
 task scripts, in a run whose brief carries the question and the answer.
 """
 
@@ -411,7 +413,7 @@ async def served_run(
 ) -> ServedRun:
     """`minimal_entry`, with the session state the entry left. The state holds the
     pins Search compiled on options the user's words state that `aligned` names
-    (`planner.plan.AlignedPin` as JSON, `house_policy.resolve_pin`) from before
+    (`harness.plan.state.plan_slots.AlignedPin` as JSON, `house_policy.resolve_pin`) from before
     `plan_start`, as production holds a compiled pin."""
     inputs = inputs_digest(task, recording)
     probe = Probe()

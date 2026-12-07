@@ -397,7 +397,7 @@ class RunFailure:
     """Why a plan did not run to a result: `reason` in words, and `code` and
     `spec_id`, the refusal a tool answered and the spec id it named, when a tool
     refusal stopped the run, and `cause`, the executor's own reading of whose stop it
-    is (`executor.outcomes.stop_cause`), when the executor stopped the run."""
+    is (`harness.pipeline.execution.outcomes.stop_cause`), when the executor stopped the run."""
 
     reason: str
     code: str | None = None
@@ -422,7 +422,7 @@ async def execute_plan(plan: Plan, *, live: LiveSurface) -> ExecutedResult | Run
     """Approve `plan`, run it on dev through `live`, and read its terminal frames.
 
     `plan` is a translated plan awaiting approval, carrying its workflow, as
-    `propose_plan` leaves it in session state (`planner.plan.load_plan`).
+    `propose_plan` leaves it in session state (`harness.plan.model.plan.load_plan`).
 
     Raises:
         live_surface.DevApisUnavailableError: Dev stopped answering during the run.
@@ -473,7 +473,7 @@ async def _execute(
 def run_failure(outcome: Any) -> RunFailure:
     """`outcome`, a run that stopped, as a `RunFailure`. Its `code` is the tool
     refusal's when one stopped the run, else the kind of the stop
-    (`executor.outcomes.RefusalKind`), else none."""
+    (`harness.pipeline.execution.outcomes.RefusalKind`), else none."""
     dumped = outcome.model_dump(mode="json")
     cause = stop_cause(outcome).value
     payload = dumped.get("payload") or dumped.get("refusal")

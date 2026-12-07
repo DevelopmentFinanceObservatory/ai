@@ -6,7 +6,7 @@ Two layers, one case file (`harness-studio-orchestrator-v1.cases.json`):
   `harness.wire`, the stream invariants in `checks.py` hold, each
   turn's `expect` block matches (terminal frame, component/block counts,
   error codes, elicitation affordances, ...), and each turn's closing
-  message states the figures of its cards as `checks.check_reply` holds it
+  message states the figures of its cards as `reply_check.check_reply` holds it
   to. No model involved.
 - AGENT (rubric-judged, live mode with --judge): a judge model scores each
   case's `rubrics` against a digest of the conversation. Needs
@@ -20,8 +20,8 @@ Modes:
                      Postgres `HARNESS_TEST_DATABASE_URL` names (`just pg-up`).
   --mode live        against a running server (--url), real agent + data.
 
-    uv run --package harness python evals/studio/run.py --mode scripted
-    uv run --env-file .env --package harness python evals/studio/run.py \
+    uv run --package harness python evals/src/evals/studio/run.py --mode scripted
+    uv run --env-file .env --package harness python evals/src/evals/studio/run.py \
         --mode live --url http://localhost:8080 --judge
 
 The stream carries each card and no tool result, so a run reads the figures
@@ -73,11 +73,6 @@ def _bearer(token: str | None) -> dict[str, str]:
     return {"Authorization": "Bearer " + (token or "studio-eval")}
 
 
-# ---------------------------------------------------------------------------
-# Driving one conversation
-# ---------------------------------------------------------------------------
-
-
 class CaseError(Exception):
     """A mechanical expectation failed; the message is the finding."""
 
@@ -87,7 +82,7 @@ class JudgeError(Exception):
 
 
 # The question forms the Studio website declares it renders
-# (`harness.wire.frames.TurnRequest.client_features`).
+# (`harness.wire.requests.TurnRequest.client_features`).
 _CLIENT_FEATURES = ["unit_question", "multi_select"]
 
 
@@ -344,8 +339,8 @@ def _reply_faults(
 ) -> tuple[list[reply_check.ReplyFault], list[reply_check.ReplyCard], set[float]]:
     """The faults of the closing message of the last of `turns` against the
     cards that turn drew or revised (`_turn_cards`) and the cards on the
-    canvas as it began (`checks.check_reply`), those cards, and the values
-    they gave the reply to state (`checks.stated_values`). A turn reads a card on the canvas
+    canvas as it began (`reply_check.check_reply`), those cards, and the values
+    they gave the reply to state (`reply_check.stated_values`). A turn reads a card on the canvas
     again by asking `make_charts` for it, which draws nothing.
 
     The stream carries no tool result, so a card's figures are read from
@@ -393,8 +388,8 @@ async def run_case(
     validity, stream invariants, segment discipline — never excusable) and
     `expectation` (the case's expect blocks and the reply check, which an
     xfail expects to miss). `reply_verdict` is the reply check's verdict
-    over every turn (`checks.reply_verdict`), `reply_rules` names each rule
-    of `checks.REPLY_RULES` a closing message broke, and `reply_undecided`
+    over every turn (`reply_check.reply_verdict`), `reply_rules` names each rule
+    of `reply_check.REPLY_RULES` a closing message broke, and `reply_undecided`
     lists each statement the check could not decide, which fails nothing. `on_turn` is told each
     message turn's number as it starts."""
     conversation_id = conversation_id or f"eval_{uuid.uuid4().hex[:12]}"
@@ -480,10 +475,6 @@ def _reply_record(findings: list[tuple[int, reply_check.ReplyFault]]) -> dict[st
         ],
     }
 
-
-# ---------------------------------------------------------------------------
-# Mechanical expectations
-# ---------------------------------------------------------------------------
 
 # The `expect` keys the checkers below read, with the sub-keys of the nested
 # ones. A key outside these tables is a case-file error: the checkers would
@@ -777,7 +768,7 @@ def _party_words(operation: dict[str, Any]) -> str:
 
     A retrieve's sentence is Search's account of what its source holds,
     and a rank's names its population after its last colon
-    (`harness.plan_display`). Any other sentence, and a rank's opening,
+    (`harness.cards.plan_card.populations`). Any other sentence, and a rank's opening,
     restates the planner's `measure` and names no party.
     """
     sentence = operation.get("sentence") or ""
@@ -815,10 +806,6 @@ def _check_mutation(turn: dict[str, Any], result: dict[str, Any], *, label: str)
             )
     return violations
 
-
-# ---------------------------------------------------------------------------
-# The judge (agent layer, live mode)
-# ---------------------------------------------------------------------------
 
 _JUDGE_INSTRUCTION = """\
 You judge one recorded conversation with a data-analysis agent against a
@@ -1044,11 +1031,6 @@ async def judge_case(
     return scored
 
 
-# ---------------------------------------------------------------------------
-# Harness plumbing
-# ---------------------------------------------------------------------------
-
-
 async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> dict[str, Any]:
     """One case on its own scripted studio (its scripts are
     consumed as it runs), its conversations stored on `engine`, then the case's
@@ -1078,7 +1060,7 @@ async def _run_scripted_case(case: dict[str, Any], *, engine: AsyncEngine) -> di
 
 async def _turn_history_arms(engine: AsyncEngine, conversation_id: str) -> list[str]:
     """The history arms the recorded turns of `conversation_id` ran, each
-    once, sorted (`harness.studio_state.TurnUsage.history`). A turn whose
+    once, sorted (`harness.turn.conversation.usage.TurnUsage.history`). A turn whose
     record names no arm counts as `unknown`."""
     from sqlalchemy import text  # noqa: PLC0415 -- scripted mode only
 
