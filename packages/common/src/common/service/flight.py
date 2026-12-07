@@ -1,4 +1,5 @@
-"""Work that concurrent callers share while it runs.
+"""Work that concurrent callers share while it runs, and a bounded wait on work that
+runs on past it.
 
 `SingleFlight` holds the work running now under each key: the first caller to miss
 starts it, and every caller that asks for the same key while it runs joins it. Each
@@ -6,6 +7,9 @@ caller waits through `asyncio.shield`, so a caller that goes away leaves the wor
 the others. The work leaves the map in the step that ends it, so the next caller
 after it starts afresh; a result worth keeping is kept by the work itself, in a
 cache its callers read before they join.
+
+`wait_within` waits for a task up to a bound and leaves it running past the bound,
+for a caller whose own time ends before the work does.
 """
 
 from __future__ import annotations
@@ -107,3 +111,19 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         exc = task.exception()
         if exc is not None and self._on_failure is not None:
             self._on_failure(key, exc)
+
+
+async def wait_within[T](task: asyncio.Future[T], seconds: float | None) -> T:
+    """`task`'s result, or `TimeoutError` after `seconds` (no bound for `None`),
+    leaving `task` running.
+
+    It runs in the caller's task, so `asyncio.timeout` cancels that task and raises
+    into the caller's own `except`, and a cancellation of the caller leaves `task`
+    running too (`asyncio.shield`).
+
+    Raises:
+        TimeoutError: `seconds` passed first.
+        BaseException: Whatever `task` raised.
+    """
+    async with asyncio.timeout(seconds):
+        return await asyncio.shield(task)

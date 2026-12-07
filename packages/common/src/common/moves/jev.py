@@ -28,6 +28,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.moves.rules import CHART, NEXT_LINE_LOG, normalise_goal, tier_one_line
 from common.service.call_limit import CallDeadline
+from common.service.flight import wait_within
 from common.service.logging import JSON_FIELDS
 from common.service.settings import blank_is_unset
 
@@ -244,7 +245,7 @@ class PendingLine:
             assert self.wait_until is not None
             try:
                 left = max(self.wait_until - _clock(), 0.0)
-                scores = await _answer_within(self.exchange, left)
+                scores = await wait_within(self.exchange, left)
             except (TimeoutError, httpx2.TimeoutException):
                 fallback = "timeout"
             except _MalformedAnswerError:
@@ -365,14 +366,6 @@ def _in_background(
     _exchanges.add(task)
     task.add_done_callback(_settled)
     return task
-
-
-async def _answer_within(
-    exchange: asyncio.Task[dict[str, float]], wait_s: float
-) -> dict[str, float]:
-    """`exchange`'s scores, or `TimeoutError` after `wait_s`, leaving it running."""
-    async with asyncio.timeout(wait_s):
-        return await asyncio.shield(exchange)
 
 
 def _settled(task: asyncio.Task[dict[str, float]]) -> None:

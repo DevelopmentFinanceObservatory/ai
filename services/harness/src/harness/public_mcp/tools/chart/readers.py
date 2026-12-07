@@ -10,6 +10,7 @@ from typing import Any
 
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
+from common.service.flight import wait_within
 
 from harness.cards.charts.rows import FrameUnread
 from harness.cards.rolling.cards import CardWithheld, ClosedWindow
@@ -125,8 +126,7 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
     _READS_LEFT_RUNNING.add(task)
     task.add_done_callback(_read_ended)
     try:
-        async with asyncio.timeout(left):
-            return await asyncio.shield(task)
+        return await wait_within(task, left)
     except TimeoutError:
         logger.warning("chart: a read before the write ran past the call's deadline")
         if late is not None:
