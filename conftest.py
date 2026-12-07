@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
 from common.service import auth as mcp_auth
+from common.service.lifecycle import LIFECYCLE
 from common.service.row_budget import set_row_budget
 from common.service.settings import reset_settings
 from opentelemetry import trace
@@ -149,6 +150,16 @@ def _reset_settings() -> Any:
     reset_settings()
     yield
     reset_settings()
+
+
+@pytest.fixture(autouse=True)
+def _reset_lifecycle() -> Any:
+    """`common.service.lifecycle.LIFECYCLE` is one per process, and a test that runs a
+    service lifespan leaves its gate closed as the lifespan ends. Every member's suite
+    runs in this one process, so the next test, which may run no lifespan, gets the gate
+    open again with no kept task of an earlier test."""
+    yield
+    LIFECYCLE.reset()
 
 
 @pytest.fixture(autouse=True)
