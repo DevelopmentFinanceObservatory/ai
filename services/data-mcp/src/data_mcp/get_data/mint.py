@@ -236,6 +236,10 @@ _open_mint_posts: dict[tuple[bool, str], _OpenPost] = {}
 # call that began before a close sends no POST after it.
 _mint_drains = 0
 
+# Set by `aclose_mints`, cleared by `reopen_mints` as data-mcp's lifespan starts. While
+# set, `_post_mint` sends no POST: the upstream client closes after the drain.
+_mints_closed = False
+
 
 def _open_post_for(request_key: str, *, joins_outside: bool) -> _OpenPost | None:
     """The open POST of `request_key` a call joins, or `None`.
@@ -963,7 +967,9 @@ async def _post_mint(
     (`_send_mint`).
 
     A call that began before `aclose_mints` closed the open POSTs sends none after
-    it, and refuses `mint_not_sent`, as the sender of a POST closed unwritten does.
+    it, and neither does a call that starts after it before data-mcp's lifespan
+    starts again (`reopen_mints`, `_admit_external_mint`): each refuses
+    `mint_not_sent`, as the sender of a POST closed unwritten does.
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
@@ -1174,6 +1180,9 @@ async def _admit_external_mint(
     or `None` under a budget that waits out apis' synchronous mint, which the ledger
     does not count.
 
+    While `aclose_mints` has closed the mints, every call refuses `mint_not_sent` at
+    once, since the upstream client closes after the drain (`reopen_mints`).
+
     With every slot held the call waits for one (`MintLedger.admit_within`) until
     `slot_wait_ends` on `deadline`'s clock, the end of the call's one
     `_MINT_SLOT_WAIT_S`, and never so long that the POST would get less than
@@ -1183,6 +1192,8 @@ async def _admit_external_mint(
     at once: each waiting call holds one of the combined server's in-flight slots
     (`harness.settings.Settings.combined_mcp_max_in_flight`), which other tools need.
     """
+    if _mints_closed:
+        return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
     budget = current_call_budget()
     if budget.waits_out_sync_mint:
         return None
@@ -1730,12 +1741,21 @@ async def aclose_mints() -> None:
     POST's waiters refuse as for any POST closed under them
     (`_OpenPost.left_unanswered`). apis runs on any mint it admitted.
 
-    No call that began before the close sends a POST after it (`_post_mint`): a
+    No call sends a POST after the close until `reopen_mints` (`_post_mint`): a
     POST closed before its write frees its ledger slot and wakes the calls joined to
-    it and queued for the slot, which would otherwise each post after the drain."""
-    global _mint_drains  # noqa: PLW0603 -- one counter per process, read by `_post_mint`
+    it and queued for the slot, which would otherwise each post after the drain, and
+    a call that starts after the drain would post as the client closes."""
+    global _mint_drains, _mints_closed  # noqa: PLW0603 -- per process, read by `_post_mint`
     _mint_drains += 1
+    _mints_closed = True
     tasks = [*_background_mints, *(post.task for post in _open_mint_posts.values())]
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def reopen_mints() -> None:
+    """Let `_post_mint` send POSTs again after `aclose_mints` closed them. data-mcp's
+    lifespan calls it as it starts, so a later lifespan in the same process mints."""
+    global _mints_closed  # noqa: PLW0603 -- per process, read by `_post_mint`
+    _mints_closed = False

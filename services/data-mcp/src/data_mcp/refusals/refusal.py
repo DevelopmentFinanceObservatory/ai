@@ -890,7 +890,8 @@ class ToolRefusal:
         # cancelled first. dfo-apis received nothing, so no build started, the mint
         # ledger frees the call's slot at once, and a repeat after a short wait is safe.
         # Also raised by `_post_mint` for a call that began before `aclose_mints` closed
-        # the open POSTs at shutdown, which sends none after it.
+        # the open POSTs at shutdown, or started after it before data-mcp's lifespan
+        # starts again: neither sends a POST.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
