@@ -20,8 +20,8 @@ Modes:
                      Postgres `HARNESS_TEST_DATABASE_URL` names (`just pg-up`).
   --mode live        against a running server (--url), real agent + data.
 
-    uv run --package harness python evals/src/evals/studio/run.py --mode scripted
-    uv run --env-file .env --package harness python evals/src/evals/studio/run.py \
+    uv run --package evals python -m evals.studio.run --mode scripted
+    uv run --env-file .env --package evals python -m evals.studio.run \
         --mode live --url http://localhost:8080 --judge
 
 The stream carries each card and no tool result, so a run reads the figures
