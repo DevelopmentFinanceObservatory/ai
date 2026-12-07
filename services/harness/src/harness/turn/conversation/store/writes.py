@@ -24,44 +24,17 @@ from harness.pipeline.stated_scope import (
 )
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.conversation.store.serialize import (
-    ADDED_MEMBERS,
     APPROVAL_ITEM_PREFIX,
     COMPONENT_ITEM_PREFIX,
-    KEY_AUTO_ADD,
-    KEY_CARRIED_HISTORY,
-    KEY_CLIENT_FEATURES,
     KEY_COMPOSITION,
-    KEY_HISTORY_ASSIGNMENT,
-    KEY_LATEST_PLAN_VERSION,
-    KEY_LICENCE,
-    KEY_PENDING,
-    KEY_PLAN_VERSION_IDS,
     KEY_SEGMENT,
     KEY_SEQ,
-    KEY_TIMED_OUT_CALLS,
-    KEY_TRACE_ID,
-    KEY_TURN_APPLIED_CHOICE,
-    KEY_TURN_APPROVED,
-    KEY_TURN_CARD_CHANGE,
-    KEY_TURN_CHOICE_BASELINE,
-    KEY_TURN_COMPONENTS,
-    KEY_TURN_FINAL_TEXT,
-    KEY_TURN_IDENTITIES,
-    KEY_TURN_INDEX,
-    KEY_TURN_PLANS,
-    KEY_TURN_PRICE_DECISIONS,
-    KEY_TURN_PROJECTION_ASKED,
-    KEY_TURN_READINGS,
-    KEY_TURN_RECORDED,
-    KEY_TURN_SKILLS,
-    KEY_TURN_UNIT_DEFAULTS,
-    KEY_TURN_USAGE,
-    KEY_TURN_USER_MESSAGE,
-    KEY_TURN_USER_WORDS,
     TURN_ITEM_PREFIX,
     WRITE_TOKEN_ITEM_PREFIX,
+    StoredIn,
     deserialize_segment,
     serialize_segment,
+    stored_in,
 )
 from harness.turn.conversation.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
 from harness.turn.segment import SEGMENT_TTL_S, Segment, wire_id
@@ -85,39 +58,26 @@ from harness.turn.store import Cursor, TurnStatus
 
 logger = logging.getLogger(__name__)
 
-_SCALAR_KEYS = frozenset(
-    {
-        KEY_TURN_INDEX,
-        KEY_TRACE_ID,
-        KEY_PENDING,
-        KEY_PLAN_VERSION_IDS,
-        KEY_LATEST_PLAN_VERSION,
-        KEY_AUTO_ADD,
-        KEY_CLIENT_FEATURES,
-        KEY_TIMED_OUT_CALLS,
-        KEY_LICENCE,
-        KEY_CARRIED_HISTORY,
-        KEY_HISTORY_ASSIGNMENT,
-        KEY_TURN_USER_MESSAGE,
-        KEY_TURN_USER_WORDS,
-        KEY_TURN_FINAL_TEXT,
-        KEY_TURN_COMPONENTS,
-        KEY_TURN_RECORDED,
-        KEY_TURN_PLANS,
-        KEY_TURN_PROJECTION_ASKED,
-        KEY_TURN_READINGS,
-        KEY_TURN_SKILLS,
-        KEY_TURN_PRICE_DECISIONS,
-        KEY_TURN_UNIT_DEFAULTS,
-        KEY_TURN_APPLIED_CHOICE,
-        KEY_TURN_CARD_CHANGE,
-        KEY_TURN_IDENTITIES,
-        KEY_TURN_CHOICE_BASELINE,
-        KEY_TURN_APPROVED,
-        *(f"{KEY_TURN_APPROVED}_{layer}" for layer in ADDED_MEMBERS),
-        KEY_TURN_USAGE,
-    }
-)
+# The keys `_delta_write` writes to columns of their own, by the place
+# (`stored_in`) that holds each.
+_OWN_COLUMNS: dict[str, StoredIn] = {KEY_SEQ: "seq_next", KEY_SEGMENT: "lease"}
+
+
+def _misrouted_keys() -> list[str]:
+    """The keys `stored_in` places in a column of their own where
+    `_delta_write` writes no such key, and the keys `_delta_write` writes to
+    such a column that `stored_in` places elsewhere or not at all."""
+    own = {(key, place) for key, place in stored_in().items() if place != "turn_state"}
+    return sorted({key for key, _ in own ^ set(_OWN_COLUMNS.items())})
+
+
+# Checked at import, so a durable field placed where no write reaches stops
+# every start and every test.
+if _misrouted := _misrouted_keys():
+    raise RuntimeError(f"durable keys the delta write does not route: {_misrouted}")
+
+# The keys `_delta_write` merges into `turn_state`.
+_SCALAR_KEYS = frozenset(key for key, place in stored_in().items() if place == "turn_state")
 
 
 def jsonb(value: Any) -> str | None:
@@ -275,7 +235,7 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
             params["expires_at"] = segment.expires_at if segment else None
     rows: dict[str, list[dict[str, Any]]] = {}
     for key, value in delta.items():
-        if key in _SCALAR_KEYS or key in (KEY_SEQ, KEY_SEGMENT):
+        if key in _SCALAR_KEYS or key in _OWN_COLUMNS:
             continue
         prefix = next((prefix for prefix in ITEM_TABLES if key.startswith(prefix)), None)
         if prefix is None:

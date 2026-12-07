@@ -2372,6 +2372,67 @@ def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_
     assert after_rollback.turn.approved == [other]
 
 
+def _durable_entry(key: str, **changes: Any) -> Any:
+    """A `TurnDraft` field's durable entry stored under `key`, as one added to
+    `serialize._DURABLE` would be, with `changes` applied."""
+    return dataclasses.replace(serialize._DURABLE[-1], key=key, name="turn.synthetic", **changes)
+
+
+@pytest.mark.parametrize(
+    ("stored_in", "refused"),
+    [("turn_state", []), ("seq_next", ["turn_synthetic"]), ("lease", ["turn_synthetic"])],
+)
+def test_a_durable_key_the_delta_write_does_not_route_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, stored_in: str, refused: list[str]
+) -> None:
+    """The check `writes` runs at import names a durable entry placed in a
+    column of its own that `_delta_write` writes no such key to; an entry in
+    `turn_state` is routed there with no declaration of its own."""
+    assert writes._misrouted_keys() == []
+    added = _durable_entry("turn_synthetic", stored_in=stored_in)
+    monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, added))
+    assert writes._misrouted_keys() == refused
+    assert serialize.stored_in()["turn_synthetic"] == stored_in
+
+
+def test_a_column_the_table_stops_declaring_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_delta_write` writes `seq` to `seq_next`; a table that places it in
+    `turn_state` would write it to both, so the import check names it."""
+    monkeypatch.setattr(
+        serialize,
+        "_DURABLE",
+        tuple(
+            dataclasses.replace(entry, stored_in="turn_state")
+            if entry.key == serialize.KEY_SEQ
+            else entry
+            for entry in serialize._DURABLE
+        ),
+    )
+    assert writes._misrouted_keys() == [serialize.KEY_SEQ]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        serialize.KEY_TURN_USAGE,
+        serialize.KEY_TURN_APPROVED,
+        f"{serialize.KEY_TURN_APPROVED}_added",
+        serialize.KEY_COMPOSITION,
+        f"{serialize.TURN_ITEM_PREFIX}9",
+    ],
+)
+def test_a_durable_key_stored_for_two_fields_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The check `serialize` runs at import names a key the durable table
+    holds twice, or one the store also uses apart from the table."""
+    assert serialize._clashing_keys() == []
+    monkeypatch.setattr(serialize, "_DURABLE", (*serialize._DURABLE, _durable_entry(key)))
+    assert serialize._clashing_keys() == [key]
+
+
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     """A unit question marks the emitted frame with the `unit` input and its offer. An
     instance rolled back to a model without them, or to one that adds `decisions` to

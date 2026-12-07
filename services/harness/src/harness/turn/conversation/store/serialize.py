@@ -7,7 +7,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic import ValidationError
 
@@ -867,18 +867,25 @@ def turn_usage(value: Any, *, trace_id: str | None) -> TurnUsage:
     )
 
 
+# Where the `conversations` row holds a durable key: in the `turn_state`
+# jsonb column, in `seq_next`, or in the three lease columns.
+type StoredIn = Literal["turn_state", "seq_next", "lease"]
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Durable:
     """One durable field of `ConversationState` as `serialize_durable` stores
     it under `key`: `name` is the field (`turn.<field>` for one of the open
     turn's, `TurnDraft`), `dump` reads its stored form from the state, and
     `load` sets the field from a stored value. `load` is `None` for a field
-    `apply_delta` settles after its loop."""
+    `apply_delta` settles after its loop. `stored_in` is the place in the
+    `conversations` row the store writes `key` to (`StoredIn`)."""
 
     key: str
     name: str
     dump: Callable[[ConversationState], Any]
     load: Callable[[ConversationState, Any], None] | None
+    stored_in: StoredIn = "turn_state"
 
 
 def _same(value: Any) -> Any:
@@ -891,15 +898,17 @@ def _field(
     *,
     dump: Callable[[Any], Any] = _same,
     load: Callable[[Any], Any] = _same,
+    stored_in: StoredIn = "turn_state",
 ) -> _Durable:
-    """The entry of the field `name`, stored under `key`: `dump` turns the
-    field's value into its stored form, and `load` a stored value into the
-    field's."""
+    """The entry of the field `name`, stored under `key` in `stored_in`:
+    `dump` turns the field's value into its stored form, and `load` a stored
+    value into the field's."""
     return _Durable(
         key,
         name,
         dump=lambda state: dump(getattr(state, name)),
         load=lambda state, value: setattr(state, name, load(value)),
+        stored_in=stored_in,
     )
 
 
@@ -926,7 +935,7 @@ def _draft_field(
 # holds) and the per-item keys are outside the table.
 _DURABLE: tuple[_Durable, ...] = (
     _field(KEY_TURN_INDEX, "turn_index"),
-    _field(KEY_SEQ, "seq"),
+    _field(KEY_SEQ, "seq", stored_in="seq_next"),
     _field(KEY_TRACE_ID, "trace_id"),
     _field(KEY_PENDING, "pending", dump=_serialize_pending, load=_deserialize_pending),
     # A JSON object's keys are always strings. `plan_version_ids`' int keys
@@ -943,6 +952,7 @@ _DURABLE: tuple[_Durable, ...] = (
         "segment",
         dump=lambda segment: serialize_segment(segment) if segment is not None else None,
         load=deserialize_segment,
+        stored_in="lease",
     ),
     _field(KEY_AUTO_ADD, "auto_add"),
     _field(
@@ -992,6 +1002,45 @@ _DURABLE: tuple[_Durable, ...] = (
     ),
 )
 _DURABLE_BY_KEY: dict[str, _Durable] = {entry.key: entry for entry in _DURABLE}
+# The item keys' prefixes, which `serialize_durable` adds an item's position
+# or component id to.
+_ITEM_PREFIXES = (
+    TURN_ITEM_PREFIX,
+    COMPONENT_ITEM_PREFIX,
+    WRITE_TOKEN_ITEM_PREFIX,
+    APPROVAL_ITEM_PREFIX,
+)
+
+
+def stored_in() -> dict[str, StoredIn]:
+    """Every key `serialize_durable` stores outside the per-item prefixes, with
+    the place in the `conversations` row that holds it: each `_DURABLE`
+    entry's `stored_in`, and `turn_state` for the turn's approved plans and
+    their layer keys."""
+    return {
+        **{entry.key: entry.stored_in for entry in _DURABLE},
+        KEY_TURN_APPROVED: "turn_state",
+        **dict.fromkeys(sorted(_APPROVED_LAYER_KEYS), "turn_state"),
+    }
+
+
+def _clashing_keys() -> list[str]:
+    """The keys `_DURABLE` holds more than once, and those it holds that
+    `serialize_durable` or the row also uses apart from it: the approved
+    plans' keys, `composition` and a key under a per-item prefix. Either
+    makes one stored key carry two fields."""
+    keys = [entry.key for entry in _DURABLE]
+    apart = {KEY_TURN_APPROVED, KEY_COMPOSITION, *_APPROVED_LAYER_KEYS}
+    return sorted(
+        {key for key in keys if keys.count(key) > 1}
+        | {key for key in keys if key in apart or key.startswith(_ITEM_PREFIXES)}
+    )
+
+
+# Checked at import, so a table that stores two fields under one key stops
+# every start and every test.
+if _clashing := _clashing_keys():
+    raise RuntimeError(f"durable keys stored for more than one field: {_clashing}")
 
 # The fields `serialize_durable` stores outside `_DURABLE`: the turn's
 # approved plans (`KEY_TURN_APPROVED` and its layer keys), `composition` (a
