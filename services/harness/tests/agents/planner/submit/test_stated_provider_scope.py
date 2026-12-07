@@ -2759,7 +2759,7 @@ async def test_a_plan_the_previous_release_stored_loads_and_reads_its_whole(
     monkeypatch.setattr(approvals_module, "plan_approved", lambda card, **_: card)
     card = SimpleNamespace(revision=plan_revision(plan))
     taken = approvals_module.taken_approval(
-        cast(Any, SimpleNamespace(turn_approved=[], turn_choice_baseline={})),
+        cast(Any, SimpleNamespace(turn=SimpleNamespace(approved=[], choice_baseline={}))),
         cast(Any, SimpleNamespace(state={"plan": raw})),
         cast(Any, card),
     )

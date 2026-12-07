@@ -72,9 +72,9 @@ def write_pause_line(conversation_id: str, state: ConversationState) -> None:
             _TurnLine(
                 status="paused",
                 trace_id=state.trace_id,
-                usage=state.turn_usage.copy(),
-                request=state.turn_user_message,
-                response=state.turn_final_text,
+                usage=state.turn.usage.copy(),
+                request=state.turn.user_message,
+                response=state.turn.final_text,
             )
         ],
     )

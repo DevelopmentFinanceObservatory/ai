@@ -650,12 +650,12 @@ def test_the_first_split_turn_stores_the_arm_and_a_moved_share_moves_no_later_tu
 
     state.begin_turn(history=_split())
     assert state.history_assignment == {"arm": "full", "turn": 1}
-    assert _history(state.turn_usage) == (1, "full", "full", "split", 1)
+    assert _history(state.turn.usage) == (1, "full", "full", "split", 1)
 
     state.close_turn(final_text="done")
     state.begin_turn(history=_split(share=0.0))
     assert state.history_assignment == {"arm": "full", "turn": 1}
-    assert _history(state.turn_usage) == (2, "full", "full", "split", 1)
+    assert _history(state.turn.usage) == (2, "full", "full", "split", 1)
 
 
 def test_a_forced_arm_overrides_the_stored_one_and_leaves_it_stored() -> None:
@@ -666,20 +666,20 @@ def test_a_forced_arm_overrides_the_stored_one_and_leaves_it_stored() -> None:
 
     state.begin_turn(history=HistorySettings(studio_history="digest"))
     assert state.history_assignment is None
-    assert _history(state.turn_usage) == (1, "digest", None, "forced", None)
+    assert _history(state.turn.usage) == (1, "digest", None, "forced", None)
     state.close_turn(final_text="done")
 
     state.begin_turn(history=_split())
-    assert _history(state.turn_usage) == (2, "full", "full", "split", 2)
+    assert _history(state.turn.usage) == (2, "full", "full", "split", 2)
     state.close_turn(final_text="done")
 
     state.begin_turn(history=HistorySettings(studio_history="digest"))
     assert state.history_assignment == {"arm": "full", "turn": 2}
-    assert _history(state.turn_usage) == (3, "digest", "full", "forced", 2)
+    assert _history(state.turn.usage) == (3, "digest", "full", "forced", 2)
     state.close_turn(final_text="done")
 
     state.begin_turn(history=_split())
-    assert _history(state.turn_usage) == (4, "full", "full", "split", 2)
+    assert _history(state.turn.usage) == (4, "full", "full", "split", 2)
 
 
 def test_begin_turn_reads_no_environment_and_runs_digest_when_named_no_setting(
@@ -690,7 +690,7 @@ def test_begin_turn_reads_no_environment_and_runs_digest_when_named_no_setting(
 
     state.begin_turn()
 
-    assert _history(state.turn_usage) == (1, "digest", None, "forced", None)
+    assert _history(state.turn.usage) == (1, "digest", None, "forced", None)
 
 
 async def test_a_turn_begins_under_the_setting_the_app_read_at_startup(
@@ -1350,7 +1350,7 @@ def test_only_the_turn_right_after_a_card_change_names_it_as_its_reset(
     ]
 
     assert conversation.carried_opening(model_name="gemini-test", loads=loads_as_history) is None
-    assert conversation.turn_usage.history_chain == f"reset:{reason}"
+    assert conversation.turn.usage.history_chain == f"reset:{reason}"
 
 
 @pytest.mark.parametrize(("carried", "marked"), [(True, True), (False, False)])

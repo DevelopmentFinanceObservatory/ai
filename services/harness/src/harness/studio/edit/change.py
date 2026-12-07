@@ -135,7 +135,7 @@ async def change_events(
     sources. A sum refused, or one whose lineage cannot be written, ends the
     change as a refused fetch does.
 
-    The turn's record (`ConversationState.turn_user_message`) names the
+    The turn's record (`TurnDraft.user_message`) names the
     change and the `get_data` arguments that draw the new card, which its
     entry keeps too (`FETCHED_KEY`), and the reading of the retrieval it drew
     joins the turn's readings with its block, so the next turn's model and
@@ -144,7 +144,7 @@ async def change_events(
     card fetched over a scope is served under a spec of its own, which its
     lineage names with its identity: the record line and the card's entry
     name that spec with the card's arguments, and the turn keeps its
-    identity (`ConversationState.turn_identities`), all written with the
+    identity (`TurnDraft.identities`), all written with the
     card. A lineage that states no served identity leaves the record naming
     the card's spec over its scope, with the change's own readings. A change
     of years or places reads the part the card is drawn on through the price
@@ -256,7 +256,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             card = replace(card, facets=kept or None)
         facets = (
             bound_facets(
-                card, stored_block(conversation.turn_specs, conversation.turns, card.spec_id)
+                card, stored_block(conversation.turn.specs, conversation.turns, card.spec_id)
             )
             if isinstance(move, ChangeMove)
             else None
@@ -273,7 +273,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
             read,
             lambda spec_id: (
                 read.specs.get(spec_id)
-                or stored_block(conversation.turn_specs, conversation.turns, spec_id)
+                or stored_block(conversation.turn.specs, conversation.turns, spec_id)
             ),
         )
         frame_refs = fetched.get("frame_refs") or []
@@ -430,9 +430,9 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     )
 
     def record(work: ConversationState) -> None:
-        work.turn_user_message = record_line
+        work.turn.user_message = record_line
         if served is None:
-            work.turn_readings = [*work.turn_readings, *read.readings]
+            work.turn.readings = [*work.turn.readings, *read.readings]
         if isinstance(move, UnitMove):
             # The unit picked decides the prices of the card's spec, of the
             # part a default's series on it stood for, of the spec Search read
@@ -449,12 +449,12 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 move.unit,
             )
         if held:
-            work.turn_identities = {**work.turn_identities, **held}
+            work.turn.identities = {**work.turn.identities, **held}
         if read.served is not None:
             # The series the change resolved is linked to its part, as a
             # fetch links the series it resolves.
-            work.turn_unit_defaults = merged_links(
-                work.turn_unit_defaults, {read.served.spec_id: [read.served.link]}
+            work.turn.unit_defaults = merged_links(
+                work.turn.unit_defaults, {read.served.spec_id: [read.served.link]}
             )
 
     # The card shows the change. The record keeps the sentence and the
@@ -508,7 +508,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         reading=lambda: (
             move.reading
             if isinstance(move, UnitMove)
-            else stored_reading(conversation.turn_readings, conversation.turns, move.card.spec_id)
+            else stored_reading(conversation.turn.readings, conversation.turns, move.card.spec_id)
         ),
         variable=title if isinstance(title, str) and title else move.title,
     )
@@ -518,7 +518,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     readings, block = drawn
 
     def recorded(work: ConversationState) -> bool:
-        work.turn_readings = [*work.turn_readings, *readings]
+        work.turn.readings = [*work.turn.readings, *readings]
         return False
 
     yield ChangeRecorded(closed=swap.closed, change=recorded, specs={spec_id: block})

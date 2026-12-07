@@ -350,8 +350,8 @@ def _durable(conversation: ConversationState) -> Durable:
     """The fields of the conversation the model's store keeps: whether the
     turn is recorded and its error, the pending interrupts, and `seq`."""
     return (
-        conversation.turn_recorded,
-        conversation.turns[-1].get("error") if conversation.turn_recorded else None,
+        conversation.turn.recorded,
+        conversation.turns[-1].get("error") if conversation.turn.recorded else None,
         tuple(
             sorted((key, pending.resuming_segment) for key, pending in conversation.pending.items())
         ),
@@ -666,7 +666,7 @@ class FakeStore:
             return SegmentClose.FAILED
         if stopped:
             c.pending.clear()
-            c.close_turn(final_text=c.turn_final_text, error=ErrorCode.CANCELLED.value)
+            c.close_turn(final_text=c.turn.final_text, error=ErrorCode.CANCELLED.value)
             c.turns[-1] = {**c.turns[-1], "error": ErrorCode.CANCELLED.value}
         return SegmentClose.STOPPED if stopped else SegmentClose.SAVED
 
@@ -1418,7 +1418,7 @@ async def test_a_stream_ending_on_an_error_closes_the_activity_lines_it_left_ope
             assert closed["detail"] == classed_sentence(
                 "transient_unavailable", "retry_after_delay"
             )
-            assert not conversation.turn_recorded
+            assert not conversation.turn.recorded
         case _:
             assert closed["detail"] == "The fetch did not finish."
     if outcome is not Outcome.FAILED:

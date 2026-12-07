@@ -2320,7 +2320,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         ctx = node_ctx(state=copy.deepcopy(state))
@@ -2377,7 +2377,7 @@ async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     records = [
         transcript.user_message("Total ODA to Kenya."),
         turn_pause("approve", "int_card", {}),
@@ -2436,7 +2436,7 @@ async def test_a_count_row_standing_for_two_pins_switches_both() -> None:
     surface = entry.RecordedSurface(recording.get("tools") or {})
     adapter = served_planner(ScriptedGenai([]), surface=surface, translate=translate)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY])
+    conversation.turn.specs = dict(state[ORCHESTRATOR_SPECS_KEY])
     token = current_recorded_identity.set(conversation.recorded_identity)
     try:
         with pytest.raises(_Admitted):

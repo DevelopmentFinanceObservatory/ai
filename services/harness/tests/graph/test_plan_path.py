@@ -1165,8 +1165,8 @@ async def test_an_approved_plan_runs_and_its_final_frames_come_back_to_the_agent
     }
 
     closed = ConversationState(conversation_id=CONVERSATION)
-    closed.turn_user_message = _QUESTION
-    closed.turn_plans = list(ran.cursor.state[ORCHESTRATOR_PLAN_RECORDS_KEY])
+    closed.turn.user_message = _QUESTION
+    closed.turn.plans = list(ran.cursor.state[ORCHESTRATOR_PLAN_RECORDS_KEY])
     closed.close_turn(final_text="Charted.")
     follow_up = await driver.turn(
         "And Uganda?",
@@ -1176,7 +1176,7 @@ async def test_an_approved_plan_runs_and_its_final_frames_come_back_to_the_agent
 
     assert follow_up.outcome is Outcome.DONE
     read = agent_read(models.orchestrator.requests[-1])
-    (plan,) = closed.turn_plans
+    (plan,) = closed.turn.plans
     assert PlanRecord.model_validate(plan).digest_line() in read
     assert "Charted." in read
 

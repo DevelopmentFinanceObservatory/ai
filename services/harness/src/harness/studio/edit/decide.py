@@ -1130,7 +1130,7 @@ def revised_card(
     a card the canvas no longer shows. `cut` says whether the edit cut the card to
     its largest members, None to keep the card's own (`harness.cards.units.card.encoded`)."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
-    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns)
+    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns)
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
     if drawn is None:
         return _RevisedOffers(card=None, changes=None)
@@ -1169,7 +1169,7 @@ def record_revision(
     if title:
         entry["title"] = title
     conversation.components[component_id] = entry
-    conversation.turn_components.append(
+    conversation.turn.components.append(
         turn_component_entry(
             component_id=component_id,
             type=entry.get("type"),

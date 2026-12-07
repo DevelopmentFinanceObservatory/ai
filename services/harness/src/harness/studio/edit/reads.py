@@ -133,7 +133,7 @@ def default_of(
     if not links:
         return None
     link = links[-1]
-    part_block = ConversationBlocks(conversation.turn_specs, conversation.turns, None).get(
+    part_block = ConversationBlocks(conversation.turn.specs, conversation.turns, None).get(
         link["part"]
     )
     if part_block is None or not link.get("unit"):
@@ -263,7 +263,7 @@ def basis_move(
         or not (len(drawn) == 4 and drawn.isdigit())
     ):
         return move, None
-    block = stored_block(conversation.turn_specs, conversation.turns, move.card.spec_id)
+    block = stored_block(conversation.turn.specs, conversation.turns, move.card.spec_id)
     if not facets_held(move.card, block):
         return move, None
     if (held := default_of(conversation, move.card.spec_id)) is not None and not set(
@@ -294,7 +294,7 @@ async def with_years(
     read that fails leaves the card with no years, and it offers none
     (`harness.cards.units.changes.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
-        conversation.turn_specs, conversation.turns, read.spec_id
+        conversation.turn.specs, conversation.turns, read.spec_id
     )
     if block is None:
         return card
@@ -509,7 +509,7 @@ def swapped(
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
     lineage = recorder.card_lineage(component)
-    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, specs)
+    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, specs)
     # A card on a sum reads its sum off the card it was fetched or rebuilt
     # as, which names the frame the sum gave and the retrieval it read: the
     # lineage of the written card must name both.
@@ -575,7 +575,7 @@ def swapped(
         if plan is not None:
             entry[PLAN_LINK_KEY] = plan
         work.components[created.component_id] = entry
-        work.turn_components.append(
+        work.turn.components.append(
             turn_component_entry(
                 component_id=created.component_id,
                 type=created.type,
@@ -665,7 +665,7 @@ def _entry_runs(conversation: ConversationState, component_id: str) -> Any:
     records = [record.get("cards") or [] for record in conversation.turns]
     entries = [
         card
-        for cards in [*records, conversation.turn_components]
+        for cards in [*records, conversation.turn.components]
         for card in cards
         if isinstance(card, Mapping) and card.get("component_id") == component_id
     ]

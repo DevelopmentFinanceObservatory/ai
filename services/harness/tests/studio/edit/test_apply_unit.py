@@ -1594,7 +1594,7 @@ async def test_a_changed_card_is_sent_before_its_retrieval_is_read_again_and_a_c
     (served,) = changer.redrawn
     stored = await StudioStore(pg_engine).load(PRINCIPAL, CONVERSATION)
     assert stored is not None
-    assert not stored.turn_recorded
+    assert not stored.turn.recorded
     stored.begin_turn()
     record = _assert_names_served(
         stored, frame_of(frames, "component.created")["component_id"], served, {"country/UGA"}
@@ -1669,15 +1669,15 @@ def test_a_card_change_keeps_only_the_blocks_of_the_retrievals_it_drew(
     """A unit change of a card with no scope reads its spec in the new unit,
     and keeps that block only for a redrawn card that can change
     (`CARD_UNIT_KEY`), so with none it keeps no block. The block of a
-    retrieval a card change drew over a scope (`turn_identities`) is kept."""
+    retrieval a card change drew over a scope (`turn.identities`) is kept."""
     conversation = ConversationState(conversation_id="conv-blocks")
     conversation.begin_turn()
-    conversation.turn_card_change = {"component_id": "cmp_01unit0001", "kind": "unit"}
-    conversation.turn_readings = [{"spec_id": SPEC, "variable": "aid"}]
-    conversation.turn_specs = {SPEC: copy.deepcopy(_BLOCK)}
+    conversation.turn.card_change = {"component_id": "cmp_01unit0001", "kind": "unit"}
+    conversation.turn.readings = [{"spec_id": SPEC, "variable": "aid"}]
+    conversation.turn.specs = {SPEC: copy.deepcopy(_BLOCK)}
     if served:
         identity = _BLOCK["definition"]["identity"]
-        conversation.turn_identities = {SPEC: {"identity": identity}}
+        conversation.turn.identities = {SPEC: {"identity": identity}}
     conversation.close_turn(final_text="The card now shows it.")
 
     assert (SPEC in (conversation.turns[-1].get("specs") or {})) is kept
@@ -3159,8 +3159,8 @@ def _places_only() -> tuple[ConversationState, dict[str, Any], CardLineage]:
     component, lineage = written["component"], written[CARD_LINEAGE_KEY]
     component["fact_summary"].pop("window", None)
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = {SPEC: block}
-    blocks = card_unit.ConversationBlocks(conversation.turn_specs, conversation.turns)
+    conversation.turn.specs = {SPEC: block}
+    blocks = card_unit.ConversationBlocks(conversation.turn.specs, conversation.turns)
     drawn = card_unit.unit_card(component, lineage, blocks)
     assert drawn is not None
     card = card_unit.encoded(
@@ -3190,7 +3190,7 @@ def test_a_revise_keeps_a_places_only_card_whether_or_not_places_answers(places:
     assert (revised.changes is not None) is places
     entry = {**conversation.components["cmp_1"], card_unit.CARD_UNIT_KEY: revised.card}
     later = changes_.stored_card_changes(
-        entry, conversation.turn_specs, conversation.turns, places=True
+        entry, conversation.turn.specs, conversation.turns, places=True
     )
     assert later is not None and [p.role for p in later.places or ()]
 

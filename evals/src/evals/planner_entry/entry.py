@@ -508,7 +508,7 @@ async def translate_snapshot(
         describe_nodes=surface.describe_nodes,
     )
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
-    conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
+    conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
     identities = current_recorded_identity.set(conversation.recorded_identity)
     words = current_user_message.set(task.question if task.user_message_searched else None)

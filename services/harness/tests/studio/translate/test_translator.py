@@ -1328,7 +1328,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     )
     first = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))[-1]
     amended = translator._interrupt_frames(_card(_plan_payload(version=2)))[-1]
-    conversation.turn_choice_baseline = {_PICKED_ROW: "the DAC total"}
+    conversation.turn.choice_baseline = {_PICKED_ROW: "the DAC total"}
 
     with caplog.at_level(logging.ERROR, logger="harness.studio.translate.pauses"):
         (second,) = translator._interrupt_frames(_card(_plan_payload(version=1, new_plan=True)))
@@ -1349,7 +1349,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
     }
     assert second_versioned.event == "plan.versioned"
     assert second_versioned.supersedes == second.plan_version_id
-    assert conversation.turn_choice_baseline == {}
+    assert conversation.turn.choice_baseline == {}
     # The second plan holds another label for the same choice id. The first plan's
     # switch left no baseline for it to differ from.
     labels = ("the DAC total", "the top 10 donors")
@@ -1374,7 +1374,7 @@ def test_a_second_plan_call_in_one_turn_starts_a_new_plan_lineage(
             ]
         }
     )
-    approved = plan_approved(card, seq=9, baseline=conversation.turn_choice_baseline)
+    approved = plan_approved(card, seq=9, baseline=conversation.turn.choice_baseline)
     assert [choice.changed_from for choice in approved.choices] == [None]
 
 
@@ -2595,7 +2595,7 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
 
     events = [getattr(f, "event", None) for f in frames]
     assert events == ["component.created", "composition.updated"]
-    assert translator._conversation.turn_components[-1]["action"] == "created"
+    assert translator._conversation.turn.components[-1]["action"] == "created"
 
 
 async def test_a_step_that_removes_a_card_and_draws_one_streams_each_write_s_own_manifest(
@@ -3035,7 +3035,7 @@ async def test_component_frames_land_false_emits_only_component_created() -> Non
     events = [getattr(f, "event", None) for f in frames]
     assert events == ["component.created"]
     assert translator._conversation.composition is before
-    assert translator._conversation.turn_components == []
+    assert translator._conversation.turn.components == []
 
 
 # --- `RecordingExecutor.land_component`: stamps the record, decides nothing -
@@ -3489,11 +3489,11 @@ async def test_a_planner_draft_drops_the_labels_the_turns_switches_kept(revising
     requirement ids the choice ids are built from, so no earlier card's labels
     describe the new plan's choices."""
     translator = _translator()
-    translator._conversation.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
+    translator._conversation.turn.choice_baseline = {"aid:sector": "health (CRS 120)"}
 
     await translated(translator, PlannerStarted(revising=revising))
 
-    assert translator._conversation.turn_choice_baseline == {}
+    assert translator._conversation.turn.choice_baseline == {}
 
 
 _PICKED_ROW = "decision/donor_scope"
@@ -3517,13 +3517,13 @@ async def test_a_pick_replan_drops_the_scope_labels_the_turns_switches_kept_only
     rows', named by slot."""
     translator = _translator()
     baseline = {"aid:sector": "health (CRS 120)", _PICKED_ROW: "the DAC total"}
-    translator._conversation.turn_choice_baseline = dict(baseline)
+    translator._conversation.turn.choice_baseline = dict(baseline)
 
     await translated(translator, PlannerStarted(revising=True, pick=True))
     if ending is not None:
         await translated(translator, NodeDone("planner", ending, {"version": 2}))
 
-    assert translator._conversation.turn_choice_baseline == {
+    assert translator._conversation.turn.choice_baseline == {
         choice_id: label for choice_id, label in baseline.items() if choice_id in kept
     }
 
@@ -3535,7 +3535,7 @@ async def test_an_approved_plan_a_pick_replan_drafted_names_the_label_the_pick_w
     replan lands, and the user approves it: the switched row says what it
     held before."""
     translator = _translator()
-    translator._conversation.turn_choice_baseline = {_PICKED_ROW: "the DAC total"}
+    translator._conversation.turn.choice_baseline = {_PICKED_ROW: "the DAC total"}
     await translated(translator, PlannerStarted(revising=True, pick=True))
     await translated(translator, NodeDone("planner", "ok", {"version": 2}))
     labels = ("the DAC total", "the top 10 donors")
@@ -3569,7 +3569,7 @@ async def test_an_approved_plan_a_pick_replan_drafted_names_the_label_the_pick_w
         revision="rev_2",
     )
 
-    frame = plan_approved(card, seq=9, baseline=translator._conversation.turn_choice_baseline)
+    frame = plan_approved(card, seq=9, baseline=translator._conversation.turn.choice_baseline)
 
     assert [choice.changed_from for choice in frame.choices] == ["the DAC total"]
 
@@ -4560,10 +4560,10 @@ async def _answered(
     streamed after narrations, and is otherwise held as streamed already."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_user_message = "total health aid from the US to Africa"
-    translator._conversation.turn_readings = readings
-    translator._conversation.turn_specs = dict(specs or {})
-    translator._conversation.turn_projection_asked = projection_asked
+    translator._conversation.turn.user_message = "total health aid from the US to Africa"
+    translator._conversation.turn.readings = readings
+    translator._conversation.turn.specs = dict(specs or {})
+    translator._conversation.turn.projection_asked = projection_asked
     for number, runs in enumerate(held):
         land_component(
             translator._conversation, _held_card(number, runs), lineage=_held_lineage(number, runs)
@@ -4612,7 +4612,7 @@ async def test_the_answer_closes_with_the_code_text_and_the_next_turns_history_l
     notes = f"\n\n{note}" if noted else ""
     assert complete.text == f"The US gave $7.9bn.{notes}\n\n{EXAMPLE_LINE}"
     assert "The US gave $7.9bn." + "".join(deltas) == complete.text
-    assert conversation.turn_final_text == complete.text
+    assert conversation.turn.final_text == complete.text
     stored = conversation.turns[-1]
     assert (stored["assistant"], stored.get("match_notes"), stored["basis_line"]) == (
         "The US gave $7.9bn.",
@@ -4946,7 +4946,7 @@ async def _closed_on(
     `cards`, each a manifest and the window drawn from it."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_projection_asked = projection_asked
+    translator._conversation.turn.projection_asked = projection_asked
     for number, (manifest, window) in enumerate(cards):
         _land_drawn(translator._conversation, number, manifest=manifest, window=window)
     translator._final_text = "Debt service rises."
@@ -5086,7 +5086,7 @@ async def test_a_table_whose_reads_stop_short_of_a_run_left_out_says_nothing_of_
     async def closed(*, asked: bool) -> tuple[str, list[SuggestionItem]]:
         current_conversation_id.set("c1")
         translator = _translator()
-        translator._conversation.turn_projection_asked = asked
+        translator._conversation.turn.projection_asked = asked
         lineage = CardLineage(
             component_id="cmp_held_0",
             frame=("spec_0", "v1"),
@@ -5123,7 +5123,7 @@ async def test_a_card_read_from_no_manifest_states_no_run_and_no_absence(
     projections."""
     current_conversation_id.set("c1")
     translator = _translator()
-    translator._conversation.turn_projection_asked = asked
+    translator._conversation.turn.projection_asked = asked
     land_component(translator._conversation, _held_card(0, held), lineage=None)
     translator._final_text = "Debt service rises."
     frames = await translator.finish()
@@ -5324,4 +5324,4 @@ async def test_the_seed_nodes_writes_reach_the_turn_before_any_tool_answers() ->
     frames += await translated(translator, NodeDone("orchestrate", "plan", {}))
 
     assert frames == []
-    assert translator._conversation.turn_specs == {"spec_seeded": block}
+    assert translator._conversation.turn.specs == {"spec_seeded": block}

@@ -85,8 +85,8 @@ def _price_view(conversation: ConversationState) -> dict[str, Any]:
     ledger), and the open turn's."""
     return {
         ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state() or {},
-        ORCHESTRATOR_PRICE_DECISIONS_KEY: dict(conversation.turn_price_decisions),
-        ORCHESTRATOR_UNIT_DEFAULTS_KEY: dict(conversation.turn_unit_defaults),
+        ORCHESTRATOR_PRICE_DECISIONS_KEY: dict(conversation.turn.price_decisions),
+        ORCHESTRATOR_UNIT_DEFAULTS_KEY: dict(conversation.turn.unit_defaults),
         ORCHESTRATOR_SPECS_KEY: {},
     }
 
@@ -112,7 +112,7 @@ async def gated_fetch(
     and decides nothing. Returns the answer with `read`
     naming the series that served it, or the sentence the user reads for
     the gate's refusal (`failure_detail`)."""
-    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, None)
+    blocks = ConversationBlocks(conversation.turn.specs, conversation.turns, None)
 
     def block_of(spec_id: str) -> Mapping[str, Any] | None:
         return read.specs.get(spec_id) or blocks.get(spec_id)
@@ -134,7 +134,7 @@ async def gated_fetch(
         part_facets = dict(linked) if linked else None
     else:
         part = move.card.spec_id
-        part_block = stored_block(conversation.turn_specs, conversation.turns, part)
+        part_block = stored_block(conversation.turn.specs, conversation.turns, part)
     part_facets = _decision_unit_facets(view, part, part_block, part_facets)
     args = card.fetch_args(part, read.scope, facets=part_facets)
 

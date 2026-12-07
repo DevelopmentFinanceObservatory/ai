@@ -86,7 +86,7 @@ class _Turn:
     @contextlib.contextmanager
     def _conversation(self) -> Iterator[None]:
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
-        conversation.turn_specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
+        conversation.turn.specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
         blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:

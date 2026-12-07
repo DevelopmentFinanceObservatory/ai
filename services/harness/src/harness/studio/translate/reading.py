@@ -123,7 +123,7 @@ def measure_of(conversation: ConversationState, spec_id: Any) -> str | None:
     """The measure a search in this conversation returned `spec_id` for,
     in the question's words: from this turn's readings, which a resumed
     segment keeps, then earlier turns', newest first."""
-    turns = [conversation.turn_readings] + [
+    turns = [conversation.turn.readings] + [
         turn.get("readings") or [] for turn in reversed(conversation.turns)
     ]
     for readings in turns:

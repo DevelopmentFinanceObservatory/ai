@@ -292,7 +292,7 @@ def _carried_opening(
 
 def carried_record(history: StoredHistory, *, model_name: str) -> dict[str, Any]:
     """`history`, written by `model_name`, as the conversation keeps it for
-    the next turn (`harness.turn.conversation.state.ConversationState.turn_carried`):
+    the next turn (`harness.turn.conversation.draft.TurnDraft.carried`):
     the `StoredHistory` JSON text, so a JSONB column cannot reorder its keys,
     the model's name, and as `tokens` the largest input plus output tokens any
     of its responses reported, which the next turn holds to

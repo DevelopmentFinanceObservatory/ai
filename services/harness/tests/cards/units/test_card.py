@@ -1512,7 +1512,7 @@ async def test_a_plan_runs_recorded_sum_offers_its_years_and_its_one_recipient(
     lineage = CardLineage(component_id=component["component_id"], frame=ops, lineage=(member,))
     block = recorded["search_block"]
     conversation = ConversationState(conversation_id="c1")
-    conversation.turn_specs = {block["spec_id"]: block}
+    conversation.turn.specs = {block["spec_id"]: block}
     translator = Translator(
         conversation=conversation,
         recorder=RecordingExecutor(_no_call, store=unconnected_store()),

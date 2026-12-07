@@ -46,6 +46,7 @@ from harness.studio.routes.segment import run_segment, set_turn_context, set_tur
 from harness.studio.runner import EditWork, StudioRunner
 from harness.studio.stream.stream import open_stream
 from harness.turn import transcript as entries
+from harness.turn.conversation.draft import TurnDraft
 from harness.turn.conversation.state import ConversationState, tool_error_response
 from harness.turn.conversation.store.standing import (
     ConversationExists,
@@ -216,8 +217,7 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             begun = ConversationState(
                 conversation_id=body.conversation_id,
                 trace_id=wire_id("tr"),
-                turn_user_message=user_message,
-                turn_usage=usage.copy(),
+                turn=TurnDraft(user_message=user_message, usage=usage.copy()),
             )
             leasing = wire_id("seg")
             try:
@@ -318,16 +318,16 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                 user_message = change_request_line(moved)
             left_open = await studio.turns.open_cursor(principal, body.conversation_id)
             if left_open is not None:
-                if not work.turn_recorded:
+                if not work.turn.recorded:
                     keep_turn_records(work, left_open.state)
-            elif work.turn_index and not work.turn_recorded:
+            elif work.turn_index and not work.turn.recorded:
                 closed = await studio.turns.turn_at(lease.conversation, work.turn_index)
                 if closed is not None:
                     record_closed_turn(work, closed)
             # The record of the turn left open, which `begin_turn` below closes
             # `abandoned`, or `None` when that turn was recorded already.
             left_record = (
-                work.turn_index - 1 if left_open is not None and not work.turn_recorded else None
+                work.turn_index - 1 if left_open is not None and not work.turn.recorded else None
             )
             # An unrecorded previous turn this closes as `abandoned` rides the
             # claim save, which writes its line once it commits
@@ -342,21 +342,21 @@ def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
             work.auto_add = body.auto_add
             if body.client_features is not None:
                 work.client_features = declared_features(body.client_features)
-            work.turn_user_message = user_message
-            work.turn_card_change = _card_change_mark(moved)
+            work.turn.user_message = user_message
+            work.turn.card_change = _card_change_mark(moved)
             if moved is not None:
                 # The change is the user's pick, not words Search should read.
-                work.turn_user_words = ""
+                work.turn.user_words = ""
             elif pick is None:
-                work.turn_user_words = body.message
+                work.turn.user_words = body.message
             else:
                 # The history record names the option the chip counts. Search
                 # would read its label as scope the user stated, so the words
                 # later searches send leave it out, as a plan card's switch does.
-                work.turn_user_words = ""
+                work.turn.user_words = ""
                 # The record's `spec_id` is the reading the `seed` node compiles,
                 # set once the chip applies, so the chip's own origin stays out.
-                work.turn_applied_choice = pick.model_dump(include={"choice_id", "option_id"})
+                work.turn.applied_choice = pick.model_dump(include={"choice_id", "option_id"})
             editing = moved is not None or (
                 body.component_ref is not None
                 and body.component_ref.intent is ComponentRefIntent.EDIT

@@ -187,7 +187,7 @@ def turn_standing(
     stands as the pause's entry does (`pause_entry`)."""
     if lease_live:
         return TurnStanding(Standing.HELD)
-    if state.turn_recorded:
+    if state.turn.recorded:
         return TurnStanding(Standing.CLOSED, record_status(state.turns[-1]))
     match cursor_status:
         case None:
