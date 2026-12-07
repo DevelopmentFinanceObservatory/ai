@@ -88,9 +88,11 @@ dev = [
     # test_combined_mcp counts the public tool list in o200k tokens.
     "tiktoken>=0.14.0",
     "testkit",
+    "evals",
 ]
 
 [tool.uv.sources]
+evals = { workspace = true }
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }

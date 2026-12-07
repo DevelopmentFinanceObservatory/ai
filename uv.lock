@@ -1641,6 +1641,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "evals" },
     { name = "testkit" },
     { name = "tiktoken" },
 ]
@@ -1674,6 +1675,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "evals", editable = "evals" },
     { name = "testkit", editable = "packages/testkit" },
     { name = "tiktoken", specifier = ">=0.14.0" },
 ]
