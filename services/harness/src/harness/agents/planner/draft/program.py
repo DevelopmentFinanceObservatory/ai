@@ -27,7 +27,7 @@ from harness.plan.model.plan import Plan, authored
 
 # The draft the plan on record was compiled from, keyed on the plan
 # (`store_program`, `load_program`). A `planner:` key, so a switch that fails puts it
-# back as it stood (`harness.graph.nodes.switch._restore`).
+# back (`harness.agents.host.switch_outcome.restore`).
 PROGRAM_STATE_KEY = "planner:program"
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 def program_key(plan: Plan) -> str:
     """The key a program is stored under for `plan`: a digest of what the program
-    lowers to, as `plan` states it once authored (`planner.plan.authored`): its
+    lowers to, as `plan` states it once authored (`harness.plan.model.plan.authored`): its
     question, answer mode, requirements, decisions, answered asks, declines and
     dropped asks. An approval and a run change none of these, and two plans of one
     version differ in them."""
@@ -54,7 +54,7 @@ def program_key(plan: Plan) -> str:
 
 def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
     """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
-    as lowering reads it (`_without_removed`), so an edit of it and its lowering see
+    as lowering reads it (`without_removed`), so an edit of it and its lowering see
     the same steps."""
     state[PROGRAM_STATE_KEY] = {
         "plan": program_key(plan),
@@ -66,7 +66,7 @@ def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
 
 def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
     """The program `state` keeps for `plan` (`store_program`), `None` where it keeps
-    none for that plan, such as a plan stored before programs were kept. A program kept
+    none for that plan. A program kept
     for another plan is logged as an error: a revision of the plan that carried no
     program onto it (`repinned_program`)."""
     held = state.get(PROGRAM_STATE_KEY)

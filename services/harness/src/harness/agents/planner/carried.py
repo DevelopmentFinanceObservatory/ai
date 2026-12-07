@@ -50,7 +50,7 @@ def patched_whole(prior: Plan) -> Plan:
     """`prior` as the plan a whole program's patch amends, so the plan admitted states
     exactly the program's account of the asks. A patch's answers and its declines
     naming an ask replace whatever accounted for that ask before
-    (`planner.plan.Plan.amend`), and the program accounts for every ask; a decline
+    (`harness.plan.model.plan.Plan.amend`), and the program accounts for every ask; a decline
     naming no ask stays for the plan's life, and no patch removes it, so `prior` is
     amended without them. The program states none, since every draft decline names
     its ask."""
@@ -62,8 +62,9 @@ def patched_whole(prior: Plan) -> Plan:
 def replacing(arguments: Mapping[str, Any], prior: Plan) -> dict[str, Any]:
     """`arguments`, a whole program's `propose_plan` arguments, as a patch of `prior`
     that leaves nothing of it: its version, and each requirement and decision of the
-    plan as the model wrote it (`planner.plan.authored`) the program does not state,
-    less the decisions admission writes itself (`planner.plan.is_code_written`).
+    plan as the model wrote it (`harness.plan.model.plan.authored`) the program does
+    not state, less the decisions admission writes itself
+    (`harness.plan.model.decisions.is_code_written`).
     The patch keeps `prior`'s question, which admission holds fixed for the turn."""
     written = authored(prior)
     ids = {r["id"] for r in arguments.get("evidence_requirements") or ()}
@@ -83,7 +84,7 @@ def replacing(arguments: Mapping[str, Any], prior: Plan) -> dict[str, Any]:
 
 
 def card_lines(plan: Plan) -> list[str]:
-    """`plan`'s steps as its card words them (`harness.plan_display.card_rows`), one
+    """`plan`'s steps as its card words them (`harness.cards.plan_card.display.card_rows`), one
     line each, label then description; an uncompiled plan's requirements in words."""
     if plan.translation is None or plan.workflow is None:
         return [str(row["sentence"]) for row in steps_.requirement_rows(plan)]
@@ -124,8 +125,11 @@ _PROPOSAL_DEFAULTS = {name: getattr(Proposal(), name) for name in Proposal.__dat
 def search_part(step: DraftStep) -> dict[str, Any]:
     """The Search part for an unpinned read, with no time, so Search answers with the
     years its source holds.
-    The part is built as translation builds it (`translator.discovery.search_part`)
-    from the requirement the read lowers to (`planner.draft.unpinned_read`): parties
+
+    The part is built as translation builds it
+    (`harness.pipeline.translation.discovery.search.search_part`) from the
+    requirement the read lowers to
+    (`harness.agents.planner.draft.lower_reads.unpinned_read`): parties
     with their roles (`party_role`), and only the sides of a flow as open roles
     (`requirement_open_roles`). A unit in constant prices with no base year goes
     without one.
@@ -159,7 +163,8 @@ def fixed_options(labels: Sequence[str]) -> list[dict[str, str]]:
 def lower_settling(
     draft: Draft, readings: Readings, *, kind: EntryKind = "repair"
 ) -> tuple[Lowered | list[dict[str, Any]], list[dict[str, str]], Draft]:
-    """`draft` lowered (`planner.draft.lowered`) as a `plan` call lowers it, the fix of
+    """`draft` lowered (`harness.agents.planner.draft.lower.lowered`) as a `plan` call lowers it,
+    the fix of
     each problem the server settles alone applied first, or the problems left; each
     settled problem's step, field and code; and the draft lowered, with those fixes.
     On an amendment (`kind`), a pick the user's change leaves nothing to apply to
@@ -199,7 +204,7 @@ _PICK_FIELDS = ("n", "years", "scope")
 
 def entry_kind(state: Mapping[str, Any]) -> EntryKind:
     """Who opened the planner's current entry, read off the marks the entry opened
-    with: the user's words (`planner.plan.amendment_entry`), a pick on the card
+    with: the user's words (`harness.plan.state.plan_slots.amendment_entry`), a pick on the card
     (`DECISION_PICK_STATE_KEY`, which only a prices pick leaves to the planner), or
     neither, a repair."""
     if amendment_entry(cast(Any, state)):
@@ -220,12 +225,12 @@ def lowered_draft(
     """What a `plan` call's `draft` lowers to on `state`, or its problems; the fields
     the server set; and the draft as lowering took it, which a compiled plan stores:
     the user's picks on `prior_program` carried by step id (`carried_picks`, over the
-    steps the entry has warned of, by reason, `_warned_steps`), then lowering with the
-    fixes the
-    server settles alone (`lower_settling`), reading the user's prices against
-    `prior_plan`, the plan admission reads the draft against (`on_record`), on every
-    reading in the conversation (`planner.draft.Readings.from_state`), whatever the
-    brief lists."""
+    steps the entry has warned of, by reason, `warned_steps`), then lowering with the
+    fixes the server settles alone (`lower_settling`), reading the user's prices
+    against `prior_plan`, the plan admission reads the draft against (`on_record`),
+    on every reading in the conversation
+    (`harness.agents.planner.draft.model.Readings.from_state`), whatever the brief
+    lists."""
     warned = frozenset(warned_steps(state, PICKS_WARNED_STATE_KEY))
     readings = Readings.from_state(state, plan=prior_plan)
     # The user's words may make a picked share a share of one total, which drops the pick.
@@ -265,12 +270,12 @@ def carried_picks(
     warned_one_total: Collection[str] = (),
 ) -> tuple[Draft, list[Problem], list[str]]:
     """`draft` with the user's picks on `prior`, the program it redrafts, carried by
-    step id (`planner.draft.Step.picked`); the problems it draws; and the ids of the
-    steps whose pick the server put back. `kind` is who opened the entry.
+    step id (`harness.agents.planner.draft.model.Step.picked`); the problems it draws; and the ids
+    of the steps whose pick the server put back. `kind` is who opened the entry.
 
     A step of `prior` holding a pick keeps it in `draft` where a step of the same id and
-    an op that takes the pick (`planner.draft.PICK_OPS`) is there; a pick the step
-    leaves out is put back, and a count equal to the picked one restates it. Only the
+    an op that takes the pick (`harness.agents.planner.draft.model.PICK_OPS`) is there; a pick the
+    step leaves out is put back, and a count equal to the picked one restates it. Only the
     user's words, on an amendment, change a pick: a count the step states wins over
     the picked one, and so does another picked value. On a repair or a pick's replan
     either is a problem. A pick on a step `prior` gave none is a problem on any entry.
@@ -280,8 +285,8 @@ def carried_picks(
     the user said removes it, and on an amendment until the model has read it once
     (`warned` holds the ids it has read named), so a draft that leaves it out again is
     taken as the change removing it. A share an amendment's draft makes a share of
-    one total (`one_total`, `planner.draft.shares_of_one_total`), which holds no
-    picked share denominator, is named the same way: a problem naming the pick until
+    one total (`one_total`, `harness.agents.planner.draft.lower.shares_of_one_total`), which holds
+    no picked share denominator, is named the same way: a problem naming the pick until
     the model has read that problem (`warned_one_total`; a warning for the step left
     out is no warning about one total, nor the reverse), then the change asking for
     one total, which drops the
@@ -377,8 +382,8 @@ def _without_scope(picked: Picked | None) -> Picked | None:
 def scope_picks_not_held(draft: Draft, prior: Draft | None, readings: Readings) -> list[str]:
     """The ids of the steps of `prior` holding a picked share denominator that `draft`
     makes a share of one total, which holds no such pick
-    (`planner.draft.shares_of_one_total`). Nothing the server writes keeps it, and it
-    is the user's, so a run their words did not open ends refused
+    (`harness.agents.planner.draft.lower.shares_of_one_total`). Nothing the server writes keeps it,
+    and it is the user's, so a run their words did not open ends refused
     (`ProblemCode.USER_PICK_NOT_HELD`)."""
     held = [
         step.id
@@ -470,7 +475,8 @@ def requirement_problems(exc: ValidationError, step_id: str) -> list[dict[str, A
 def validation_problems(exc: ValidationError, args: Mapping[str, Any]) -> list[dict[str, Any]]:
     """A `bad_field` problem for each error, on the step it names: by its id, else by
     its place in the list the call sent it in, `reads[i]` or `steps[i]`. A draft holds
-    the reads first (`planner.draft.raw_steps`), so its index past them is a step's."""
+    the reads first (`harness.agents.planner.draft.model.raw_steps`), so its index past them is a
+    step's."""
     steps = raw_steps(args) or []
     reads = args.get("reads")
     sent = len(reads) if isinstance(reads, list | tuple) else 0

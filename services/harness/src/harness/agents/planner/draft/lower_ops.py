@@ -203,7 +203,7 @@ def lower_top_n(state: Lowering, step: Step) -> None:
         body["axis"] = _rank_axis(state, step.of, step.by)
     if step.by is not None or source.op is Op.AGGREGATE or marked:
         # Per-unit figures add up to no figure in their unit: a ranking of a quotient
-        # takes each member's mean (`harness.plan.shapes.roles._rejects_summed_rate`).
+        # takes each member's mean (`harness.plan.shapes.rules._rejects_summed_rate`).
         body["reduction"] = "mean" if _per_unit(state, body["input_id"]) else "sum"
     slot = f"{step.id}_n"
     if step.n is None:
@@ -392,8 +392,8 @@ def add_pooled_share(
 ) -> None:
     """A share of each member of side `axis` in the total over every member, with
     the pooled denominator on the card as the planner's default, which admission
-    needs a decision to state (`planner.plan`'s check of a pooled share over
-    entities nobody named). The per-axis option the decision lists would divide by a
+    needs a decision to state (`harness.plan.model.decisions`' check of a pooled
+    share over entities nobody named). The per-axis option the decision lists would divide by a
     total with no `axis` side, or by one resting on the numerator's own rows; a
     switch to it is the server's revision, whose refusal shows under the row. The
     option the user picked on the card (`Step.picked`) is theirs."""
@@ -446,7 +446,7 @@ def open_upstream(state: Lowering, step: Step, side: str) -> bool:
 
 def _per_unit(state: Lowering, requirement_id: str) -> bool:
     """Whether lowered requirement `requirement_id` holds a quotient's per-unit figures,
-    kept through each step that keeps their unit (`planner.shapes`' `composed_unit`): a
+    kept through each step that keeps their unit (`harness.plan.shapes.roles`' `composed_unit`): a
     filter, an aggregate, an absolute growth, and a rank that collapses its years or
     keeps a limited number of members."""
     requirement = next((r for r in state.requirements if r["id"] == requirement_id), None)
@@ -532,7 +532,7 @@ def lower_filter(state: Lowering, step: Step) -> None:
 def _members_unnamed(state: Lowering, step: Step, names: Sequence[str]) -> None:
     """An `unnamed_member` problem for a filter keeping names no read under it names: a
     filter keeps a party only by the name a read states, so admission refuses it
-    (`planner.plan.unknown_names`), and a sector's code is no party either.
+    (`harness.plan.model.plan.unknown_names`), and a sector's code is no party either.
 
     The problem carries a fix in one case alone: the filter reads a read open by sector
     directly, and every name it keeps is a sector that read's reading lists

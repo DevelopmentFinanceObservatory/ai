@@ -43,7 +43,7 @@ MONEY_WORDS: Mapping[ProviderMoney, str] = {
     "multilateral": "the donor's aid through multilaterals",
 }
 
-# The axes a calculation's inputs are counted on one option of (`_aligned_bases`),
+# The axes a calculation's inputs are counted on one option of (`aligned_bases`),
 # and what figures counted on different options of each mix, or of either for an
 # input with no pin to name an option on.
 ALIGNED_AXES = (BASIS_AXIS, PROVIDER_AXIS)
@@ -71,7 +71,7 @@ SECTOR_AXIS = "sector"
 def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[str, ...]) -> None:
     """Hold `pin`, in place of any pin compiled for the same thing (`AlignedPin.key`),
     with `warnings`, its origin's codes when it was compiled
-    (`planner.plan.compile_warnings`), empty included."""
+    (`compile_warnings`), empty included."""
     kept = [held for held in aligned_pins(state) if held.key != pin.key]
     state[ALIGNED_PINS_STATE_KEY] = [held.model_dump(mode="json") for held in (*kept, pin)]
     recorded = {**compile_warnings(state), pin.key: warnings}
@@ -84,7 +84,7 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
 
 
 # The session slot holding each search code made for a calculation's input
-# the planner pinned no dataset for (`SearchedPin`), which `_aligned_bases`
+# the planner pinned no dataset for (`SearchedPin`), which `aligned_bases`
 # reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes.
 SEARCHED_PINS_STATE_KEY = "planner:searched_pins"
 
@@ -172,7 +172,7 @@ def unpinned_wanted(result: Mapping[str, object]) -> list[Unpinned]:
 
 class ScopeRead(NamedTuple):
     """One input of an aligning calculation pinned to a candidate whose scope
-    choices Search has not stated (`planner.plan.SCOPE_UNREAD_BLOCK_KEY`).
+    choices Search has not stated (`SCOPE_UNREAD_BLOCK_KEY` in `harness.plan.state.plan_slots`).
 
     `spec_id` is the pin, `requirement_id` the dataset requirement pinning
     it and `step_id` the calculation that aligns it.
@@ -212,7 +212,7 @@ class Realignment(NamedTuple):
     With `whole_axis` set, the input is a declared whole
     (`DatasetRequirement.whole_of`): `spec_id` is its part's pin, whose whole
     Search derives on `whole_axis`, `option_ids` is empty, and
-    `requirement_id` and `step_id` both name the whole (`_declared_wholes`).
+    `requirement_id` and `step_id` both name the whole (`declared_wholes`).
     """
 
     spec_id: str
@@ -225,8 +225,9 @@ class Realignment(NamedTuple):
     @property
     def stated(self) -> bool:
         """Whether this compile moves a pin to the provider option its requirement
-        declares (`stated_option`, `_declared_claims`) and on nothing else, which names the requirement as its own step (`_realigned_pins`).
-        A compile a calculation also moves names the calculation."""
+        declares (`stated_option`, `declared_claims`) and on nothing else, which names
+        the requirement as its own step (`realigned_pins`). A compile a calculation
+        also moves names the calculation."""
         return self.whole_axis is None and self.option_ids == (self.stated_option,)
 
     def detail(self) -> dict[str, object]:
@@ -240,7 +241,8 @@ class Realignment(NamedTuple):
 
 
 def realignments_wanted(result: Mapping[str, object]) -> list[Realignment]:
-    """The inputs a `BASES_UNALIGNED` refusal asks to compile on other options; empty for any other answer."""
+    """The inputs a `BASES_UNALIGNED` refusal asks to compile on other options; empty for any other
+    answer."""
     if result.get("code") != ProblemCode.BASES_UNALIGNED.value:
         return []
     detail = cast("Mapping[str, Any]", result.get("detail") or {})

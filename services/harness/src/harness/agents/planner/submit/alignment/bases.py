@@ -110,8 +110,8 @@ class ReferralAnswers(NamedTuple):
 class SessionView(Protocol):
     """The session a proposal is checked against, as the chain reads and writes it.
 
-    `state` holds the slots `planner.plan` and the translator keep (the
-    recorded plan, its rounds, pins shown and windowed, histories read,
+    `state` holds the slots the plan state (`harness.plan.state`) and the
+    translation keep (the recorded plan, its rounds, pins shown and windowed, histories read,
     asks, the pending referral, the discovery log), read through their own
     loaders. The four readers answer from what the user was asked and
     answered in this session, and `decision_pick` names the pick on the plan
@@ -151,7 +151,7 @@ class SessionView(Protocol):
 
     def switched_units(self) -> Mapping[str, Unit]:
         """The whole unit a switch of a unit row on the plan card picked, by
-        the row's slot (`submission.prices_choice.unit_slot`), which the plan
+        the row's slot (`unit_slot` in `harness.pipeline.prices`), which the plan
         this proposal revises states in place of the one it held. Empty
         outside such a revision."""
         ...
@@ -204,12 +204,12 @@ class Admission:
     `windowed_pins` is every windowed copy the plan pins, to replace those
     on record, or `None` when neither this plan nor the session holds any,
     so nothing is written. `alignments` is every requirement the plan pins
-    to a compile in place of the pin it states (`planner.plan.AlignedInput`),
+    to a compile in place of the pin it states (`AlignedInput`),
     to replace those on record: they belong to this plan, so a fresh plan
     holding none writes none. `pin_verdicts` are admission's verdicts on the
     plan's pins (`_pin_verdicts`), to replace those on record. `unit_rows`
     is what each unit row has absorbed of the user's unit answers, those on
-    record with this plan's (`submission.prices_choice.absorbed`), to
+    record with this plan's (`absorbed` in `harness.pipeline.prices`), to
     replace them.
     """
 
@@ -249,7 +249,7 @@ def unsupported(exc: UnsupportedPlanError, proposer: Proposer) -> dict[str, obje
 
 class SourceReadings:
     """The spec block each spec_id has and the source it states
-    (`compiler.sources.readable_source`), each looked up and read once, on first use.
+    (`readable_source`), each looked up and read once, on first use.
 
     One proposal reads its pins' sources through one of these at every site
     that names, labels or resolves by a pin's source, so each block is parsed
@@ -263,7 +263,7 @@ class SourceReadings:
 
     @classmethod
     def of_shown(cls, shown: Mapping[str, PinSource]) -> SourceReadings:
-        """The readings of the blocks of the datasets the planner was shown (`_pin_block`)."""
+        """The readings of the blocks of the datasets the planner was shown (`pin_block`)."""
         return cls(lambda spec_id: pin_block(spec_id, shown))
 
     def block(self, spec_id: str) -> Mapping[str, Any] | None:
@@ -285,19 +285,19 @@ class InputBasis:
     """The option one dataset requirement's pin is counted on, on one aligned axis.
 
     `pin` is the spec_id the requirement states, before alignment moves it
-    (`statement`). `choice` is the pin's choice on the axis (`_ALIGNED_AXES`),
+    (`statement`). `choice` is the pin's choice on the axis (`ALIGNED_AXES`),
     so an option the user stated reads as theirs whatever alignment moves the
     requirement to. `stated` says the user stated it: an explicit entry settled the
     choice, or a carried one, the user's choice earlier in the conversation,
     and the pin's block does not mark the axis as the planner's
-    (`harness.scope_choices.PLANNER_AXES_BLOCK_KEY`), or Search settled the
+    (`PLANNER_AXES_BLOCK_KEY` in `harness.plan.search.scope_choices`), or Search settled the
     provider row on the words it searched (`_provider_read_in_words`). `held`
     is the pin as alignment reads it on every axis (`_Origin`), and `reads`
-    what the requirement reads of it (`_Reads`), which alignment sees before
+    what the requirement reads of it (`Reads`), which alignment sees before
     `_window_pins` puts each pin on its own period, so two inputs holding one
     `held.part`, one option on every axis and one `reads` read one series.
     `wanted` is the provider option the requirement declares, which it is counted on
-    whatever calculation reads it (`_declared_claims`); `None` for any other input.
+    whatever calculation reads it (`declared_claims`); `None` for any other input.
     """
 
     requirement_id: str
@@ -323,17 +323,17 @@ class InputBasis:
 
 
 class Reads(NamedTuple):
-    """What one dataset requirement reads of the part its pin compiles to (`_InputBasis.reads`).
+    """What one dataset requirement reads of the part its pin compiles to (`InputBasis.reads`).
 
     `period` is the requirement's period and whether its end is open.
     `entities` holds each entity it names as the refs of the members its pin's
-    source resolves the name to (`compiler.evidence.named_members`), so
+    source resolves the name to (`named_members`), so
     "United States" and "United States of America" bound to one ref read
     alike, or as its case-folded name where the source resolves none.
     `across`, `breakdown` and `stat_vars` are what else shapes the frame its
-    retrieval carries (`compiler.compile._retrieve_arguments`): the sides it
+    retrieval carries: the sides it
     keeps open, the classification it splits the total by, and how it reads a
-    family of StatVars, as the compiler settles it (`stat_var_reading`), so
+    family of StatVars, as the compiler settles it (`stat_var_reading_of`), so
     each recipient's aid and the recipients' total read different series.
     """
 
@@ -365,7 +365,7 @@ def reading(
     requirement: DatasetRequirement, source: SelectedSource | None
 ) -> StatVarReading | None:
     """How a retrieval for `requirement` reads its StatVars, `source` its pin's source:
-    as the compiler settles it (`compiler.sources.stat_var_reading_of`), a breakdown
+    as the compiler settles it (`stat_var_reading_of`), a breakdown
     read separately, and as the plan states it where no source is held."""
     requested = (
         StatVarReading.SEPARATE if requirement.breakdown is not None else requirement.stat_vars
@@ -381,7 +381,7 @@ class _Flows:
     and `destination` roles (`bound_parties`), empty for a part counting every
     one. `slots` are the codes each summable slot the part binds admits, the
     codes the code index widened its bound codes to included, by constraint
-    property (`compiler.sources.slot_codes`), a slot whose codes are unknown
+    property (`slot_codes`), a slot whose codes are unknown
     mapping to `None`, and empty where the block lists no readable slots.
     Search marks a slot summable (`Slot.summable`) where its code system gives
     each record one code and sibling codes add up to their parent, so two
@@ -430,7 +430,7 @@ class _Flows:
         """Whether one flow can lie in both parts: no axis keeps them apart.
 
         Two parts are apart on donors or recipients when both bind countries
-        alone with none in common (`compiler.sources.countries_apart`), on a
+        alone with none in common (`countries_apart`), on a
         summable slot both bind to known codes sharing none, as grants and
         loans are, and on years when both request ranges that share none.
         Anything a part leaves open or does not state, and a slot whose codes
@@ -452,7 +452,7 @@ class _Flows:
 
 def _part_rank(identity: Mapping[str, Any]) -> int:
     """How narrow a part of `identity` is: 2 when it binds a sector or restriction
-    (`_NARROWING_SLOTS`), 1 when it binds a recipient, 0 for a donor-only total."""
+    (`NARROWING_SLOTS`), 1 when it binds a recipient, 0 for a donor-only total."""
     bound = {
         slot.get("property")
         for slot in identity.get("slots") or ()
@@ -466,7 +466,7 @@ def _part_rank(identity: Mapping[str, Any]) -> int:
 
 @dataclass(frozen=True)
 class _Origin:
-    """A pin's origin as alignment reads it on every axis (`_input_bases`), parsed once
+    """A pin's origin as alignment reads it on every axis (`input_bases`), parsed once
     per proposal: its spec block, `None` where it was not shown, and the scope
     record the block states (`part_scope`).
 
@@ -475,7 +475,7 @@ class _Origin:
     (`_own_flows`), read on first use, since only the provider axis reads it.
     `part` is the spec_id of the part before any choice (`PartScope.base`) and
     `actives` the option each of its choices holds, by axis. The two together
-    are what the origin compiles to, and `series` the series that is (`_Series`).
+    are what the origin compiles to, and `series` the series that is (`Series`).
     """
 
     block: Mapping[str, Any] | None
@@ -513,7 +513,7 @@ class Series:
     canonical JSON, and `facets`, the value of each facet its read takes, by axis.
     A pin's years are those of the search that found it, which alignment runs
     before re-windowing (`_window_pins`), so the years read are compared apart
-    (`_Reads.period`).
+    (`Reads.period`).
 
     A facet's value is the one Search resolved for the read (`resolved.facets`),
     bound or the fallback the data picks, else the one the identity binds. So
@@ -556,9 +556,9 @@ class Series:
 
 
 class _Input(NamedTuple):
-    """One dataset requirement's pin as alignment reads it on every axis (`_read_inputs`):
+    """One dataset requirement's pin as alignment reads it on every axis (`read_inputs`):
     the spec_id it states, that pin as read (`held`), `None` where it carries no
-    choice on an aligned axis (`_ALIGNED_AXES`), and what the requirement reads of
+    choice on an aligned axis (`ALIGNED_AXES`), and what the requirement reads of
     it (`reads`)."""
 
     pin: str
@@ -570,7 +570,7 @@ def read_inputs(
     requirements: Sequence[EvidenceRequirement], *, sources: SourceReadings
 ) -> dict[str, _Input]:
     """Each pinned dataset requirement among `requirements`, its pin as
-    `_input_bases` reads it on every axis, by requirement id. Each pin is parsed
+    `input_bases` reads it on every axis, by requirement id. Each pin is parsed
     once, its block and source read off `sources`."""
     held: dict[str, _Origin | None] = {}
     inputs: dict[str, _Input] = {}
@@ -596,7 +596,7 @@ def read_inputs(
 def input_bases(inputs: Mapping[str, _Input], *, axis: str) -> dict[str, InputBasis]:
     """The option each dataset requirement of `inputs` is counted on along `axis`, by requirement id.
 
-    `inputs` holds each requirement as `_read_inputs` read it. A requirement
+    `inputs` holds each requirement as `read_inputs` read it. A requirement
     whose pin carries no choice on `axis` has none.
     """
     bases: dict[str, InputBasis] = {}
@@ -627,10 +627,10 @@ def _provider_read_in_words(scope: PartScope, choice: ScopeChoice) -> bool:
     (`ChoiceOrigin`) holds on its axis.
 
     Such a row is the one the words picked ("multilateral ODA"), so it counts as
-    stated even on a pin the planner searched for (`planner.source_reads.pin_by_search`),
+    stated even on a pin the planner searched for (`pin_by_search`),
     whose block marks the axis as the planner's and so carries nothing to a later
-    search (`harness.scope_choices.carried_entries`). An entry from a choice is one
-    the planner posted to align the pin (`planner.source_reads.compile_on_basis`) or a
+    search (`carried_entries` in `harness.plan.search.scope_choices`). An entry from a choice is one
+    the planner posted to align the pin (`compile_on_basis`) or a
     carried one. A basis read in the planner's words stays the planner's.
     """
     return (
@@ -658,10 +658,10 @@ def _own_flows(scope: PartScope, block: Mapping[str, Any] | None) -> frozenset[P
     members does. The part counts every money any of its donors counts, so DAC
     countries' total beside IDA counts both. For a donor role left open, the donors there state it
     (`role_axis_facts`). Search marks only parties the graph types `Organization`,
-    so an unmarked country (`compiler.sources.is_country`) is none. Anything else states nothing: an unmarked
+    so an unmarked country (`is_country`) is none. Anything else states nothing: an unmarked
     organisation or total, or an open role stating nothing, may hold one, as an
     unreadable axis counts as overlapping. Where Search's donor set is not readable
-    (`compiler.sources.block_group`), its marker is not read, so each donor
+    (`block_group`), its marker is not read, so each donor
     counts what Search marks of it alone (`_donor_money`).
     """
     resolved = (block or {}).get("resolved") or {}
@@ -707,7 +707,7 @@ def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[Prov
     """The money the bound donor `donor`'s own flows count, `entity` its resolved
     entity where Search states one (`_own_flows`): multilateral money where Search
     marks it a multilateral, bilateral money where it is a country
-    (`compiler.sources.is_country`), which Search never marks one, else either."""
+    (`is_country`), which Search never marks one, else either."""
     if entity is not None and entity.get("multilateral") is True:
         return MULTILATERAL_REPORTERS
     if is_country(donor):
@@ -718,7 +718,7 @@ def _donor_money(donor: str, entity: Mapping[str, Any] | None) -> frozenset[Prov
 def stated_drop_held(pin: SearchedPin | None, *, state: SessionState) -> StatedDropAnswer | None:
     """The stated choices `pin`, a search held for an unpinned input, left out, read
     off its digest's block, less those the user accepted this turn
-    (`translator.stated_drop.accepted_drops`); `None` for a pin held with none."""
+    (`accepted_drops`); `None` for a pin held with none."""
     if pin is None or pin.status != STATED_DROP_STATUS or pin.spec_id is None:
         return None
     block = (pin.digest or {}).get("spec_block")
@@ -741,14 +741,14 @@ def stated_drops_refused(
     held search left out choices its words state that the user has not accepted
     (`stated_drop_held`). The question offers the stated option in current prices
     only where the planner can read the input so beside the calculation's other
-    inputs as `requirements` pin them (`translator.stated_drop.offers_current_prices`).
+    inputs as `requirements` pin them (`offers_current_prices`).
 
     No dataset found counts the input as its words state, so the user picks a reading
-    (`translator.stated_drop`), or the planner removes the figure and declines the
+    (`harness.pipeline.translation.stated_drop`), or the planner removes the figure and declines the
     part asking for it (`UNSUPPORTED_ASK`).
 
     Raises:
-        _Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, every drop and the
+        Unservable: `STATED_CHOICE_NOT_APPLIED` naming the input, every drop and the
             readings that may serve it.
     """
     for requirement in searchable:
@@ -770,8 +770,8 @@ def _stated_choice_refused(
     proposer: Proposer,
 ) -> dict[str, object]:
     """The `STATED_CHOICE_NOT_APPLIED` problem for `requirement`
-    (`_stated_drops_refused`), held for the planner to put to the user
-    (`translator.stated_drop.note_stated_drop`)."""
+    (`stated_drops_refused`), held for the planner to put to the user
+    (`note_stated_drop`)."""
     view.record_optional_decline(UnsupportedOperation.UNSUPPORTED_ASK)
     note_stated_drop(view.state, requirement, dropped)
     return problem(
@@ -792,18 +792,18 @@ def scope_unread(
     sources: SourceReadings,
 ) -> list[ScopeRead]:
     """The read each input alignment could move needs, where its pin's block is a found
-    candidate's (`planner.plan.SCOPE_UNREAD_BLOCK_KEY`), in plan order.
+    candidate's (`SCOPE_UNREAD_BLOCK_KEY`), in plan order.
 
     Search states no scope choices on a candidate, so how the input is counted
     is unknown, and left unread it would keep the basis its dataset counts it
     on whatever its calculation's other inputs share. Alignment counts a group
-    of a calculation's inputs (`_input_groups`) on one option of an axis the
-    calculation reads on (`_reads_on`) once two of them carry a choice there
+    of a calculation's inputs (`input_groups`) on one option of an axis the
+    calculation reads on (`reads_on`) once two of them carry a choice there
     (`_alignment_targets`), so a candidate is read where its group holds
     another input that carries one (`by_axis`) or is a candidate too: a share
     of two candidates aligns once both are read. A candidate whose group holds
     no other input with a choice on any such axis is left unread, as alignment
-    would leave it as it stands. `planner.source_reads.read_scope` makes each read.
+    would leave it as it stands. `source_reads.read_scope` makes each read.
     """
     pins = {
         requirement.id: requirement.source_spec_id
@@ -836,13 +836,13 @@ def scope_unread(
 
 
 class InputGroup(NamedTuple):
-    """Inputs one calculation counts on one option (`_input_groups`).
+    """Inputs one calculation counts on one option (`input_groups`).
 
     `members` are requirement ids, the datasets among them the inputs. `sides` are the
     derivations of the two sides of a comparison, sum, share or quotient
     (`_side_derivations`), for one reading its sides as one group, so alignment can
     keep the two sides apart (`_sides_one_series`); `None` for any other group,
-    and for every group read without a source (`_input_groups`).
+    and for every group read without a source (`input_groups`).
     """
 
     members: frozenset[str]
@@ -876,7 +876,7 @@ def summed_beside_unchosen(
     onto another scope adds twice beside it. G7 bilateral aid moved onto bilateral
     plus imputed multilateral aid, added to G7 imputed multilateral aid, would
     count the imputed aid twice. A side reads every dataset requirement beneath it
-    (`planner.plan.reached`).
+    (`reached`).
     """
     by_id = {requirement.id: requirement for requirement in requirements}
     # An input the plan does not state reads nothing here, and `Plan` refuses it.
@@ -910,7 +910,8 @@ def realigned_pins(
     *,
     compiled: Mapping[tuple[str, tuple[str, ...]], AlignedPin],
 ) -> tuple[list[Realignment], dict[str, AlignedPin]]:
-    """The inputs still to compile on their `targets`, and the compiles of the inputs compiled already, by requirement id (`_aligned_bases`).
+    """The inputs still to compile on their `targets`, and the compiles of the inputs compiled
+    already, by requirement id (`aligned_bases`).
 
     An input is compiled from its pin once on every option it moves to,
     one per axis, so a gross inclusive total wanted net and bilateral is
@@ -946,7 +947,7 @@ def realigned_pins(
 
 
 class Unservable(Exception):  # noqa: N818 -- carries the refusal `_aligned_bases` answers
-    """Carries the refusal `_aligned_bases` answers out of an alignment helper."""
+    """Carries the refusal `aligned_bases` answers out of an alignment helper."""
 
     def __init__(self, problem: dict[str, object]) -> None:
         super().__init__(problem.get("code"))
@@ -956,7 +957,7 @@ class Unservable(Exception):  # noqa: N818 -- carries the refusal `_aligned_base
 def reads_on(step: EvidenceRequirement, axis: str) -> bool:
     """Whether `step` reads its inputs' options on `axis`: every calculation on the
     measure basis, and on the provider scope a comparison, share, quotient or
-    sum (`_PROVIDER_ALIGNED`), whether it aligns them (`_aligns`) or keeps the
+    sum (`PROVIDER_ALIGNED`), whether it aligns them (`_aligns`) or keeps the
     options its inputs declare, where a sum refuses counting flows twice and the
     difference is stated (`_difference_decisions`)."""
     return axis != PROVIDER_AXIS or isinstance(step, PROVIDER_ALIGNED)
@@ -979,11 +980,11 @@ def declared_claims(
     no provider choice (GNI, the imputed multilateral series), a declared whole, which
     follows its part, and a pin whose provider choice the user switched on the plan
     card (`_switched_by_user`), which is their later word. A pin Search refused to
-    compile on the option (`uncompiled`, `planner.stated_scope.stated_uncompiled`)
+    compile on the option (`uncompiled`, `harness.pipeline.stated_scope.stated_uncompiled`)
     cannot count it, whatever its choice offers.
 
     Raises:
-        _Unservable: `STATED_PROVIDER_DROPPED` naming every requirement whose pin
+        Unservable: `STATED_PROVIDER_DROPPED` naming every requirement whose pin
             cannot count the option it declares, with the options the pin offers;
             `detail.causes` holds Search's code for each. The planner may then
             remove the figure and decline the part asking for it (`permit`,
@@ -1085,12 +1086,12 @@ def half_declared(
     provider option (`DatasetRequirement.scope_options`) and some do not
     (`_contrasted_inputs`): either every input of such a calculation states how it is
     counted, or none does and alignment counts them alike. An input the user's own
-    entry already settles (`_InputBasis.stated`, a switch on the plan card among them)
+    entry already settles (`InputBasis.stated`, a switch on the plan card among them)
     is neither: alignment holds it on the user's option. The repair is fixed: each
     input left declares its pin's own option, or the declarations go.
 
     Raises:
-        _Unservable: `STATED_SCOPE_UNATTRIBUTED` for the first such calculation in
+        Unservable: `STATED_SCOPE_UNATTRIBUTED` for the first such calculation in
             plan order.
     """
     declared = {
@@ -1127,14 +1128,14 @@ _Words = Literal["named", "not_named", "not_read"]
 @dataclass(frozen=True)
 class ProviderRecord:
     """How one pinned dataset requirement whose pin has a provider choice is counted,
-    and how the user's words stand to it (`_provider_records`). Every reader of a
+    and how the user's words stand to it (`provider_records`). Every reader of a
     requirement's provider row takes this record: the row's words (`_provider_line`)
     and the caveat the reply states (`_unpublished_caveat`).
 
     `basis` is the requirement's provider choice before alignment, `declared` the
     option it declares (`DatasetRequirement.scope_options`), `counted` the option it
     is counted on once alignment has moved it. `settled` says who settled that: the
-    user's switch on the plan card, the user's own entry (`_InputBasis.stated`), the
+    user's switch on the plan card, the user's own entry (`InputBasis.stated`), the
     planner's declaration, alignment beside the calculation's other inputs, or
     Search's default. `words` says how the user's words (`Plan.scope_words`) stand to
     `counted`: they name it, name other options and not it, or were never read.
@@ -1196,7 +1197,7 @@ def provider_records(
     one would then read as one the words name and it lacks. An option is held
     when some figure is counted on it. An input a sum adds to a series with no
     provider choice, bilateral aid plus imputed multilateral aid, counts the words'
-    option through the sum (`_summed_beside_unchosen`), so it is offered none.
+    option through the sum (`summed_beside_unchosen`), so it is offered none.
     """
     dataset = [
         requirement
@@ -1301,14 +1302,15 @@ def _switched_by_user(basis: InputBasis) -> bool:
 def whole_parts(
     requirements: Sequence[EvidenceRequirement], *, unsearched: Mapping[str, DatasetRequirement]
 ) -> list[tuple[DatasetRequirement, DatasetRequirement, str]]:
-    """Each whole the planner declared (`DatasetRequirement.whole_of`), with its part and the axis it leaves open (`_aligned_bases`).
+    """Each whole the planner declared (`DatasetRequirement.whole_of`), with its part and the
+    axis it leaves open (`aligned_bases`).
 
     A whole is read only as the denominator of a share or quotient of its
     part, so alignment never reaches it through any other calculation.
 
     Raises:
-        _Unservable: With `INVALID_PLAN` for a whole that cannot name its
-            part so or that another calculation reads (`planner.plan.whole_of_fault`),
+        Unservable: With `INVALID_PLAN` for a whole that cannot name its
+            part so or that another calculation reads (`whole_of_fault`),
             `BASIS_UNKNOWN`, naming each part pinned to no
             dataset and not searched for yet (`unsearched`), the whole as the
             step wanting it, or `SHARE_WHOLE_UNDERIVABLE` when Search settled a
@@ -1354,19 +1356,20 @@ def declared_wholes(
     realigned: Mapping[str, AlignedPin],
     compiled: Sequence[AlignedPin],
 ) -> dict[str, AlignedPin]:
-    """The compile of each declared whole of `declared` (`_whole_parts`), by requirement id (`_aligned_bases`).
+    """The compile of each declared whole of `declared` (`whole_parts`), by requirement id
+    (`aligned_bases`).
 
     A declared whole is the whole Search derives from its part's final pin,
     the one alignment moved the part to (`realigned`) else its own, on the
-    declared axis (`planner.source_reads.compile_whole`). `compiled` holds the
+    declared axis (`source_reads.compile_whole`). `compiled` holds the
     wholes compiled so far (`AlignedPin.key`), so wholes declaring one part and
     axis share one compile. Every whole `compiled` holds states Search's derived
-    whole (`planner.plan.aligned_pins` leaves out one an earlier release
+    whole (`aligned_pins` leaves out one an earlier release
     compiled), so one compiled is held as it is, and one not on record is asked
     for.
 
     Raises:
-        _Unservable: With `BASES_UNALIGNED`, naming each whole not compiled
+        Unservable: With `BASES_UNALIGNED`, naming each whole not compiled
             yet, once per part pin and axis (`Realignment.whole_axis`).
     """
     pins = {pin.key: pin for pin in compiled}
@@ -1405,7 +1408,7 @@ def bound_parties(scope: PartScope, column: str) -> tuple[str, ...]:
 # asked for the whole, the part has no pin (`declared_wholes`), no definition of its
 # pin is held, or its named sets cannot be read; after, Search's answer holds no one
 # derived whole, or one this release does not read as the whole asked for
-# (`harness.agents.planner.reads.source_reads.compile_whole`). None is Search refusing the whole, so none
+# (`source_reads.compile_whole`). None is Search refusing the whole, so none
 # earns an `unsupported_ask` decline.
 PART_UNPINNED = "part_unpinned"
 PART_UNREAD = "part_unread"
@@ -1431,7 +1434,7 @@ def share_whole_underivable(
     so `propose_plan` searches for its total (`pin_by_search`), on the scope
     an alternative names where Search offers one, or, where Search refused the
     whole, decline the share, a decline the refusal earns
-    (`planner.source_reads.with_source_reads`). `part_spec_id` is the
+    (`source_reads.with_source_reads`). `part_spec_id` is the
     part's pin, `None` where it has none, `reason` says why no whole was
     compiled, as a clause, and `cause` names that reason as a code: Search's
     own cause for refusing the whole (`part_outside_whole`, `part_is_whole`,
@@ -1441,13 +1444,13 @@ def share_whole_underivable(
     definition of its pin is on record) or `groups_unreadable` (it names a set
     this release cannot read); or `whole_refused` where Search answers with no
     one derived whole, or one whose summed side its block does not leave open
-    (`planner.source_reads._whole_fault`); or `part_moved` where Search derived
+    (`source_reads._whole_fault`); or `part_moved` where Search derived
     the whole of another part, or on another axis. A refusal the harness states
     (`HARNESS_WHOLE_CAUSES`) offers no decline. `alternatives` are the options
     Search offers as the whole in place of the one refused, each `(ref, label)`, named as what Search would count;
     the planner cannot ask for one as the whole, so it searches for a total
     counted that way. `detail.requirement_id` names the whole for the
-    refusal's sentence (`harness.sentences`).
+    refusal's sentence (`harness.cards.plan_card.sentences`).
     """
     counted = (
         f" Search would count the whole as {', '.join(label for _, label in alternatives)} instead."
@@ -1511,7 +1514,7 @@ def with_found(
 def basis_unknown(unpinned: Sequence[Unpinned]) -> dict[str, object]:
     """Return the `BASIS_UNKNOWN` problem naming each unpinned input of a calculation to search for.
 
-    `planner.source_reads.with_source_reads` answers it by searching for each and
+    `source_reads.with_source_reads` answers it by searching for each and
     proposing again, so the planner sees it only where no tool surface
     reaches Search.
     """
@@ -1529,13 +1532,13 @@ def basis_unknown(unpinned: Sequence[Unpinned]) -> dict[str, object]:
 def scope_unread_problem(reads: Sequence[ScopeRead], proposer: Proposer) -> dict[str, object]:
     """Return the `SCOPE_UNREAD` problem naming each candidate pin to read before alignment.
 
-    `planner.source_reads.with_source_reads` answers it by reading each
-    (`planner.source_reads.read_scope`) and proposing again, and answers a read
+    `source_reads.with_source_reads` answers it by reading each
+    (`source_reads.read_scope`) and proposing again, and answers a read
     that leaves a pin unread as `OPERATION_UNSUPPORTED`, so the planner sees
     it only where no tool surface reaches Search. No read can be made there,
     so the same plan would be refused again, and the refusal asks for each
     input pinned to a series Search stated in full. `detail.requirement_id`
-    names the first input for the refusal's sentence (`harness.sentences`).
+    names the first input for the refusal's sentence (`harness.cards.plan_card.sentences`).
     """
     named = "; ".join(
         f"{item.requirement_id!r}, an input of {item.step_id!r}, pins {item.spec_id}"
@@ -1561,10 +1564,10 @@ def bases_unaligned(
 ) -> dict[str, object]:
     """Return the `BASES_UNALIGNED` problem naming each input to compile on its calculation's basis or provider scope.
 
-    `by_axis` holds each input's choice by axis. `planner.source_reads.with_source_reads`
+    `by_axis` holds each input's choice by axis. `source_reads.with_source_reads`
     answers it by compiling each and proposing again, so the planner sees it
     only where no tool surface reaches Search. `detail.requirement_id` names
-    the first input for the refusal's sentence (`harness.sentences`).
+    the first input for the refusal's sentence (`harness.cards.plan_card.sentences`).
     """
 
     def move(item: Realignment) -> str:
@@ -1639,7 +1642,7 @@ def basis_unservable(
     The arguments are a `Realignment`'s fields: the calculation
     (`step_id`), the input, its pin, `None` where it has none, and the
     options it is wanted on. Figures mixed on one axis are named by that
-    axis, and with no option or options on both axes by either (`_MIXED`).
+    axis, and with no option or options on both axes by either (`MIXED`).
     `reason` says why, as a clause. `record` records the `unsupported`
     answer. `detail.basis` holds the fields.
     """

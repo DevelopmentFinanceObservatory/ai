@@ -86,13 +86,13 @@ type AnchorReader = Callable[
 ]
 
 # The groups the latest newest-year read of this session resolved
-# (`harness.pipeline.execution.run.HeldAnchor`), by key, which the next translation's read
+# (`harness.pipeline.execution.records.HeldAnchor`), by key, which the next translation's read
 # stands on in place of running their retrievals again.
 ANCHOR_READS_STATE_KEY = "translator:anchor_reads"
 
 
 def held_anchor_reads(state: SessionState) -> tuple[HeldAnchor, ...]:
-    """The groups `save_anchor_reads` kept, less any stored in a shape this release rejects.
+    """The groups `save_anchor_reads` kept, less any stored in a shape `HeldAnchor` rejects.
 
     A value that is no mapping of groups holds none, and the omission is logged.
     """
@@ -169,11 +169,12 @@ async def read_within_entry(
     surface: ToolSurface,
     held: Sequence[HeldAnchor] = (),
 ) -> tuple[AnchorRead, ...] | MethodChoiceNeeded | Refused | RediscoveryNeeded | None:
-    """`executor.run.read_anchors` over `workflow`, or `None` when the planner entry has no time for it.
+    """`harness.pipeline.execution.entry.read_anchors` over `workflow`, or `None` when the planner
+    entry has no time for it.
 
     `held` are the groups an earlier read resolved, as `read_anchors` takes them.
     Inside a planner entry the read may take the time the entry has left
-    (`planner.plan.discovery_time_left`). A read that time cuts short, or
+    (`harness.plan.state.plan_slots.discovery_time_left`). A read that time cuts short, or
     one there is no time to start, is logged and recorded on the trace as
     skipped, with its groups, the time it had and the time it took.
     """
@@ -247,14 +248,14 @@ def build_translator_core(
     """Build the translator's three core functions, for `build_translate` or a test to drive.
 
     `build_translate` drives the three in Python through
-    `translator.mechanical.run_translate`. They are built here so a test can
+    `harness.pipeline.translation.mechanical.run_translate`. They are built here so a test can
     exercise `propose_operations`'s and `return_to_planner`'s own logic
     without going through `build_translate`. `resolve_entities` is the
     graph's resolve door `resolve_entity_refs` asks, `anchor_read` the
     newest-year read of a workflow's rolling steps, and `describe_nodes`
     the graph's node door `fetch_code_paths` climbs a breakdown's named
     codes through; the served translation takes the defaults, and
-    `evals/planner_entry` replays all three.
+    `evals.planner_entry` replays all three.
     """
 
     async def stated_from_the_data(
@@ -268,26 +269,26 @@ def build_translator_core(
         """`plan`, `translation` and `result`, its compiled workflow, with each group's rolling years stated from the newest year the data holds.
 
         A workflow with a rolling step has its newest years read as its run
-        reads them (`executor.run.read_anchors`), over its own retrievals,
-        before the user approves anything, within the time the planner
-        entry has left (`planner.plan.discovery_time_left`). Every group on
+        reads them (`harness.pipeline.execution.entry.read_anchors`), over its own
+        retrievals, before the user approves anything, within the time the planner
+        entry has left (`harness.plan.state.plan_slots.discovery_time_left`). Every group on
         or after the year its rolling years state keeps them, and so does
         every group when the read runs out of time, and a group whose read
         meets a method choice or a source to discover again, since the run
         meets those as it does any plan and refuses a newest year before the
-        stated one (`executor.run._Run._check_anchor_held`). Otherwise the
+        stated one (`harness.pipeline.execution.run.Run._check_anchor_held`). Otherwise the
         restated plan and translation (`restated_to_the_data`) are compiled
-        again. A read that stops otherwise answers `_run_would_stop`, and a
+        again. A read that stops otherwise answers `run_would_stop`, and a
         restatement a plan rule refuses, or one that does not compile,
-        answers `_not_compiled` with `ROLLING_ANCHOR_BEHIND` issues.
+        answers `not_compiled` with `ROLLING_ANCHOR_BEHIND` issues.
 
         The read lists the surface itself and refuses tools changed since
-        `result` was compiled (`executor.run._Run._surface_as_compiled`). A
+        `result` was compiled (`harness.pipeline.execution.run.Run._surface_as_compiled`). A
         group whose retrievals and
         requirements are those of a group the session's previous read
         resolved stands on that read (`held_anchor_reads`), so a revision
-        that leaves a rolling root as it was reads it once. The run reads it
-        again (`executor.run._Run.execute`).
+        that leaves a rolling root unchanged reads it once. The run reads it
+        again (`harness.pipeline.execution.run.Run.execute`).
         """
         workflow = result.workflow
         assert workflow is not None
@@ -329,13 +330,13 @@ def build_translator_core(
         compiles, its rolling years stated from the newest year the data
         holds (`stated_from_the_data`). Answers `ok` with the plan's new
         status, version, revision, sources and steps, and under `restated`
-        each requirement whose years moved (`planner.plan.restatements`), or
+        each requirement whose years moved (`harness.plan.model.plan.restatements`), or
         the problem that stopped it, carrying every compile issue and, when
         known, the action that moves past it; the plan is then left
         untouched, and a decline the closing issue earns
-        (`_earned_decline`) is recorded as optional, for the rest of the
+        (`repairs._earned_decline`) is recorded as optional, for the rest of the
         planner entry. `schemas` are the surface's tools as the caller
-        listed them (`translator.mechanical._propose_until_settled`), or,
+        listed them (`harness.pipeline.translation.mechanical._propose_until_settled`), or,
         when `None`, as this call lists them."""
         plan = _translatable_draft(state)
         if isinstance(plan, dict):
@@ -505,11 +506,11 @@ def build_translator_core(
         The referral is saved to session state for the stall watchdog and
         `declare_ready`'s gate, and the plan is left untouched. A
         referral that may carry candidates takes them from the discovery
-        log; `no_data`'s are the nearest real sources found instead, with
+        log; `no_data`'s are the nearest real sources found, with
         the reason code, and a `requirement_unmeetable` one carries the
         sources a pin may be taken from only when marked `source_mismatch`.
-        An `internal_failure` is logged at error level under a fresh reference, unless it restates one already logged
-        under `reference`. A plan that is no longer a draft, an unknown
+        An `internal_failure` is logged at error level under a fresh reference, unless it
+        restates one already logged under `reference`. A plan that is not a draft, an unknown
         `requirement_id`, or a referral that does not validate answers the
         problem instead.
         """

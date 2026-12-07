@@ -1,14 +1,15 @@
 """The minimal planner's run: a Pydantic AI run over the planner's Gemini model.
 
-`run_minimal_planner` renders the brief (`planner.minimal.brief`), then calls the
+`run_minimal_planner` renders the brief (`harness.agents.planner.prompt.brief`), then calls the
 model with the instruction and the three tools until a program compiles, the user
 is asked, or the run gives up:
 
-- `plan` parses the draft program (`planner.draft.Draft`), resolves through Search
+- `plan` parses the draft program (`harness.agents.planner.draft.model.Draft`), resolves through
+Search
   the years of each read no reading serves and that states none, lowers the program
-  (`planner.draft.lower`), and runs production's proposal chain on it: admission,
-  translation and compiling (`planner.tools.propose_and_translate`). Each call is a
-  whole program: a first draft on a state holding no plan, or on an amendment a patch
+  (`harness.agents.planner.draft.lower.lower`), and runs production's proposal chain on it:
+  admission, translation and compiling (`harness.agents.planner.tools.propose_and_translate`). Each
+  call is a whole program: a first draft on a state holding no plan, or on an amendment a patch
   replacing the plan the user changed (`on_record`). A compiled program ends the run
   with no further model call. Otherwise the call answers every problem found at that
   stage at once, each as `{step, field, code, say, fix}`, at most `MAX_PROBLEMS`. A
@@ -17,18 +18,19 @@ is asked, or the run gives up:
   generation is refused unread. After `MAX_PLAN_CALLS` first calls that did not
   compile, the run ends on a typed refusal. A program of declines with no steps, which
   lowering takes only where they cover every ask, goes to admission as a plan stating
-  no requirement; where admission finds every decline earned it answers `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that
-  answer, naming the declined asks. A translation whose referral closes the entry
-  (`harness.planner_run.closing_refusal`: a failure repeated, an internal one, or one
+  no requirement; where admission finds every decline earned it answers
+  `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that answer, naming
+  the declined asks. A translation whose referral closes the entry
+  (`harness.agents.planner.entry_ends.closing_refusal`: a failure repeated, an internal one, or one
   past a bound of the turn's budget) ends the run refused on that refusal. A
   proposal refused because Search left out a scope choice the read's words state
-  (`translator.stated_drop`) shows the model no problem: the run puts the question
+  (`harness.pipeline.translation.stated_drop`) shows the model no problem: the run puts the question
   to the user in code and ends asked, or, where a question this turn named the same
   drops, ends refused on them (`_Run._stated_drop`).
-- `get_skill` reads a page through data-mcp (`planner.skills.read_skill_page`), and
+- `get_skill` reads a page through data-mcp (`harness.pipeline.surface.skills.read_skill_page`), and
   the run records which generation asked for it.
 - `ask_user` takes one question and stores it as the planner's pending ask, in the
-  shape the planner node pauses on (`planner.tools.ask_user`): its question as the
+  shape the planner node pauses on (`harness.agents.planner.tools.ask_user`): its question as the
   message, an option naming a spec_id as a candidate, any other option by label.
   An accepted ask ends the run. A second `ask_user` call in one generation is refused
   unread, whatever became of the first: the user answers one question at a time.
@@ -50,15 +52,15 @@ leaves out is; sent again, it is the change asking for one total, and the pick g
 
 A generation that calls no tool is answered once with `NO_CALL_NUDGE`; a second
 ends the run refused, `no_call`. Admission's and translation's refusals are said in
-the draft's vocabulary (`planner.minimal.refusals`), naming the draft step a lowered
+the draft's vocabulary (`harness.agents.planner.prompt.refusals`), naming the draft step a lowered
 requirement came from.
 
 Every generation is streamed, and its seconds and token counts are recorded. A
-generation the turn's budget (`harness.turn_budget.current_turn_budget`) closes while
+generation the turn's budget (`harness.turn.budget.current_turn_budget`) closes while
 the run is going ends it refused, on the code of the bound that closed it. The budget
 closes a generation only where the client's stream is kept to it
-(`harness.gemini_wire.GeminiStream`), as the planner served in Studio is
-(`harness.planner_adapter`).
+(`harness.agents.models.gemini_wire.GeminiStream`), as the planner served in Studio is
+(`harness.agents.host.adapter`).
 """
 
 from __future__ import annotations
@@ -248,11 +250,11 @@ class MinimalRun:
     record at the end, compiled when the run ended `compiled`. `translation` is the
     last translation's answer. `drafts` are the `plan` calls' arguments, and
     `second_plans` the indexes in `drafts` of those refused unread as a second `plan`
-    call in one generation. `asks` are the `ask_user` calls' arguments. `proposals` holds one entry per `plan` call: what it was sent to admission as,
-    with admission's answer (its outcome, code and message, and the requirement
-    kinds it sent); for a call answered before admission, that answer's outcome and
-    first problem code (`_unadmitted`); `None` for a call cut off before it answered.
-    `last_refusal` is the code the last `plan` call counted toward `MAX_PLAN_CALLS`
+    call in one generation. `asks` are the `ask_user` calls' arguments. `proposals` holds one entry
+    per `plan` call: what it was sent to admission as, with admission's answer (its outcome, code
+    and message, and the requirement kinds it sent); for a call answered before admission, that
+    answer's outcome and first problem code (`_unadmitted`); `None` for a call cut off before it
+    answered. `last_refusal` is the code the last `plan` call counted toward `MAX_PLAN_CALLS`
     was answered with, at whatever stage refused it (`_refusal_code`), `None` where it
     was refused on none; a second call in one generation never sets it.
     `problems` counts the codes every `plan` answer listed, and `answers` keeps
@@ -264,15 +266,16 @@ class MinimalRun:
     `new_question` holds the words a hand-back passes on, and `new_question_in`
     names their message, `amendment` or `answer`. `refusal` is the text a run that
     ended refused leaves the user. `summary` is the mapping a compiled run's `plan`
-    call was answered under `summary` (`planner.tools.declare_ready`: the version,
+    call was answered under `summary` (`harness.agents.planner.tools.declare_ready`: the version,
     revision and warnings), as the planner node passes it on. `failed_tool` names the tool
     that raised, ending the run `refused` on `TOOL_FAILED`, and `tool_error` is what it
     raised. `picks_not_held` names the user's picks a draft could not hold, ending
     the run `refused` on `ProblemCode.USER_PICK_NOT_HELD`, by step id. `closing` is
     the refusal that ended the run `refused` on its own code, which ends the entry
-    final (`harness.planner_adapter.PlannerAdapter._FINAL_CODES`): admission's answer
-    to a program declining every ask (`ProblemCode.NOTHING_TO_PLAN`), or what a translation's referral ends the entry on
-    (`harness.planner_run.closing_refusal`), such as a failure repeated.
+    final (`harness.agents.host.adapter.PlannerAdapter._FINAL_CODES`): admission's answer
+    to a program declining every ask (`ProblemCode.NOTHING_TO_PLAN`), or what a
+    translation's referral ends the entry on
+    (`harness.agents.planner.entry_ends.closing_refusal`), such as a failure repeated.
     """
 
     brief: Brief
@@ -306,11 +309,11 @@ class MinimalRun:
 
 @dataclass
 class DraftCall:
-    """The `planner.call.PlannerCall` one tool call of the run is served under.
+    """The `harness.agents.planner.call.PlannerCall` one tool call of the run is served under.
 
     The session's history it reads is the steps the entry keeps in its state
-    (`planner.draft.session_steps`): each combination refusal admission gave, each
-    ask the user was put, and the user's answer to it."""
+    (`harness.agents.planner.draft.model.session_steps`): each combination refusal admission gave,
+    each ask the user was put, and the user's answer to it."""
 
     state: dict[str, Any]
     call_id: str | None = None
@@ -320,8 +323,8 @@ class DraftCall:
 
     def records_read(self) -> int:
         """The draft session's step count: a plan this call records is read at it
-        (`planner.call.PLAN_READ_STATE_KEY`), on the clock its steps are numbered on
-        (`planner.draft.session_steps`)."""
+        (`harness.agents.planner.call.PLAN_READ_STATE_KEY`), on the clock its steps are numbered on
+        (`harness.agents.planner.draft.model.session_steps`)."""
         return len(session_steps(self.state))
 
 
@@ -354,7 +357,7 @@ def note_answer(
     """Note the user's `text` as the answer to the last ask the session's steps hold:
     the option or candidate whose label or id it states, else their own words.
     `reply` is the answer as Studio sends it to the ask's one question
-    (`harness.graph.state.resume_answers`, `q1`), noted as it stands where given."""
+    (`harness.turn.slots.asks.resume_answers`, `q1`), noted as it stands where given."""
     asked = next((step for step in reversed(session_steps(state)) if step.kind == "call"), None)
     if asked is None:
         return
@@ -400,20 +403,21 @@ def note_answer(
 
 
 def _save_pin_sources(state: dict[str, Any], held: HeldReadings) -> None:
-    """Write the entry's pin sources (`planner.plan.save_pin_sources`, `_pin_sources`).
-    The rest of the entry's opening is `harness.planner_adapter.open_entry`'s."""
+    """Write the entry's pin sources (`harness.plan.state.plan_slots.save_pin_sources`,
+    `_pin_sources`).
+    The rest of the entry's opening is `harness.agents.host.answers.open_entry`'s."""
     save_pin_sources(state, _pin_sources(state, held))
 
 
 def _pin_sources(state: dict[str, Any], held: HeldReadings | None = None) -> dict[str, Any]:
     """A pin source for each spec_id the newest reading of each spec id names, in the
     order the brief lists readings (`newest_per_spec_id`), less those a run refused
-    that no later search lifted, by `harness.reading_pins.pin_sources`, the
+    that no later search lifted, by `harness.agents.planner.reads.reading_pins.pin_sources`, the
     derivation the draft vocabulary's readings share
-    (`planner.draft.Readings.from_state`). A pin of a reading the brief holds back
-    (`planner.minimal.brief.listed_readings`) admits as one it lists does. `held` are
-    the readings `state` holds (`harness.reading_pins.HeldReadings`), read from
-    `state` when not given."""
+    (`harness.agents.planner.draft.model.Readings.from_state`). A pin of a reading the brief holds
+    back (`harness.agents.planner.prompt.brief.listed_readings`) admits as one it lists does. `held`
+    are the readings `state` holds (`harness.agents.planner.reads.reading_pins.HeldReadings`), read
+    from `state` when not given."""
     held = held if held is not None else HeldReadings.from_state(state)
     named = list(
         dict.fromkeys(
@@ -433,12 +437,13 @@ def _referenced_spec_ids(
     resuming: bool,
 ) -> frozenset[str]:
     """The spec ids live state references, whose readings the brief lists whatever
-    their age (`planner.minimal.brief.listed_readings`): each the plan being changed
-    pins, a windowed copy also by the spec id it copies (`planner.plan.windowed_origins`);
-    on an entry `resuming` on the user's answer, each candidate the ask it answers offered,
-    the last the session's steps hold, which `note_answer` answers; and each candidate
-    the user picked answering an earlier ask (`planner.draft.picked_candidates`); and
-    each the orchestrator's brief names, as it names the user's choice of one."""
+    their age (`harness.agents.planner.prompt.brief.listed_readings`): each the plan being changed
+    pins, a windowed copy also by the spec id it copies
+    (`harness.plan.state.plan_slots.windowed_origins`); on an entry `resuming` on the user's answer,
+    each candidate the ask it answers offered, the last the session's steps hold, which
+    `note_answer` answers; and each candidate the user picked answering an earlier ask
+    (`harness.agents.planner.draft.model.picked_candidates`); and each the orchestrator's brief
+    names, as it names the user's choice of one."""
     held = (
         next((step for step in reversed(session_steps(state)) if step.kind == "call"), None)
         if resuming
@@ -489,8 +494,8 @@ async def run_minimal_planner(
     conversation_id: str | None = None,
 ) -> MinimalRun:
     """Draft a plan for the question `state` holds, a planner entry's session state
-    after the orchestrator's hand-off (`harness.graph.planning.plan_start`), once the
-    entry has opened it (`harness.planner_adapter.PlannerAdapter.__call__`: the
+    after the orchestrator's hand-off (`harness.graph.nodes.planning.plan_start`), once the
+    entry has opened it (`harness.agents.host.adapter.PlannerAdapter.__call__`: the
     round count, the amendment mark, the held pick, the earned declines, the first
     draft's clearing, and the context a discovery call reads).
 
@@ -501,28 +506,30 @@ async def run_minimal_planner(
     answer to it, for the run that resumes on it, and `reply` that answer as Studio sent
     it, where it did (`note_answer`). `problems` are the problems a repair entry is
     asked to fix, shown in the brief. The user's picks on the card travel on the steps
-    of `prior_program` they belong to (`planner.draft.Step.picked`), and the server
-    carries them to each draft by step id (`carried_picks`).
+    of `prior_program` they belong to (`harness.agents.planner.draft.model.Step.picked`), and the
+    server carries them to each draft by step id (`carried_picks`).
 
     `tools` serves `get_skill`, Search for a read no reading serves, and the source
     reads admission asks for; `translate` is production's translation
-    (`translator.tool.build_translate`). `skill_descriptions` gives each skill's
-    description by id, for the brief. `stated_scope` reads the provider scope the
-    user's words state, which admission reads. `records`, when
+    (`harness.agents.planner.translate.tool.build_translate`). `skill_descriptions`
+    gives each skill's description by id, for the brief. `stated_scope` reads the
+    provider scope the user's words state, which admission reads. `records`, when
     given, gets the run's record before its first generation, so a caller the run
     raises to, or whose time limit cancels it, still holds what it did.
 
-    The run is a Pydantic AI run (`planner.pydantic_agent.run_planner`) on the
+    The run is a Pydantic AI run (`harness.agents.planner.pydantic_run.run_planner`) on the
     planner's model (`harness.agents.models.gemini_model.gemini_model`): `client` is
     the google-genai client its calls go through, each kept to the turn's budget.
     `emit`, when given, takes each model response with parts as it arrives and the
-    answers of its calls once they are in (`planner.pydantic_agent.PlannerResponse`,
-    `PlannerAnswers`), for Studio's status lines. The run traces as Pydantic AI's instrumentation does, its spans carrying the
-    messages with `content_on_spans`, and naming `conversation_id`.
+    answers of its calls once they are in
+    (`harness.agents.planner.pydantic_run.PlannerResponse`, `PlannerAnswers`), for
+    Studio's status lines. The run traces as Pydantic AI's instrumentation does, its
+    spans carrying the messages with `content_on_spans`, and naming
+    `conversation_id`.
 
     A new question hands back `change` only on an entry the user's own words opened
-    (`planner.plan.amendment_entry`): a pick's change on the plan card is the server's
-    sentence (`harness.planner_adapter.pick_change`).
+    (`harness.plan.state.plan_slots.amendment_entry`): a pick's change on the plan card is the
+    server's sentence (`harness.agents.host.answers.pick_change`).
     """
     referenced = _referenced_spec_ids(
         state,
@@ -613,7 +620,7 @@ class _Run:
     # The step ids of the last program `plan` was sent, to name a problem's step by.
     draft_ids: tuple[str, ...] = ()
     # The last program lowered, exactly as `lower` took it, which a compiled run
-    # stores beside its plan (`harness.agents.planner.draft.model.store_program`).
+    # stores beside its plan (`harness.agents.planner.draft.program.store_program`).
     program: Draft | None = None
     # The picked steps the answers of the response being answered name as dropped,
     # by the state key of the reason (a step left out, a share of one total), warned
@@ -766,9 +773,10 @@ class _Run:
 
     def _answered(self, answers: PlannerAnswers) -> None:
         """Hand `emit` the answers of one response's calls, with the value of each key
-        of the state the calls wrote, and whether they ended the run. The calls write the state itself, not the run's
-        view of it, so the keys are read against the state as the calls found it. A
-        call of a tool the planner does not declare is recorded (`unknown_calls`)."""
+        of the state the calls wrote, and whether they ended the run. The calls write the
+        state itself, not the run's view of it, so the keys are read against the
+        state as the calls found it. A call of a tool the planner does not declare is recorded
+        (`unknown_calls`)."""
         self.record.unknown_calls.extend(
             answer.name or "" for answer in answers.answers if answer.name not in DECLARED
         )
@@ -817,7 +825,7 @@ class _Run:
 
     async def _served(self, name: str, args: dict[str, Any], call_id: str | None) -> dict[str, Any]:
         """Answer one call. A tool that raises ends the run refused on `TOOL_FAILED`,
-        answered by `harness.planner_run.failed_tool_answer`."""
+        answered by `harness.agents.planner.entry_ends.failed_tool_answer`."""
         serving = DraftCall(self.state, call_id)
         try:
             if name == PLAN_NAME and self.planned:
@@ -962,8 +970,8 @@ class _Run:
 
     def _stated_drop(self, refused: Mapping[str, Any], call: DraftCall) -> dict[str, Any]:
         """Put the question about the stated choices Search left out to the user, as
-        `refused` holds it (`translator.stated_drop.note_stated_drop`), and end the run
-        asked; or, where a question this turn already named the same drops, close the
+        `refused` holds it (`harness.pipeline.translation.stated_drop.note_stated_drop`), and end
+        the run asked; or, where a question this turn already named the same drops, close the
         run on the readings, so no answer is asked twice."""
         readings = list(refused.get("readings") or ())
         if asked_before(self.state, refused):
@@ -1208,8 +1216,8 @@ class _Run:
 
 def _stated_drop_refused(answer: Mapping[str, Any]) -> bool:
     """Whether a `plan` call's `answer` is the refusal of a search answer that left out
-    a choice its words state: admission's (`submission.service._aligned_bases`) or
-    translation's, a referral stopping on that code (`translator.discovery`)."""
+    a choice its words state: admission's or translation's, a referral stopping on
+    that code."""
     code = ProblemCode.STATED_CHOICE_NOT_APPLIED.value
     translation = mapping(answer.get("translation")) or {}
     return answer.get("code") == code or translation.get("stop_code") == code
@@ -1248,7 +1256,8 @@ def on_record(
     a state holding no plan. An amendment goes as a patch replacing `prior_plan`, the
     plan the user changed, so admission reads it as the plan amended: only an
     amendment of the plan on record removes an ask, and a decline carried unchanged
-    from it was earned when it was recorded (`submission.service._decline_unearned`)."""
+    from it was earned when it was recorded
+    (`harness.agents.planner.submit.pins._decline_unearned`)."""
     arguments = proposal_arguments(proposal)
     save_plan_rounds(state, 0)
     if prior_plan is None and not proposal.removed_asks:
@@ -1271,11 +1280,11 @@ def on_record(
 def refuse_vertex_ai(model_name: str, client: Client | None = None) -> None:
     """Refuse to build the planner when its model would call Vertex AI.
 
-    The planner's declarations (`planner.minimal.declaration.declarations`) are the
+    The planner's declarations (`harness.agents.planner.prompt.declaration.declarations`) are the
     Gemini developer API's form, and Vertex AI rejects their optional `anyOf`
     schemas: `ask_user`'s option `spec_id` and question `unit_of` and `prices`, and
     `get_skill`'s `path` and `digest`. `plan` holds none.
-    `harness.planner_adapter.PlannerAdapter` calls this with the planner's model name
+    `harness.agents.host.adapter.PlannerAdapter` calls this with the planner's model name
     and the client it calls through.
 
     A `projects/...` name is refused whatever the client, since it is a Vertex

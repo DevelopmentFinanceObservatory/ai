@@ -270,8 +270,8 @@ def _resolved_parties(
     words: Mapping[str, str],
 ) -> list[list[Any]]:
     """What a pinned read holds on each side, by the graph refs its pinned source
-    resolves its parties to (`compiler.evidence.named_members`), so "G7" and "Group of
-    Seven" hold the same party. A side the source covers in full
+    resolves its parties to (`harness.pipeline.evidence.entities.named_members`), so "G7" and "Group
+    of Seven" hold the same party. A side the source covers in full
     (`SelectedSource.open_entity_axes`) is held open where the read's `across` names
     its party word (`_open_sides`); any other side holds the parties the read names on it, else every party
     the source binds there. A name the source resolves nothing for is kept as the
@@ -486,7 +486,7 @@ def _picked_steps(proposal: Proposal) -> dict[str, Picked]:
     lands on (`Step.picked`): the count of a ranking whose limit decision the user
     resolved, and the denominator of a share whose scope decision the user resolved,
     as a card switch of a stored plan with no program records them
-    (`harness.switch_outcome.picked_revision`)."""
+    (`harness.agents.host.switch_outcome.picked_revision`)."""
     chosen = {
         str(d["slot"]): (str(d["chosen"]), _fixed(d))
         for d in proposal.decisions
@@ -541,7 +541,7 @@ def _full_steps(
 
 def _place_filters(requirements: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """The read each place-level filter lowering writes follows, by the filter's id:
-    a filter to countries alone (`_is_place_level`) whose input is a read over every
+    a filter to countries alone (`is_place_level`) whose input is a read over every
     country (`_finish_read`)."""
     by_id = {r["id"]: r for r in requirements}
     found: dict[str, str] = {}

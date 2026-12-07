@@ -1,10 +1,10 @@
 """The translation `propose_plan` runs, and the translator core it drives.
 
 The translator finds the data each dataset requirement needs (see
-`translator.discovery`), proposes the operations that carry the plan's
-requirements out, and hands both to `compiler.compile_plan`, which writes the
-workflow and checks it. None of this needs a model:
-`translator.mechanical.run_translate` drives it as code, and `build_translate`
+`harness.pipeline.translation.discovery`), proposes the operations that carry the plan's
+requirements out, and hands both to `harness.pipeline.compilation.compile.compile_plan`, which
+writes the workflow and checks it. None of this needs a model:
+`harness.pipeline.translation.mechanical.run_translate` drives it as code, and `build_translate`
 wraps it in the function admission (`propose_plan`) calls on every plan it
 records, reading that plan back from session state. The planner's model never
 calls translation itself, so it spends no generation on it.
@@ -12,7 +12,7 @@ calls translation itself, so it spends no generation on it.
 Translation answers with one verdict from a closed set, which `propose_plan`
 returns under `translation`: `ok` once the plan compiled, or the `Referral`
 the run stopped on, flattened so its own `outcome`
-(`translator.referral.OUTCOME_OF`) is the verdict's: `choice_required` with
+(`harness.pipeline.translation.referral.OUTCOME_OF`) is the verdict's: `choice_required` with
 the candidate sources, `invalid_input` for a requirement the planner repairs,
 `unsupported`, `transient` or `internal`. The referral is also saved in
 session state, for the planner adapter's stall watchdog and `declare_ready`'s
@@ -27,14 +27,14 @@ None of the translator's work is confirmation-gated. Discovery reads
 metadata, and compiling writes a workflow that nothing runs before the user
 approves it. The one read of observations is a workflow's newest years. A
 workflow with a rolling step has them read through its own retrievals and
-`resolve_anchor`, as its run reads them (`executor.run.read_anchors`), so the
+`resolve_anchor`, as its run reads them (`harness.pipeline.execution.entry.read_anchors`), so the
 years the user approves are the years the run reads. That read shows the user
 nothing and records nothing. The approval gate is the harness workflow's
 `approve` node.
 
 An unreadable surface comes back as a typed problem the planner can act on.
 These run inside planner tool calls, where a raise ends the planner entry on a
-final `planner_tool_failed` refusal, set in `harness.planner_adapter`.
+final `planner_tool_failed` refusal, set in `harness.agents.host.adapter`.
 `DuplicateToolNameError` propagates, since a tool name served twice is a
 misconfiguration retrying cannot resolve.
 """
@@ -100,16 +100,16 @@ def authored_answer(answer: dict[str, object], split: HistorySplit) -> dict[str,
     (`Plan.rolling_copies`). Discovery, the compiler and the referral saved
     in session state name a copy by its own id, which the model did not write
     and cannot patch or pin, so the answer it reads names the copy's origin
-    (`planner.plan.origin_of`) in `requirement_id`, each stale pin's and each
+    (`harness.plan.model.requirements.origin_of`) in `requirement_id`, each stale pin's and each
     named group's, each entity candidate's `pick`, and in the
     prose of `reason` and each `repair`. Discovery and the compiler build
     that prose with ids interpolated at dozens of sites, so it is rewritten
-    here (`planner.plan.authored_text`).
+    here (`harness.plan.model.text.authored_text`).
 
     The model pins one source on the origin, and the split gives the copy
     its own window of it, so what the referral offers or withholds for the
     copy it offers or withholds for the origin
-    (`translator.referral.Referral.offered`). The referral and its stale
+    (`harness.pipeline.translation.referral.Referral.offered`). The referral and its stale
     pins name each origin once: entries naming the same origin once mapped
     join, the origin's own entry first, each candidate and withheld source
     listed once, and the first `repair` stated kept. A named group
@@ -213,10 +213,10 @@ def build_translate(
 
         First names, on the recorded draft, each group a pin holds a
         requirement's `across` side to, in place of that `across`
-        (`translator.discovery.name_pinned_groups`). Each identity is
+        (`harness.pipeline.translation.discovery.groups.name_pinned_groups`). Each identity is
         resolved at most once in the turn
-        (`translator.discovery.resolving_once`), so a switch or an amendment
-        that leaves a pin as it was asks Search nothing for it. A retryable
+        (`harness.pipeline.translation.discovery.resolution.resolving_once`), so a switch or an
+        amendment that leaves a pin unchanged asks Search nothing for it. A retryable
         refusal Search answers one identity with is kept for the rest of the
         translation, so the group rewrite and discovery ask for it once. A
         raised failure (a timeout, a transport error,
@@ -232,7 +232,7 @@ def build_translate(
             wrote (`authored_answer`).
 
         A translation that reaches a compile lists the surface once, however
-        many rounds it proposes (`translator.mechanical._propose_until_settled`).
+        many rounds it proposes (`harness.pipeline.translation.mechanical._propose_until_settled`).
         """
         state = call.state
         with resolving_once(state, keep_retryable=True):
