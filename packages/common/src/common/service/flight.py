@@ -6,7 +6,8 @@ starts it, and every caller that asks for the same key while it runs joins it. E
 caller waits through `asyncio.shield`, so a caller that goes away leaves the work to
 the others. The work leaves the map in the step that ends it, so the next caller
 after it starts afresh; a result worth keeping is kept by the work itself, in a
-cache its callers read before they join.
+cache its callers read before they join. A failure no caller is left waiting for
+goes to the owner's `on_failure`, since nothing else would report it.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
 for a caller whose own time ends before the work does.
@@ -24,7 +25,10 @@ from typing import Any
 class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     """The work running now under each key, which concurrent callers share. Each
     caller's wait is shielded; the work leaves the map in the step that ends it; its
-    failure is read as it ends and passed to `on_failure` when one is given.
+    failure is read as it ends, and passed to `on_failure`, when one is given, if no
+    caller is waiting on the work through `join` by then. A caller that waits on a
+    task from `start` some other way is not counted, so its owner's `on_failure`
+    sees every failure.
 
     Read as a mapping from key to the task running the work. Only `start`, `join`,
     `cancel_all` and `aclose` change it.
@@ -32,6 +36,8 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
 
     def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:
         self._tasks: dict[K, asyncio.Task[T]] = {}
+        # How many callers wait on each task through `join` now.
+        self._waiting: dict[asyncio.Task[T], int] = {}
         self._on_failure = on_failure
 
     def __getitem__(self, key: K) -> asyncio.Task[T]:
@@ -77,12 +83,20 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         context: Callable[[], contextvars.Context] | None = None,
     ) -> T:
         """The outcome of the work under `key`, started as `start` starts it, awaited
-        through `asyncio.shield`, so a caller that goes away leaves it running.
+        through `asyncio.shield`, so a caller that goes away leaves it running. The
+        caller counts as waiting until it has the outcome or goes away, and a failure
+        that reaches a waiting caller is not passed to `on_failure`.
 
         Raises:
             BaseException: Whatever the work raised.
         """
-        return await asyncio.shield(self.start(key, work, context=context))
+        task = self.start(key, work, context=context)
+        self._waiting[task] = self._waiting.get(task, 0) + 1
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if (still := self._waiting.pop(task) - 1) > 0:
+                self._waiting[task] = still
 
     def cancel_all(self) -> None:
         """Cancel every task running and forget it, so the next caller of each key
@@ -118,9 +132,11 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         coro.close()
         if task.cancelled():
             return
-        # Read as it ends, since every caller may have stopped waiting by then.
+        # Read as it ends, since every caller may have stopped waiting by then. A
+        # caller still waiting is counted here: its `join` uncounts it only once this
+        # callback has run and the task's outcome has reached it.
         exc = task.exception()
-        if exc is not None and self._on_failure is not None:
+        if exc is not None and self._on_failure is not None and task not in self._waiting:
             self._on_failure(key, exc)
 
 

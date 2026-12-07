@@ -512,8 +512,9 @@ async def _gathered[T](calls: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
 
 
 def _log_failed_run(key: tuple[str, int], exc: BaseException) -> None:
-    """Log a run that failed, as it ends: `_run` turns every expected failure into an
-    answer, so this is a fault, and every caller may have gone by then."""
+    """Log a run that failed with no caller left waiting on it, as it ends: `_run` turns
+    every expected failure into an answer, so this is a fault, and nothing else reports
+    it. A caller still waiting raises it instead (`SingleFlight.join`)."""
     logger.error("refresh run of %s %s failed", *key, exc_info=exc)
 
 
@@ -580,25 +581,22 @@ class LiveRefresh:
         key = (component_id, revision)
         # The map's read, the cap's check and the run's start have no await
         # between them, so concurrent requests on the event loop need no lock.
-        run = self._runs.get(key)
-        if run is None:
-            if len(self._runs) >= self._max_in_flight:
-                return _pending(IN_FLIGHT_RETRY_AFTER_S, reason="in_flight")
-            # Every request for the card joins the run, so it names no caller
-            # and serves the website, where the share is viewed: its root mints,
-            # reads and replay name `x-dfo-surface: website` to dfo-apis.
-            run = self._runs.start(
-                key,
-                lambda: self._run(
-                    component_id=component_id,
-                    revision=revision,
-                    started_by=current_trace_id(),
-                ),
-                context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
-            )
-        # Shielded, so a caller that goes away leaves the run to the others
-        # waiting on it. The run ends itself at its hard stop.
-        ran = await asyncio.shield(run)
+        if key not in self._runs and len(self._runs) >= self._max_in_flight:
+            return _pending(IN_FLIGHT_RETRY_AFTER_S, reason="in_flight")
+        # Every request for the card joins the run, so it names no caller and
+        # serves the website, where the share is viewed: its root mints, reads and
+        # replay name `x-dfo-surface: website` to dfo-apis. Shielded, so a caller
+        # that goes away leaves the run to the others waiting on it. The run ends
+        # itself at its hard stop.
+        ran = await self._runs.join(
+            key,
+            lambda: self._run(
+                component_id=component_id,
+                revision=revision,
+                started_by=current_trace_id(),
+            ),
+            context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
+        )
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
 

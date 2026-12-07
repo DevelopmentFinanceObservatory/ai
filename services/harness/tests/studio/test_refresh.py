@@ -1362,12 +1362,14 @@ async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
     assert run_ended_at_close == [True]
 
 
-async def test_a_run_that_fails_after_its_callers_left_logs_one_error(
-    apis: RecordedApis, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize("caller_left", [True, False])
+async def test_a_failed_run_logs_one_error_only_when_no_caller_is_left(
+    apis: RecordedApis, caplog: pytest.LogCaptureFixture, caller_left: bool
 ) -> None:
-    """A run whose every caller has gone and that then fails outside the failures it
-    turns into answers is logged once as it ends, on this module's logger, with its
-    exception."""
+    """A run that fails outside the failures it turns into answers is logged once as it
+    ends, on this module's logger, with its exception, when every caller has gone. A
+    caller still waiting raises the failure to its own handler, and the run logs
+    nothing."""
     replayer = Replayer(apis, RuntimeError("replayer fault"))
     replayer.gate = asyncio.Event()
     service = service_over(apis, replayer)
@@ -1376,13 +1378,17 @@ async def test_a_run_that_fails_after_its_callers_left_logs_one_error(
     while replayer.entered == 0:
         await asyncio.sleep(0)
     run = service._runs[(CARD, 1)]
-    caller.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await caller
+    if caller_left:
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
     with caplog.at_level(logging.ERROR, logger="harness.studio.refresh"):
         replayer.gate.set()
         with pytest.raises(RuntimeError):
             await run
+        if not caller_left:
+            with pytest.raises(RuntimeError):
+                await caller
         await asyncio.sleep(0)
 
     errors = [
@@ -1390,10 +1396,10 @@ async def test_a_run_that_fails_after_its_callers_left_logs_one_error(
         for record in caplog.records
         if record.name == "harness.studio.refresh" and record.levelno == logging.ERROR
     ]
-    assert len(errors) == 1
-    exc_info = errors[0].exc_info
-    assert isinstance(exc_info, tuple)
-    assert isinstance(exc_info[1], RuntimeError)
+    assert len(errors) == (1 if caller_left else 0)
+    for error in errors:
+        assert isinstance(error.exc_info, tuple)
+        assert isinstance(error.exc_info[1], RuntimeError)
 
 
 async def test_concurrent_requests_for_one_card_share_one_replay(apis: RecordedApis) -> None:
