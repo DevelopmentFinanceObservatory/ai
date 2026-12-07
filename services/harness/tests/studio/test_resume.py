@@ -1355,7 +1355,15 @@ def test_a_stored_card_offers_no_unit_change_it_cannot_make(
     assert (card.component_id, card.unit_change) == ("cmp_new", None)
     # A block that reads but converts no unit.
     state.turn_specs = {"spec_1": {"definition": {"spec_id": "spec_1", "identity": {}}}}
-    assert unit_move(state, pick)[0] == ("unit_not_offered" if on_canvas else "scope_choice_stale")
+    moved = unit_move(
+        state.composition,
+        state.components,
+        state.turn_specs,
+        state.turns,
+        state.turn_readings,
+        pick,
+    )
+    assert moved[0] == ("unit_not_offered" if on_canvas else "scope_choice_stale")
 
 
 async def _cursor_statuses(engine: AsyncEngine) -> list[str]:

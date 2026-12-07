@@ -417,11 +417,27 @@ async def card_move(
     because it learnt apis serves none (`harness.cards.units.place_options.places_offered`).
     `detail` is copy the client shows."""
     if body.apply_unit is not None:
-        move: UnitMove | ChangeMove | tuple[str, str] = unit_move(conversation, body.apply_unit)
+        move: UnitMove | ChangeMove | tuple[str, str] = unit_move(
+            conversation.composition,
+            conversation.components,
+            conversation.turn_specs,
+            conversation.turns,
+            conversation.turn_readings,
+            body.apply_unit,
+        )
     elif body.apply_change is not None:
         if places_gated and isinstance(body.apply_change.change, PlacesChange):
             return places_not_served_response()
-        move = await change_move(conversation, body.apply_change, reader=places, listed=listed)
+        move = await change_move(
+            conversation.composition,
+            conversation.components,
+            conversation.turn_specs,
+            conversation.turns,
+            conversation.conversation_id,
+            body.apply_change,
+            reader=places,
+            listed=listed,
+        )
     else:
         return None
     if isinstance(move, UnitMove | ChangeMove):
