@@ -329,8 +329,8 @@ class StudioStore:
         return self._clock()
 
     def current(self, principal: str, conversation_id: str) -> ConversationState | None:
-        """This instance's live `ConversationState` for `(principal,
-        conversation_id)`, if `create` or `load` has already read one, with
+        """This instance's live `ConversationState` for `(principal, conversation_id)`,
+        if `create` or `load` has already read one, with
         no database access. The held-in-process accessor `make_recall_part`
         and the recorder read a conversation's in-flight durable state
         through."""

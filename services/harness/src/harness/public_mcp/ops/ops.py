@@ -1,8 +1,8 @@
 """The operations a `run_steps` plan runs, and the executor each one runs through.
 
 A step names an op of the catalogue (`harness.public_mcp.catalogue.OPS`) and its
-arguments, with every frame argument already resolved to the `{spec_id,
-content_version}` pair a result returned. An `OpHandler` runs one op. An analysis
+arguments, with every frame argument already resolved to the `{spec_id, content_version}`
+pair a result returned. An `OpHandler` runs one op. An analysis
 verb's handler sends one call to the child tool of the same name; a macro's sends
 several, and a chart's sends presentation-mcp's. Every handler reaches a child only
 through the `OpExecutor` it is handed, which runs one child tool in process and
@@ -263,8 +263,8 @@ class ChildExecutor:
         The call is marked as the harness's (`common.service.supplied_call`), so it runs
         under the vouched profile alone. `meta` is the call's `_meta` and
         `on_progress` hears its progress. It runs inside a SERVER span of its own,
-        opened as fastmcp's HTTP seam opens one (`fastmcp.server.telemetry.
-        seam_span`), so the child's middleware writes its input and output on the
+        opened as fastmcp's HTTP seam opens one (`fastmcp.server.telemetry.seam_span`),
+        so the child's middleware writes its input and output on the
         call's span and leaves the caller's alone.
 
         A refusal is the child's whole result, text, blocks and `_meta` included. A

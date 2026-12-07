@@ -150,8 +150,8 @@ def _marker_for_upstream_error(exc: UpstreamError) -> tuple[str, str]:
     """Map a snapshot-call failure onto this module's marker vocabulary.
 
     Order matters: the two `UpstreamError` subclasses are checked first,
-    since neither carries a snapshot-route `code` to match against. A `500
-    internal_error` only promotes to `service_unavailable` when upstream
+    since neither carries a snapshot-route `code` to match against. A `500 internal_error`
+    only promotes to `service_unavailable` when upstream
     itself marked it retryable. Upstream classifies a snapshot signing
     failure as non-retryable, unlike the mint route, and silently promoting
     it here would send a client hammering a call that will fail identically

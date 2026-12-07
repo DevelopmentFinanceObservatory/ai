@@ -12,8 +12,8 @@ as a digest a model can quote from without inventing a dataset's name:
   description, opened by the counts of what DFO holds from the search
   catalogue (`data_mcp.upstream.catalogue_counts`), or a line saying they are
   unavailable;
-- with a `ref`, one dataset's documentation (`GET /api/graph/documentation/
-  {dcid}`): what it is, who publishes it, its licence and cadence, its
+- with a `ref`, one dataset's documentation (`GET /api/graph/documentation/{dcid}`):
+  what it is, who publishes it, its licence and cadence, its
   coverage, its methodology and data notes when the publisher wrote any,
   how DFO transforms it, and, in plain words, what the door holds but
   could not read and what is not published for it.
@@ -80,8 +80,8 @@ def _call_deadline(budget_s: float) -> CallDeadline:
     return CallDeadline.after(budget_s)
 
 
-# The Graph API's own ceiling on a dcid in a path (`graph_api.routing.
-# DCID_MAX_LENGTH`); a longer ref answers 400 before any read.
+# The Graph API's own ceiling on a dcid in a path (`graph_api.routing.DCID_MAX_LENGTH`);
+# a longer ref answers 400 before any read.
 _REF_MAX_CHARS = 512
 
 

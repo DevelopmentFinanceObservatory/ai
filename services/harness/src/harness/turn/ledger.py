@@ -269,8 +269,8 @@ class StudioRunLedger:
         return datetime.fromtimestamp(self._store.now(), UTC)
 
     def _segment(self) -> tuple[str, str, str]:
-        """The current conversation's `(principal, conversation_id,
-        segment_id)`, the segment every write is fenced on."""
+        """The current conversation's `(principal, conversation_id, segment_id)`,
+        the segment every write is fenced on."""
         key = current_conversation_key.get()
         state = self._store.current(*key) if key is not None else None
         if key is None or state is None or state.segment is None:

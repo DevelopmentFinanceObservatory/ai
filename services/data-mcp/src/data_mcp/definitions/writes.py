@@ -139,8 +139,8 @@ def unit_identity(
 ) -> tuple[str, dict[str, Any]]:
     """`identity` stating `unit` as its unit, and the spec_id that hashes from it.
 
-    `unit` is the request of a `value` unit binding, `{"currency": "EUR",
-    "prices": "constant", "base_year": 2024}`, which replaces `facets.unit`
+    `unit` is the request of a `value` unit binding,
+    `{"currency": "EUR", "prices": "constant", "base_year": 2024}`, which replaces `facets.unit`
     whole (`facets` is created when the identity has none, and its other
     facets stay). The result is in the identity core's normal form
     (`search.models.identity` in dfo-apis): a binding holds exactly one of

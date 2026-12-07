@@ -265,8 +265,8 @@ def _stated(value: object) -> bool:
 def _states_apart(left: object, right: object) -> bool:
     """Whether two values of one shape field are both stated and differ.
 
-    Both must be dcid strings, or both `{"ref": dcid}`. An `{"unresolved":
-    true}` denominator, an absent field, or a value spelled differently on
+    Both must be dcid strings, or both `{"ref": dcid}`. An `{"unresolved": true}`
+    denominator, an absent field, or a value spelled differently on
     each side gives nothing to compare.
     """
     if isinstance(left, Mapping) and isinstance(right, Mapping):

@@ -614,8 +614,8 @@ def retryable_failure(exc: BaseException) -> bool:
 def transient(exc: BaseException) -> bool:
     """Whether `exc`, or an exception it was raised from (`__cause__`), is a
     fault a later attempt may not meet. A wrapper such as
-    `harness.pipeline.execution.entry.RunAbandonedError`, or fastmcp's `RuntimeError('Client
-    failed to connect: ...')` over an httpx2 `ConnectError`, keeps the class
+    `harness.pipeline.execution.entry.RunAbandonedError`, or fastmcp's
+    `RuntimeError('Client failed to connect: ...')` over an httpx2 `ConnectError`, keeps the class
     of the transport error under it. An exception merely raised while another
     was handled is its own fault, such as a bug in an `except` block. An
     exception group, as anyio's task groups raise, is transient when every

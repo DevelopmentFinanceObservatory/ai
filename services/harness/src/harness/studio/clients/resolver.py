@@ -162,8 +162,8 @@ def _child_server(name: _ChildName) -> FastMCP:
 
 
 class InProcessCalls:
-    """Calls one child server's tools in process (`harness.pipeline.surface.parent.
-    call_child`): each bounded by its tool's deadline
+    """Calls one child server's tools in process (`harness.pipeline.surface.parent.call_child`):
+    each bounded by its tool's deadline
     (`CallDeadlines.call_timeout_s`), named for the current conversation turn
     (`current_caller_turn`), its `_meta` the turn's Langfuse session plus the
     call's own, and a call past its deadline raised as `_McpTimeoutError`. A

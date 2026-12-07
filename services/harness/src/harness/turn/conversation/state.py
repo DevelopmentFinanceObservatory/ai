@@ -372,8 +372,8 @@ class ConversationState:
     # model reads it.
     licence: dict[str, Any] | None = None
     # On the `full` history arm, the orchestrator's conversation as the
-    # latest closed turn's reply left it: `{"turn", "history", "tokens",
-    # "model"}`, where `turn` is the turn's number and the rest is the turn's
+    # latest closed turn's reply left it: `{"turn", "history", "tokens", "model"}`,
+    # where `turn` is the turn's number and the rest is the turn's
     # `harness.graph.nodes.orchestrate.carried_record`. `close_turn` sets it from
     # `turn_carried`, or to None when the turn closed with no conversation to
     # carry or on an error, which breaks the chain (`carried_opening`). It is
@@ -417,10 +417,10 @@ class ConversationState:
     turn_skills: dict[str, str] = field(default_factory=dict)
     turn_specs: dict[str, Any] = field(default_factory=dict)
     # This turn's lasting decisions on prices, part spec_id -> decision
-    # (`harness.cards.units.price_decisions`, `harness.turn.slots.keys.
-    # ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a
-    # `fetch` or a card change served a part through by default, `{"part",
-    # "unit", "sibling", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
+    # (`harness.cards.units.price_decisions`,
+    # `harness.turn.slots.keys.ORCHESTRATOR_PRICE_DECISIONS_KEY`), and the links of each series a
+    # `fetch` or a card change served a part through by default,
+    # `{"part", "unit", "sibling", "facets"}` (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`).
     # `close_turn` keeps them with the turn's record as `price_decisions` and
     # `unit_defaults`, which a later turn reads in its prior ledger
     # (`prior_ledger_state`).
@@ -440,8 +440,8 @@ class ConversationState:
     # with the turn's record as `applied_choice`.
     turn_applied_choice: dict[str, Any] | None = None
     # The card a card change (`apply_unit`, `apply_change`) named and what it
-    # changes, `{"component_id", "kind", "role"?}` as `harness.wire.frames.
-    # CardChangeMark` states it, set by `harness.studio.routes`; `close_turn` keeps
+    # changes, `{"component_id", "kind", "role"?}` as `harness.wire.frames.CardChangeMark`
+    # states it, set by `harness.studio.routes`; `close_turn` keeps
     # it with the turn's record as `card_change`.
     turn_card_change: dict[str, Any] | None = None
     # The option label each scope choice of the turn's plan held on the card
@@ -1529,8 +1529,8 @@ class CarriedHistory:
     def reset(self, key: TurnKey, reason: str) -> None:
         """Record on the turn `key` names that its orchestrator opened from
         the whole digest for `reason`, as its `history_chain`, with no
-        carried tokens, where the claim's check (`ConversationState.
-        carried_opening`) may have said `extended`. The turn's record, which
+        carried tokens, where the claim's check (`ConversationState.carried_opening`)
+        may have said `extended`. The turn's record, which
         its line is written from, then holds the opening the request sent,
         even when the first model call fails and the node's state is
         dropped. Nothing is recorded once the conversation holds another turn

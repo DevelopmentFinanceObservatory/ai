@@ -10,13 +10,12 @@ from harness.pipeline.surface.tool_surface import ProgressCallback
 class Executor(Protocol):
     """Runs one plan step against the data layer (data-mcp / analysis-mcp).
 
-    Returns `{"outcome": "ok", "frame_refs": [...], "store_refs": [...]?,
-    "summary": str?}` (the optional summary is a one-line human result for
+    Returns `{"outcome": "ok", "frame_refs": [...], "store_refs": [...]?, "summary": str?}`
+    (the optional summary is a one-line human result for
     the Activity feed) or
-    `{"outcome": "refusal", "refusal": {code, retry_mode, fix, message,
-    origin?, advice?, retry_after_s?}}` -- the refusal grammar's shape, minus
-    transport. `harness.studio.clients.executor.McpExecutor` retries a `retry_after_delay`
-    refusal itself before returning it.
+    `{"outcome": "refusal", "refusal": {code, retry_mode, fix, message, origin?, advice?, retry_after_s?}}`
+    -- the refusal grammar's shape, minus transport. `harness.studio.clients.executor.McpExecutor`
+    retries a `retry_after_delay` refusal itself before returning it.
     `origin` is `"service"` when an MCP service refused and `"harness"` when
     the executor itself withheld or misrouted the call; an executor that
     states none is read as unattributed.
@@ -28,8 +27,8 @@ class Executor(Protocol):
     states none has its frames read from the store by `frame_refs`
     (`harness.turn.slots.frames.frame_store_ref`).
 
-    A concrete executor may also define `land_component(self, component:
-    dict[str, Any]) -> None`, an optional, synchronous capability `make_charts`
+    A concrete executor may also define `land_component(self, component: dict[str, Any]) -> None`,
+    an optional, synchronous capability `make_charts`
     (`harness.tools.charts`) probes with `getattr`. It is called right
     after the write it belongs to returns, with no `await` in between, to
     stamp (never decide or mutate) that write's own record for landing on the

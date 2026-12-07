@@ -146,8 +146,8 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class Answer:
-    """The user's answer `value` to the turn's open pause `(interrupt_id,
-    round)`, and `request`, the answer as the client sent it, which the
+    """The user's answer `value` to the turn's open pause `(interrupt_id, round)`,
+    and `request`, the answer as the client sent it, which the
     turn records beside it (`TurnStore.record_answer`)."""
 
     interrupt_id: str

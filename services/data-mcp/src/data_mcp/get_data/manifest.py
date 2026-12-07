@@ -281,8 +281,8 @@ class ArtifactEntry(BaseModel):
     it exactly when the file holds party-kind cells read under the code index serving
     the call. A file with no party-kind cell carries none, and so does a listed file
     rendered under an earlier digest with no current twin (a pinned file, an older
-    layout), whose kinds may be out of date. `data_mcp.frames.register.
-    frame_ref_for` salts the name of a frame read from the file with it, so a change
+    layout), whose kinds may be out of date. `common.materialisation.frame_name.frame_ref_for`
+    salts the name of a frame read from the file with it, so a change
     to a party's kind names a new frame, and a frame read from a file without one is
     named unsalted. It stays out of a dump when absent.
     """

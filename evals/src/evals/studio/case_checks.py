@@ -70,8 +70,8 @@ def approval_payload_absent_after_approval(evidence: Evidence) -> list[str]:
     both to its transcript (`harness.turn.transcript`), where the planner's
     session reads the pause as a call and the answer as an answer step.
     The browser reads both from the stream, and no model is meant to. The
-    pause's payload (the plan card) and the answer (`{"approved":
-    <revision>}`) both hold the plan's whole revision, which the plan's
+    pause's payload (the plan card) and the answer (`{"approved": <revision>}`)
+    both hold the plan's whole revision, which the plan's
     hand-back names only by a 12-character prefix."""
     if missing := _need_log(evidence, "approval_payload_absent_after_approval"):
         return missing

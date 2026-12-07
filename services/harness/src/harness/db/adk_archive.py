@@ -1,9 +1,8 @@
 """Archives, restores and drops ADK's session tables.
 
-`python -m harness.db.adk_archive VERB [--apply] [--allow-missing]
-[--backup BACKUP_ID]` runs one verb in one transaction and prints each
-statement it ran. Without `--apply` it rolls the transaction back, so a dry
-run checks everything the verb would do, the database's own refusals
+`python -m harness.db.adk_archive VERB [--apply] [--allow-missing] [--backup BACKUP_ID]` runs one
+verb in one transaction and prints each statement it ran. Without `--apply` it rolls the transaction
+back, so a dry run checks everything the verb would do, the database's own refusals
 included, and changes nothing. With `--apply` it commits.
 
 - `archive` runs `0005_rename_adk_tables.sql`, the migration that renames

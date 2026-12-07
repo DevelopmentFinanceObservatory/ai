@@ -13,8 +13,8 @@ The MCP transport session is not a caller. Under the 2026-07-28 protocol
 revision a server builds a connection per request, so FastMCP's
 `Context.session_id` is a fresh id on every call.
 
-`current_caller` reads the header from `fastmcp.server.dependencies.
-get_http_request`, and finds no caller outside an HTTP request. An in-memory
+`current_caller` reads the header from `fastmcp.server.dependencies.get_http_request`,
+and finds no caller outside an HTTP request. An in-memory
 client carries no headers at all, so `supplied_caller` stands in for the
 header in tests that drive a server that way. `set_supplied_caller` names
 the caller for code that calls dfo-apis outside any MCP request.

@@ -1,7 +1,7 @@
 """The description apis serves for one dataset version, read for the `get_data` digest.
 
-apis composes a version's description (`GET /api/datasets/{id}/{content_version}
-/description`) from the record it stores at mint, and the cards the presentation
+apis composes a version's description (`GET /api/datasets/{id}/{content_version}/description`)
+from the record it stores at mint, and the cards the presentation
 service draws carry the same description. `get_data` reads it once after each mint,
 so the digest's citation, latest period, caveats and steps are the words the card
 shows, and a summed frame's family is named by its title. The body follows dfo-spec-kit's

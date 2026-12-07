@@ -414,8 +414,8 @@ def graph_envelope(
 
     `window`, on the `definite` branch only, and only when either side
     states a usable range or year (`settled_window` has the full read): the settled
-    time window as whole years plus which side settled it, `{"start": ...,
-    "end": ..., "source": "requested" | "coverage" | "elected"}`.
+    time window as whole years plus which side settled it,
+    `{"start": ..., "end": ..., "source": "requested" | "coverage" | "elected"}`.
     `"requested"` is the
     identity's own `requested_window` when its `range` kind names both
     ends outright. Otherwise, when the question gave no time text at all or
@@ -423,8 +423,8 @@ def graph_envelope(
     resolver found data across (`_coverage_window`) fill in what's missing,
     `"coverage"`. The resolver has already found data across some span, so
     that is what the planner states rather than guessing. An identity
-    naming the most recent observation (`requested_window.kind ==
-    "latest"`) carries the one year Search elected to serve
+    naming the most recent observation (`requested_window.kind == "latest"`)
+    carries the one year Search elected to serve
     (`resolved.headline.year`) as both ends, `"elected"`. Left out of the
     digest when a `latest` answer's headline states no year and when
     neither side states a usable range at all, in which case the period is

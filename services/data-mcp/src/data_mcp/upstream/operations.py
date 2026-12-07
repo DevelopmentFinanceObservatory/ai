@@ -11,9 +11,9 @@ have returned, or a refusal if the operation fails, disappears, or does not fini
 before the call deadline leaves only its post-mint reserve
 (`CallBudget.post_mint_reserve_s`).
 
-`resolve_operation_response` is the module's public entry point: `data_mcp.get_data.tool
-._mint_payload_or_refusal` calls it once, immediately after a mint POST comes back
-202, and reads its `ResolvedOperation.manifest_payload` the same way a 200
+`resolve_operation_response` is the module's public entry point:
+`data_mcp.get_data.mint._mint_payload_or_refusal` calls it once, immediately after a mint POST comes
+back 202, and reads its `ResolvedOperation.manifest_payload` the same way a 200
 response's own parsed body is treated -- ready for `data_mcp.get_data.manifest.strip_manifest`.
 
 `operation_without_waiting` is the same entry point for a caller that must not wait:
@@ -311,8 +311,8 @@ async def resolve_operation_response(
             its first fetch runs at once, against `deadline` itself since the outcome is
             already decided upstream; a retry of it waits and polls like any other.
         poll_interval_s: Fallback wait between polls when the current envelope
-            names no `retry_after_ms` of its own -- `Settings
-            .operation_poll_interval_s`. Every poll response but the first carries
+            names no `retry_after_ms` of its own -- `Settings.operation_poll_interval_s`.
+            Every poll response but the first carries
             none, by apis' own contract (`OperationEnvelope.retry_after_ms`'s
             own docstring).
         sleep: Backoff sleep, replaced in tests to avoid waiting.

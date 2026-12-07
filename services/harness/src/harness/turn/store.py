@@ -943,8 +943,7 @@ class TurnStore:
     ) -> list[FrameKey]:
         """The store keys `state` names (`FrameLineage.frame_keys`). What
         names none because it is not a mapping is logged the first time the
-        segment meets it, at its restore or a write (`SegmentLineage.
-        reported`)."""
+        segment meets it, at its restore or a write (`SegmentLineage.reported`)."""
         assert self._lineage is not None
         frames = self._lineage.frame_keys(state)
         if not segment.reported and (frames.container is not None or frames.skipped):

@@ -230,14 +230,14 @@ def choice_members(
     of its row, its active option and each option with its label and status.
 
     A decision whose slot `unit_offers` holds, a unit question's whole unit
-    (`harness.turn.slots.units.unit_row_offers`), takes `plan_display.
-    decision_choice_id` and that offer as `unit` (`_unit_members`).
+    (`harness.turn.slots.units.unit_row_offers`), takes `plan_display.decision_choice_id`
+    and that offer as `unit` (`_unit_members`).
 
     A scope decision's row takes `plan_display.choice_id`, and each option
     the status Search gave it, its years and why it is limited
     (`REASON_COPY`). A planner decision the card can switch
-    (`plan_display.switchable_decision`) takes `plan_display.
-    decision_choice_id`, and each option `plan_display.decision_option_id`,
+    (`plan_display.switchable_decision`) takes `plan_display.decision_choice_id`,
+    and each option `plan_display.decision_option_id`,
     its label in the card's words (`named`) and status "available", the
     chosen one active. The row of how pinned sources' flows are counted
     (`plan_display.count_choice_id`) takes that id, and each count it offers
@@ -818,8 +818,8 @@ def explain_detail(answer: dict[str, Any]) -> str | None:
 
 
 def plan_step_detail(progress: StepProgress) -> str | None:
-    """A plan step's running detail: the report's message then `step <i> of
-    <n>`, or, when the report has no message, `step <i> of <n>` then the card
+    """A plan step's running detail: the report's message then `step <i> of <n>`,
+    or, when the report has no message, `step <i> of <n>` then the card
     row's description, joined with " · " and cut at a word to
     `LINE_DETAIL_CAP`. A message leads because the chat shows only the
     detail's opening and a message counts the seconds a dataset has taken.

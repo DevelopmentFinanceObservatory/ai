@@ -172,11 +172,9 @@ def _sources_line(part: Mapping[str, Any]) -> str | None:
     asked about appear. Each reads as the caller's wording, whether it was
     asked for or excluded, and what Search resolved it to: the ref, with the
     label when the part's spec names one. A wording Search could not resolve
-    carries no ref, and renders as the wording alone. For example `Sources:
-    asked for "IDS", read as World Bank International Debt Statistics (IDS)
-    (provenance/WorldBankInternationalDebtStatistics) · excluded "CRS", read
-    as provenance/OECDCreditorReportingSystem.` No line when the part named
-    no source.
+    carries no ref, and renders as the wording alone. For example
+    `Sources: asked for "IDS", read as World Bank International Debt Statistics (IDS) (provenance/WorldBankInternationalDebtStatistics) · excluded "CRS", read as provenance/OECDCreditorReportingSystem.`
+    No line when the part named no source.
     """
     sources = (part.get("restatement") or {}).get("sources") or []
     if not sources:

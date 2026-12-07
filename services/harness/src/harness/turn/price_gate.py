@@ -224,8 +224,8 @@ type Verdict = Unread | AsSearched | Open | Fixed | SourceOnly
 class PartUnit:
     """What the conversation reads a part in: the resolved `part` (key and
     block, `harness.turn.slots.units.resolve_part`), the `decision` held on it
-    and the key it is `held_under` (`harness.turn.slots.units.
-    read_price_decision`), and the `verdict` its first read takes when it is
+    and the key it is `held_under` (`harness.turn.slots.units.read_price_decision`),
+    and the `verdict` its first read takes when it is
     undecided (`first_read`). `wanted` is the default the read would take
     with any unit its scope names left out."""
 
@@ -401,8 +401,7 @@ def _wanted_link(
     part: str, scope: Mapping[str, Any] | None, unit: UnitChoice, sibling: str | None
 ) -> dict[str, Any]:
     """The link of a series serving `part` in `unit`, on the `sibling`
-    route when one is named, over `scope`'s facets (`harness.cards.units.series.
-    Served.link`)."""
+    route when one is named, over `scope`'s facets (`harness.cards.units.series.Served.link`)."""
     return {
         "part": part,
         "unit": unit.model_dump(mode="json", exclude_none=True),
@@ -1709,9 +1708,9 @@ async def serve_part(
       scope unit refuses `unit_not_served`; else the part is read through
       the series in that unit, or refused `unit_not_served` when none
       serves it (a resolve refused, a call that raised, a stale series
-      after its retry, or a refusal naming the series, `harness.cards.units.series.
-      SERIES_REFUSALS`), when no block is held to resolve one, or when the
-      unit decided cannot be read. Any other refusal of the series is the
+      after its retry, or a refusal naming the series,
+      `harness.cards.units.series.SERIES_REFUSALS`), when no block is held to resolve one, or when
+      the unit decided cannot be read. Any other refusal of the series is the
       part's own, its code, fix and mode kept. A `default` result names the
       unit served.
     - `default_refused`: read as asked, the result saying why where it

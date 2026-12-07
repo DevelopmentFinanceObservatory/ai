@@ -157,8 +157,8 @@ def _tagged_unit_from_text(text: object, *, composed: bool) -> object:
     `as_json` object. A unit ref never starts with `{`, so a cell that does is an
     object. It must parse as JSON, which makes it an object, and the grammar's
     `unit_cell_from_json` must read it, so Arrow never drops an unknown member or fails
-    on a mistyped one while building the struct. A composed unit (`{numerator,
-    denominator}`) is accepted only when `composed` is set, for a frame the analysis
+    on a mistyped one while building the struct. A composed unit (`{numerator, denominator}`)
+    is accepted only when `composed` is set, for a frame the analysis
     runner computed. Otherwise it is refused `invalid_unit`, since an artifact apis
     mints holds none.
     """

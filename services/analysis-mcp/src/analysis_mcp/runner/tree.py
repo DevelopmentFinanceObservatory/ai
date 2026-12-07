@@ -1,7 +1,7 @@
 """The request trees dfo-apis' analysis runner computes a tool call from.
 
-A verb call becomes a one-node tree (`verb_tree`) shaped `{verb, arguments,
-inputs}`. The `arguments` are the op-spec's parameters but its frame slots, and
+A verb call becomes a one-node tree (`verb_tree`) shaped `{verb, arguments, inputs}`.
+The `arguments` are the op-spec's parameters but its frame slots, and
 `inputs` names the frames `data` and, for the second frame of a two-sided verb,
 `other`. They fill the runner's slots as `_SECOND_SLOT` names them:
 `right_frame_ref` for `sum_of` and `join`, `denominator_frame_ref` for `share_of`

@@ -133,31 +133,29 @@ def build_search(ctx: ToolContext) -> FunctionType:
         open the donor side and keep the parties whose
         `financingProvider_party_kind` is `party` and
         `financingProvider_party_class` is `official`. Keep `open_roles` when the
-        user explicitly asks to break down that side: "Who are Kenya's top 5 creditors?" is `{"variable": "external debt",
-        "entities": [{"text": "Kenya", "role": "debtor"}], "open_roles":
-        ["creditor"], "operations": [{"verb": "rank",
-        "phrase": "top 5 creditors", "over": "origin"}]}`. With `share_of`,
-        `variable` names the share's numerator measure alone, without the share
+        user explicitly asks to break down that side: "Who are Kenya's top 5 creditors?" is
+        `{"variable": "external debt", "entities": [{"text": "Kenya", "role": "debtor"}], "open_roles": ["creditor"], "operations": [{"verb": "rank", "phrase": "top 5 creditors", "over": "origin"}]}`.
+        With `share_of`, `variable` names the share's numerator measure alone, without the share
         wording (e.g. 'bilateral ODA'). A rank over place,
         category or year has no flow side. A worldwide country
         ranking is a rank `over` "place" with no entity. A donor or creditor
         ranking uses `origin`; a recipient or debtor ranking uses
         `destination`. A flow role may contain countries and organisations, so
         opening it does not restrict the entity type. A scoped country ranking
-        keeps its scope: "top 5 African countries" keeps `{"text": "Africa",
-        "members": true}`, and an explicitly named country stays an entity,
+        keeps its scope: "top 5 African countries" keeps `{"text": "Africa", "members": true}`,
+        and an explicitly named country stays an entity,
         independently of the ranking axis. Do not add "World" as a stand-in for
         an open population; retain it when the user asks for the World total.
         Two entities written alike stay two rows when each carries its `name`
-        or `dcid`, never both: "aid from Congo to Congo" sends `{"text":
-        "Congo", "role": "from", "name": "Democratic Republic of the Congo"}`
+        or `dcid`, never both: "aid from Congo to Congo" sends
+        `{"text": "Congo", "role": "from", "name": "Democratic Republic of the Congo"}`
         and `{"text": "Congo", "role": "to", "name": "Republic of the Congo"}`,
         and an `entity_ambiguous` row is resent with the chosen candidate's
         `dcid`, keeping its `text` and `role`.
 
         A comparison of two categories of one measure ("health versus
-        education aid") is one part per category, each with `separate:
-        true`, and so is any other comparison sent as several parts;
+        education aid") is one part per category, each with `separate: true`,
+        and so is any other comparison sent as several parts;
         search may otherwise merge parts that differ in one category or
         place into one answer. A total over several categories ("health
         and education aid") stays one part.

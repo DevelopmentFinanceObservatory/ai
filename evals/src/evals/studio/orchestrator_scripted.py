@@ -108,11 +108,12 @@ _ORCHESTRATOR_MODEL = "orchestrator-script"
 class Log:
     """What a case recorded, in order: one dict per model request and per tool call.
 
-    A request entry is `{"kind": "request", "agent": ..., "system": str,
-    "contents": [Content as JSON]}`; a call entry is `{"kind": "call",
-    "layer": "step" | "executor", "tool": ..., "arguments": ..., "outcome":
-    "ok" | "refused", "code": ...}`; a translation entry is `{"kind": "call",
-    "layer": "translation", "tool": "translate", "outcome", "code", "response"}`,
+    A request entry is
+    `{"kind": "request", "agent": ..., "system": str, "contents": [Content as JSON]}`;
+    a call entry is
+    `{"kind": "call", "layer": "step" | "executor", "tool": ..., "arguments": ..., "outcome": "ok" | "refused", "code": ...}`;
+    a translation entry is
+    `{"kind": "call", "layer": "translation", "tool": "translate", "outcome", "code", "response"}`,
     the whole answer each translation of a `plan` call gave (`translated`); a
     `{"kind": "turn", "index": n}` marker opens each message turn.
     """

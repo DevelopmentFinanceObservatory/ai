@@ -32,8 +32,8 @@ answers and cannot be admitted. Local development can opt out and come up
 tool-less instead.
 
 Refusals leave as MCP error results (`isError: true`) in the envelope
-data-mcp and analysis-mcp answer with: `structuredContent` is `{code,
-retry_mode, message, fix}`, with `retry_after_s` when the refusal names a
+data-mcp and analysis-mcp answer with: `structuredContent` is `{code, retry_mode, message, fix}`,
+with `retry_after_s` when the refusal names a
 wait, and `content` is `common.mcp.refusal.refusal_text` of it. write_component
 and describe_component send a client `_view_support` answers as an MCP Apps
 host a one-line Prefab notice view in `structuredContent` instead. Every

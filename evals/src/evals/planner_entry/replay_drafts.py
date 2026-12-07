@@ -43,10 +43,10 @@ drafts replays than the pin holds, as when a path names the wrong run. Without
 `--arms` names the arms the records were written under, `baseline` by default. A
 record of schema 8 or later keeps the planner's own fields under their plain names,
 one of schema 7 as `minimal_<name>` under any arm, and an earlier one as
-`<arm>_<name>` (`_field`). A corpus is made by `run.py --live baseline --reps 1 --out
-.results/<run>`, run once per run directory on one recording refresh (`refresh.py`),
-whose directory `--recordings` names. `minimal-five-runs` is five live runs of the
-served planner on one refresh, all written under one arm: three over every task and
+`<arm>_<name>` (`_field`). A corpus is made by
+`run.py --live baseline --reps 1 --out.results/<run>`, run once per run directory on one recording
+refresh (`refresh.py`), whose directory `--recordings` names. `minimal-five-runs` is five live runs
+of the served planner on one refresh, all written under one arm: three over every task and
 two over 17 of them (`--only`). `SOURCES` names its run directories, its refresh
 and its arm. A corpus made again holds other drafts and needs a new pin.
 

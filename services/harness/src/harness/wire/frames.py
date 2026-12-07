@@ -748,8 +748,8 @@ class SuggestionItem(WireModel):
 
 class ApplyChoiceSuggestion(WireModel):
     """A chip that moves one choice of the answer's readings to another
-    option: a click sends a `TurnRequest` with `apply_choice {choice_id,
-    option_id, turn, spec_id}` and no message. A scope chip moves a scope
+    option: a click sends a `TurnRequest` with `apply_choice {choice_id, option_id, turn, spec_id}`
+    and no message. A scope chip moves a scope
     choice (`choice_id` `"<spec_id>:<axis>"`). A count chip
     (`harness.cards.records.chips.count_choice_id`, `choice_id`
     `"<spec_id>:count"`) switches the part to another count Search offered,

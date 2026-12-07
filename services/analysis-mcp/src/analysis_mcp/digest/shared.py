@@ -392,8 +392,8 @@ def _exclusions_block(
 
 def absent_clause(interval: Interval) -> str:
     """`; every period in the span is present` when `interval.contiguous`,
-    `; contiguity is unknown` when it's `None`, else `; {absent, and
-    absent} absent` -- with a trailing `(N total)` whenever `absent` is a
+    `; contiguity is unknown` when it's `None`, else `; {absent, and absent} absent`
+    -- with a trailing `(N total)` whenever `absent` is a
     truncated sample of `absent_count`, so a capped list can never read as
     exhaustive. Every `time:` line ends with this clause."""
     if interval.contiguous is None:
@@ -556,8 +556,8 @@ def points_text(difference: float, *, places: int, signed: bool = False) -> str:
     by `per_cent_figure` after moving `places` places (`points_places`), with its
     sign where `signed` asks (`signed_figure`). The stored number follows in
     `(value ...)` where it differs from that figure, which is where a reader finds the
-    exact number: 0.4 between two relative growths reads `40 percentage points (value
-    0.4)`, 12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
+    exact number: 0.4 between two relative growths reads `40 percentage points (value 0.4)`,
+    12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
     `0 percentage points (value -7e-15)`, and 5 `5 percentage points`."""
     points = per_cent_figure(difference, places=places)
     stored = format_number(difference)
@@ -665,8 +665,8 @@ def _entities_text(
     entities: Mapping[str, str], columns: Sequence[str], *, keys: Collection[str]
 ) -> str:
     """Each of `columns` as a side holds it: `column=value` with the cell named by
-    `_cell`; nothing for one of the side's own key columns `keys`; else `not narrowed
-    to one column`, for one the side holds several values of or does not hold at all.
+    `_cell`; nothing for one of the side's own key columns `keys`; else
+    `not narrowed to one column`, for one the side holds several values of or does not hold at all.
     A side naming none of `columns`, all of them its keys, names each as
     `column=each member`."""
     named = [

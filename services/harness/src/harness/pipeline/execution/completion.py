@@ -182,9 +182,9 @@ def run_hand_back(run: RunRecord) -> dict[str, Any]:
 
 def unrecorded_hand_back(run_id: str | None) -> dict[str, Any]:
     """Run `run_id`'s standing, in `run_hand_back`'s shape, when the ledger's
-    store could not record its progress (`harness.pipeline.execution.ledger.
-    LedgerUnavailableError`): `unfinished`, for the conversation's next turn
-    to carry on. With no `run_id` the store could not admit the run, so
+    store could not record its progress (
+    `harness.pipeline.execution.ledger.LedgerUnavailableError`): `unfinished`, for the
+    conversation's next turn to carry on. With no `run_id` the store could not admit the run, so
     nothing was run and nothing carries on: `not_started`."""
     if run_id is None:
         return {"status": "not_started", "code": ExecutorCode.RUN_NOT_STARTED.value}

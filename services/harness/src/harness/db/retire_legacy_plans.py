@@ -1,9 +1,8 @@
 """Retires the stored plans and run submissions this release refuses in earlier releases' forms.
 
-`python -m harness.db.retire_legacy_plans [--count | --apply] [--expect CAUSE=N ...]
-[--time-limit SECONDS] [--conversation PK ...]` finds each conversation `harness.db.plan_rewrite` leaves
-over, and writes each of its legacy values as the null form the app already
-reads as no plan:
+`python -m harness.db.retire_legacy_plans [--count | --apply] [--expect CAUSE=N ...] [--time-limit SECONDS] [--conversation PK ...]`
+finds each conversation `harness.db.plan_rewrite` leaves over, and writes each of its legacy values
+as the null form the app already reads as no plan:
 
 - a `run_plans` row is deleted. `RunLedger.plan` reads a missing row as
   `stored_run_plan` reads an unreadable one, as no plan;
@@ -78,8 +77,8 @@ it back. Run the job outside a deploy.
 An apply records each conversation it wrote in `plan_rewrite_conversations`
 under its `rewrite_id`, with targets `retire_legacy_plans`, and the
 before-image of every row it changes or deletes in `plan_rewrite_backup`, the
-conversation's row and each bumped cursor's included. `plan_rewrite
---drop-backup` drops both. The job has no restore.
+conversation's row and each bumped cursor's included. `plan_rewrite --drop-backup`
+drops both. The job has no restore.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation it retires or refuses, naming its row id and public id, the rows
