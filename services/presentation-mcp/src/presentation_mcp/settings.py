@@ -89,7 +89,7 @@ class Settings(BaseServiceSettings):
     `None` (the default)
     leaves this service relying on running alongside analysis-mcp in the
     harness's process (`harness.server`, the only deployment topology this
-    service ships with), or on the frame-store holder's own lazy in-memory
+    service ships with), or on the frame-store holder's lazy in-memory
     default when it is not.
 
     `frame_store_verify_content_version` names the same env var
@@ -98,20 +98,20 @@ class Settings(BaseServiceSettings):
     own field of the same name for the ownership rule) and must agree on
     whether the check runs. Set `True` with no `analysis_mcp` in this
     process (a standalone deployment of this service), `server.py`'s
-    lifespan install fails with `ContentVersionDeriverUnregistered` -- only
-    `analysis_mcp` ever registers a deriver -- and that failure runs through
-    `presentation_release_required` exactly like every other startup
-    admission failure, rather than crashing the lifespan outright.
+    lifespan install fails with `ContentVersionDeriverUnregistered` (only
+    `analysis_mcp` registers a deriver), and that failure runs through
+    `presentation_release_required` like every other startup admission
+    failure.
 
     `datasets_first_party_principal` is the principal apis grants `publish`
     to, sent as the `x-dfo-principal` header (`client.PRINCIPAL_HEADER`) on
     a component create and revise that the harness makes for a Studio
-    conversation (`Caller.FIRST_PARTY`).
-    apis spends one unit of a per-caller daily card allowance on a create or
+    conversation (`Caller.FIRST_PARTY`). apis spends one unit of a per-caller daily card allowance
+    on a create or
     revise and exempts a principal holding the publish grant, so Studio's
     writes spend none. An external caller's write never carries it
     (`client.PlatformAssembler._card_write_headers`). No other apis route this
-    service calls reads this principal. Must equal
+    service calls reads this principal. It must equal
     whatever the apis deployment's own `DATASETS_FIRST_PARTY_PRINCIPAL` env
     var holds. The two are separate deployments, and nothing keeps them in
     sync but a deployer setting the same value on both. `None` (the default,
@@ -137,8 +137,8 @@ class Settings(BaseServiceSettings):
     `presentation_public_url` is the URL at which this service's routes are
     reachable from a browser, mount path included: the harness serves them
     under `/mcp/presentation`, so a deployment sets it to its
-    public `https` URL plus `/mcp/presentation` (the Cloud Run service must set
-    it, in infra; `just dev` and its siblings pass
+    public `https` URL plus `/mcp/presentation` (infra sets it on the Cloud Run
+    service; `just dev` and its siblings pass
     `http://localhost:$PORT/mcp/presentation`).
     Every view's payload names its theme stylesheet as
     `<presentation_public_url>/theme-<hash>.css` (`theme.theme_url`), and the
@@ -155,9 +155,8 @@ class Settings(BaseServiceSettings):
     render inside `chart_image`'s limits took at most 105 ms on an Apple M5 Pro.
     `chart_worker_warm` starts the worker process and loads its fonts at
     startup, and again after a render kills an overrunning worker, so the
-    next render waits for neither. The test suites turn it off, since most
-    of their servers never draw a chart and each start costs about 0.3 s of
-    CPU.
+    next render waits for neither. The test suites turn it off: most of
+    their servers never draw a chart and each start costs about 0.3 s of CPU.
     """
 
     dfo_apis_url: str = "http://localhost:8083"
@@ -180,12 +179,11 @@ class Settings(BaseServiceSettings):
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
 
-    # A blank env value means "unconfigured", matching
-    # `BaseServiceSettings._blank_mcp_token_is_unset`'s own precedent -- an env file that
-    # sets `DATASETS_FIRST_PARTY_PRINCIPAL=` or `DFO_CALLER_PRINCIPAL=` (present but
-    # empty) must degrade the same way as leaving it out entirely, not send an empty
-    # header value apis' own principal check would refuse as a non-matching principal
-    # instead of as "not configured".
+    # A blank env value means "unconfigured", as in
+    # `BaseServiceSettings._blank_mcp_token_is_unset`: an env file that sets
+    # `DATASETS_FIRST_PARTY_PRINCIPAL=` (present but empty) degrades like an absent
+    # variable, and sends no empty header that apis would refuse as a
+    # non-matching principal.
     _blank_principal_is_unset = field_validator(
         "datasets_first_party_principal",
         "dfo_caller_principal",
@@ -219,8 +217,7 @@ def settings() -> Settings:
 
     Importing presentation-mcp reads no settings, so a process that never calls its
     tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
-    `PRESENTATION_PUBLIC_URL`. The server's lifespan and `harness.combined_mcp`'s
-    `chart` tool call this at startup, so a deployment missing a required value still
-    fails to start.
+    `PRESENTATION_PUBLIC_URL`. The server's lifespan calls this at startup, so a
+    deployment missing a required value fails to start.
     """
     return Settings()

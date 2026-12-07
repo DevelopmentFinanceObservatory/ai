@@ -41,7 +41,7 @@ def _quotient_line(entry: PeriodQuotient) -> str:
 
 def _quotient_left_out_lines(result: QuotientOfFacts) -> list[str]:
     """One line for each kind of thing the quotient leaves out, when there is
-    any: the periods and pairs `_periods_left_out_lines` names, the
+    any: the periods and pairs `periods_left_out_lines` names, the
     numerator keys the result holds no row for, by why, and cells whose
     denominator sums to zero."""
     lines = periods_left_out_lines(result)

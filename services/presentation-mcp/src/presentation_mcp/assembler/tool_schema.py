@@ -1,9 +1,9 @@
 """The published tool schemas, assembled from the platform's release document.
 
-`release["intent_schemas_tolerant"]` already carries six tolerant per-type
-schemas -- the platform is the source of truth for what a partial patch may
-look like, not this service. What is built here is assembly, not derivation:
-each member's own `$defs`, `$schema`, and `$id` are stripped, the six member
+`release["intent_schemas_tolerant"]` carries six tolerant per-type
+schemas; the platform is the source of truth for what a partial patch may
+look like. This module assembles them without deriving anything: each member's own `$defs`,
+`$schema`, and `$id` are stripped, the six member
 schemas become the branches of one `anyOf`, and only the `$defs` entries a
 branch actually references by `$ref` are kept alongside it.
 
@@ -113,9 +113,8 @@ def _shared_defs(members: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
 
     Raises:
         ValueError: A member's `$defs` differs from the first one seen. The
-            six copies are expected to be identical; a mismatch means the
-            release document changed shape in a way this assembly cannot
-            safely reconcile, so it raises rather than silently picking one.
+            six copies must be identical; a mismatch raises rather than
+            silently picking one.
     """
     names = iter(members)
     first_name = next(names)

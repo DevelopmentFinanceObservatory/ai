@@ -110,10 +110,9 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
     bucket, an in-process `InMemoryMaterialisationStore` otherwise (see
     `common.materialisation.stores.factory.build_store`).
 
-    Fixture seeding (`settings.seed_fixture_frames`, default off) only ever
-    targets the in-memory store: development-finance fixtures are for local
-    development against the store's own default, restart-losing backend,
-    never for a durable bucket a real deployment points this process at.
+    Fixture seeding (`settings.seed_fixture_frames`, default off) targets only
+    the in-memory store: the fixtures are for local development against the
+    restart-losing default backend, and a durable bucket never receives them.
     """
     store = build_store(
         bucket_name=settings.frame_store_bucket,
@@ -127,26 +126,26 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
-    """Builds the materialisation store on startup, unless one is already installed;
+    """Build the materialisation store on startup, unless one is already installed;
     closes it on shutdown regardless of which side installed it.
 
-    This lifespan, not `main()`, is what actually runs in production: the
-    harness runs this app's lifespan via `combine_lifespans` and never
-    calls `main()`. `combine_lifespans` runs every service's own lifespan
-    before the composed app starts serving, and data-mcp's lifespan may run first and
+    In production the harness runs this lifespan via `combine_lifespans` and
+    never calls `main()`. `combine_lifespans` runs every service's lifespan
+    before the composed app starts serving, and data-mcp's may run first and
     already have installed a durable store over the same bucket (see
-    `common.materialisation.stores.factory.install_store_if_unset`'s own docstring for the
-    ownership rule) -- `store_is_set()` is this lifespan's side of that same rule: skip
-    building (and, with it, fixture seeding) entirely rather than replace what's
-    already there.
+    `common.materialisation.stores.factory.install_store_if_unset` for the
+    ownership rule). `store_is_set()` is this lifespan's side of that rule: it
+    skips building, and with it fixture seeding, rather than replace the
+    installed store.
 
     The store serves `get_data`'s mint records, which name each root the
     runner reads, and `resolve_anchor`'s anchor records. With a durable store
-    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store holds no
-    mint record for is installed too (`common.materialisation.records.record_lookup.install_record_lookup`),
-    and released on shutdown, which closes it once no service of the process holds it. The runner client
-    (`analysis_mcp.runner.client.runner_holder`) and the Jev client (`common.moves.jev`) are closed
-    on shutdown too.
+    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store
+    holds no mint record for is installed too
+    (`common.materialisation.records.record_lookup.install_record_lookup`) and
+    released on shutdown, which closes it once no service of the process holds
+    it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
+    Jev client (`common.moves.jev`) close on shutdown too.
     """
     settings = Settings()
     if not store_is_set():

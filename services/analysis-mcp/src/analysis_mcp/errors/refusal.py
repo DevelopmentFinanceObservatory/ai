@@ -23,9 +23,8 @@ its string, a converted unit (a `UnitRequest` cell) as its request object,
 a composed unit (a `ComposedUnit` cell) as its `{numerator, denominator}`
 object. A converted candidate's label names its price basis and currency, a
 composed candidate's label reads "<numerator> per <denominator>", and the
-`id` of either is the object to pin. `role_ambiguous` names whichever
-column-list parameter the calling verb actually has in `fix["parameter"]`,
-never a hardcoded name borrowed from `aggregate`. `place_level_side_unnamed`
+`id` of either is the object to pin. `role_ambiguous` names the column-list
+parameter the calling verb declares in `fix["parameter"]`. `place_level_side_unnamed`
 is the same code for the `place_level` argument, whose column the call's keys
 did not settle. `fix["available"]` lists the frame's `{role}_type` columns, and
 the retry goes through `filter` with the argument in `fix["retry_without"]` left
@@ -36,15 +35,15 @@ overlapping period; `growth_gap_year` fires when no entity has a row in
 both of growth's endpoint years. `cross_frame_unit_mismatch`/`cross_frame_unit_unbound`/
 `cross_frame_facet_mismatch` fire when two independently-resolved sides
 (`compare`'s left/right, `share_of`'s numerator/denominator) disagree on
-unit or facet -- distinct from `unit_heterogeneous`/`facet_heterogeneous`,
-which fire when *one* frame itself carries more than one value.
+unit or facet. `unit_heterogeneous` and `facet_heterogeneous` differ: they
+fire when one frame itself carries more than one value.
 A `share_of` call in share mode whose sides resolve to two units refuses
 `cross_frame_unit_mismatch` with `fix["operation"]` `quotient`, the form that
 divides across units (`share_units_differ`).
 `cross_frame_facet_mismatch` fires only when the two sides hold the same
 StatVar; two different measures each keep their own facet selection.
 `cross_frame_unit_unbound` is the narrower case where one side's rows leave
-`unit` unbound entirely rather than resolving to a second, differing unit.
+`unit` unbound entirely instead of resolving to a second unit.
 
 `share_of_grain_mismatch` fires when no numerator key shares a period with
 its denominator group; `share_of` leaves out and names each key sharing
@@ -87,9 +86,9 @@ the totals with `quotient_of`. A frame holding more than one unit refuses
 `unit_heterogeneous` first.
 
 `share_of_key_unknown` fires when `denominator_by` is non-empty but leaves
-out a `numerator_by` column -- a partial mapping has no defined pairing for
-the column(s) it omits (a `denominator_by` key `numerator_by` itself
-doesn't carry refuses earlier, at the op-spec, as `op_spec_invalid`).
+out a `numerator_by` column: a partial mapping has no pairing for the columns
+it omits. A `denominator_by` key `numerator_by` does not carry refuses
+earlier, at the op-spec, as `op_spec_invalid`.
 `share_of_key_unmatched` fires when no numerator key has a denominator
 group under `denominator_by`'s mapping. A call where some key has one
 divides those keys and records the rest as `unmatched_key`, as
@@ -109,31 +108,30 @@ verb that reads the frame.
 identical `stat_var`, unit, and facets, so a matched key's two rows would
 collide on one grain. `join_no_common_key_columns` fires when `join_keys`
 is left empty and the two frames declare no role column in common while
-both declare some -- distinct from `join_output_collision`, which fires
-after a match is found.
+both declare some. `join_output_collision` fires after a match is found.
 
 `mixed_time_grain` fires when an input's `time_period` column carries more
 than one grain, a span beside a point, or two different spans. It is `do_not_retry`,
 since the stored frame is the same on every call. `frame_not_held` fires when a
-resolved `frame_ref` names a pair the store cannot return -- never
-registered, fabricated, or past the store's own retention. `frame_expired`
+resolved `frame_ref` names a pair the store cannot return: never
+registered, fabricated, or past the store's retention. `frame_expired`
 fires when a pair aged out past an in-memory store's TTL, with a `get_data`
-retry only for a Datasets-family (`spec_...`) pair; a durable, bucket-backed
-store never raises it, since a pair its lifecycle rule has deleted comes
-back as the same `frame_not_held` a pair that was never registered would.
+retry only for a Datasets-family (`spec_...`) pair. A durable, bucket-backed
+store does not raise it: a pair its lifecycle rule has deleted comes back as
+`frame_not_held`, as a never-registered pair does.
 `frame_ref_incomplete` fires when a frame argument names a derived (`ops_`) or
 malformed `spec_id` with no `content_version`. The call is retryable with the
 full pair. A bare `spec_` id is fetched (`analysis_mcp.runner.tree.spec_root`).
 A frame the runner lost is fetched or computed again before either refusal
-reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`). When that fails the refusal
-keeps its code and retry mode, and its message gains the sentence saying the
-server could not rebuild the frame (`not_rebuilt`).
+reaches a caller (`analysis_mcp.runner.pipeline.run_on_runner`). When that
+fails, the refusal keeps its code and retry mode, and `not_rebuilt` adds the
+sentence saying the server could not rebuild the frame.
 `frame_integrity_failed` fires when a durable store's read-time check finds
-the stored object itself is wrong: its bytes don't match what was recorded
-at write time, its row count differs from the count recorded beside it,
-its envelope names a different reference than the one requested, or, when the recompute check is enabled, a recomputed
-content_version disagrees with the value that check compares against. Every
-one of those means the identical reference reaches the identical wrong
+the stored object itself is wrong: its bytes differ from those recorded at
+write time, its row count differs from the recorded count, its envelope names
+a different reference than the one requested, or, with the recompute check
+enabled, a recomputed content_version disagrees with the one it compares
+against. In each case the identical reference reaches the identical wrong
 object, so the fix is a fresh result under a new reference.
 `frame_too_large` fires when a step's result is too large to store, so nothing
 is stored and narrowing the call's inputs is the fix.
@@ -145,13 +143,12 @@ hold (`derived_input_root_lost`), so no retry over the same result fixes it.
 Running the steps again from the source data does.
 
 `derived_input_ordinal` fires when an input is a per-period `rank`'s result.
-Its `value` column holds a rank position, not a measured value, and no verb here may treat a position
-as a quantity to ratio, grow at a percentage rate or rank again. Raised by
-`share_of` and `quotient_of` on either side (a ratio has no meaning over a
-position), by
-`growth` when `change="relative"` (a rank moves by places, not by a
-percentage of one) and by `rank` (highest first over positions puts the
-last-placed entity first). The message names the retry for `growth`
+Its `value` column holds a rank position, not a measured value, and no verb
+may treat a position as a quantity to ratio, grow at a percentage rate or
+rank again. `share_of` and `quotient_of` raise it on either side (a ratio has
+no meaning over a position), `growth` when `change="relative"` (a rank moves
+by places, not by a percentage of one) and `rank` (highest first over
+positions puts the last-placed entity first). The message names the retry for `growth`
 (`change="absolute"`) and for `rank` (the frame the per-period rank read,
 with `limit` set on that call); `share_of` and `quotient_of` have none to
 name.
@@ -212,9 +209,9 @@ contract. `upstream_code` names the
 runner's code. It is `retry_after_delay` when the refusal was retryable and
 carries a delay, and `do_not_retry` otherwise.
 
-`internal_error` is the registration-site catch-all's code (see
-`server.py`): every other code names something a specific, anticipated
-failure produced, and `internal_error` names the absence of one.
+`internal_error` is the registration-site catch-all's code (see `server.py`).
+Every other code names a specific, anticipated failure; `internal_error`
+marks an exception no code anticipated.
 """
 
 from __future__ import annotations
@@ -368,15 +365,13 @@ class ToolRefusal:
 
     @classmethod
     def frame_not_held(cls, *, spec_id: str, content_version: str) -> Self:
-        """No result held for this pair. Three causes, not conflated: never
-        registered (call get_data, or produce a fresh verb result), fabricated
-        (invented rather than copied verbatim from a prior tool response --
-        a fabricated pair parses cleanly, since it need only match the
-        {spec_id, content_version} shape), or aged out of this store's own
-        retention policy (a durable store's own bucket lifecycle rule
-        deleted it; an in-memory store's own TTL sweep surfaces the same
-        pair as `frame_expired` instead, since it can still tell "was held"
-        from "never held")."""
+        """No result held for this pair. Three causes: never registered (call
+        get_data, or produce a fresh verb result); fabricated (invented rather
+        than copied from a prior tool response; a fabricated pair parses, since
+        it need only match the {spec_id, content_version} shape); or aged out of
+        the store's retention (a durable store's bucket lifecycle rule deleted
+        it; an in-memory store's TTL sweep surfaces the same pair as
+        `frame_expired`, since it can tell "was held" from "never held")."""
         return cls(
             code=ToolErrorCode.FRAME_NOT_HELD,
             message=(

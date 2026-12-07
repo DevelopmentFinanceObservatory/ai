@@ -3,7 +3,7 @@ dfo-apis' analysis runner.
 
 Each verb tool takes the arguments, signature and docstring of its signature
 module (`analysis_mcp.tools.aggregate.aggregate` and the rest), builds the op-spec from
-them (`op_spec_of`, which the harness's compiler also reads), and runs it on
+them (`op_spec_of`, which the harness reads too), and runs it on
 the runner (`analysis_mcp.runner.pipeline.run_on_runner`). An argument
 that forms no op-spec refuses `op_spec_invalid` before any call. A frame
 argument naming a `spec_` id alone is read at the Spec's newest version
@@ -31,7 +31,7 @@ the record's, or when the runner read a root the record was not resolved over
 `resolve_anchor` asks the runner's anchor route for the latest period of the
 root frames over the populations, then stores the anchor record and returns its
 `anchor_key`. Its argument checks that read no frame run here first
-(`analysis_mcp.tools.resolve_anchor._too_many`, `analysis_mcp.tools.resolve_anchor._unmatched`).
+(`analysis_mcp.tools.resolve_anchor.too_many`, `analysis_mcp.tools.resolve_anchor.unmatched`).
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
     return held
 
 
-# Whether a frame the runner no longer holds is rebuilt and the call sent again
+# Whether a frame the runner does not hold is rebuilt and the call sent again
 # (`analysis_mcp.runner.pipeline.run_on_runner`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches it
 # as the runner's refusal, which its own replay answers.

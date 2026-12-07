@@ -128,7 +128,7 @@ _WRITE_ANNOTATIONS = ToolAnnotations(
 
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # server's own (`common.mcp.public_shape`). A public describe_frame or create builds a frame
-# the platform no longer holds again. The harness keeps `frame_unavailable` and
+# the platform does not hold again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
 _PUBLIC_FRAME_TOOL = PublicShape(
     hidden=frozenset({REBUILD_LOST_FRAMES}), forced={REBUILD_LOST_FRAMES: True}
@@ -367,7 +367,7 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     Settings that fail validation, such as an unset `PRESENTATION_PUBLIC_URL`, fail
     startup here, before anything else starts: importing this module reads none.
 
-    This lifespan, not `main()`, is what actually runs in production: the
+    This lifespan, not `main()`, is what runs in production: the
     harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. The harness's combined server at `/mcp/` mounts the same
     `mcp` object, and FastMCP counts a server's lifespan entries per object,
@@ -419,7 +419,7 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     no-op; it only does real work for a hypothetical standalone deployment
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not
-    install -- reading through the holder's own lazy default (`get_store()`)
+    install: reading through the holder's own lazy default (`get_store()`)
     is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it. The dfo-apis client
     that resolves a frame the store holds no mint record for
@@ -428,9 +428,9 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     even when building or closing that client raises; the services of one process share
     it, and the last to exit closes it.
 
-    That install can raise `ContentVersionDeriverUnregistered` -- a
-    standalone deployment with `frame_store_verify_content_version` set has
-    no `analysis_mcp` in the process to register a deriver (`settings.py`'s
+    That install raises `ContentVersionDeriverUnregistered` in a standalone
+    deployment with `frame_store_verify_content_version` set, which has no
+    `analysis_mcp` in the process to register a deriver (`settings.py`'s
     own field docstring). It runs before the platform is reached, fails
     startup under `settings().presentation_release_required`, and otherwise
     degrades `/healthz` with no tools.
@@ -517,7 +517,7 @@ def _renderer_result() -> ResourceResult:
     )
 
 
-# The listing's description of `renderer`, kept apart from its docstring.
+# The listing's description of `renderer`, separate from its docstring.
 _RENDERER_DESCRIPTION = "The renderer page under its current URI."
 
 

@@ -2,28 +2,26 @@
 
 Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
 `rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
-its own pydantic model carrying `frame_ref` plus that verb's own keyword-only
-parameters -- there is no single "parameters" bag a caller could stuff
-arbitrary keys into, because every model sets `extra="forbid"` and pydantic's
-own `BaseModel.__init__` already refuses positional arguments. `OpSpec` unions
-the nine, discriminated on `verb`, so parsing a verb outside the closed set
-(or a positional call, or an unknown key) refuses at parse time rather than
-reaching an engine.
+its own pydantic model carrying `frame_ref` plus that verb's keyword-only
+parameters. There is no single "parameters" bag, because every model sets
+`extra="forbid"` and pydantic's `BaseModel.__init__` refuses positional
+arguments. `OpSpec` unions the nine, discriminated on `verb`, so a verb outside
+the closed set, a positional call or an unknown key refuses at parse time,
+before an engine runs.
 
-Per-verb parameter *content* is deliberately minimal here -- each verb's own
-correctness policy (aggregate's null-skip rule, share_of's coverage-match
-rule, and so on) belongs to that verb's own implementation, not to this
-schema. This schema locks the outer shape: the verb field, the
-keyword-only/no-positional/no-unknown-key discipline, and the one piece of
-parameter vocabulary shared across verbs today -- `filter`'s row-value
-predicates, closed to `OrderedThresholdPredicate`, `CategoryMatchPredicate` and
-`PlaceLevelPredicate`.
+Per-verb parameter content is minimal here: each verb's correctness policy
+(aggregate's null-skip rule, share_of's coverage-match rule, and so on)
+belongs to that verb's implementation. This schema fixes the outer shape: the
+verb field, the keyword-only, no-positional, no-unknown-key discipline, and
+the one piece of parameter vocabulary shared across verbs, `filter`'s
+row-value predicates, closed to `OrderedThresholdPredicate`,
+`CategoryMatchPredicate` and `PlaceLevelPredicate`.
 
 `frame_ref` is `common.materialisation.frame_ref.FrameRef`: one pair type,
 `{spec_id, content_version}`, naming either a Datasets snapshot or a prior
-toolkit result -- see that model's own docstring for the two families it
-accepts. A tool declares each frame argument as `FrameRefArgument`, whose
-`content_version` is optional.
+toolkit result (see that model for the two families it accepts). A tool
+declares each frame argument as `FrameRefArgument`, whose `content_version` is
+optional.
 
 A period can be stated as rolling. The op-spec keeps the literal period
 (`window_start`, `window_end`, a threshold's `value`), which is all an engine

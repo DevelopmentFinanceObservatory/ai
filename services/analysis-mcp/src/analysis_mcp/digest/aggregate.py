@@ -79,7 +79,7 @@ def render_aggregate_digest(
         header += f"; every row's time_period is {result.period_label}"
 
     # The facts hold the groups of largest magnitude, in
-    # the group_key's canonical sort, which the caller did not choose (see this
+    # the group_key's canonical sort, which the caller does not choose (see this
     # module's docstring). When `group_by` names `time_period`, the group key is
     # the time axis, so the shown years can be a scattered subset of a
     # contiguous run, and a model scanning them reads a gapped chronology as

@@ -575,7 +575,7 @@ def _derived_bases(body: Mapping[str, Any]) -> dict[Pair, str] | None:
     """The dataset version each root of the ready answer `body` read as a rendering of
     its own derives from, by the pair the root names (`derived_roots`), or `None` when
     the answer states them outside the contract. An answer with none states an empty
-    list or, from a dfo-apis that predates it, no field."""
+    list or omits the field."""
     derived = body.get("derived_roots", [])
     if not isinstance(derived, list):
         return None
