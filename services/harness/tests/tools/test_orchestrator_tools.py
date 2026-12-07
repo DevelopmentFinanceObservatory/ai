@@ -284,7 +284,7 @@ SINGLE_BLOCK = {
 @pytest.fixture(autouse=True)
 def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each frame's mint record, where a kinds read reads it
-    (`harness.cards.frames.rows.member_kinds`), as the test's executor states it
+    (`harness.cards.charts.rows.member_kinds`), as the test's executor states it
     (`FakeExecutor.record_of`)."""
     FakeExecutor.current = None
 
@@ -8790,8 +8790,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     several. A chart whose rows could not be read, or that fits, is written as
     it is, and dfo-apis' refusal is relayed exactly as presentation-mcp gave
     it. No read of a frame hands its rows back out of the row budget's claim, on
-    the placement path (`harness.cards.frames.rows.read_frame`) or any other
-    (`harness.cards.frames.rows.frame_work`)."""
+    the placement path (`harness.cards.charts.rows.read_frame`) or any other
+    (`harness.cards.charts.rows.frame_work`)."""
     cell = _CUT_CASES[case]
     store = _Counted(cell.make())
     read, read_rows = charts_.frame_work, frame_rows.read_frame

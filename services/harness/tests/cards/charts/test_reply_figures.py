@@ -1,4 +1,4 @@
-"""`harness.cards.frames.reply_figures`: what a drawn card holds and the values a reply may
+"""`harness.cards.charts.reply_figures`: what a drawn card holds and the values a reply may
 state of it, read from the drawn payload of a write reply."""
 
 from __future__ import annotations

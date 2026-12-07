@@ -178,7 +178,7 @@ def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> 
 async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
     """`result` with the `Next:` line of the moves its `_meta` carries appended to its
     digest, each move under the verb that names it. The `/mcp` parent offers the same
-    moves as `run_steps` operations (`harness.public_mcp.ops.next_projection`)."""
+    moves as `run_steps` operations (`harness.public_mcp.tools.steps.next_projection`)."""
     [first, *rest] = result.content
     assert isinstance(first, TextContent)
     carried = frame_moves(result.meta)

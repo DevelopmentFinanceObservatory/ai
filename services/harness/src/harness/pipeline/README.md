@@ -20,9 +20,9 @@ planner's run by `harness.agents.host.adapter.PlannerAdapter`. Each `plan` call 
 the model's draft program to a plan and admits it as a `propose_plan` call
 (`harness.agents.planner.tools.propose_and_translate`), which runs translation on every plan it
 records. Admission writes the plan
-to session state (`harness.plan.model.plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
+to session state (`harness.plan.state.held_plan.save_plan`, keyed on `PLAN_STATE_KEY`), and
 translation reads it back itself (`harness.pipeline.translation.discovery.describe.current_draft`,
-`harness.plan.model.plan.load_plan`). The planner's model never calls it, so it spends
+`harness.plan.state.held_plan.load_plan`). The planner's model never calls it, so it spends
 no generation on it.
 
 Translation runs the whole discover-then-compile loop as code

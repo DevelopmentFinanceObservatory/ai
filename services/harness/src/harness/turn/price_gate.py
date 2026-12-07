@@ -327,7 +327,7 @@ def price_wanted(
 ) -> PriceDefault | NoPriceDefault | None:
     """The default a read of the part whose block is `block`, over `scope`,
     its `get_data` scope less any unit it names, would take on its own
-    (`harness.cards.records.prices.price_default`, the window settled with the
+    (`harness.cards.units.prices.price_default`, the window settled with the
     scope's in place, `settled_window`); `None` with no `surface` to read
     Search on, or no block."""
     if surface is None or not block:

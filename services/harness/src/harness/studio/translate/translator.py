@@ -307,7 +307,7 @@ class Translator:
       opened at the execute node's result so it covers `plan_done` too, with
       the plan's label for the step that gives the answer as `detail`;
     - a `complete` frame on a failed step's own wire id once a later try of
-      the same step succeeds (`_retry_key`): the same tool with the same
+      the same step succeeds (`retry_key`): the same tool with the same
       arguments, a later hand-off the planner takes for a failed hand-off,
       and a plan made, ready for approval, for either plan failure. A
       refusal whose `retry_mode` is `correct_and_retry` asks the model to
@@ -1269,7 +1269,7 @@ class Translator:
     ) -> ActivityStep:
         """`frame`, a failed step, kept under `key` for a later try to
         recover, or under `correction` for any later call under the same
-        `_correction_key` when its refusal asked the model to correct the
+        `correction_key` when its refusal asked the model to correct the
         call."""
         step = (frame.step_id, frame.label, frame.tool)
         if correction is not None:

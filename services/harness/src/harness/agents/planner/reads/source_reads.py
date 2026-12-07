@@ -518,7 +518,7 @@ async def read_scope(
     before any read of the refusal waits. Resolves the pin's identity once
     (`harness.pipeline.translation.discovery.discover_source.read_found_scope`) and holds the
     definite block Search answers with its scope choices
-    (`harness.plan.model.text.save_read_sources`), so the next proposal aligns the input as any
+    (`harness.plan.state.source_saves.save_read_sources`), so the next proposal aligns the input as any
     other. It answers `None` once the block is held, or the refusal the proposal answers:
     `SURFACE_UNAVAILABLE` when Search did not answer and can later, and `OPERATION_UNSUPPORTED` when
     it refuses the identity or answers with no one dataset, since the input

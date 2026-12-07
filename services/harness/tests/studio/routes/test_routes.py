@@ -3956,7 +3956,7 @@ _LATER_PAUSE_FLAGS: dict[str, dict[str, Any]] = {
     "new_plan": {"new_plan": True},
 }
 # The frames a pause is sent as
-# (`harness.studio.translate.translator.Translator._interrupt_frames`).
+# (`harness.studio.translate.pauses.pause_frames`).
 _PAUSE_EVENTS = frozenset(
     {"message.delta", "message.complete", "plan.versioned", "plan.proposed", "elicitation.request"}
 )
@@ -4428,7 +4428,7 @@ async def test_stop_during_a_pause_invalidates_the_ask_it_left_behind() -> None:
 async def test_a_raise_building_the_elicitation_frame_leaves_no_orphaned_pending_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The elicitation branch of `_interrupt_frames` writes
+    """The elicitation branch of `pause_frames` writes
     `conversation.pending[wire_id]` only after `ElicitationRequest` has been
     built. Written any earlier, a raise there would register an interrupt
     the client was never shown: an orphan, not a loss -- the turn ends on
@@ -14830,7 +14830,7 @@ async def test_an_interrupt_whose_claim_save_raises_releases_what_it_committed(
     """An `/interrupt` whose claim save raises, its request cancelled once
     the write committed or the save failing before it. A claim that
     committed is released as one: its lease is dropped and its zero-length
-    segment span ends `cancelled` (`harness.studio.routes._release_claim`), a
+    segment span ends `cancelled` (`harness.studio.routes.claim.release_claim`), a
     cancellation and no failure, so a retry of the same answer resumes at
     once instead of meeting the lease until its TTL lapses. One that did not
     commit ends its working copy's span `failed` and leaves the stored lease

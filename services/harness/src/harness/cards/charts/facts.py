@@ -114,7 +114,7 @@ class ChartFacts:
     """What is known of a chart's frame without its rows: whether its periods
     move with the data (`rolls`), None when that is known only from a read
     `decide` asks for (`ReadsRolls`), and whether a cut of a typed role whose rows
-    carry no kinds can read them (`reads_kinds`, `harness.cards.frames.rows.reads_kinds`):
+    carry no kinds can read them (`reads_kinds`, `harness.cards.charts.rows.reads_kinds`):
     not on a frame dfo-apis' analysis runner computed, nor on a dataset frame whose
     own retrieval cannot be minted again. None when that is known only from a read
     `decide` asks for (`ReadsKinds`), as a surface states it whose answer reads the
@@ -405,7 +405,7 @@ def card_period(
     which apis draws as one bar a period. A bar chart whose select lists one is drawn at one period,
     the latest every selected series holds inside its window, and a stat card states the period of
     its value; on a frame of several periods both are read from the frame's rows
-    (`drawn`, `harness.cards.frames.rows.PlacementFacts.period_at`, None when they
+    (`drawn`, `harness.cards.charts.rows.PlacementFacts.period_at`, None when they
     were not read) and the bar chart is pinned there, since without a window
     it moves when the frame gains a newer period. A cut bar chart is pinned at
     the cut's period, which its suffix states, and a cut line chart or table

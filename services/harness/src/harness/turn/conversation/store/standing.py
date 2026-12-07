@@ -253,7 +253,7 @@ def closed_turn_error(cursor: Cursor) -> str:
     told the client (`harness.studio.stream.stream.ending`'s `failed` column). A
     Stop's close is `cancelled`. A turn closed `failed` or `abandoned` on a node's
     failure ended on the error frame its error gives, and records that
-    frame's code (`harness.studio.fatal_codes.recorded_code`). Any other was told
+    frame's code (`harness.turn.fatal_codes.recorded_code`). Any other was told
     its state could not be saved, `state_not_saved`."""
     match cursor.status:
         case TurnStatus.CANCELLED:

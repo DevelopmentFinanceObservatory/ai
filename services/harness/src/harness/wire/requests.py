@@ -77,7 +77,7 @@ MAX_TURN_REQUEST_BYTES = MAX_SEEDS * MAX_SEED_SPEC_BYTES + 65_536
 MAX_INTERRUPT_TEXT_CHARS = 16_000
 
 # The validation context key under which an interrupt `/interrupt` stored is rebuilt
-# (`harness.studio.routes.router._answer_again`). `MAX_INTERRUPT_TEXT_CHARS` holds for a request's
+# (`harness.studio.routes.resume._answer_again`). `MAX_INTERRUPT_TEXT_CHARS` holds for a request's
 # own words, and a stored answer is carried whole, whatever its length.
 STORED_INTERRUPT = "stored_interrupt"
 

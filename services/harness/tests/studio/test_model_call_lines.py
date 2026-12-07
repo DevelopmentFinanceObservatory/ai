@@ -1,5 +1,5 @@
 """Each model call attempt of a Studio turn writes one `studio.model_call` line
-(`harness.studio.store.turn_lines.write_model_call_line`), from the process that made it,
+(`harness.turn.conversation.store.turn_lines.write_model_call_line`), from the process that made it,
 naming the turn's trace id, number and history arm, so a turn's cost is the
 sum of its lines by `trace_id`."""
 

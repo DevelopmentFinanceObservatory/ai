@@ -369,7 +369,7 @@ def create_app(
     docs/architecture.md). Studio calls them in process
     (`harness.agents.host.surface`, `harness.studio.clients`), and outside
     MCP clients reach them through the combined server
-    (`harness.public_mcp.server.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
+    (`harness.public_mcp.combined`) at `COMBINED_MCP_MOUNT_PATH`: one FastMCP parent
     over the same three objects. `PRESENTATION_MCP_MOUNT_PATH` serves
     presentation-mcp's theme stylesheet alone (`_stylesheet_app`), which a
     view's iframe loads from the host's browser.

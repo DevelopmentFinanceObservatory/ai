@@ -22,7 +22,7 @@ model span of the turn names (`harness.agents.models.gemini_wire.surface_attribu
 `current_model_usage` is the sink each model call attempt of the turn reports
 its model, role and token usage to (`note_model_usage`), which writes it as
 one `harness.turn.conversation.usage.MODEL_CALL_LOG_EVENT` line
-(`harness.studio.store.turn_lines.write_model_call_line`).
+(`harness.turn.conversation.store.turn_lines.write_model_call_line`).
 
 `current_user_message` holds the user's own message for the turn, which the
 orchestrator's `search` sends Search to read intent and explicit scope from.

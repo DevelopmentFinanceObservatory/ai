@@ -20,11 +20,11 @@ graph's start and runs its first segment, and `/interrupt` answers its
 open pause and runs the next. The translator from the segment's events to
 frames is `harness.studio.translate`; per-conversation state and the
 composition rules are `harness.turn.conversation.state`; the Edit Card route is
-`harness.studio.edit`. This module owns the routes and the `StudioRunner`
-that runs a segment. Every stream (a segment of the turn loop, from `/turn`
+`harness.studio.edit`. This module builds the router from one handler module
+per route; `harness.studio.runner.StudioRunner` runs a segment. Every stream (a segment of the turn loop, from `/turn`
 or `/interrupt`; an `/interrupt` that rejects the plan; an Edit Card) runs
 through an owner and a response of its own (`harness.studio.stream.stream`), with
-this module's `SegmentWork`, `RejectWork` or `EditWork` as the work.
+`harness.studio.runner`'s `SegmentWork`, `RejectWork` or `EditWork` as the work.
 
 Conversation identity: the client mints
 `conversation_id`; the bearer token resolves to a principal
@@ -35,9 +35,10 @@ while the composition manifest and the turn records persist across turns
 in the store. Cross-turn context reaches the models as the turn's inputs:
 the canvas digest (block titles + fact summaries) and the conversation
 digest (the newest turn records); anything past their bounds is served on
-demand by the recall function (`make_recall_part`).
+demand by the recall function
+(`harness.turn.conversation.store.live.make_recall_part`).
 
-Who asks (`studio_identity`): the website's proxy names a signed-in account in
+Who asks (`harness.studio.routes.claim.studio_identity`): the website's proxy names a signed-in account in
 `x-dfo-account` and the visitor's address in `x-dfo-caller`. The harness reads
 both only on a request the bearer check admitted with `STUDIO_API_TOKEN` set,
 keeps them on the turn (`harness.turn.conversation.usage.TurnUsage`), and writes them on

@@ -1635,7 +1635,7 @@ async def test_a_failed_chart_lines_reason_survives_titles_too_long_for_the_acti
 
 def _cut_chart(title: str, *, drawn: int, holding: int, other_kinds: int, unvalued: int) -> dict:
     """The `make_charts` entry of a card cut to its `drawn` largest members,
-    with what it holds as `harness.cards.frames.reply_figures.card_holds` states it."""
+    with what it holds as `harness.cards.charts.reply_figures.card_holds` states it."""
     cut = TopMembers(
         members=[f"m{n}" for n in range(drawn)],
         period="2024",

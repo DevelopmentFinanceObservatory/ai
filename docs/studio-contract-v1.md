@@ -941,8 +941,9 @@ Fixture values that are samples:
 
 - Models (enforced): `services/harness/src/harness/wire/` (`frames.py` for frames, `requests.py` for requests, `seed.py`, `units.py` and `cards.py` for their shapes, `base.py` for the error grammar)
 - Server: `services/harness/src/harness/studio/`, behind `POST /api/studio/*` on the harness app:
-  `routes.py` (routes), `runner.py` (the turn runner), `stream/` (the SSE stream), `store/` (the
-  stored conversation), `translate/` (frames from the turn's events) and `edit/` (card changes)
+  `routes/` (one module per route), `runner.py` (the turn runner), `stream/` (the SSE stream),
+  `translate/` (frames from the turn's events) and `edit/` (card changes); the stored
+  conversation is `services/harness/src/harness/turn/conversation/store/`
 - Static fixtures (one per frame/request):
   `services/harness/tests/wire_fixtures/studio/`
 - To run a conversation yourself:

@@ -1,5 +1,5 @@
 """The Stop on the store: the predicate that says whether a Stop is live
-(`harness.studio.store.standing.StopState.live`), and every short sequence of the
+(`harness.turn.conversation.store.standing.StopState.live`), and every short sequence of the
 writes that touch a Stop, run against Postgres.
 
 Each store write is one transaction that locks the conversation row before

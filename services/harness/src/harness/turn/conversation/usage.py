@@ -56,7 +56,7 @@ class TurnUsage:
     spec a card drawn this turn rests on, once each, in the order first used
     (`harness.pipeline.surface.tool_surface.current_spec_uses`). `trace_id` is the turn's
     `ConversationState.trace_id`, so a stored usage naming another turn's
-    reads as unset (`harness.studio.store.serialize.turn_usage`). `started_at` is when
+    reads as unset (`harness.turn.conversation.store.serialize.turn_usage`). `started_at` is when
     `begin_turn` began the turn, as an ISO 8601 UTC timestamp, so a turn
     closed days later still counts on the day it ran.
 

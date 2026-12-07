@@ -1766,7 +1766,7 @@ def build_discover_source(*, surface: ToolSurface) -> Callable[..., Awaitable[di
         # which arises only for a requirement stating a `source`. A `no_data`
         # answer's nearest series are offered with no spec_id to pin. The
         # next admission drops the blocks its plan neither pins nor can be
-        # offered again (`harness.plan.model.plan.keep_found_sources`).
+        # offered again (`harness.plan.state.held_plan.keep_found_sources`).
         referable = not pin_honoured and (
             requirement.source_spec_id is not None or outcome.status is DiscoveryStatus.CANDIDATES
         )

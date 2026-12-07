@@ -1106,7 +1106,7 @@ class StudioStore:
         field `change` changed commit in one transaction (`_fenced_save`),
         so a stored card always has its digest entry, write token and turn
         line beside it. No other field is written, so a write the turn's
-        drive makes (`harness.turn.conversation.state.make_remove_cards`) commits
+        drive makes (`harness.turn.conversation.store.live.make_remove_cards`) commits
         nothing the stream's owner has changed. `lineage`, the drawn card's
         frame lineage, is serialised before the row lock is taken and commits
         in the same transaction, once per card, when `landed` says from what
@@ -1854,7 +1854,7 @@ class StudioStore:
         the `STOP_TURN_ATTEMPTS` updates missed a lease on that turn that
         went live or lapsed between statements, so one may be live now. The
         caller decides again under the conversation lock, as `/cancel` does
-        (`harness.studio.routes._stop_under_lock`), whose claim loses to a live
+        (`harness.studio.routes.cancel._stop_under_lock`), whose claim loses to a live
         lease.
 
         Raises:

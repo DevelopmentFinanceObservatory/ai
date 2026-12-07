@@ -148,7 +148,7 @@ class Settings(BaseServiceSettings):
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
     clients can ask of the combined server at `/mcp/`
-    (`harness.public_mcp.server.combined`).
+    (`harness.public_mcp.combined`).
     They size one token bucket per instance, refilled at
     `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`, that
     every tool call to `/mcp/` draws its tokens from

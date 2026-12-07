@@ -58,7 +58,7 @@ def store_search(
     flow parties by position, and `held_open` those it asked to hold open, and `share_sides` the
     sides its `share_of` operations run over; each is empty when no part's are
     known. A `definite` part whose prices are open over several years reads
-    with `open_prices` (`harness.cards.records.prices.open_prices`), which tells the
+    with `open_prices` (`harness.cards.units.prices.open_prices`), which tells the
     model to ask its unit.
 
     A spec_id a part holds as its own keeps that part's block and warnings
@@ -151,7 +151,7 @@ UNREADABLE_PLAN_NOTE = (
 )
 
 # What the card of a plan drafted again opens with when the plan the user answered
-# divided by a total worked out before an update (`harness.plan.model.plan.rests_on_stale_whole`).
+# divided by a total worked out before an update (`harness.plan.state.held_plan.rests_on_stale_whole`).
 STALE_WHOLE_NOTE = (
     "The plan you were shown divided by a total worked out before an update, so this plan "
     "asks for that total again, with any change you typed."

@@ -6,7 +6,7 @@ at most a budget, used by the card lineage read
 (`harness.studio.clients.executor.McpExecutor`) and the turn frame lineage
 restore (`harness.turn.store.TurnStore`). `execute_in_savepoint` runs a
 statement without risking the write around it, used by the card lineage insert
-(`harness.studio.store.writes.insert_card_lineage`). Each takes its caller's
+(`harness.turn.conversation.store.writes.insert_card_lineage`). Each takes its caller's
 logger and a label it builds only when it logs, so a call that succeeds
 formats nothing.
 """

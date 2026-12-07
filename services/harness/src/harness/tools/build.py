@@ -14,7 +14,7 @@ call, and the turn pauses for the user's answer or runs the plan path.
 
 The model sees digests only: part readings, frame views, one-line
 summaries, and of a drawn card what it holds and the figures a reply may
-state (`harness.cards.frames.reply_figures`). It sees no rows. Frames are named to it by short
+state (`harness.cards.charts.reply_figures`). It sees no rows. Frames are named to it by short
 ids (`harness.turn.slots.frames.frame_id_for`) kept in the turn's state, so `make_charts`
 can only draw a frame `fetch` or an executed plan produced this turn, after
 `describe_frame` answered for it. `search` also stores every part it
@@ -123,13 +123,13 @@ def build_orchestrator_tools(
     record through (`_recorded_block`), the bare one, off the Activity feed,
     as the graph's `seed` node stores definitions. Left unset, such a fetch
     is refused.
-    `recall_part` is the callable `harness.turn.conversation.state.make_recall_part` returns. Left
+    `recall_part` is the callable `harness.turn.conversation.store.live.make_recall_part` returns. Left
     unset, `recall` says there is nothing to recall from. `canvas_series` is the callable
-    `harness.turn.conversation.state.make_canvas_series` returns; left unset, no series
+    `harness.turn.conversation.store.live.make_canvas_series` returns; left unset, no series
     counts as on the canvas. `canvas_cards` is the callable
-    `harness.turn.conversation.state.make_canvas_cards` returns; left unset, only the
+    `harness.turn.conversation.store.live.make_canvas_cards` returns; left unset, only the
     cards drawn this turn are known to be on the canvas. `remove_cards` is the callable
-    `harness.turn.conversation.state.make_remove_cards` returns; left unset, the tool
+    `harness.turn.conversation.store.live.make_remove_cards` returns; left unset, the tool
     says it is not available. `stated_scope` reads the turn's words for the
     licence a `fetch` window's `include` is computed from (`harness.tools.budgets.licensed_window`);
     left unset, a typed turn the planner read no words of licenses none.

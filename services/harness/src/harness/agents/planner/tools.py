@@ -313,7 +313,7 @@ def _ask_check(args: Mapping[str, Any], state: SessionState) -> dict[str, object
     referral, or `None` for one its tool accepts.
 
     A history copy's referral is read as the model wrote the plan
-    (`harness.agents.planner.translate.tool.authored_answer`), so its picks are the origin's.
+    (`harness.agents.planner.authored.authored_answer`), so its picks are the origin's.
     """
     refusal = ask_refusal(args)
     if refusal is not None:

@@ -422,7 +422,7 @@ async def execute_plan(plan: Plan, *, live: LiveSurface) -> ExecutedResult | Run
     """Approve `plan`, run it on dev through `live`, and read its terminal frames.
 
     `plan` is a translated plan awaiting approval, carrying its workflow, as
-    `propose_plan` leaves it in session state (`harness.plan.model.plan.load_plan`).
+    `propose_plan` leaves it in session state (`harness.plan.state.held_plan.load_plan`).
 
     Raises:
         live_surface.DevApisUnavailableError: Dev stopped answering during the run.

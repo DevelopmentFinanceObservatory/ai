@@ -548,7 +548,7 @@ def card_unit_offers(state: Mapping[str, Any], revision: object) -> dict[str, Un
 
 
 def _reading_prices(reading: SearchReading) -> dict[str, Any]:
-    """The arguments `harness.cards.records.prices.open_prices` and `prices_form` read off
+    """The arguments `harness.cards.units.prices.open_prices` and `prices_form` read off
     `reading`."""
     return {
         "window": reading.window.model_dump() if reading.window is not None else None,
@@ -559,7 +559,7 @@ def _reading_prices(reading: SearchReading) -> dict[str, Any]:
 def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
     """The `open_prices` entries of each reading of the turn whose prices are open,
     by its spec_id, each with its `prices`: the first the prices search read,
-    current, and each after it constant (`harness.cards.records.prices.open_prices`).
+    current, and each after it constant (`harness.cards.units.prices.open_prices`).
 
     Read over the readings of `ORCHESTRATOR_SEARCHES_KEY` and the blocks of
     `ORCHESTRATOR_SPECS_KEY`. Only code reads `prices`: the readings the model
@@ -581,7 +581,7 @@ def open_parts(state: SessionState) -> dict[str, list[dict[str, Any]]]:
 
 def prices_forms(state: SessionState) -> dict[str, PricesForm]:
     """How the prices question of each reading of the turn whose prices are open is
-    asked, by its spec_id (`harness.cards.records.prices.prices_form`): "unit" or "options"."""
+    asked, by its spec_id (`harness.cards.units.prices.prices_form`): "unit" or "options"."""
     forms: dict[str, PricesForm] = {}
     settled = unit_settled(state)
     for reading, block in _turn_readings(state):

@@ -33,7 +33,7 @@ like `McpExecutor`'s other per-conversation state. Bounded two ways: an LRU
 cap on frame keys within one conversation, and an LRU cap on the number of
 conversation buckets held at once. The conversation-count cap does the
 bounding. Nothing in this process observes a conversation ending (the
-runtime entries `harness.studio.store.store.StudioStore` keeps in process have the
+runtime entries `harness.turn.conversation.store.store.StudioStore` keeps in process have the
 same gap) and the studio CLI mints a fresh conversation id per run, so each
 run opens one more bucket that nothing closes. A single conversation rarely
 holds more than a handful of frames awaiting a `write_component`, so the
@@ -42,7 +42,7 @@ per-bucket cap is headroom.
 The store is in-process, so a frame's provenance lives on the instance that
 recorded it. A card's lineage also lives with the card: each card write
 commits the `CardLineage` of the frame it was drawn from
-(`harness.studio.store.store.StudioStore.change_canvas`), and a write on a frame
+(`harness.turn.conversation.store.store.StudioStore.change_canvas`), and a write on a frame
 this store does not hold puts the stored one back first
 (`ProvenanceStore.restore`, called by `harness.studio.clients.executor.McpExecutor`), so
 an edit on another instance or after a restart finds the card's frame here.
@@ -246,7 +246,7 @@ def lineage_from_json(members: Any) -> Lineage:
 
 class CardLineages(Protocol):
     """The lineages stored with a conversation's cards
-    (`harness.studio.store.store.StudioStore`)."""
+    (`harness.turn.conversation.store.store.StudioStore`)."""
 
     async def card_lineage(
         self,

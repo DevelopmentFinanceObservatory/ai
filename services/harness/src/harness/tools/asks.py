@@ -97,7 +97,7 @@ class AskedOutput(BaseModel):
         One ask is one output, whose flow has one party on each side, so
         "donor" beside "creditor" lists the parties of two flows, each an
         ask of its own. `over` may hold both: it totals, and the plan
-        checks each word on its own (`harness.plan.state.plan_slots.AskBreakdown`).
+        checks each word on its own (`harness.plan.model.asks.AskBreakdown`).
         """
         if shared := words_for_one_party(self.by):
             raise ValueError(

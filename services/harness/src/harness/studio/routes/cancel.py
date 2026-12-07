@@ -86,7 +86,7 @@ async def _stop_under_lock(
     is answered `_cancel_skipped` and leaves the conversation as it was.
 
     Raises:
-        _ClaimLost: this route's claim lost to another request.
+        ClaimLost: this route's claim lost to another request.
     """
     try:
         if await studio.store.request_cancel(principal, conversation_id, turn_index=turn_index):

@@ -8,7 +8,7 @@ their own verb; `write_component` as `chart`; and `compare`, `share_of` and `fil
 under their own names.
 
 `restate` turns a stated call into the macro arguments that restate it. The projection
-runs the macro's own expansion (`harness.public_mcp.ops.macros.expand`) on exactly those
+runs the macro's own expansion (`harness.public_mcp.tools.steps.macros.expand`) on exactly those
 arguments and compares the call it returns with the stated one:
 
 - A complete `rank` or `growth` renders as a ready `run_steps` step of its macro,
@@ -27,7 +27,7 @@ place. Named operations follow the complete calls in the order `valid_moves` nam
 verbs (`_NAMED_ORDER`).
 
 The facts a line reads are the facts the macro it offers reads, through the macros' own
-`FactsOf` (`harness.public_mcp.ops.macros.stated_facts`), with `fetched_offer`. `get_data`'s
+`FactsOf` (`harness.public_mcp.tools.steps.macros.stated_facts`), with `fetched_offer`. `get_data`'s
 line renders through `harness.public_mcp.server.next_line.NextLine`, since the facts the mint
 response
 carried can differ from the file's. `run_steps` renders one line per returned frame
@@ -172,7 +172,7 @@ def step_line(catalogue: CatalogueSource, *, facts_of: FactsOf) -> StepLine:
     `fetched_offer` over the facts `facts_of` reads for the frame, once per frame and
     at most two at a time for the plan (`harness.public_mcp.tools.steps.run.plan_reads`). `run_steps` renders
     its lines once the plan has ended, outside the plan's step facts, so
-    `harness.public_mcp.ops.macros.stated_facts` reads the frame's facts from dfo-apis, the
+    `harness.public_mcp.tools.steps.macros.stated_facts` reads the frame's facts from dfo-apis, the
     facts a macro over the frame in a later call reads."""
     offer = fetched_offer(catalogue, facts_of=plan_reads(facts_of))
 

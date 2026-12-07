@@ -124,7 +124,7 @@ def reply_card(
       result, when the caller holds it;
     - every point the card draws, when `any_point`: nothing says which of
       them the model was given, so any may be stated;
-    - what `harness.cards.frames.reply_figures.card_result` gives a card none of whose
+    - what `harness.cards.charts.reply_figures.card_result` gives a card none of whose
       series the model named: the latest value of a lone series, the largest
       and smallest of one period, and nothing for a card whose every series
       is `on_canvas`, the ids drawn in earlier turns.

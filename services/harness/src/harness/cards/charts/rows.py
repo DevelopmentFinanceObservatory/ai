@@ -909,7 +909,7 @@ def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
 def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
     """The `get_data` arguments that mint the frame `record` describes again with its
     members' kinds: its dataset's spec, the scope and the frame-shaping arguments it
-    was minted with (`harness.cards.units.card.frame_arguments` of its options), and
+    was minted with (`harness.cards.frames.arguments.frame_arguments` of its options), and
     `place_types`. None for options no `get_data` call sends.
 
     `get_data` takes no content version, so the read is served the dataset's current
