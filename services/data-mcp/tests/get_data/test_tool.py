@@ -1082,6 +1082,50 @@ async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window
     assert apis.closed == 1
 
 
+async def test_closing_the_mints_closes_every_open_post_before_the_client_closes() -> None:
+    """At shutdown `aclose_mints` closes a background POST a foreground call joined,
+    which kept it open past its background caller, so no POST is left running when the
+    upstream client closes. The foreground call refuses, retryable."""
+    apis = _ApisAnswersAfter(5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+
+        async def background(on_sent: Callable[[], None]) -> ToolResult:
+            result = await get_data_mint._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(60.0),
+                admission="background",
+                on_sent=on_sent,
+            )
+            assert isinstance(result, ToolResult)
+            return result
+
+        async with asyncio.timeout(5):
+            await get_data_mint.posted_in_background(background, spec_id="spec")
+            foreground = asyncio.create_task(
+                get_data_mint._post_mint(
+                    upstream,
+                    _REQUEST_BODY,
+                    spec_id="spec",
+                    settings=_settings(),
+                    deadline=CallDeadline.after(60.0),
+                )
+            )
+            while not any(post.waiting == 2 for post in get_data_mint._open_mint_posts.values()):
+                await asyncio.sleep(0.01)
+            await get_data_mint.aclose_mints()
+            assert not get_data_mint._open_mint_posts
+            closed_before_the_client = apis.closed
+            refused = await foreground
+
+    assert closed_before_the_client == 1
+    assert isinstance(refused, ToolResult)
+    assert (refused.structured_content or {})["code"] == "service_unavailable"
+
+
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
 async def test_a_post_no_call_waits_on_is_closed_when_its_sender_stops_waiting(how: str) -> None:
     """A POST outlives its sender only while another call waits on it. Alone, it is
