@@ -67,7 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_surface, shared_work_context
-from common.service.flight import SingleFlight, wait_within
+from common.service.flight import FlightClosedError, SingleFlight, wait_within
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -246,14 +246,21 @@ class _VerifiedTables:
         fetches again. A failure is logged as it ends, since every caller
         may have given up on it by then. `fetch()` is called inside the flight, so a
         flight cancelled before it ran leaves no fetch coroutine unawaited.
+
+        Raises:
+            TimeoutError: `aclose` closed the fetches and `reopen` has not run, so no
+                fetch starts, as for a deadline that passed before the fetch started.
         """
 
         async def bounded() -> pa.Table:
             return await asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S)
 
-        return self._flights.start(
-            key, bounded, context=lambda: shared_work_context(surface=key.surface)
-        )
+        try:
+            return self._flights.start(
+                key, bounded, context=lambda: shared_work_context(surface=key.surface)
+            )
+        except FlightClosedError as exc:
+            raise TimeoutError("the statistics fetches closed at shutdown") from exc
 
     def clear(self) -> None:
         """Forget every table, and cancel and forget every fetch in flight."""
@@ -429,7 +436,8 @@ async def fetch_series_statistics_table(
             could be minted for it.
         TimeoutError: `deadline` passed before the fetch started, which it
             then does not, or before the link lookup and the GET finished, or
-            the fetch ran past `_FLIGHT_TIMEOUT_S`.
+            the fetch ran past `_FLIGHT_TIMEOUT_S`, or the fetches closed at
+            shutdown (`aclose_statistics_fetches`), which starts none.
     """
     # Imported here, not at module level: `data_mcp.export.artifact_resource` imports
     # `data_mcp.get_data.tool`, which imports `data_mcp.frames.register`, which
