@@ -10,34 +10,31 @@ from collections.abc import Callable, Mapping, Sequence
 from types import FunctionType, MappingProxyType
 from typing import Any
 
-from compiler.surface import ToolSurface
-from executor.completion import ResultPublisher
-from executor.ledger import RunLedger
-from executor.run import (
-    FetchSeriesStats,
-    LabelRefs,
-    default_fetch_series_stats,
-    default_label_refs,
-)
-from orchestrator.agent import Orchestrator
-from planner.stated_scope import (
+from pydantic_ai.models import Model
+
+from harness.agents.host.events import GraphEvent
+from harness.agents.orchestrator.agent import Orchestrator
+from harness.graph.interfaces import PlannerModel
+from harness.graph.nodes import planning
+from harness.graph.nodes.approve import approve_node
+from harness.graph.nodes.execute import execute_node
+from harness.graph.nodes.orchestrate import CarriedSource, ask_node, orchestrate_node
+from harness.graph.nodes.plan_done import plan_done_node
+from harness.graph.nodes.resume import run_resumer
+from harness.graph.nodes.seed import chip_fetch, seed_node
+from harness.graph.nodes.switch import switch_node
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.execution.completion import ResultPublisher
+from harness.pipeline.execution.ledger import RunLedger
+from harness.pipeline.execution.records import FetchSeriesStats, LabelRefs
+from harness.pipeline.execution.statistics import default_fetch_series_stats, default_label_refs
+from harness.pipeline.stated_scope import (
     StatedScopeReader,
     settle_stated_scope_read,
     take_finished_stated_scope_read,
 )
-from pydantic_ai.models import Model
-
-from harness.early_mint import EarlyMints
-from harness.graph import planning
-from harness.graph.approve import approve_node
-from harness.graph.events import GraphEvent
-from harness.graph.execute import execute_node
-from harness.graph.interfaces import Executor, PlannerModel
-from harness.graph.orchestrate import CarriedSource, ask_node, orchestrate_node
-from harness.graph.plan_done import plan_done_node
-from harness.graph.resume import run_resumer
-from harness.graph.seed import chip_fetch, seed_node
-from harness.graph.switch import switch_node
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.turn.executor import Executor
 from harness.turn.loop import END, Graph
 from harness.turn.node import Next, Node, NodeCtx, Pause
 
@@ -91,9 +88,9 @@ def turn_graph(nodes: Mapping[str, Node[GraphEvent]]) -> Graph[GraphEvent]:
 def _settling(name: str, node: Node[GraphEvent]) -> Node[GraphEvent]:
     """`node`, named `name`, awaiting the pending read of the turn's words and
     writing its outcome into the node's state
-    (`planner.stated_scope.settle_stated_scope_read`) whenever it pauses or
-    leaves along an edge to `END`. On any other edge it takes the read only
-    where it has finished, so the boundary stores it."""
+    (`harness.pipeline.stated_scope.settle_stated_scope_read`) whenever it
+    pauses or leaves along an edge to `END`. On any other edge it takes the
+    read only where it has finished, so the boundary stores it."""
     ending = frozenset(
         label for (source, label), to in EDGES.items() if source == name and to == END
     )
@@ -141,7 +138,7 @@ def studio_graph(
     """The Studio turn's graph (`turn_graph`) with every node built.
 
     `orchestrate` runs `orchestrator` on the model `model` builds for each
-    run, with `tools`, the functions the agent was built on, among which
+    run, with `tools`, the functions the agent is built on, among which
     `seed` finds the `fetch` a chip's data comes through (`chip_fetch`).
     A `full` turn's orchestrator reads its carried conversation from `carried`.
     `planner` drafts plans at `planner` and revises them at `switch`.
@@ -149,18 +146,19 @@ def studio_graph(
     `tool_surface` is the servers `execute` runs an approved workflow
     against; with `None`, `execute` refuses and `seed` carries no run on.
     `run_ledger` keeps every run `execute` starts, and `seed` carries on the
-    unfinished ones (`harness.graph.resume`). `publisher` publishes each
+    unfinished ones (`harness.graph.nodes.resume`). `publisher` publishes each
     run's derived results with their replay recipes before it completes
-    (`executor.completion`); with `None`, a run with a derived result never
-    completes. `definition_surface` reaches the data-mcp `seed` resolves
-    each seed's identity again through, and that `switch` and the chip post
-    a switched scope choice through. `max_concurrent_steps`,
+    (`harness.pipeline.execution.completion`); with `None`, a run with a
+    derived result never completes. `definition_surface` reaches the data-mcp
+    `seed` resolves each seed's identity again through, and that `switch` and
+    the chip post a switched scope choice through. `max_concurrent_steps`,
     `fetch_series_stats` and `label_refs` are
-    `executor.run.execute_approved_plan`'s keywords of those names.
-    `early_mints` starts each card's retrievals when `approve` offers it
-    (`harness.early_mint`); with `None` nothing is fetched before approval.
-    `stated_scope` reads the user's words, a read `seed` starts as it opens
-    the turn (`planner.stated_scope.start_stated_scope_read`); with `None`
+    `harness.pipeline.execution.entry.execute_approved_plan`'s keywords of
+    those names. `early_mints` starts each card's retrievals when `approve`
+    offers it (`harness.pipeline.early_mint`); with `None` nothing is fetched
+    before approval. `stated_scope` reads the user's words, a read `seed`
+    starts as it opens the turn
+    (`harness.pipeline.stated_scope.start_stated_scope_read`); with `None`
     none is read there.
     """
     nodes: dict[str, Node[GraphEvent]] = {

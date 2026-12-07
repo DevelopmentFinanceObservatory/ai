@@ -11,29 +11,26 @@ import httpx2
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.server import mcp as analysis_mcp
-from common import next_moves
-from common.materialisation import (
-    ContentVersionDeriverUnregistered,
-    InMemoryMaterialisationStore,
-    aclose_record_lookup,
-    install_record_lookup,
-    record_lookup,
-)
 from common.materialisation import content_version as content_version_module
-from common.materialisation import factory as materialisation_factory
-from common.materialisation import get_store as get_frame_store
-from common.materialisation import set_store as set_frame_store
-from common.materialisation import store_is_set as frame_store_is_set
+from common.materialisation.content_version import ContentVersionDeriverUnregistered
+from common.materialisation.records import record_lookup
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores import factory as materialisation_factory
+from common.materialisation.stores.holder import get_store as get_frame_store
+from common.materialisation.stores.holder import set_store as set_frame_store
+from common.materialisation.stores.holder import store_is_set as frame_store_is_set
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.moves import jev
 from data_mcp import server
-from data_mcp.definition_store import CachingDefinitionStore, InMemoryDefinitionStore
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.definitions.caching import CachingDefinitionStore
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
+from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
 from fastmcp import Client
 from pydantic import ValidationError
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 
 async def test_server_exposes_its_seven_tools() -> None:
@@ -219,7 +216,7 @@ def test_build_store_uses_gcs_when_a_bucket_is_configured(
 
 class _FakeGcsMaterialisationStore:
     """Stands in for `GcsMaterialisationStore`, monkeypatched over the name
-    `common.materialisation.factory.build_store` looks up, so the frame store's own
+    `common.materialisation.stores.factory.build_store` looks up, so the frame store's own
     GCS branch can be exercised without real credentials or network."""
 
     def __init__(
@@ -240,13 +237,13 @@ class _FakeGcsMaterialisationStore:
 
 async def test_lifespan_closes_the_jev_client() -> None:
     async with server._lifespan(mcp):
-        client = await next_moves._shared_client()
+        client = await jev._shared_client()
 
     assert client.is_closed
 
 
 async def test_lifespan_does_not_touch_the_frame_store_when_no_bucket_is_configured() -> None:
-    """The common case: standalone with no `FRAME_STORE_BUCKET`, or mounted alongside
+    """The common case: standalone with no `FRAME_STORE_BUCKET`, or running alongside
     analysis-mcp, which configures its own. Either way this service's own lifespan
     leaves the shared holder alone rather than installing an unseeded default that
     could beat a later, better-configured install to the holder."""
@@ -372,7 +369,7 @@ async def test_standalone_lifespan_refuses_to_start_when_verify_is_on_with_no_de
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A deployment that sets `FRAME_STORE_VERIFY_CONTENT_VERSION` without also
-    mounting analysis-mcp in the same process (the only thing that ever registers a
+    running analysis-mcp in the same process (the only thing that ever registers a
     content_version deriver) has nothing for the check to run against. Forces that
     state directly, regardless of whether some other test in this one-process suite
     has already imported `analysis_mcp` and registered the real deriver."""

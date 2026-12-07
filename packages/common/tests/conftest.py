@@ -6,7 +6,7 @@ calls `set_store(...)` here must not leak into a later test anywhere else
 in the suite.
 
 `isolated_telemetry` is opt-in: the telemetry tests use it to start from an
-unconfigured `common.telemetry` and to leave the process-wide OpenTelemetry
+unconfigured `common.telemetry.tracing` and to leave the process-wide OpenTelemetry
 tracer provider as they found it.
 """
 
@@ -17,8 +17,8 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from common import telemetry
-from common.materialisation import set_store
+from common.materialisation.stores.holder import set_store
+from common.telemetry import tracing as telemetry
 from langfuse._client.resource_manager import LangfuseResourceManager
 from opentelemetry import trace
 from opentelemetry.util._once import Once
@@ -32,7 +32,7 @@ async def _reset_materialisation_store() -> Any:
 
 @pytest.fixture
 def isolated_telemetry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Give a test an unconfigured `common.telemetry`, no telemetry env vars, and
+    """Give a test an unconfigured `common.telemetry.tracing`, no telemetry env vars, and
     an unset global tracer provider, then restore all of it.
 
     OpenTelemetry allows one global tracer provider per process, and the

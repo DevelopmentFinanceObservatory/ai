@@ -18,13 +18,15 @@ Plain `uv sync` only syncs the virtual workspace root, so pass `--all-packages` 
 ## Before you open a pull request
 
 ```bash
-just check          # lint, type check, test: CI's lint and test jobs
+just check          # lint, type check, workflow lint, test: all of CI but the image build
 just fix            # apply ruff fixes and formatting
 just test           # the whole suite from the workspace root
 just docker-build   # the Cloud Run image, as CI's docker job builds it
 ```
 
-CI runs three jobs on every ready pull request: `lint`, `test`, and `docker`. `just check` covers the first two. Run `just docker-build` when you change `deploy/Dockerfile.ai` or a dependency that lands in the image. Each workspace member has a shortcut, such as `just test-harness` and `just test-data-mcp`. CI skips draft pull requests.
+CI runs `lint`, `pytest` (four shards), `browser`, `docker`, and `workflow-lint` on every ready pull request, and an aggregate `test` job that passes only when all of them do. `just check` covers every job but `docker`. Run `just docker-build` when you change `deploy/Dockerfile.ai` or a dependency that lands in the image. Each workspace member has a shortcut, such as `just test-harness` and `just test-data-mcp`. CI skips draft pull requests.
+
+Dependencies resolve with a release-age gate. `exclude-newer` in `pyproject.toml` holds back releases less than 3 days old. A fresh security fix needs a per-package entry, and the comment above `exclude-newer` in `pyproject.toml` gives the steps.
 
 Pre-commit runs ruff, `ty`, codespell, actionlint, and mdformat. Ruff and `ty` settings are in the root `pyproject.toml`.
 
@@ -37,7 +39,7 @@ Pre-commit runs ruff, `ty`, codespell, actionlint, and mdformat. Ruff and `ty` s
 - `just check` passes, and CI is green.
 - New behaviour has tests, and a bug fix has a test that fails without it.
 - Docs change with the code, including the README of the component you touched and `.env.example` for a new setting.
-- Settings are `pydantic-settings` classes that subclass `common.settings.BaseServiceSettings`. Read configuration through them, not `os.getenv`, except for variables a third-party library reads itself, such as `GOOGLE_API_KEY` for google-genai.
+- Settings are `pydantic-settings` classes that subclass `common.service.settings.BaseServiceSettings`. Read configuration through them, not `os.getenv`, except for variables a third-party library reads itself, such as `GOOGLE_API_KEY` for google-genai.
 - A change to the digest or planner-context text can move a committed baseline. [docs/development.md](docs/development.md) says which command regenerates it.
 
 Tests run from an empty working directory, so the suite reads no local `.env`. `test_scripts/` is ignored by git; use it for one-off local probes. Only `services/*/tests` and `packages/*/tests` run under `just check` and in CI.

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import re
 from urllib.parse import urlsplit
 
-from common.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -80,15 +81,15 @@ class Settings(BaseServiceSettings):
     release once and on any failure leaves the server tool-less with
     `/healthz` reporting `degraded` until it restarts.
 
-    `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings
-    .Settings`'s own field of the same name points at, since this service
+    `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings.Settings`'s
+    own field of the same name points at, since this service
     seeds no frame. It writes two kinds of mint record: a bare read's
-    (`common.materialisation.record_bare_read`) and the record of the pair a
-    frame refresh moved a frame to (`presentation_mcp.client._record_moved_pair`).
+    (`common.materialisation.rendering.record_bare_read`) and the record of the pair a
+    frame refresh moved a frame to (`presentation_mcp.assembler.refusals._record_moved_pair`).
     `None` (the default)
-    leaves this service relying on being mounted alongside analysis-mcp
-    (`harness.server`'s in-process mount, the only deployment topology this
-    service ships with), or on the frame-store holder's own lazy in-memory
+    leaves this service relying on running alongside analysis-mcp in the
+    harness's process (`harness.server`, the only deployment topology this
+    service ships with), or on the frame-store holder's lazy in-memory
     default when it is not.
 
     `frame_store_verify_content_version` names the same env var
@@ -97,20 +98,20 @@ class Settings(BaseServiceSettings):
     own field of the same name for the ownership rule) and must agree on
     whether the check runs. Set `True` with no `analysis_mcp` in this
     process (a standalone deployment of this service), `server.py`'s
-    lifespan install fails with `ContentVersionDeriverUnregistered` -- only
-    `analysis_mcp` ever registers a deriver -- and that failure runs through
-    `presentation_release_required` exactly like every other startup
-    admission failure, rather than crashing the lifespan outright.
+    lifespan install fails with `ContentVersionDeriverUnregistered` (only
+    `analysis_mcp` registers a deriver), and that failure runs through
+    `presentation_release_required` like every other startup admission
+    failure.
 
     `datasets_first_party_principal` is the principal apis grants `publish`
     to, sent as the `x-dfo-principal` header (`client.PRINCIPAL_HEADER`) on
     a component create and revise that the harness makes for a Studio
-    conversation (`Caller.FIRST_PARTY`).
-    apis spends one unit of a per-caller daily card allowance on a create or
+    conversation (`Caller.FIRST_PARTY`). apis spends one unit of a per-caller daily card allowance
+    on a create or
     revise and exempts a principal holding the publish grant, so Studio's
     writes spend none. An external caller's write never carries it
     (`client.PlatformAssembler._card_write_headers`). No other apis route this
-    service calls reads this principal. Must equal
+    service calls reads this principal. It must equal
     whatever the apis deployment's own `DATASETS_FIRST_PARTY_PRINCIPAL` env
     var holds. The two are separate deployments, and nothing keeps them in
     sync but a deployer setting the same value on both. `None` (the default,
@@ -128,16 +129,16 @@ class Settings(BaseServiceSettings):
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the principal apis grants
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
-    the harness co-mounts this service in its process. `rebuild_lost_frames` sends it to
+    the harness runs this service in its process. `rebuild_lost_frames` sends it to
     `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
     would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
     refuses `rendering_not_recorded`.
 
     `presentation_public_url` is the URL at which this service's routes are
-    reachable from a browser, mount path included: the co-mounted harness
-    serves them under `/mcp/presentation`, so a deployment sets it to its
-    public `https` URL plus `/mcp/presentation` (the Cloud Run service must set
-    it, in infra; `just dev` and its siblings pass
+    reachable from a browser, mount path included: the harness serves them
+    under `/mcp/presentation`, so a deployment sets it to its
+    public `https` URL plus `/mcp/presentation` (infra sets it on the Cloud Run
+    service; `just dev` and its siblings pass
     `http://localhost:$PORT/mcp/presentation`).
     Every view's payload names its theme stylesheet as
     `<presentation_public_url>/theme-<hash>.css` (`theme.theme_url`), and the
@@ -146,7 +147,7 @@ class Settings(BaseServiceSettings):
     browser, and a view whose stylesheet cannot load renders unstyled without
     an error. `PRESENTATION_PUBLIC_URL` unset, blank, or not an absolute
     `http(s)` URL with a host, and with no query, fragment, or credentials,
-    fails Settings construction, and so startup.
+    fails Settings construction, and so startup (`settings`).
 
     `chart_render_timeout_s` is how long a write_component or
     describe_component result waits for its chart image from the worker
@@ -154,9 +155,8 @@ class Settings(BaseServiceSettings):
     render inside `chart_image`'s limits took at most 105 ms on an Apple M5 Pro.
     `chart_worker_warm` starts the worker process and loads its fonts at
     startup, and again after a render kills an overrunning worker, so the
-    next render waits for neither. The test suites turn it off, since most
-    of their servers never draw a chart and each start costs about 0.3 s of
-    CPU.
+    next render waits for neither. The test suites turn it off: most of
+    their servers never draw a chart and each start costs about 0.3 s of CPU.
     """
 
     dfo_apis_url: str = "http://localhost:8083"
@@ -179,24 +179,17 @@ class Settings(BaseServiceSettings):
     chart_render_timeout_s: float = 2.0
     chart_worker_warm: bool = True
 
-    @field_validator(
+    # A blank env value means "unconfigured", as in
+    # `BaseServiceSettings._blank_mcp_token_is_unset`: an env file that sets
+    # `DATASETS_FIRST_PARTY_PRINCIPAL=` (present but empty) degrades like an absent
+    # variable, and sends no empty header that apis would refuse as a
+    # non-matching principal.
+    _blank_principal_is_unset = field_validator(
         "datasets_first_party_principal",
         "dfo_caller_principal",
         "live_refresh_principal",
         mode="before",
-    )
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        """A blank env value means "unconfigured", matching
-        `BaseServiceSettings._blank_mcp_token_is_unset`'s own precedent --
-        an env file that sets `DATASETS_FIRST_PARTY_PRINCIPAL=` or
-        `DFO_CALLER_PRINCIPAL=` (present but empty) must degrade the same way as leaving it out entirely, not
-        send an empty header value apis' own principal check would
-        refuse as a non-matching principal instead of as "not configured".
-        """
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    )(blank_is_unset)
 
     @field_validator("presentation_public_url")
     @classmethod
@@ -215,3 +208,16 @@ class Settings(BaseServiceSettings):
             f"https://<host>/mcp/presentation ({problem}). The Cloud Run "
             "service must set it (infra owns that config); `just dev` sets it for a local run."
         )
+
+
+@functools.cache
+def settings() -> Settings:
+    """This process's presentation-mcp `Settings`, read from the environment on the
+    first call.
+
+    Importing presentation-mcp reads no settings, so a process that never calls its
+    tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
+    `PRESENTATION_PUBLIC_URL`. The server's lifespan calls this at startup, so a
+    deployment missing a required value fails to start.
+    """
+    return Settings()

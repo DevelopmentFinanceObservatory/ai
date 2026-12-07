@@ -2,7 +2,7 @@
 names and the mint options that shape the frame.
 
 `frame_ref_for` is the one rule: data-mcp registers a minted frame under it, and
-presentation-mcp names the frame a refresh moved to (`presentation_mcp.client`). apis'
+presentation-mcp names the frame a refresh moved to (`presentation_mcp.assembler.client`). apis'
 `analysis_roots.frame_ref_for` names root frames by the same preimage with apis' render
 format in place of the artifact digest, so the two name a rendering's frame apart.
 """
@@ -16,7 +16,7 @@ from typing import Any
 import rfc8785
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.mint_record import normal_groupby
+from common.materialisation.records.mint_record import normal_groupby
 
 # The bare tokens apis expands to a `{column}_{token}` column for every party column a flow
 # table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.place_type`).
@@ -67,14 +67,14 @@ def frame_ref_for(
 
     A `columns` that asks for `KIND_COLUMNS` also names `enrichment_stamp`, the digest
     of the code-index facts behind the kind cells of the artifact the frame is read
-    from (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`), in the preimage as an
+    from (`data_mcp.get_data.manifest.ArtifactEntry.enrichment_stamp`), in the preimage as an
     `"enrichment_stamp"` member. apis keeps one
     `content_version` across a change to a party's kind, so without it the store
     would serve the frame holding the old kinds for as long as it keeps the entry.
     With no stamp, or with columns that ask for no kinds, the ref is the unsalted one.
 
     `artifact_digest` is the digest of the bytes of the file the frame is read from
-    (`data_mcp.manifest.ArtifactEntry.artifact_digest`), named in the preimage as an
+    (`data_mcp.get_data.manifest.ArtifactEntry.artifact_digest`), named in the preimage as an
     `"artifact_digest"` member when set. apis links each rendering of a version to one
     file and links a new one when it renders that rendering's cells another way, such as
     a change to how it decodes a breakdown code, keeping the `content_version`. Naming
@@ -108,4 +108,30 @@ def frame_ref_for(
     rendering = rfc8785.dumps(preimage)
     return FrameRef(
         spec_id=spec_id, content_version=f"cv_{hashlib.sha256(rendering).hexdigest()[:32]}"
+    )
+
+
+def frame_ref_for_options(
+    *,
+    spec_id: str,
+    content_version: str,
+    options: Mapping[str, Any],
+    enrichment_stamp: str | None = None,
+    artifact_digest: str | None = None,
+) -> FrameRef:
+    """`frame_ref_for` of a mint sent with `options`: its `columns`, `groupby` and
+    `without_party_totals` members, as data-mcp names the frame it registers and the
+    frame store checks a stored rendering's name (`common.materialisation.stores.gcs`).
+
+    Raises:
+        ValueError: As `frame_ref_for` does.
+    """
+    return frame_ref_for(
+        spec_id=spec_id,
+        content_version=content_version,
+        columns=tuple(options.get("columns") or ()),
+        groupby=options.get("groupby"),
+        without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
+        enrichment_stamp=enrichment_stamp,
+        artifact_digest=artifact_digest,
     )

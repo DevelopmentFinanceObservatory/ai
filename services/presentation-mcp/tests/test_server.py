@@ -8,7 +8,8 @@ session opens (`fastmcp.client.transports.memory._enter_server_lifespan`),
 so mount/degrade behaviour is exercised exactly as it runs in production,
 not simulated around it.
 
-`server.PlatformAssembler` is the one class substituted per test: either the
+`presentation_mcp.assembler.client.PlatformAssembler` is the one class substituted per test: either
+the
 real class wired to an `httpx2.MockTransport`, or a small fake standing in
 for an unreachable or misbehaving platform. Tool *behaviour* once mounted
 (safety net, refusal passthrough) runs against a `StubAssembler` substituted
@@ -37,22 +38,19 @@ import httpx2
 import jsonschema
 import pytest
 import resvg_py
-from common import refusal as refusal_module
-from common.apis_auth import AuthProvider, IdTokenProvider
-from common.caller import CALLER_HEADER, supplied_caller
-from common.declaration import declared_schema
-from common.materialisation import (
-    FrameRef,
-    InMemoryMaterialisationStore,
-    MintRecord,
-    aclose_record_lookup,
-    install_record_lookup,
-    record_lookup,
-    set_store,
-)
+from common.apis.auth import AuthProvider, IdTokenProvider
 from common.materialisation import content_version as content_version_module
-from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
-from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
+from common.materialisation.frame_ref import FrameRef
+from common.materialisation.records import record_lookup
+from common.materialisation.records.mint_record import MintRecord
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.holder import set_store
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp import refusal as refusal_module
+from common.mcp.declaration import declared_schema
+from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, internal_error_message, refusal_text
+from common.service.caller import CALLER_HEADER, supplied_caller
+from common.service.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -68,14 +66,11 @@ from mcp.types import (
     ImageContent,
     TextContent,
 )
-from presentation_mcp import client as client_module
 from presentation_mcp import server
-from presentation_mcp.app_view import app_data, app_shell, notice_view, view_state
-from presentation_mcp.assembler_holder import admitted_release, get_assembler
-from presentation_mcp.chart_worker import ChartWorker
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.errors import PlatformError, PlatformTransportError
-from presentation_mcp.platform_contract import (
+from presentation_mcp import tools as presentation_mcp_tools
+from presentation_mcp.assembler import refusals
+from presentation_mcp.assembler.client import PlatformAssembler
+from presentation_mcp.assembler.contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
@@ -84,18 +79,27 @@ from presentation_mcp.platform_contract import (
     Caller,
     ChartLimits,
     Refusal,
-    RetryMode,
     WriteReply,
 )
-from presentation_mcp.projection import (
+from presentation_mcp.assembler.errors import PlatformError, PlatformTransportError
+from presentation_mcp.assembler.holder import admitted_release, get_assembler
+from presentation_mcp.assembler.tool_schema import (
+    describe_component_schema,
+    describe_frame_schema,
+    write_component_schema,
+)
+from presentation_mcp.charts.chart_worker import ChartWorker
+from presentation_mcp.projection.projection import (
     ROWLESS_NOTICE,
     UNKNOWN_HOST_ROWLESS_NOTICE,
     delta_projection,
     text_projection,
 )
-from presentation_mcp.server import ViewSupport, mcp
+from presentation_mcp.server import mcp
 from presentation_mcp.settings import Settings
-from presentation_mcp.theme import (
+from presentation_mcp.tools import ViewSupport
+from presentation_mcp.views.app_view import app_data, app_shell, notice_view, view_state
+from presentation_mcp.views.theme import (
     THEME_CSS,
     THEME_HASH,
     renderer_csp,
@@ -103,17 +107,20 @@ from presentation_mcp.theme import (
     renderer_uri,
     theme_url,
 )
-from presentation_mcp.tool_schema import (
-    describe_component_schema,
-    describe_frame_schema,
-    write_component_schema,
-)
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
-from .stub_assembler import StubAssembler, load_release, resolved_revision
+from .support.stub_assembler import StubAssembler, load_release, resolved_revision
 
 RELEASE = load_release()
-_BASE_URL = server.settings.presentation_public_url
+_BASE_URL = server.settings().presentation_public_url
+
+
+def _use_settings(monkeypatch: pytest.MonkeyPatch, value: Settings) -> None:
+    """Have the server read `value` as its settings for the test."""
+    monkeypatch.setattr(server, "settings", lambda: value)
+    monkeypatch.setattr(presentation_mcp_tools, "settings", lambda: value)
+
+
 _KNOWN_TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 _RENDERER_URI = renderer_uri(_BASE_URL)
 
@@ -135,7 +142,8 @@ def _release_only_transport(release: dict[str, Any]) -> httpx2.MockTransport:
 
 
 def _mock_platform_assembler(release: dict[str, Any]) -> Any:
-    """A factory dropped in for `server.PlatformAssembler`, backed by a `MockTransport`.
+    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
+    `MockTransport`.
 
     Matches `PlatformAssembler(settings=settings, auth=auth)`'s call shape; the
     real class does the rest, so this exercises the real HTTP/retry/refusal path
@@ -151,7 +159,8 @@ def _mock_platform_assembler(release: dict[str, Any]) -> Any:
 
 
 def _stub_platform_assembler(stub: StubAssembler) -> Any:
-    """A factory dropped in for `server.PlatformAssembler`, backed by a `StubAssembler`.
+    """A factory dropped in for `presentation_mcp.assembler.client.PlatformAssembler`, backed by a
+    `StubAssembler`.
 
     `StubAssembler` already implements the `Assembler` Protocol -- including
     `release()` and `aclose()` -- so it is a drop-in substitute for the real
@@ -163,6 +172,12 @@ def _stub_platform_assembler(stub: StubAssembler) -> Any:
         return stub
 
     return factory
+
+
+@pytest.fixture
+def stub_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mount the tools over a fresh `StubAssembler`."""
+    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
 
 def _write_token_line(result: CallToolResult | mcp_types.CallToolResult) -> str | None:
@@ -423,9 +438,7 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("K_SERVICE", "dfo-dev-ai")
-    monkeypatch.setattr(
-        server, "settings", Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/")
-    )
+    _use_settings(monkeypatch, Settings(dfo_apis_url="https://dfo-dev-apis-abc123.a.run.app/"))
     stub_factory = _stub_platform_assembler(StubAssembler())
     auths: list[AuthProvider | None] = []
 
@@ -452,7 +465,7 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
     if installed_before:
         # Another service of the process holds the lookup already.
         install_record_lookup(base_url="http://apis.test")
@@ -471,7 +484,8 @@ async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_
 
 
 def _assembler_that_fails(where: str) -> Any:
-    """A factory for `server.PlatformAssembler` that raises when built (`where` is
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` that raises when built
+    (`where` is
     `build`) or when closed (`close`)."""
 
     def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
@@ -494,7 +508,7 @@ async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
 ) -> None:
     monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
 
     with pytest.raises(RuntimeError, match=f"assembler {where}"):
         async with server._lifespan(mcp):
@@ -512,7 +526,7 @@ async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reas
 
     monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
     monkeypatch.setattr(server, "install_record_lookup", failing)
-    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    _use_settings(monkeypatch, Settings(frame_store_bucket="test-bucket"))
 
     with caplog.at_level(logging.ERROR, logger=server.logger.name):
         async with Client(mcp) as client:
@@ -540,9 +554,8 @@ async def test_frame_store_install_failure_mounts_nothing_and_degrades_healthz(
     """
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         Settings(frame_store_bucket="test-bucket", frame_store_verify_content_version=True),
     )
 
@@ -558,9 +571,8 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
 ) -> None:
     # Importing `analysis_mcp` registers a deriver for the whole process.
     monkeypatch.setattr(content_version_module, "_deriver", None)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         Settings(
             frame_store_bucket="test-bucket",
             frame_store_verify_content_version=True,
@@ -573,88 +585,7 @@ async def test_frame_store_install_failure_fails_startup_when_release_is_require
             pass
 
 
-# --- admission bound ----------------------------------------------------------
-
-
-async def test_a_newer_schema_version_mounts_nothing_and_degrades_healthz(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    newer = RELEASE | {"schema_version": server.settings.max_schema_version + 1}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(newer))
-
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        assert tools == []
-        assert server._health["status"] == "degraded"
-        assert "schema_version" in server._health["reason"]
-
-
-async def test_newer_schema_version_fails_startup_when_release_is_required(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    newer = RELEASE | {"schema_version": server.settings.max_schema_version + 1}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(newer))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
-
-    with pytest.raises(RuntimeError, match="schema_version"):
-        async with Client(mcp):
-            pass
-
-
-# --- a malformed schema_version ------------------------------------------------
-
-
-async def test_missing_schema_version_mounts_nothing_and_degrades_healthz(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    missing = {k: v for k, v in RELEASE.items() if k != "schema_version"}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(missing))
-
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        assert tools == []
-        assert server._health["status"] == "degraded"
-        assert "schema_version" in server._health["reason"]
-
-
-async def test_missing_schema_version_fails_startup_when_release_is_required(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    missing = {k: v for k, v in RELEASE.items() if k != "schema_version"}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(missing))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
-
-    with pytest.raises(RuntimeError, match="schema_version"):
-        async with Client(mcp):
-            pass
-
-
-async def test_non_comparable_schema_version_mounts_nothing_and_degrades_healthz(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stringy = RELEASE | {"schema_version": "not-a-number"}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(stringy))
-
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        assert tools == []
-        assert server._health["status"] == "degraded"
-        assert "schema_version" in server._health["reason"]
-
-
-async def test_non_comparable_schema_version_fails_startup_when_release_is_required(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stringy = RELEASE | {"schema_version": "not-a-number"}
-    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(stringy))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
-
-    with pytest.raises(RuntimeError, match="schema_version"):
-        async with Client(mcp):
-            pass
-
-
-# --- a release document that fails schema assembly ----------------------------
+# --- a release document this deployment cannot mount --------------------------
 
 
 def _release_with_corrupted_defs() -> dict[str, Any]:
@@ -688,6 +619,15 @@ def _release_with_limits(**limits: Any) -> dict[str, Any]:
 
 # Each release this deployment cannot mount, with the text its refusal names.
 _UNMOUNTABLE_RELEASES = {
+    "schema-version-newer": (
+        RELEASE | {"schema_version": server.settings().max_schema_version + 1},
+        "schema_version",
+    ),
+    "schema-version-missing": (
+        {key: value for key, value in RELEASE.items() if key != "schema_version"},
+        "schema_version",
+    ),
+    "schema-version-not-a-number": (RELEASE | {"schema_version": "not-a-number"}, "schema_version"),
     "catalog-version-missing": (
         {key: value for key, value in RELEASE.items() if key != "catalog_version"},
         "catalog_version",
@@ -750,7 +690,7 @@ async def test_an_unmountable_release_fails_startup_when_release_is_required(
 ) -> None:
     release, reason = _UNMOUNTABLE_RELEASES[case]
     monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(release))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=True))
+    _use_settings(monkeypatch, Settings(presentation_release_required=True))
 
     with pytest.raises(RuntimeError, match=reason):
         async with Client(mcp):
@@ -800,7 +740,7 @@ async def test_an_unreachable_platform_fails_startup_without_ever_yielding_when_
     never mounted its tools: the lifespan raises before it yields."""
     platform = _PlatformDownAtBoot(failures=10**6)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required(deadline_s=0.1))
+    _use_settings(monkeypatch, _required(deadline_s=0.1))
 
     with pytest.raises(
         RuntimeError, match=r"could not reach the platform within 0.1s \(fetches: \d+"
@@ -819,7 +759,7 @@ async def test_a_platform_that_answers_on_the_third_attempt_mounts_every_tool_be
 ) -> None:
     platform = _PlatformDownAtBoot(failures=2)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
 
     async with server._lifespan(mcp):
         assert platform.fetches == 3
@@ -838,9 +778,9 @@ async def test_startup_ends_once_the_chart_worker_is_warm(
     monkeypatch.setattr(
         server, "PlatformAssembler", _stub_platform_assembler(_PlatformDownAtBoot(failures=0))
     )
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
     worker = ChartWorker(timeout_s=5.0, warm=True)
-    monkeypatch.setattr(server, "_chart_worker", worker)
+    monkeypatch.setattr(server, "chart_worker", lambda: worker)
 
     async with server._lifespan(mcp):
         warming = worker._warming
@@ -858,7 +798,7 @@ async def test_an_in_flight_fetch_is_cancelled_at_the_deadline(
             await asyncio.sleep(3600)
 
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(_HangingPlatform()))
-    monkeypatch.setattr(server, "settings", _required(deadline_s=0.05))
+    _use_settings(monkeypatch, _required(deadline_s=0.05))
 
     with pytest.raises(RuntimeError, match="TimeoutError"):
         async with asyncio.timeout(5), server._lifespan(mcp):
@@ -870,7 +810,7 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 ) -> None:
     platform = _PlatformDownAtBoot(failures=1, release={**RELEASE, "schema_version": 99})
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", _required())
+    _use_settings(monkeypatch, _required())
 
     with pytest.raises(RuntimeError, match="exceeds"):
         async with server._lifespan(mcp):
@@ -881,9 +821,8 @@ async def test_a_release_that_answers_inadmissible_during_retry_fails_startup_at
 
 async def test_the_retry_backoff_doubles_up_to_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = _PlatformDownAtBoot(failures=5)
-    monkeypatch.setattr(
-        server,
-        "settings",
+    _use_settings(
+        monkeypatch,
         _required(base_s=1.0, max_s=4.0, deadline_s=60),
     )
     delays: list[float] = []
@@ -912,7 +851,7 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
     that stays tool-less."""
     platform = _PlatformDownAtBoot(failures=1)
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(platform))
-    monkeypatch.setattr(server, "settings", Settings(presentation_release_required=False))
+    _use_settings(monkeypatch, Settings(presentation_release_required=False))
 
     async with Client(mcp) as client:
         assert await client.list_tools() == []
@@ -924,13 +863,28 @@ async def test_an_unreachable_platform_mounts_nothing_and_degrades_healthz_when_
     assert platform.fetches == 1
 
 
+async def test_startup_without_the_public_url_fails_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
+) -> None:
+    """Importing the server reads no settings, so the lifespan is where a deployment
+    missing `PRESENTATION_PUBLIC_URL` fails to start."""
+    monkeypatch.delenv("PRESENTATION_PUBLIC_URL")
+    server.settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="PRESENTATION_PUBLIC_URL"):
+            async with Client(mcp):
+                pass
+    finally:
+        server.settings.cache_clear()
+
+
 # --- tool behaviour once mounted ----------------------------------------------
 
 
 async def test_not_found_refusal_from_describe_component_carries_is_error(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     reply = await _call("describe_component", {"component_id": "cmp_missing"}, expect_error=True)
 
@@ -939,9 +893,8 @@ async def test_not_found_refusal_from_describe_component_carries_is_error(
 
 
 async def test_schema_invalid_refusal_from_write_component_carries_is_error(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     # `frame_ref` dropped from an otherwise-minimal stat_card intent.
     intent = {"type": "stat_card", "select": {"statvar": "health_oda"}}
 
@@ -953,9 +906,8 @@ async def test_schema_invalid_refusal_from_write_component_carries_is_error(
 
 
 async def test_write_component_round_trips_through_the_mounted_stub(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     reply = await _call("write_component", {"intent": intent})
@@ -968,9 +920,8 @@ async def test_write_component_round_trips_through_the_mounted_stub(
 
 
 async def test_write_component_carries_the_envelope_in_meta_only(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -991,9 +942,8 @@ async def test_write_component_carries_the_envelope_in_meta_only(
 
 
 async def test_describe_component_carries_the_requested_revisions_envelope_in_meta_only(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1101,7 +1051,7 @@ async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(envelopeless))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
-    with caplog.at_level(logging.WARNING, logger=server.__name__):
+    with caplog.at_level(logging.WARNING, logger=presentation_mcp_tools.__name__):
         async with _client() as client:
             result = await _call_result(client, "write_component", {"intent": intent})
 
@@ -1119,9 +1069,8 @@ async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(
 
 
 async def test_refusals_and_frame_views_carry_no_envelope(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _client() as client:
         refused = await _call_result(
@@ -1138,9 +1087,8 @@ async def test_refusals_and_frame_views_carry_no_envelope(
 
 
 async def test_describe_frame_round_trips_through_the_mounted_stub(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     reply = await _call(
         "describe_frame", {"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}
@@ -1161,7 +1109,7 @@ async def test_safety_net_turns_exceptions_into_internal_error_refusals(
     monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(broken))
     monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=presentation_mcp_tools.__name__):
         reply = await _call(
             "describe_frame",
             {"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}},
@@ -1173,7 +1121,7 @@ async def test_safety_net_turns_exceptions_into_internal_error_refusals(
     assert reply["message"] == internal_error_message(subject="This call")
     assert "boom" not in json.dumps(reply)
     assert _KNOWN_TRACE_ID not in json.dumps(reply)
-    [record] = [r for r in caplog.records if r.name == server.__name__]
+    [record] = [r for r in caplog.records if r.name == presentation_mcp_tools.__name__]
     assert _KNOWN_TRACE_ID in record.getMessage()
 
 
@@ -1200,9 +1148,8 @@ async def test_a_write_forwards_the_caller_type_and_no_session(
 
 
 async def test_a_component_written_with_no_caller_is_revised_and_described_by_its_id(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client(caller=None) as client:
@@ -1229,9 +1176,8 @@ async def test_a_component_written_with_no_caller_is_revised_and_described_by_it
 
 
 async def test_another_caller_describes_a_component_by_its_id(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client(caller=CALLER) as writer:
@@ -1281,9 +1227,8 @@ async def test_a_revise_without_a_write_token_is_refused_before_the_platform(
 
 
 async def test_a_revise_with_the_create_token_succeeds_and_a_wrong_one_is_write_refused(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1357,9 +1302,8 @@ def _declaring(extensions: dict[str, Any]) -> dict[str, Any]:
     ids=["declared", "undeclared", "unknown"],
 )
 async def test_the_write_token_never_reaches_meta_the_app_shell_or_a_later_result(
-    monkeypatch: pytest.MonkeyPatch, meta: dict[str, Any] | None, apps: bool
+    monkeypatch: pytest.MonkeyPatch, stub_platform: None, meta: dict[str, Any] | None, apps: bool
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     monkeypatch.setattr(mcp, "auth", None)
 
     created, revised, described = await _token_results_over_http(meta=meta)
@@ -1382,9 +1326,8 @@ _UI = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
 
 
 async def test_the_two_component_tools_list_as_prefab_apps_without_an_output_schema(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with Client(mcp) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
@@ -1398,9 +1341,8 @@ async def test_the_two_component_tools_list_as_prefab_apps_without_an_output_sch
 
 
 async def test_the_renderer_is_prefabs_cdn_page_pinned_to_the_installed_version(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     uri = _RENDERER_URI
 
     async with Client(mcp) as client:
@@ -1419,11 +1361,10 @@ async def test_the_renderer_is_prefabs_cdn_page_pinned_to_the_installed_version(
 
 
 async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """A host keeps the URI from when its user added the app, so any
     `renderer-{version}.html` answers with the current page, MIME type, and CSP."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     old = "ui://presentation-mcp/renderer-00000000.html"
     assert old != _RENDERER_URI
 
@@ -1442,9 +1383,8 @@ async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
 
 
 async def test_the_renderer_page_carries_the_view_state_script(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with Client(mcp) as client:
         (read,) = await client.read_resource(_RENDERER_URI)
@@ -1455,12 +1395,11 @@ async def test_the_renderer_page_carries_the_view_state_script(
 
 
 async def test_the_renderer_declares_the_csp_built_from_the_configured_public_url(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """The listing and the read, where MCP Apps hosts look, both carry
-    `renderer_csp` of `settings.presentation_public_url`. What that CSP holds is
+    `renderer_csp` of `settings().presentation_public_url`. What that CSP holds is
     pinned in test_theme.py."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with Client(mcp) as client:
         (listed,) = await client.list_resources()
@@ -1491,9 +1430,8 @@ def _asset_urls(page: str) -> list[str]:
 
 
 async def test_a_plain_client_gets_the_projection_then_the_model_vocabulary(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1527,9 +1465,8 @@ async def test_a_plain_client_gets_the_projection_then_the_model_vocabulary(
 
 
 async def test_a_revise_that_leaves_the_visible_data_alone_leads_with_a_delta_line(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1558,9 +1495,8 @@ async def test_a_revise_that_leaves_the_visible_data_alone_leads_with_a_delta_li
     ],
 )
 async def test_a_revise_that_changes_the_visible_data_or_asks_for_full_gets_the_projection(
-    monkeypatch: pytest.MonkeyPatch, patch: dict[str, Any], include_projection: str | None
+    stub_platform: None, patch: dict[str, Any], include_projection: str | None
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
     arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "intent": patch}
     if include_projection is not None:
@@ -1589,7 +1525,7 @@ def test_a_revise_of_presentation_only_fields_leads_with_the_delta(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1614,7 +1550,7 @@ def test_a_revise_of_any_other_field_leads_with_the_full_projection(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1635,7 +1571,7 @@ def test_an_apps_client_gets_the_projection_without_its_data_table_under_auto(
 ) -> None:
     envelope = resolved_revision(member)
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, changed, include_projection="auto", revise=revise, views=views
     )
 
@@ -1658,7 +1594,7 @@ def test_an_apps_client_still_gets_the_delta_for_a_presentation_only_revise() ->
     envelope = resolved_revision("line_chart")
     changed = [{"field": "title"}]
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.DECLARED
     )
 
@@ -1672,7 +1608,7 @@ def test_include_projection_full_sends_the_data_table_to_any_client(
 ) -> None:
     envelope = resolved_revision("line_chart")
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, [{"field": "title"}], include_projection="full", revise=revise, views=views
     )
 
@@ -1683,7 +1619,7 @@ def test_include_projection_full_sends_the_data_table_to_any_client(
 def test_include_projection_none_suppresses_the_projection_for_any_client(
     views: ViewSupport,
 ) -> None:
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         resolved_revision("line_chart"), [], include_projection="none", revise=False, views=views
     )
 
@@ -1697,7 +1633,7 @@ def test_a_revise_of_an_unknown_member_type_leads_with_the_full_projection(
     envelope = resolved_revision("line_chart")
     envelope["component"]["type"] = "scatter_chart"
 
-    lead = server._projection(
+    lead = presentation_mcp_tools._projection(
         envelope, changed, include_projection="auto", revise=True, views=ViewSupport.UNDECLARED
     )
 
@@ -1705,9 +1641,8 @@ def test_a_revise_of_an_unknown_member_type_leads_with_the_full_projection(
 
 
 async def test_include_projection_none_leaves_the_model_vocabulary_alone_in_content(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1747,32 +1682,31 @@ def _images(result: CallToolResult | ToolResult) -> list[ImageContent]:
 @pytest.fixture
 async def chart_worker() -> AsyncIterator[None]:
     """The server's chart worker, running and warm, for a test that calls
-    `server._component_reply` outside the lifespan. The warm-up finishes
+    `tools._component_reply` outside the lifespan. The warm-up finishes
     before the test starts, so no render's timeout counts a spawn."""
-    server._chart_worker.start()
-    if (warming := server._chart_worker._warming) is not None:
+    presentation_mcp_tools.chart_worker().start()
+    if (warming := presentation_mcp_tools.chart_worker()._warming) is not None:
         await warming
     yield
-    await server._chart_worker.stop()
+    await presentation_mcp_tools.chart_worker().stop()
 
 
 async def _reply_for(
     envelope: dict[str, Any],
     *,
     views: ViewSupport,
-    include_projection: server.IncludeProjection = "auto",
+    include_projection: presentation_mcp_tools.IncludeProjection = "auto",
 ) -> ToolResult:
-    """`server._component_reply` for a create that resolved to `envelope`."""
+    """`tools._component_reply` for a create that resolved to `envelope`."""
     reply = {"component_id": "cmp_1", "revision": 1, "resolved_payload": envelope}
-    return await server._component_reply(
+    return await presentation_mcp_tools._component_reply(
         reply, tool="write_component", views=views, include_projection=include_projection
     )
 
 
 async def test_an_undeclared_client_gets_one_png_of_the_chart_before_the_write_token(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _client() as client:
@@ -1799,9 +1733,8 @@ async def test_a_client_that_can_draw_or_may_draw_the_view_gets_no_image(
 
 
 async def test_a_declaring_host_gets_no_image_over_the_wire(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     ui = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
 
     async with _session(extensions=ui) as session:
@@ -1824,27 +1757,6 @@ async def test_include_projection_none_gets_no_image(member: str) -> None:
     assert len(_images(auto)) == len(_images(full)) == 1
 
 
-@pytest.mark.parametrize(
-    ("member", "axis"), [("line_chart", "y_axis"), ("bar_chart", "value_axis")]
-)
-@pytest.mark.usefixtures("chart_worker")
-async def test_a_log_axis_chart_gets_no_image(member: str, axis: str) -> None:
-    envelope = resolved_revision(member)
-    envelope["component"][axis]["scale"] = "log"
-
-    result = await _reply_for(envelope, views=ViewSupport.UNDECLARED)
-
-    assert _images(result) == []
-
-
-@pytest.mark.parametrize("member", ["table", "stat_card", "note_narration", "source_card"])
-@pytest.mark.usefixtures("chart_worker")
-async def test_a_member_that_is_not_a_chart_gets_no_image(member: str) -> None:
-    result = await _reply_for(resolved_revision(member), views=ViewSupport.UNDECLARED)
-
-    assert _images(result) == []
-
-
 @pytest.fixture
 def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """The component id of each render asked of the server's chart worker,
@@ -1854,7 +1766,7 @@ def worker_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     async def _render(_: Any, *, component_id: object) -> None:
         calls.append(component_id)
 
-    monkeypatch.setattr(server._chart_worker, "render", _render)
+    monkeypatch.setattr(presentation_mcp_tools.chart_worker(), "render", _render)
     return calls
 
 
@@ -1891,16 +1803,15 @@ async def test_a_log_axis_chart_never_reaches_the_worker(
 
 
 async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_error(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, stub_platform: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def _raise(_: Any, *, component_id: object) -> bytes:
         raise RuntimeError("resvg failed")
 
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
-    monkeypatch.setattr(server._chart_worker, "render", _raise)
+    monkeypatch.setattr(presentation_mcp_tools.chart_worker(), "render", _raise)
     intent = RELEASE["minimal_intents"]["line_chart"]
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=presentation_mcp_tools.__name__):
         async with _client() as client:
             created = await _call_result(client, "write_component", {"intent": intent})
 
@@ -1908,7 +1819,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
     assert _images(created) == []
     assert _write_token_line(created) == "cmw_1"
     assert _envelope(created) is not None
-    (record,) = [r for r in caplog.records if r.name == server.__name__]
+    (record,) = [r for r in caplog.records if r.name == presentation_mcp_tools.__name__]
     assert record.levelno == logging.ERROR
     assert record.exc_info is not None
     assert "cmp_1" in record.getMessage()
@@ -1916,6 +1827,7 @@ async def test_a_render_that_raises_still_succeeds_without_an_image_and_logs_an_
 
 async def test_the_chart_is_drawn_in_the_worker_process(
     monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """resvg fails in this process, so the image can only come from the worker."""
 
@@ -1923,7 +1835,6 @@ async def test_the_chart_is_drawn_in_the_worker_process(
         raise AssertionError("the chart was rasterised on the server's own process")
 
     monkeypatch.setattr(resvg_py, "svg_to_bytes", _refuse)
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["bar_chart"]
 
     async with _client() as client:
@@ -1935,21 +1846,26 @@ async def test_the_chart_is_drawn_in_the_worker_process(
 
 async def test_the_lifespan_starts_the_chart_worker_and_stops_it() -> None:
     async with server._lifespan(mcp):
-        await server._chart_worker.render(resolved_revision("line_chart"), component_id="c")
-        process = server._chart_worker._process
+        await presentation_mcp_tools.chart_worker().render(
+            resolved_revision("line_chart"), component_id="c"
+        )
+        process = presentation_mcp_tools.chart_worker()._process
         assert process is not None
         pid = process.pid
         assert pid is not None
         assert pid != os.getpid()
 
-    assert server._chart_worker._process is None
+    assert presentation_mcp_tools.chart_worker()._process is None
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
 
 @pytest.mark.parametrize("failing", ["text_projection", "app_shell", "view_state"])
 async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope_in_meta(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failing: str
+    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
+    caplog: pytest.LogCaptureFixture,
+    failing: str,
 ) -> None:
     """The platform has stored the write, so a render failure must not read
     as a refusal the model would retry into a duplicate."""
@@ -1957,11 +1873,10 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
     def _raise(*_: Any, **__: Any) -> Any:
         raise KeyError("series")
 
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
-    monkeypatch.setattr(server, failing, _raise)
+    monkeypatch.setattr(presentation_mcp_tools, failing, _raise)
     ui = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
 
-    with caplog.at_level(logging.ERROR, logger=server.__name__):
+    with caplog.at_level(logging.ERROR, logger=presentation_mcp_tools.__name__):
         async with _session(extensions=ui) as session:
             created, described = await _write_and_describe(session)
 
@@ -1975,7 +1890,7 @@ async def test_a_render_failure_after_the_write_still_succeeds_with_the_envelope
     assert len(created.content) == 2
     assert _write_token_line(created) == "cmw_1"
     assert len(described.content) == 1
-    records = [r for r in caplog.records if r.name == server.__name__]
+    records = [r for r in caplog.records if r.name == presentation_mcp_tools.__name__]
     assert len(records) == 2
     for result, record in zip((created, described), records, strict=True):
         assert re.search(r"trace_id=[0-9a-f]{32}", record.getMessage())
@@ -2011,9 +1926,8 @@ async def _write_and_describe(session: ClientSession) -> list[mcp_types.CallTool
 
 
 async def test_a_client_declaring_mcp_apps_gets_the_prefab_shell(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _session(extensions=_UI) as session:
         results = await _write_and_describe(session)
@@ -2035,9 +1949,8 @@ async def test_a_client_declaring_mcp_apps_gets_the_prefab_shell(
 
 
 async def test_an_apps_client_gets_the_data_table_from_describe_component_under_full(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _session(extensions=_UI) as session:
         await _write_and_describe(session)
@@ -2054,9 +1967,8 @@ async def test_an_apps_client_gets_the_data_table_from_describe_component_under_
 
 
 async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     ui = {UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}
     async with _session(extensions=ui) as session:
@@ -2071,7 +1983,7 @@ async def test_an_apps_client_gets_a_notice_view_for_a_refusal(
 
 
 def _write_refusing_platform_assembler() -> Any:
-    """A factory for `server.PlatformAssembler` whose platform serves the
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
     release and answers every revise with the apis service's write_refused body,
     whose detail names the write-token header and REST routes."""
     problem = {
@@ -2145,12 +2057,11 @@ async def test_a_write_refused_reply_names_tools_and_no_platform_route_or_header
 )
 async def test_a_refusal_carries_its_code_in_meta_with_or_without_a_view(
     extensions: dict[str, Any] | None,
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """The harness's combined server reads a refusal's code from `_meta`, since
     an Apps client's `structuredContent` holds a notice view. A reply that
     succeeds carries none."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _session(extensions=extensions) as session:
         refused = await session.call_tool("describe_component", {"component_id": "cmp_missing"})
@@ -2195,7 +2106,7 @@ _FRAME_REF = {"spec_id": "spec_1", "content_version": "cv_1"}
 
 # One call per refusal path in `server.py`: a create and a revise through
 # `_component_reply`, describe_component through it too, and describe_frame
-# through `_reply`.
+# through the reply helper of `presentation_mcp.tools`.
 _REFUSED_CALLS = {
     "create": ("write_component", {"intent": RELEASE["minimal_intents"]["line_chart"]}),
     "revise": (
@@ -2349,7 +2260,7 @@ _LOST = {
 def _frame_platform_assembler(
     frame_requests: list[httpx2.Request], *frame_replies: httpx2.Response
 ) -> Any:
-    """A factory for `server.PlatformAssembler` whose platform serves the
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` whose platform serves the
     release and answers each other request, recorded in `frame_requests`, with
     the next of `frame_replies`."""
     replies = iter(frame_replies)
@@ -2485,9 +2396,8 @@ async def test_an_apps_client_gets_a_notice_view_for_a_reply_without_an_envelope
 
 
 async def test_an_apps_result_carries_the_view_data_in_meta_and_none_in_structured_content(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _session(extensions=_UI) as session:
         results = await _write_and_describe(session)
@@ -2507,11 +2417,10 @@ async def test_an_apps_result_carries_the_view_data_in_meta_and_none_in_structur
 
 
 async def test_a_view_needs_no_tool_call_after_the_result_and_no_shared_session(
-    monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """A host that opens a new MCP session per request, as ChatGPT does, gets
     the whole view from the write's result alone."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     intent = RELEASE["minimal_intents"]["line_chart"]
 
     async with _session(extensions=_UI) as session:
@@ -2528,9 +2437,8 @@ async def test_a_view_needs_no_tool_call_after_the_result_and_no_shared_session(
 
 @pytest.mark.parametrize("extensions", [None, _UI])
 async def test_render_component_is_absent_from_tools_list_and_from_a_hashed_call(
-    monkeypatch: pytest.MonkeyPatch, extensions: dict[str, Any] | None
+    stub_platform: None, extensions: dict[str, Any] | None
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     hashed = hashed_backend_name("presentation", "render_component")
 
     async with _session(extensions=extensions) as session:
@@ -2556,9 +2464,8 @@ async def test_render_component_is_absent_from_tools_list_and_from_a_hashed_call
 
 @pytest.mark.parametrize("extensions", [None, {"io.example/other": {}}])
 async def test_a_client_not_declaring_mcp_apps_gets_the_model_vocabulary(
-    monkeypatch: pytest.MonkeyPatch, extensions: dict[str, Any] | None
+    stub_platform: None, extensions: dict[str, Any] | None
 ) -> None:
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
 
     async with _session(extensions=extensions) as session:
         results = await _write_and_describe(session)
@@ -2577,12 +2484,12 @@ async def test_a_client_not_declaring_mcp_apps_gets_the_model_vocabulary(
 
 async def test_a_stateless_request_gets_the_apps_shape_and_the_unknown_client_notice(
     monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """A stateless HTTP request on the 2025-11-25 revision carries no
     `initialize`, so the server cannot see what the client declared. It gets
     the Prefab shell and the view state, as a declaring host does, and a
     projection whose notice claims nothing about drawing the component."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     call = {
@@ -2619,11 +2526,10 @@ async def test_a_stateless_request_gets_the_apps_shape_and_the_unknown_client_no
     [({UI_EXTENSION_ID: {"mimeTypes": [UI_MIME_TYPE]}}, True), ({}, False)],
 )
 async def test_a_2026_request_is_answered_by_the_capabilities_it_declares_without_client_info(
-    monkeypatch: pytest.MonkeyPatch, extensions: dict[str, Any], apps: bool
+    monkeypatch: pytest.MonkeyPatch, stub_platform: None, extensions: dict[str, Any], apps: bool
 ) -> None:
     """A 2026-07-28 request declares its capabilities in `_meta`, and client
     info is optional there. The declaration alone decides the vocabulary."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(transport="http", stateless_http=True, json_response=True)
     call = {
@@ -2687,11 +2593,11 @@ async def _http_client(app: Any, *, caller: str | None) -> AsyncIterator[Client[
 
 async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_revision(
     monkeypatch: pytest.MonkeyPatch,
+    stub_platform: None,
 ) -> None:
     """On the 2026-07-28 revision every request is its own connection, and
     FastMCP's `Context.session_id` is new on each call. The id alone ties the
     revise and the describe to the write, with no caller header on any request."""
-    monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(StubAssembler()))
     monkeypatch.setattr(mcp, "auth", None)
     app = mcp.http_app(path="/mcp")
     intent = RELEASE["minimal_intents"]["line_chart"]
@@ -2713,18 +2619,19 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 
 
 @pytest.mark.parametrize(
-    ("loopback_mark", "expected"),
+    ("harness", "scope", "expected"),
     [
-        pytest.param(True, Caller.FIRST_PARTY, id="harness-loopback-mount"),
-        pytest.param(None, Caller.EXTERNAL, id="combined-or-standalone"),
-        pytest.param("yes", Caller.EXTERNAL, id="mark-not-true"),
+        pytest.param(True, {}, Caller.FIRST_PARTY, id="harness-in-process"),
+        pytest.param(False, {}, Caller.EXTERNAL, id="combined-or-standalone"),
+        pytest.param(False, {"dfo.loopback_peer": True}, Caller.EXTERNAL, id="retired-scope-mark"),
     ],
 )
-async def test_a_write_reads_its_caller_from_the_loopback_mark(
-    monkeypatch: pytest.MonkeyPatch, loopback_mark: object, expected: Caller
+async def test_a_write_reads_its_caller_from_the_in_process_mark(
+    monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only a request the harness's loopback guard marked writes as first
-    party, so only Studio's cards go out under the publish principal."""
+    """Only the harness's in-process call (`common.service.supplied_call`) writes as first
+    party, so only Studio's cards go out under the publish principal. A request
+    over HTTP is external whatever its ASGI scope carries."""
     seen: list[Caller] = []
 
     class _SpyAssembler(StubAssembler):
@@ -2740,10 +2647,13 @@ async def test_a_write_reads_its_caller_from_the_loopback_mark(
     monkeypatch.setattr(mcp, "auth", None)
     inner = mcp.http_app(path="/mcp")
 
-    async def marked(scope: Any, receive: Any, send: Any) -> None:
-        if loopback_mark is not None:
-            scope = {**scope, LOOPBACK_SCOPE_KEY: loopback_mark}
-        await inner(scope, receive, send)
+    async def marked(request_scope: Any, receive: Any, send: Any) -> None:
+        request_scope = {**request_scope, **scope}
+        if not harness:
+            await inner(request_scope, receive, send)
+            return
+        with supplying_call(meta=None, on_progress=None):
+            await inner(request_scope, receive, send)
 
     intent = RELEASE["minimal_intents"]["line_chart"]
     async with inner.router.lifespan_context(inner), _http_client(marked, caller=None) as client:
@@ -2821,7 +2731,7 @@ async def test_the_theme_url_a_payload_names_resolves_to_the_route() -> None:
 async def _platform_refusal(error: PlatformError) -> Refusal:
     """The refusal `PlatformAssembler` relays for the platform error `error`."""
     async with PlatformAssembler(
-        settings=server.settings, transport=_release_only_transport(RELEASE)
+        settings=server.settings(), transport=_release_only_transport(RELEASE)
     ) as assembler:
         return assembler._refusal(error)
 
@@ -2830,7 +2740,7 @@ async def _safety_net_refusal() -> Refusal:
     async def boom() -> None:
         raise RuntimeError("boom")
 
-    return await server._safely(boom())
+    return await presentation_mcp_tools._safely(boom())
 
 
 def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
@@ -2849,21 +2759,24 @@ def _relayed(code: str) -> Callable[[], Awaitable[Refusal]]:
 # Every refusal presentation-mcp writes itself, by the tool that answers it, and
 # one relayed from the platform for each code the release's retry table names.
 _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]]]] = {
-    "component-id": ("describe_component", lambda: client_module._component_id_refusal("x y")),
-    "write-token": ("write_component", lambda: client_module._write_token_refusal("x")),
-    "missing-write-token": ("write_component", lambda: server._missing_write_token("cmp_1")),
-    "spec-id": ("describe_frame", lambda: client_module._frame_ref_or_refusal({"spec_id": "x"})),
+    "component-id": ("describe_component", lambda: refusals.component_id_refusal("x y")),
+    "write-token": ("write_component", lambda: refusals.write_token_refusal("x")),
+    "missing-write-token": (
+        "write_component",
+        lambda: presentation_mcp_tools._missing_write_token("cmp_1"),
+    ),
+    "spec-id": ("describe_frame", lambda: refusals.frame_ref_or_refusal({"spec_id": "x"})),
     "content-version": (
         "describe_frame",
-        lambda: client_module._frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
+        lambda: refusals.frame_ref_or_refusal({"spec_id": "spec_1", "content_version": "x"}),
     ),
     "frame-ref-incomplete": (
         "describe_frame",
-        lambda: client_module._frame_ref_incomplete("ops_1"),
+        lambda: refusals.frame_ref_incomplete("ops_1"),
     ),
     "rendering-not-recorded": (
         "describe_frame",
-        lambda: client_module._rendering_not_recorded("spec_1", "cv_1"),
+        lambda: refusals.rendering_not_recorded("spec_1", "cv_1"),
     ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (
@@ -2893,10 +2806,10 @@ async def _sample(name: str) -> tuple[str, Refusal]:
 async def test_every_presentation_code_has_a_refusal_sample() -> None:
     """The samples cover every code this service writes itself and every code the
     release's retry table names."""
-    sources = (Path(server.__file__).parent / name for name in ("client.py", "server.py"))
+    package = Path(server.__file__).parent
     written = {
         code
-        for source in sources
+        for source in sorted(package.rglob("*.py"))
         for code in re.findall(r'error="([a-z_]+)"', source.read_text(encoding="utf-8"))
     }
     sampled = {(await _sample(name))[1].error for name in _REFUSAL_SAMPLES}
@@ -2914,7 +2827,7 @@ def test_a_pointer_reaches_the_envelope_and_stays_out_of_what_a_retry_merges() -
         pointer="/select/recipient",
     )
 
-    result = server._refusal_result(refusal, tool="write_component")
+    result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
 
     assert result.structured_content is not None
     assert result.structured_content["fix"] == {
@@ -2938,7 +2851,7 @@ def test_a_limit_name_reaches_the_meta_and_stays_out_of_what_a_retry_merges() ->
         limit_name="MAX_LINE_CHART_SERIES",
     )
 
-    result = server._refusal_result(refusal, tool="write_component")
+    result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
 
     assert result.structured_content is not None
     assert result.structured_content["fix"] == {"pointer": "/select"}
@@ -2960,7 +2873,7 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
 
     async with Client(mcp) as client:
         schemas = {listed.name: listed.input_schema for listed in await client.list_tools()}
-        envelope = server._refusal_result(refusal, tool=tool).structured_content
+        envelope = presentation_mcp_tools._refusal_result(refusal, tool=tool).structured_content
 
     assert envelope is not None
     arguments = set().union(*(schema["properties"] for schema in schemas.values()))
@@ -3048,7 +2961,7 @@ def test_refusal_result_renders_each_branch(
     structured: dict[str, Any],
     meta: dict[str, Any],
 ) -> None:
-    result = server._refusal_result(refusal, tool="write_tool", view=view)
+    result = presentation_mcp_tools._refusal_result(refusal, tool="write_tool", view=view)
 
     assert result.is_error is True
     assert result.content[0].text == text

@@ -1,8 +1,9 @@
 """What a plan's run says about its answer: the retrievals each answer frame's
 evidence comes from (`link_evidence_to_terminal_frames`), the answer frames
 (`answer_frames`), and the notes on how the figures were computed
-(`answer_notes`). The `execute` node (`harness.graph.execute`) calls it,
-and `harness.graph.resume` links a completed run carried on from an earlier
+(`answer_notes`), and how each step ended (`settled_steps`). The `execute`
+node (`harness.graph.nodes.execute`) calls it,
+and `harness.graph.nodes.resume` links a completed run carried on from an earlier
 turn through `link_accepted_run` and reads its notes from the plan stored
 before the run (`store_run_plan`, `stored_run_plan`).
 """
@@ -14,19 +15,18 @@ from collections import Counter
 from collections.abc import (
     Callable,
     Collection,
+    Iterable,
     Mapping,
     Sequence,
 )
 from functools import partial
 from typing import Any, NamedTuple
 
-from common.held_note import held_lines, period_year
-from common.materialisation import FrameRef
-from common.period_note import period_note
-from compiler.evidence import series_rank
-from compiler.frame_columns import FRAME_PARAMETER
-from compiler.sources import MembersAnswer, members_reading, total_reading
-from compiler.surface import ToolSurface
+from common.materialisation.frame_ref import FrameRef
+from common.reading.held_note import held_lines
+from common.reading.lists import joined
+from common.reading.period_note import period_note
+from common.reading.periods import period_year
 from dfo_analysis_engine.place_type import (
     FLOW_ROLE_COLUMNS,
     IDENTITY_KEY_AXES,
@@ -34,39 +34,43 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
 )
 from dfo_analysis_engine.rolling import flat_populations
-from executor.artifacts import declared_shape, parse_manifest
-from executor.ledger import RunLedger, store_faults
-from executor.outcomes import (
+
+from harness.agents.host.events import StepSettled
+from harness.cards.frames.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
+from harness.pipeline.evidence.series import series_rank
+from harness.pipeline.execution.artifacts import declared_shape, parse_manifest
+from harness.pipeline.execution.ledger import RunLedger, store_faults
+from harness.pipeline.execution.outcomes import (
     Accepted,
     EvidenceRecord,
     RunOutcome,
+    StepEnding,
     StepRecord,
 )
-from planner.parties import singular
-from planner.phrasing import pluralize
-from planner.plan import (
+from harness.pipeline.surface.arguments import step_verbs
+from harness.pipeline.surface.frame_columns import FRAME_PARAMETER
+from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.plan.model.decisions import Decision, ResolvedBy
+from harness.plan.model.phrasing import pluralize
+from harness.plan.model.plan import Plan as PlannerPlan
+from harness.plan.model.plan import authored, frame_shapes, stored_plan
+from harness.plan.model.requirements import (
     ComparisonRequirement,
     DatasetRequirement,
-    Decision,
     EvidenceRequirement,
     JoinRequirement,
     QuotientRequirement,
     RequirementSide,
-    ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
-    authored,
     copy_origins,
-    frame_shapes,
-    stored_plan,
 )
-from planner.plan import Plan as PlannerPlan
-from planner.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
-from planner.shapes import PLACE_PHRASE, join_key_pairs
-from planner.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
-from planner.workflow import Workflow as PlanWorkflow
-
-from harness.provenance import BOTH_SIDES_VERBS, summed_stat_var_count
+from harness.plan.search.groups import MembersAnswer, members_reading, total_reading
+from harness.plan.shapes.rules import PLACE_PHRASE, join_key_pairs
+from harness.plan.terms.parties import singular
+from harness.plan.terms.records import EvidenceIssueCode, Period, Reduction, SeriesEntity, Severity
+from harness.plan.terms.workflow import ReadingSetBy, ResolvedGroup, SelectedSource, WorkflowStep
+from harness.plan.terms.workflow import Workflow as PlanWorkflow
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +86,8 @@ def _upstream_retrievals(
 
     A retrieval step (one `Workflow.evidence_bindings` names) feeds itself;
     any other step's set is the union of what feeds each step its own
-    bindings point `from_step` at -- so a two-hop chain (retrieve ->
-    aggregate -> filter) still resolves to the one retrieval underneath it,
+    bindings point `from_step` at, so a two-hop chain (retrieve ->
+    aggregate -> filter) resolves to the one retrieval underneath it,
     and a join resolves to every retrieval either side rests on. Memoized
     per call: a DAG's shared ancestor is walked once per descendant it
     feeds, not once per edge on the path to it.
@@ -110,7 +114,7 @@ def _upstream_retrievals(
 def _carried_frame_parameters(step: WorkflowStep) -> list[str]:
     """The arguments naming the frames whose StatVars `step`'s frame carries:
     `FRAME_PARAMETER`, and the second frame's for a verb that carries both
-    sides (`harness.provenance.BOTH_SIDES_VERBS`)."""
+    sides (`harness.cards.frames.provenance.BOTH_SIDES_VERBS`)."""
     names = [FRAME_PARAMETER]
     if (verb := BOTH_SIDES_VERBS.get(step.tool.name)) is not None:
         names.append(verb.second_frame)
@@ -272,7 +276,7 @@ def presentable_steps(outcome: RunOutcome, *, published: bool = True) -> tuple[S
     """Every finished step of `outcome`'s run whose frame and digest may reach
     the agent, in the plan's own step order. A retrieved (`spec_`) frame is
     always presentable. A derived (`ops_`) frame is presentable only once
-    published with its replay recipe (`executor.completion`), since an
+    published with its replay recipe (`harness.pipeline.execution.completion`), since an
     unpublished figure is never quoted or charted: an accepted run's are
     when `published` says its run completed, and a stopped run's never are,
     whatever `published` says. The answer frames (`answer_frames`) and the
@@ -298,9 +302,9 @@ def answer_frames(outcome: RunOutcome, *, published: bool = True) -> dict[str, A
     """Each terminal frame that stands as an answer, by step id, in the
     workflow's terminal order: each terminal step's on an accepted run
     (`Accepted.results`), and on a stopped run each finished terminal step's
-    that passed the same answer check (`answers`, `executor.run._Run.
-    _answer_refusal`), when it is presentable (`presentable_steps`, given
-    `published`).
+    that passed the same answer check (`answers`,
+    `harness.pipeline.execution.run.Run._answer_refusal`), when it is presentable
+    (`presentable_steps`, given `published`).
 
     Each frame comes with both its pairs (`AnswerFrame`): a final retrieval
     minted with extra columns is described and drawn by its manifest's own
@@ -326,13 +330,13 @@ def link_evidence_to_terminal_frames(
 ) -> None:
     """Link each terminal frame's provenance to every retrieval that feeds it.
 
-    A terminal step is either a bare `get_data` -- a plan answering a
+    A terminal step is either a bare `get_data` (a plan answering a
     question that asks to see a series names the retrieved frame as its own
-    terminal -- or an analysis-mcp transform (`aggregate`, `filter`, `join`,
+    terminal) or an analysis-mcp transform (`aggregate`, `filter`, `join`,
     ...) chained onto one or more `get_data` steps. A transform mints its own
-    `ops_` frame identity, distinct from the retrieval's `spec_` one that
-    `harness.provenance.ProvenanceStore` was written under
-    (`harness.studio_translate._RecordingSurface._remember_manifest`).
+    `ops_` frame identity, distinct from the retrieval's `spec_` one that a recording surface writes
+    `harness.cards.frames.provenance.ProvenanceStore` under at manifest time
+    (`harness.studio.translate.recording.RecordingSurface._remember_manifest`).
     Without this, `McpExecutor._component_from_lineage` would never find a
     terminal frame's provenance on the approved-plan path.
 
@@ -358,12 +362,11 @@ def link_evidence_to_terminal_frames(
     (`StepRecord.warnings`), which hold for the whole frame, so its card
     states them even when the frame's derived manifest does not read back.
 
-    All-or-nothing: a frame with no retrieval under it (a workflow defect,
-    never a valid one), or one whose retrieval has no `EvidenceRecord`, is
-    not linked and a warning names it. `McpExecutor._component_from_lineage`
-    withholds the card for a frame with no lineage rather than state a
-    provenance narrower than the frame has. `link_evidence` is looked up via
-    `getattr`, the same duck-typed opt-in `_RecordingExecutor.aclose` uses.
+    All-or-nothing: a frame with no retrieval under it (a workflow defect), or one whose retrieval
+    has no `EvidenceRecord`, is not linked and a warning names it.
+    `McpExecutor._component_from_lineage` withholds the card for a frame with no lineage rather than
+    state a provenance narrower than the frame has. `link_evidence` is looked up via
+    `getattr`, since a bare `ToolSurface` has none.
     """
     link = getattr(tool_surface, "link_evidence", None)
     if link is None:
@@ -513,7 +516,7 @@ def _stat_var_totals(
     Walks the retrievals whose StatVars each answer frame carries
     (`_carried_retrievals`, the walk the card counts its indicators by), so
     both sides of a `compare` get their sentence. A retrieval is summed when
-    its recorded `get_data` result (`_RecordingSurface.retrieval_manifest`,
+    its recorded `get_data` result (`RecordingSurface.retrieval_manifest`,
     looked up via `getattr` like `link_evidence`) names the StatVars
     apis added into the family total
     (`summed_stat_var_count`). The sentence names the family, states that
@@ -612,7 +615,7 @@ def _period_notes(
     plan: PlannerPlan,
     terminals: Collection[str] | None = None,
 ) -> list[str]:
-    """The period note (`common.period_note.period_note`) of each retrieval
+    """The period note (`common.reading.period_note.period_note`) of each retrieval
     under an answer frame (`_answer_manifests`), each stated once."""
     sentences: list[str] = []
     for manifest in _answer_manifests(tool_surface, outcome, plan=plan, terminals=terminals):
@@ -631,9 +634,9 @@ def _held_lines(
 ) -> list[str]:
     """One data line per partial or projected run of years the retrievals
     under an answer frame (`_answer_manifests`) hold or left out, each run
-    once across them (`common.held_note.held_lines`), so a run one retrieval
+    once across them (`common.reading.held_note.held_lines`), so a run one retrieval
     drew and another left out is said as drawn. The reply's closing line
-    states the run as a sentence (`harness.turn_records.held_back_line`), so
+    states the run as a sentence (`harness.cards.records.text.held_back_line`), so
     the model reads a line it cannot lift whole. With no recorded
     manifest to read, nothing is said. The closing sentence "The data holds no
     projections." is said only on a turn whose own words asked, so the model
@@ -655,7 +658,7 @@ def _answer_manifests(
 
     An answer frame an analysis step wrote has no manifest of its own, so
     the manifest is read from the recorded `get_data` result
-    (`_RecordingSurface.retrieval_manifest`) of every retrieval that feeds
+    (`RecordingSurface.retrieval_manifest`) of every retrieval that feeds
     it (`_upstream_retrievals`). Retrievals are taken in the plan's step
     order, and a retrieval feeding several answer frames is read once per
     frame; callers state each sentence once.
@@ -694,8 +697,8 @@ def _group_reading_sentences(
     over every answer frame (`answer_frames`) or only those of `terminals`.
 
     One sentence per set, giving the group's published total
-    (`compiler.sources.total_reading`) or its members
-    (`compiler.sources.members_reading`), each on its own when the answer
+    (`harness.plan.search.groups.total_reading`) or its members
+    (`harness.plan.search.groups.members_reading`), each on its own when the answer
     frame keeps the column the group sits on (`_group_column`), added up
     when every step that leaves that column out sums across it
     (`_members_answer`), and computed from them otherwise. Retrievals are
@@ -913,7 +916,7 @@ class _ShortSeries(NamedTuple):
     of its entities has no label; the measure its requirement reads; how it
     falls short ("ends in 2021"); the verb phrase, plural and singular, a
     count of series short the same way takes; and where it sorts among the
-    note's series, largest first (`compiler.evidence.series_rank`)."""
+    note's series, largest first (`harness.pipeline.evidence.series.series_rank`)."""
 
     owner: str | None
     measure: str
@@ -1038,7 +1041,7 @@ def _short_series_sentences(
 def _partial_years(manifest: Mapping[str, Any] | None) -> Callable[[str | None], set[int]]:
     """The partly reported years a recorded `get_data` `manifest` serves, by
     StatVar: the year each `partial` entry of its `incomplete_after` marks
-    from (`common.held_note.period_year`), over its `stat_vars`, or over every StatVar
+    from (`common.reading.periods.period_year`), over its `stat_vars`, or over every StatVar
     where it lists none. `dcid:` prefixes are ignored on both sides."""
     entries = [
         (frozenset(_bare(one) for one in entry.get("stat_vars") or ()), year)
@@ -1214,9 +1217,7 @@ def _short_series_note(short: Mapping[_SeriesKey, _ShortSeries]) -> str:
     parts = list(named)
     for (many, once), count in Counter(one.counted for one in rest.values()).most_common():
         parts.append(f"1 {counted} {once}" if count == 1 else f"{count} {counted} {many}")
-    if len(parts) < 3:
-        return f"{' and '.join(parts)}."
-    return f"{', '.join(parts[:-1])}, and {parts[-1]}."
+    return f"{joined(parts)}."
 
 
 def _dropped_key_sentences(
@@ -1290,7 +1291,7 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     drops the members of each side with no partner or no shared period, so
     it too gets one sentence per side, its keys counted as entries and each
     side named by what tells the two apart (`_paired_side_names`): a
-    comparison's left side is its `subtrahend`, as `translator.mechanical`
+    comparison's left side is its `subtrahend`, as `harness.pipeline.translation.mechanical`
     sends it. A quotient or share
     names its keys by its `axis` and what it divides by by its denominator's
     measure.
@@ -1401,7 +1402,7 @@ def _dropped_key_sentence(count: int, axis: str | None, divisor: str | None) -> 
 def _join_key_noun(requirement: JoinRequirement, plan: PlannerPlan) -> str:
     """What one key of the join `requirement` is, in the plan's role words.
     It is the role of each key pair the planner joins the two sides on
-    (`planner.shapes.join_key_pairs`, over `planner.plan.frame_shapes`),
+    (`harness.plan.shapes.rules.join_key_pairs`, over `harness.plan.model.plan.frame_shapes`),
     as the left side names it, or "country" for a place stating none.
 
     One pair gives its role ("country", "donor"), two or more give the
@@ -1497,7 +1498,7 @@ def _reading_set_by(
     """Who set a summed retrieval's reading, when narration names them.
 
     `ReadingSetBy.RULE` when the compiler applied the source's default
-    (`compiler.sources.default_reading`); `ResolvedBy.USER` when the
+    (`harness.plan.search.families.default_reading`); `ResolvedBy.USER` when the
     requirement cites a decision the user settled that fixes the reading.
     `None` when the planner read it off the question, which needs no
     mention.
@@ -1548,3 +1549,30 @@ def _total_sentence(
             "individual countries."
         )
     return sentence
+
+
+def settled_steps(
+    workflow: PlanWorkflow, endings: Iterable[StepEnding], *, run_id: str | None
+) -> list[StepSettled]:
+    """A `StepSettled` for each of `endings` of run `run_id`, in `workflow`'s
+    step order, each naming its step's tool and the verb it computes
+    (`step_verbs`), as the step's progress reports do. The `execute` node
+    emits them once its run is over, and `harness.graph.nodes.resume` once it has
+    carried a run on."""
+    tools = {step.id: step.tool.name for step in workflow.steps}
+    verbs = step_verbs(workflow)
+    order = {step_id: index for index, step_id in enumerate(tools)}
+    return [
+        StepSettled(
+            step_id=ending.step_id,
+            tool=tools.get(ending.step_id, ""),
+            verb=verbs.get(ending.step_id, tools.get(ending.step_id, "")),
+            complete=ending.status == "finished",
+            failure=None if ending.terms is None else dict(ending.terms),
+            called=ending.called,
+            result=ending.result,
+            duration_ms=ending.duration_ms,
+            run_id=run_id,
+        )
+        for ending in sorted(endings, key=lambda ending: order.get(ending.step_id, len(order)))
+    ]

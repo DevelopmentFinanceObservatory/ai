@@ -8,11 +8,11 @@ so the skill cannot drift from it:
   and `describe` schemas (`harness.public_mcp.catalogue.Catalogue`);
 - the operation table and the signature block, one row and one line per op, in the
   catalogue's op order, with its gloss and signature, and its types line;
-- the role words the macros take, from `harness.public_mcp.roles.ROLE_WORDS`;
-- the plan limits, from `harness.public_mcp.steps` and the `run_steps` schema;
+- the role words the macros take, from `harness.public_mcp.ops.roles.ROLE_WORDS`;
+- the plan limits, from `harness.public_mcp.tools.steps.run` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
-  `harness.public_mcp.steps.validate_plan` accepts;
+  `harness.public_mcp.tools.steps.validate.validate_plan` accepts;
 - the source-skill index, one line per skill of the Skills API's listing that search
   can name (`SkillSummary.searchable`, `source_skill_lines`), where `skills/list` names
   the advertised ones. Without a listing the skill has no index.
@@ -35,7 +35,7 @@ from functools import cached_property
 from importlib import resources
 from typing import Any
 
-from data_mcp.skills_client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
+from data_mcp.skills.client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
 
 from harness.public_mcp.catalogue import (
     CHART,
@@ -50,8 +50,9 @@ from harness.public_mcp.catalogue import (
     signature,
     trim,
 )
-from harness.public_mcp.roles import ROLE_WORDS
-from harness.public_mcp.steps import CONCURRENCY, DEFAULT_DEADLINE_S, FRAME_ARGUMENTS, RUN_STEPS
+from harness.public_mcp.ops.roles import ROLE_WORDS
+from harness.public_mcp.tools.steps.run import CONCURRENCY, DEFAULT_DEADLINE_S
+from harness.public_mcp.tools.steps.validate import FRAME_ARGUMENTS, RUN_STEPS
 
 SKILL_ID = "dfo"
 OPERATIONS_FILE = "references/operations.md"
@@ -66,7 +67,7 @@ FRONTMATTER: dict[str, Any] = {
     "description": DESCRIPTION,
     "license": "CC-BY-4.0",
     # Marks the skill for every conversation, so the skill listings name it
-    # (`data_mcp.skills_client`'s advertised mark).
+    # (`data_mcp.skills.client`'s advertised mark).
     "metadata": {"dfo-advertised": "true"},
 }
 MEDIA_TYPE = "text/markdown"

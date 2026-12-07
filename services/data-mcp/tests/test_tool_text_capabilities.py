@@ -1,10 +1,10 @@
 """The tool text data-mcp publishes, checked against what the Graph API's resolve door answers.
 
-`fixtures/graph_api_capabilities.json` is the body of apis' `GET /api/graph/capabilities`:
+`fixtures/upstream/graph_api_capabilities.json` is the body of apis' `GET /api/graph/capabilities`:
 `kinds` is the closed kind list, `resolve_kinds` the kinds a resolve request may name. The
 kinds `get_data` resolves are the ones a request naming none admits, since
-`data_mcp.resolution` names none: `resolve_request.kinds.default` in
-`fixtures/graph_api_schema.json`. Every other kind is one a scope entity never resolves to.
+`data_mcp.upstream.resolution` names none: `resolve_request.kinds.default` in
+`fixtures/upstream/graph_api_schema.json`. Every other kind is one a scope entity never resolves to.
 
 `_KIND_WORDS` gives the words tool text uses for each kind. A claim is a sentence with the verb
 "resolve" in it. The checks:
@@ -31,12 +31,11 @@ from typing import Any
 import pytest
 from data_mcp.server import mcp
 from fastmcp import Client
-
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
 _FIXTURES = Path(__file__).parent / "fixtures"
-_CAPABILITIES = json.loads((_FIXTURES / "graph_api_capabilities.json").read_text())
-_SCHEMA = json.loads((_FIXTURES / "graph_api_schema.json").read_text())
+_CAPABILITIES = json.loads((_FIXTURES / "upstream" / "graph_api_capabilities.json").read_text())
+_SCHEMA = json.loads((_FIXTURES / "upstream" / "graph_api_schema.json").read_text())
 
 _RESOLVABLE = frozenset(_SCHEMA["schemas"]["resolve_request"]["properties"]["kinds"]["default"])
 _UNRESOLVABLE = frozenset(_CAPABILITIES["kinds"]) - _RESOLVABLE

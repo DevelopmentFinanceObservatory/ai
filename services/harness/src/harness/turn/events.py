@@ -26,7 +26,7 @@ class NodeDone:
 
 # The turn-state key holding the units each unit row of the plan card the
 # `approve` node paused on offers, which the node records beside its pause
-# (`harness.graph.state.save_card_unit_offers`).
+# (`harness.turn.slots.units.save_card_unit_offers`).
 APPROVE_UNIT_OFFERS_KEY = "approve:unit_offers"
 # The turn-state keys a pause's report carries (`Paused.state`).
 _REPORTED_KEYS = (APPROVE_UNIT_OFFERS_KEY,)
@@ -45,7 +45,7 @@ class Paused:
     the pause committed. `state` is a copy, held in process only, of the
     entries of the turn's state the pause committed with that its node
     recorded beside its payload (`pause_state`): the plan card's unit offers
-    (`harness.graph.state.card_unit_offers`). Later writes to the turn's
+    (`harness.turn.slots.units.card_unit_offers`). Later writes to the turn's
     state do not reach it."""
 
     kind: str
@@ -65,7 +65,7 @@ class TurnFailed:
     as last written (`harness.turn.loop.Outcome`).
 
     `error` is the exception itself, so the Studio error frame reads what it
-    states (`harness.studio_translate._stream_fatal`): its `refusal`, the MCP
+    states (`harness.studio.translate.fatal.stream_fatal`): its `refusal`, the MCP
     call whose pinned timeout it hit, and its cause chain. The cursor's
     `error` records the same facts for a reader with no exception at hand
     (`harness.turn.loop.failure`)."""

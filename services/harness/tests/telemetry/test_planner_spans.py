@@ -1,12 +1,12 @@
 """What a Langfuse reader sees of a planner entry.
 
-Each entry runs through the adapter on the Pydantic AI planner over a scripted
-google-genai client (`tests.test_planner_node`), and the planner's spans are
+Each entry runs through the served planner over a scripted google-genai client
+(`tests.test_planner_node`), and the planner's spans are
 read the way Langfuse's OTLP ingestion reads them (`_seen`): the observation
 type, name, model, session, input, output, usage, level and status message, the
 completion start time, and the attributes the turn budget writes. What a
 reader sees is checked against each entry's stored expectation
-(`tests.planner_expectations`).
+(`tests.support.agents.planner_expectations`).
 
 The last test runs the real Langfuse exporter against a stand-in server
 (`fake_langfuse`) to show the session and the trace name a turn sets reach the
@@ -16,31 +16,25 @@ planner's spans.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from common.telemetry import (
+from common.telemetry.tracing import (
     TURN_SPAN_NAME,
     flush_telemetry,
     init_telemetry,
     turn_segment,
 )
-from harness.turn_budget import COMPLETION_START_TIME, TurnBudget
+from harness.agents.models.gemini_model import gemini_model
+from harness.agents.models.settings import AgentSettings
+from harness.agents.planner.run import MINIMAL_AGENT_NAME as AGENT_NAME
+from harness.turn.budget import COMPLETION_START_TIME, TurnBudget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
-from planner.model import planner_model
-from planner.plan import Plan
-from planner.settings import AGENT_NAME, AgentSettings
-from planner.specs import PROPOSE_PLAN
-from planner.tool_spec import Parameter, ToolSpec
-
-from ..planner_expectations import expect, expectation_name, shared
-from ..planner_host import KEY
-from ..scripted_genai import (
+from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
     call_part,
@@ -48,21 +42,22 @@ from ..scripted_genai import (
     reply,
     thought_part,
 )
-from ..test_planner_adapter import _translated_plan
-from ..test_planner_model import MODEL as _PLANNER_MODEL
-from ..test_planner_model import _pai
-from ..test_planner_node import (
-    _REFUSED,
-    _SIGNED,
-    _STREAMED,
-    _USAGE,
-    _entry,
-    _one_call_budget,
-    _planned,
-    _proposals,
-    _referral,
-    _Script,
-    _serving_proposals,
+
+from ..support.agents.gemini_model import (
+    MODEL as _PLANNER_MODEL,
+)
+from ..support.agents.gemini_model import (
+    pai,
+)
+from ..support.agents.planner_expectations import expect, expectation_name, shared
+from ..support.agents.planner_host import KEY, ask_call
+from ..support.agents.planner_node import (
+    STREAMED,
+    UNREAD,
+    USAGE,
+    refused_plan,
+    run_planner_entry,
+    texts,
 )
 
 _SESSION = "conv_01planner_spans"
@@ -73,7 +68,7 @@ _THE_SESSION = "<the session>"
 _OBSERVATION_TYPE = "langfuse.observation.type"
 _USAGE_DETAILS = "langfuse.observation.usage_details"
 # The number of a call's attempts discarded for a malformed function call
-# (`harness.gemini_wire`).
+# (`harness.agents.models.gemini_wire`).
 _MALFORMED_DISCARDED = "dfo.model.malformed_attempts_discarded"
 
 # The observation type Langfuse gives each GenAI operation
@@ -92,14 +87,9 @@ _CACHE_READ_KEYS = ("cache_read.input_tokens", "details.cache_read_tokens")
 _FOLDED_KEYS = {"input_tokens", "output_tokens", "reasoning.output_tokens", *_CACHE_READ_KEYS}
 
 
-@pytest.fixture
-def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
-    return _translated_plan(decision, requirement, derived_requirement)
-
-
 @pytest.fixture(autouse=True)
 def _span_content(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Message content on the spans, as `common.telemetry` sets it when a backend comes up."""
+    """Message content on the spans, as `common.telemetry.tracing` sets it when a backend comes up."""
     monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "SPAN_ONLY")
 
 
@@ -209,7 +199,7 @@ def _seen(span: ReadableSpan, session: str) -> dict[str, Any]:
 
 
 def _stored(seen: Sequence[dict[str, Any]], tools: str = "span_tools") -> list[dict[str, Any]]:
-    """`seen`, the Pydantic AI planner's spans, as their stored expectation holds
+    """`seen`, the planner's spans, as their stored expectation holds
     them: the system instruction of each model call, and of each turn put in a
     call's place, stored once as `span_instruction`, and its tool definitions
     as `tools` (`planner_expectations.shared`)."""
@@ -233,11 +223,13 @@ def _stored(seen: Sequence[dict[str, Any]], tools: str = "span_tools") -> list[d
 # --- Running an entry -------------------------------------------------------------------
 
 
-async def _spans(script: _Script, exporter: InMemorySpanExporter) -> list[Any]:
-    """What Langfuse shows of the planner's spans in `script`'s entry, in the order
-    they started."""
+async def _spans(
+    replies: Sequence[Reply], exporter: InMemorySpanExporter, *, surface: Any = None
+) -> list[Any]:
+    """What Langfuse shows of the planner's spans in the entry that `replies` script,
+    in the order they started."""
     exporter.clear()
-    await _entry(script)
+    await run_planner_entry(replies, budget=_budget, surface=surface)
     spans = sorted(exporter.get_finished_spans(), key=lambda span: span.start_time or 0)
     session = KEY.conversation_id
     return [
@@ -247,60 +239,28 @@ async def _spans(script: _Script, exporter: InMemorySpanExporter) -> list[Any]:
     ]
 
 
-def _needing_a_note(specs: Sequence[ToolSpec]) -> list[ToolSpec]:
-    """The planner's tools with a `propose_plan` that requires a `note`, and
-    otherwise answers as `_proposals()` does."""
-    return [
-        replace(spec, parameters=(Parameter("note", str),)) if spec.name == PROPOSE_PLAN else spec
-        for spec in _proposals()(specs)
-    ]
+def _ask(id: str) -> Reply:
+    return reply(ask_call("Which donor do you mean?", id=id), usage=USAGE)
 
 
-def _raising(specs: Sequence[ToolSpec]) -> list[ToolSpec]:
-    """The planner's tools with a `propose_plan` that raises, which ends the run on a stop."""
+class _Raising:
+    """A tool surface whose every call raises, which ends the run on a tool failure."""
 
-    def body(*_: Any) -> object:
-        raise RuntimeError("propose_plan broke")
+    async def list_tools(self) -> list[Any]:
+        return []
 
-    return _serving_proposals(specs, body)
-
-
-def _proposal(id: str, **args: Any) -> Reply:
-    return reply(call_part(PROPOSE_PLAN, args, id=id, signature=_SIGNED), usage=_USAGE)
+    async def call_tool(self, **_: Any) -> Any:
+        raise RuntimeError("get_skill broke")
 
 
-# The name an entry's tool definitions are stored under when they are not the
-# planner's own (`span_tools`).
-_TOOLS = {"missing-argument": "span_tools_note_required"}
-
-_ENTRIES: dict[str, Callable[[Plan], _Script]] = {
-    # A refused proposal, then an accepted one.
-    "refused-then-accepted": lambda plan: _Script(
-        replies=[_proposal("p1", draft=1), _proposal("p2")],
-        runs=[_planned(plan)],
-        setup=_proposals(_REFUSED),
-        budget=_budget,
-    ),
-    # A call missing a required argument, refused and marked failed, then a proposal.
-    "missing-argument": lambda plan: _Script(
-        replies=[_proposal("p1"), _proposal("p2", note="pin it")],
-        runs=[_planned(plan)],
-        setup=_needing_a_note,
-        budget=_budget,
-    ),
-    # The second call is past the turn's call cap and is closed with no model call.
-    "budget-closed": lambda plan: _Script(
-        replies=[_proposal("p1")],
-        runs=[_planned(plan)],
-        setup=_proposals(_referral({"sentence": "a nearby series"})),
-        budget=_one_call_budget,
-    ),
-    # A tool that raises ends the run on a stop put in place of the next request.
-    "stopped": lambda plan: _Script(
-        replies=[_proposal("p1")],
-        runs=[_planned(plan)],
-        setup=_raising,
-        budget=_budget,
+# The replies of each entry whose spans are stored, and the surface it runs over.
+_ENTRIES: dict[str, tuple[list[Reply], Any]] = {
+    # A refused plan, then a question that ends the run.
+    "refused-then-ask": ([reply(refused_plan("p1"), usage=USAGE), _ask("a1")], None),
+    # A tool that raises ends the run on a refusal.
+    "tool-raises": (
+        [reply(call_part("get_skill", {"skill_id": "faq"}, id="s1"), usage=USAGE)],
+        _Raising(),
     ),
 }
 
@@ -310,46 +270,35 @@ _ENTRIES: dict[str, Callable[[Plan], _Script]] = {
 
 @pytest.mark.parametrize("entry", list(_ENTRIES))
 async def test_langfuse_shows_each_entry_as_stored(
-    plan: Plan,
     exported_spans: InMemorySpanExporter,
     entry: str,
     request: pytest.FixtureRequest,
 ) -> None:
-    shown = await _spans(_ENTRIES[entry](plan), exported_spans)
+    replies, surface = _ENTRIES[entry]
 
-    put_in_place = [seen for seen in shown if seen["type"] == "span"]
-    assert len(put_in_place) == (1 if entry in {"stopped", "budget-closed"} else 0)
-    for seen in put_in_place:
-        assert seen["usage"] == {}
-        assert "dfo.model.finish_reason" not in seen["budget"]
-    if entry == "stopped":
-        assert put_in_place[0]["output"][0]["parts"][0]["content"].startswith("Stopping this turn:")
-    expect(expectation_name(request), _stored(shown, _TOOLS.get(entry, "span_tools")))
+    shown = await _spans(replies, exported_spans, surface=surface)
+
+    assert [seen["type"] for seen in shown].count("generation") >= 1
+    expect(expectation_name(request), _stored(shown))
 
 
 async def test_a_reply_streamed_in_chunks_is_one_merged_message(
-    plan: Plan, exported_spans: InMemorySpanExporter, request: pytest.FixtureRequest
+    exported_spans: InMemorySpanExporter, request: pytest.FixtureRequest
 ) -> None:
     """A reply streamed as a signed and an unsigned thought chunk, two text
     chunks, a call and a usage-only chunk is one output message: the thoughts
     merged as one thinking part, the text as one text part, the call, and the
     finish reason `stop`."""
-    script = _Script(
-        replies=[_STREAMED["thoughts-text-and-call"]],
-        runs=[_planned(plan)],
-        setup=_proposals(),
-        budget=_budget,
-    )
-    shown = await _spans(script, exported_spans)
+    shown = await _spans([STREAMED["thoughts-text-and-call"], *texts()], exported_spans)
 
-    (generation,) = [seen for seen in shown if seen["type"] == "generation"]
+    generation = next(seen for seen in shown if seen["type"] == "generation")
     assert generation["output"] == [
         {
             "role": "assistant",
             "parts": [
                 {"type": "thinking", "content": "Weighing the sources and the years."},
-                {"type": "text", "content": "Proposing now."},
-                {"type": "tool_call", "id": "p1", "name": "propose_plan", "arguments": {}},
+                {"type": "text", "content": "Planning now."},
+                {"type": "tool_call", "id": "p1", "name": "plan", "arguments": UNREAD},
             ],
             "finish_reason": "stop",
         }
@@ -357,23 +306,24 @@ async def test_a_reply_streamed_in_chunks_is_one_merged_message(
     expect(expectation_name(request), _stored(shown))
 
 
-async def test_a_refused_call_is_marked_failed_and_usage_is_counted_once(
-    plan: Plan, exported_spans: InMemorySpanExporter
-) -> None:
-    """The values behind the stored expectation, for the entry with a refused
-    call. The refusal marks the call's span failed, and each generation's usage
-    is Gemini's, split as Langfuse splits it. Read from the `gen_ai.usage.*`
-    attributes alone, the planner's total would count the cached and thought
-    tokens twice."""
-    shown = await _spans(_ENTRIES["missing-argument"](plan), exported_spans)
+async def test_each_calls_usage_is_counted_once(exported_spans: InMemorySpanExporter) -> None:
+    """Each generation's usage is Gemini's, split as Langfuse splits it. Read from
+    the `gen_ai.usage.*` attributes alone, the planner's total would count the
+    cached and thought tokens twice."""
+    shown = await _spans(
+        [
+            reply(refused_plan("p1"), usage=USAGE),
+            reply(refused_plan("p2"), usage=USAGE),
+            _ask("a1"),
+        ],
+        exported_spans,
+    )
     calls = [
         span.attributes or {}
         for span in exported_spans.get_finished_spans()
         if (span.attributes or {}).get("gen_ai.operation.name") == "chat"
     ]
 
-    refused = [seen for seen in shown if seen["level"] == "ERROR"]
-    assert [(seen["type"], seen["error_type"]) for seen in refused] == [("tool", "TOOL_ERROR")]
     usage = {
         "input": 80,
         "output": 9,
@@ -381,26 +331,20 @@ async def test_a_refused_call_is_marked_failed_and_usage_is_counted_once(
         "output_reasoning_tokens": 4,
         "total": 133,
     }
-    assert [seen["usage"] for seen in shown if seen["type"] == "generation"] == [usage, usage]
-    assert [_usage(call) for call in calls] == [usage, usage]
+    assert [seen["usage"] for seen in shown if seen["type"] == "generation"] == [usage] * 3
+    assert [_usage(call) for call in calls] == [usage] * 3
     assert sum(_generic_usage(calls[0]).values()) == usage["total"] + 40 + 4
-    assert [_MALFORMED_DISCARDED in call for call in calls] == [False, False]
+    assert [_MALFORMED_DISCARDED in call for call in calls] == [False] * 3
 
 
 async def test_a_resent_calls_span_carries_both_attempts_usage(
-    plan: Plan, exported_spans: InMemorySpanExporter
+    exported_spans: InMemorySpanExporter,
 ) -> None:
     """A reply Gemini ended on a function call it could not parse is discarded and
     the request sent again within one call. The call's span carries the usage
     summed over both replies and counts the one discarded attempt."""
-    script = _Script(
-        replies=[malformed_call_reply(usage=_USAGE), _proposal("p1")],
-        runs=[_planned(plan)],
-        setup=_proposals(),
-        budget=_budget,
-    )
     exported_spans.clear()
-    await _entry(script)
+    await run_planner_entry([malformed_call_reply(usage=USAGE), _ask("a1")], budget=_budget)
     (call,) = [
         span.attributes or {}
         for span in exported_spans.get_finished_spans()
@@ -424,14 +368,15 @@ async def test_a_call_closed_unsent_after_a_sent_attempt_without_usage_stays_a_g
     retried. The call cap closes the retry before it sends. The span carries a
     sent attempt, so it stays a generation."""
     scripted = ScriptedGenai([malformed_call_reply(usage=None)])
-    model = planner_model(
+    model = gemini_model(
         _PLANNER_MODEL,
         client=scripted.client,
         budget=TurnBudget(model_time_s=60.0, model_calls_max=1, wall_s=60.0, first_chunk_s=30.0),
+        role="planner",
     )
 
     with trace.get_tracer(__name__).start_as_current_span("chat"):
-        await _pai(model)
+        await pai(model)
 
     (span,) = exported_spans.get_finished_spans()
     assert len(scripted.requests) == 1
@@ -440,7 +385,6 @@ async def test_a_call_closed_unsent_after_a_sent_attempt_without_usage_stays_a_g
 
 @pytest.mark.parametrize("capture", ["SPAN_ONLY", "EVENT_ONLY", "NO_CONTENT", None])
 async def test_a_dropped_thought_summary_reaches_a_span_only_with_span_content(
-    plan: Plan,
     exported_spans: InMemorySpanExporter,
     monkeypatch: pytest.MonkeyPatch,
     capture: str | None,
@@ -455,20 +399,15 @@ async def test_a_dropped_thought_summary_reaches_a_span_only_with_span_content(
     else:
         monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", capture)
     thought = "I weigh the two debt sources, sentinel-7f3a."
-    script = _Script(
-        replies=[
-            reply(
-                thought_part(thought, signature=None),
-                call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED),
-                usage=_USAGE,
-            )
-        ],
-        runs=[_planned(plan)],
-        setup=_proposals(),
-        budget=_budget,
-    )
+    replies = [
+        reply(
+            thought_part(thought, signature=None),
+            ask_call("Which donor do you mean?", id="a1"),
+            usage=USAGE,
+        )
+    ]
     exported_spans.clear()
-    await _entry(script)
+    await run_planner_entry(replies, budget=_budget)
     spans = exported_spans.get_finished_spans()
     (call,) = [
         span.attributes or {}
@@ -498,7 +437,7 @@ def _attribute(span: Any, key: str) -> Any:
 
 
 async def test_the_turns_session_and_trace_name_reach_the_planners_spans(
-    plan: Plan, fake_langfuse: Any
+    fake_langfuse: Any,
 ) -> None:
     """Exported through the real Langfuse SDK and its span filter, the planner's
     spans reach the wire from the `pydantic-ai` scope, with the turn's session and
@@ -506,7 +445,7 @@ async def test_the_turns_session_and_trace_name_reach_the_planners_spans(
     init_telemetry(service_name="harness")
     fake_langfuse.exports.clear()
     with turn_segment("trace-planner", session_id=_SESSION):
-        await _entry(_ENTRIES["refused-then-accepted"](plan))
+        await run_planner_entry(_ENTRIES["refused-then-ask"][0], budget=_budget)
     await flush_telemetry()
     exported = [
         (scope, span)
@@ -516,11 +455,11 @@ async def test_the_turns_session_and_trace_name_reach_the_planners_spans(
 
     model = AgentSettings().planner_model_name
     assert {scope for scope, _ in exported} == {"pydantic-ai"}
-    tools = ["execute_tool propose_plan"] * 2
     assert sorted(span.name for _, span in exported) == [
         f"chat {model}",
         f"chat {model}",
-        *tools,
+        "execute_tool ask_user",
+        "execute_tool plan",
         f"invoke_agent {AGENT_NAME}",
     ]
     for _, span in exported:

@@ -12,50 +12,40 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_tool
-from common.logging import configure_logging
-from common.materialisation import (
-    aclose_record_lookup,
-    install_record_lookup,
-    install_store_if_unset,
-)
-from common.materialisation import aclose_store as aclose_frame_store
-from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.next_moves import aclose_jev_client
-from common.public_shape import PublicShape
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.stores.factory import install_store_if_unset
+from common.materialisation.stores.holder import aclose_store as aclose_frame_store
+from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
+from common.mcp.declaration import declared_tool
+from common.mcp.public_shape import PublicShape
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.moves.jev import aclose_jev_client
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
-from mcp.types import ToolAnnotations
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
-from data_mcp import search_tool
-from data_mcp.artifact_resource import serve_artifact
-from data_mcp.client_holder import aclose_client, build_client, set_client
-from data_mcp.definition_store import (
-    CachingDefinitionStore,
-    DefinitionStore,
-    GCSDefinitionStore,
-    InMemoryDefinitionStore,
-    aclose_store,
-    set_store,
-)
-from data_mcp.describe_tool import describe
-from data_mcp.export_data_tool import export_data
-from data_mcp.get_data_tool import TYPE_COLUMNS, aclose_background_mints, get_data
-from data_mcp.get_skill_tool import get_skill
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE
-from data_mcp.resolve_definition_tool import resolve_definition
-from data_mcp.result_bound import ResultBoundMiddleware
+from data_mcp.definitions.caching import CachingDefinitionStore
+from data_mcp.definitions.gcs import GCSDefinitionStore
+from data_mcp.definitions.holder import aclose_store, set_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.definitions.protocol import DefinitionStore
+from data_mcp.definitions.resolve_tool import resolve_definition
+from data_mcp.describe.tool import describe
+from data_mcp.export.artifact_resource import serve_artifact
+from data_mcp.export.tool import export_data
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
+from data_mcp.get_data.mint import aclose_background_mints
+from data_mcp.get_data.tool import TYPE_COLUMNS, get_data
+from data_mcp.refusals.result_bound import ResultBoundMiddleware
+from data_mcp.search import tool as search_tool
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SkillsProvider
-from data_mcp.sources_tool import sources
+from data_mcp.skills.resources import SkillsProvider
+from data_mcp.skills.tool import get_skill
+from data_mcp.sources.tool import sources
+from data_mcp.upstream.holder import aclose_client, build_client, set_client
 
 logger = logging.getLogger(__name__)
 
@@ -85,26 +75,26 @@ def _build_store(settings: Settings) -> DefinitionStore:
 
 
 @asynccontextmanager
-async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
+async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     """Builds the definition store on startup; closes the store, the upstream client, the
-    Jev client (`common.next_moves`), and the shared frame materialisation store on
+    Jev client (`common.moves.jev`), and the shared frame materialisation store on
     shutdown.
 
     This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
+    harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. This service never seeds the frame store itself -- `get_data`
-    resolves it at request time via `common.materialisation.get_store()`.
+    resolves it at request time via `common.materialisation.stores.holder.get_store()`.
 
     `settings.frame_store_bucket` unset leaves the frame-store holder untouched: a
     standalone deploy falls through to the holder's own lazy in-memory default, and
-    a deploy mounted alongside analysis-mcp relies on that service's own lifespan
+    a deploy running alongside analysis-mcp relies on that service's own lifespan
     instead. Set, this lifespan installs a durable store itself via
     `install_store_if_unset` -- see that function's own docstring for the ownership
     rule. `settings.frame_store_verify_content_version` is threaded through
     unconditionally on that call, so the installed store is configured identically
     regardless of which service's lifespan wins the install race. With the bucket set it
     also installs the dfo-apis client that resolves a frame reference the store holds no
-    mint record for (`common.materialisation.install_record_lookup`), and releases it on
+    mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
     """
     settings = Settings()
@@ -135,51 +125,34 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
 
 
 mcp = FastMCP(name="data-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 mcp.add_middleware(ResultBoundMiddleware())
+healthz = add_healthz(mcp)
 
 
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
-
-
-# `export_data` writes. It renders a file and pins it, spending the caller's
-# allowance for a new file. A repeat call returns the same file and spends nothing.
-_EXPORT = ToolAnnotations(
-    read_only_hint=False,
-    destructive_hint=False,
-    idempotent_hint=True,
-    open_world_hint=False,
-)
-
-
-def _add_declared(
-    fn: Callable[..., object], *, title: str, annotations: ToolAnnotations = READ_ONLY_CATALOGUE
-) -> None:
+def _add_declared(fn: Callable[..., object], *, title: str) -> None:
     """Register `fn` as a tool whose listed schema is `declared_tool`'s."""
-    tool = Tool.from_function(fn, version="1", title=title, annotations=annotations)
+    tool = Tool.from_function(fn, version="1", title=title, annotations=READ_ONLY_CATALOGUE)
     mcp.add_tool(declared_tool(tool))
 
 
 # Each tool's declared implementation version, read by
-# `compiler.surface._declared_version` and pinned per row in
-# `compiler.capabilities`, which lists `get_skill` among the tools no
+# `harness.pipeline.surface.tool_surface._declared_version` and pinned per row in
+# `harness.pipeline.surface.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
 # schema on every call is a risk left untaken here. `resolve_definition` is the
-# harness's: the combined server outside clients reach leaves it out (`harness.combined_mcp`).
+# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
 _add_declared(search_tool.search, title="Search DFO data")
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
 _add_declared(get_skill, title="Load a skill")
 _add_declared(sources, title="List data sources")
-_add_declared(export_data, title="Export data as a file", annotations=_EXPORT)
+_add_declared(export_data, title="Export data as a file")
 mcp.tool(resolve_definition, version="1")
 
 # The public form of each tool the combined server lists differently from this
-# mount (`common.public_shape`). Every public `get_data` frame carries the type
+# server's own (`common.mcp.public_shape`). Every public `get_data` frame carries the type
 # columns, and the harness asks for them per call.
 PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "get_data": PublicShape(
@@ -191,7 +164,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
 
 # A templated resource, not a tool -- it surfaces only via
 # `resources/templates/list` discovery, not `resources/list`, so the harness's
-# MCP client cannot reach it (see `artifact_resource.py`'s module docstring). A
+# MCP client cannot reach it (see `export/artifact_resource.py`'s module docstring). A
 # raw MCP client that already has the URI, from a `get_data` result's resource
 # link, can still read it.
 mcp.resource(
@@ -205,7 +178,7 @@ mcp.resource(
     ),
 )(serve_artifact)
 
-# Every skill file as a `skill://` resource (`skills_resources.py`). The
+# Every skill file as a `skill://` resource (`skills/resources.py`). The
 # Skills over MCP extension that reads through the same client is registered
 # by the combined server, since a mounted server's extensions do not reach it.
 mcp.add_provider(SkillsProvider())
@@ -214,12 +187,9 @@ mcp.add_provider(SkillsProvider())
 def main() -> None:
     """Console-script entry point: run data-mcp over streamable HTTP."""
     settings = Settings()
-    configure_logging()
-    init_telemetry(service_name="data-mcp")
+    start_process(service_name="data-mcp")
     set_client(build_client(settings))
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting data-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    serve(mcp, settings=settings, logger=logger, start_message="Starting data-mcp on port %d")
 
 
 if __name__ == "__main__":

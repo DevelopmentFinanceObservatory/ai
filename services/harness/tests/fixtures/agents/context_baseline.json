@@ -1,0 +1,291 @@
+{
+  "records": [
+    {
+      "agent": "planner",
+      "scenario": "answered",
+      "call_index": 0,
+      "total_chars": 8544,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 816,
+        "buckets": [
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "answered",
+      "call_index": 1,
+      "total_chars": 8631,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 898,
+        "buckets": [
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 898
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "answered",
+      "call_index": 2,
+      "total_chars": 8804,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 994,
+        "buckets": [
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 898
+          },
+          {
+            "bucket": "text",
+            "count": 2,
+            "chars": 96
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "realistic",
+      "call_index": 0,
+      "total_chars": 8544,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 816,
+        "buckets": [
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "realistic",
+      "call_index": 1,
+      "total_chars": 41425,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 33535,
+        "buckets": [
+          {
+            "bucket": "functionResponse:get_skill",
+            "count": 1,
+            "chars": 32669
+          },
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          },
+          {
+            "bucket": "functionCall:get_skill",
+            "count": 1,
+            "chars": 50
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "realistic",
+      "call_index": 2,
+      "total_chars": 42013,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 33961,
+        "buckets": [
+          {
+            "bucket": "functionResponse:get_skill",
+            "count": 1,
+            "chars": 32669
+          },
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          },
+          {
+            "bucket": "functionResponse:plan",
+            "count": 1,
+            "chars": 238
+          },
+          {
+            "bucket": "functionCall:plan",
+            "count": 1,
+            "chars": 188
+          },
+          {
+            "bucket": "functionCall:get_skill",
+            "count": 1,
+            "chars": 50
+          }
+        ]
+      }
+    },
+    {
+      "agent": "planner",
+      "scenario": "realistic",
+      "call_index": 3,
+      "total_chars": 42186,
+      "system_instruction_chars": 1068,
+      "declaration_total_chars": 6614,
+      "declarations": [
+        {
+          "name": "plan",
+          "chars": 4175
+        },
+        {
+          "name": "ask_user",
+          "chars": 1683
+        },
+        {
+          "name": "get_skill",
+          "chars": 756
+        }
+      ],
+      "contents": {
+        "total_chars": 34057,
+        "buckets": [
+          {
+            "bucket": "functionResponse:get_skill",
+            "count": 1,
+            "chars": 32669
+          },
+          {
+            "bucket": "text(planner-brief)",
+            "count": 1,
+            "chars": 816
+          },
+          {
+            "bucket": "functionResponse:plan",
+            "count": 1,
+            "chars": 238
+          },
+          {
+            "bucket": "functionCall:plan",
+            "count": 1,
+            "chars": 188
+          },
+          {
+            "bucket": "text",
+            "count": 2,
+            "chars": 96
+          },
+          {
+            "bucket": "functionCall:get_skill",
+            "count": 1,
+            "chars": 50
+          }
+        ]
+      }
+    }
+  ],
+  "declaration_digests": {
+    "served": "ce8b259df957d923446d296b539f63b277baa84430ac896939b7893da2ce5e0b"
+  }
+}

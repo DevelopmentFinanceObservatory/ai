@@ -2,19 +2,21 @@
 
 > Frontend developers: read [`frontend-interface.md`](frontend-interface.md)
 > first. It is the self-contained integration guide. This document records
-> the contract's design decisions and its numbered deltas.
+> the contract's design decisions.
 
 The interface between the DFO harness (this repo) and the website's Studio
 experience (chat + canvas). This document and the pydantic models in
-`services/harness/src/harness/wire.py` are the contract's source of truth:
+`services/harness/src/harness/wire/` are the contract's source of truth:
 the models are what the server actually validates and emits, this document
-explains the protocol around them, and `services/harness/tests/test_wire.py`
+explains the protocol around them, and `services/harness/tests/wire/test_wire.py`
 pins the two together against the fixtures in
 `services/harness/tests/wire_fixtures/studio/`.
 
-v1 records its design decisions as numbered deltas (1–36; 16 is folded
-into 11). The deltas are marked where they apply and listed in the delta
-index at the end.
+Members marked optional may be absent from a body or frame, and a client
+ignores a member it does not know. An added shape leaves every existing one
+as it was, so `schema_version` stays 1. A harness refuses a request member it
+does not name with 422, so a request member deploys on the harness before it
+deploys on a page that sends it.
 
 The contract is frozen at `schema_version: 1`. Agent internals (planning,
 tool selection, models) will keep moving underneath it; a
@@ -22,21 +24,21 @@ breaking structural change bumps the version and ships a migration note.
 
 ## Endpoints
 
-| Method | Route                     | Returns                                                                |
-| ------ | ------------------------- | ---------------------------------------------------------------------- |
-| POST   | `/api/studio/turn`        | SSE stream of frames                                                   |
-| POST   | `/api/studio/interrupt`   | a NEW SSE stream resuming the paused turn (delta 1)                    |
-| POST   | `/api/studio/resume`      | a NEW SSE stream carrying on a running turn its client left (delta 26) |
-| POST   | `/api/studio/cancel`      | 204, or 200 for a Stop naming another turn (deltas 14, 32)             |
-| POST   | `/api/studio/composition` | the new composition manifest, as a JSON body                           |
-| GET    | `/api/studio/state`       | the conversation as stored, as a JSON body; takes no lease (delta 26)  |
-| GET    | `/api/studio/places`      | the places a card's role can change to, as a JSON body (delta 35)      |
+| Method | Route                     | Returns                                                     |
+| ------ | ------------------------- | ----------------------------------------------------------- |
+| POST   | `/api/studio/turn`        | SSE stream of frames                                        |
+| POST   | `/api/studio/interrupt`   | a NEW SSE stream resuming the paused turn                   |
+| POST   | `/api/studio/resume`      | a NEW SSE stream carrying on a running turn its client left |
+| POST   | `/api/studio/cancel`      | 204, or 200 for a Stop naming another turn                  |
+| POST   | `/api/studio/composition` | the new composition manifest, as a JSON body                |
+| GET    | `/api/studio/state`       | the conversation as stored, as a JSON body; takes no lease  |
+| GET    | `/api/studio/places`      | the places a card's role can change to, as a JSON body      |
 
 The Studio's other routes (`/api/sources`, `/api/datasets/{spec_id}`,
 gallery, published views) are website/platform reads served outside the
 harness.
 
-## Auth and conversation identity (delta 5)
+## Auth and conversation identity
 
 Every studio request carries:
 
@@ -45,7 +47,7 @@ Every studio request carries:
   shared-secret comparison when the `STUDIO_API_TOKEN` setting is present.
   **This is placeholder access control.** A server with the setting absent
   accepts any non-empty token and logs a warning at startup. The
-  verification check is one function in `harness/auth.py`, where full JWT
+  verification check is one function in `harness/studio/auth.py`, where full JWT
   validation plugs in later without touching routes.
 - `conversation_id` in the body: client-minted, stable for one
   conversation. `session_id`, its earlier name, is an unknown member and
@@ -89,7 +91,7 @@ instance that created it, because the presentation platform leases a
 component to the MCP session that created it (above), and that session,
 and the frame lineage behind it, exist only in that instance's process.
 
-A `composition.mutate` body also carries `conversation_id` (delta 5; the
+A `composition.mutate` body also carries `conversation_id` (the
 `request-05` fixture carries it).
 
 ## Requests: five kinds, discriminated on `kind`
@@ -100,37 +102,39 @@ union). `GET /api/studio/state` takes query parameters and no body.
 
 - **`turn.request`** starts or continues a turn. `message` is the user's
   prose. `surface` ∈ `studio | download | embed` and is **optional with
-  default `"studio"`** (delta 6: doc 1 required it, doc 2's fixtures omit
-  it; resolved in favour of the lenient parse). It sets what a turn may
+  default `"studio"`**: the parse is lenient, and the fixtures omit it. It sets what a turn may
   do: on `download` the agent fetches one dataset and plans nothing.
   `component_ref` scopes the turn to one card ("Ask follow
   up" / agent-driven "Edit Card"). `seed_spec` is the Search handoff
-  (delta 18, see "Seeds from Search" below). `auto_add`
-  (optional, default `true`; delta 11): when `false`, components the turn
+  (see "Seeds from Search" below). `auto_add`
+  (optional, default `true`): when `false`, components the turn
   creates still stream as `component.created` but are NOT appended to the
   composition; the client adds them later with an `add` op (the Auto-add
-  toggle and the "✓ Added" chip). `after_turn` (optional; delta 28) names
+  toggle and the "✓ Added" chip). `after_turn` (optional) names
   the turn the request follows.
 - **`interrupt.response`** resumes a paused turn: `interrupt_id` echoed
   verbatim from the pausing frame, `decision` ∈
-  `approve | amend | reject | answer | skip`. `payload` carries the
+  `approve | amend | reject | answer | skip | switch`. `switch`, on a plan card only, moves
+  one choice to another of its options ("Count chips and count rows on the plan card", "A unit row
+  on the plan card"). `payload` carries the
   amendment text of `amend`. An elicitation's `answer` carries `answers`,
-  one per question id of the frame (delta 21). `skip` (delta 12) applies
+  one per question id of the frame. `skip` applies
   to an elicitation whose frame sets `skippable`: it dismisses the whole
   pause and answers no question. When the orchestrator asked, the turn
   closes. When the planner asked, the skip counts as the user declining to
   choose, and the planner plans on without a pick of theirs.
-- **`turn.cancel`** → `POST /api/studio/cancel` (delta 14) aborts the conversation's in-flight segment (the Stop button), whichever instance owns it: the request records a durable Stop request on the conversation's row, and the owning instance's own heartbeat observes it and ends the stream within one heartbeat interval (5 s). Idempotent; returns 204, or 200 for a Stop naming another turn than the latest (delta 32). The aborted stream, if still open, ends with a stream-fatal `error` frame whose code is `cancelled` (a studio-side addition to the error grammar); no `done` follows. A Stop that lands after the turn's pause was stored but before the stream ended ends the stream on `cancelled` alone, with no `plan.proposed` or `elicitation.request` before it. A Stop also ends a calculation the turn is running, so no later turn carries it on. Client disconnect (closing the SSE response) stops the running segment when the server observes it (the response's ASGI call ends and the stream's owner cancels the work) but leaves the turn and its calculations unfinished: the next `turn.request` carries an unfinished calculation on and lists its results, a retried `interrupt.response` with the same answer carries the turn on where it stopped, and `turn.resume` carries the turn on with no answer (delta 26). To end the work, send `cancel`. A `cancel` may name the turn it stops in `turn_index` (delta 32).
-- **`turn.resume`** → `POST /api/studio/resume` (delta 26) carries on the
+- **`turn.cancel`** → `POST /api/studio/cancel` aborts the conversation's in-flight segment (the Stop button), whichever instance owns it: the request records a durable Stop request on the conversation's row, and the owning instance's own heartbeat observes it and ends the stream within one heartbeat interval (5 s). Idempotent; returns 204, or 200 for a Stop naming another turn than the latest. The aborted stream, if still open, ends with a stream-fatal `error` frame whose code is `cancelled` (a studio-side addition to the error grammar); no `done` follows. A Stop that lands after the turn's pause was stored but before the stream ended ends the stream on `cancelled` alone, with no `plan.proposed` or `elicitation.request` before it. A Stop also ends a calculation the turn is running, so no later turn carries it on. Client disconnect (closing the SSE response) stops the running segment when the server observes it (the response's ASGI call ends and the stream's owner cancels the work) but leaves the turn and its calculations unfinished: the next `turn.request` carries an unfinished calculation on and lists its results, a retried `interrupt.response` with the same answer carries the turn on where it stopped, and `turn.resume` carries the turn on with no answer. To end the work, send `cancel`. A `cancel` may name the turn it stops in `turn_index`.
+- **`turn.resume`** → `POST /api/studio/resume` carries on the
   conversation's open turn `turn_index`, see "Resuming a turn and reading
   the conversation" below.
 - **`composition.mutate`** applies canvas operations
-  (`add | reorder | remove | pin | unpin | set_layout_hints | set_card_meta`) and returns the new manifest. `add` (delta 11) appends a
+  (`add | reorder | remove | pin | unpin | set_layout_hints | set_card_meta`) and returns the new manifest. `composition_id` is optional: omitted, it targets the conversation's
+  current composition, and an all-`add` mutate on an empty canvas bootstraps one. `add` appends a
   block for a component this conversation already streamed (the server
   rebuilds revision/type/title from what it sent). `set_card_meta`
-  (delta 13) writes presentation-only card fields the platform intent
+  writes presentation-only card fields the platform intent
   cannot hold (`meta: {subtitle, description, x_label, y_label, style}`),
-  owned by the harness manifest, rendered by the client (the Edit Card
+  owned by the harness manifest and never sent to the platform, rendered by the client (the Edit Card
   panel's manual fields). `expected_revision` is optimistic concurrency: a stale value is
   refused with an `edit_conflict` tool error and **nothing applies**;
   re-render from the current manifest and retry. Removing a block does not
@@ -146,21 +150,21 @@ each in `wire_fixtures/studio/` (elicitation has three: the plain
 question, the skippable free-text question, and two questions in one
 pause; `plan.proposed` has a second showing a failed switch).
 
-| `event`               | What it is                                                                                                                                                                                                                                      |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `message.delta`       | append to the streaming assistant message; text is GitHub-flavored Markdown (delta 15)                                                                                                                                                          |
-| `message.complete`    | final text for the turn's message. A turn its cards answer sends the text streamed beside its calls, the notes and the basis line, and none when it has none of these.                                                                          |
-| `plan.proposed`       | the plan awaiting approval; **pauses and ends the stream** (delta 1)                                                                                                                                                                            |
-| `plan.versioned`      | a new plan replaces the one `supersedes` names; a fresh `plan.proposed` follows. `version` can be lower than the superseded one (see below)                                                                                                     |
-| `plan.approved`       | the plan the user approved; sent by the segment whose `approve` node takes the approval, and again as the first frame of an answer retry or `turn.resume` that carries on a turn which already took it; a page keys it by `revision` (delta 22) |
-| `activity.step`       | one execution step, the only progress channel; `step_id` is the call's position within the stream (see `docs/frontend-interface.md`)                                                                                                            |
-| `component.created`   | a new card: opaque `payload` + `fact_summary` + inline `provenance`                                                                                                                                                                             |
-| `component.revised`   | new revision under the same `component_id`                                                                                                                                                                                                      |
-| `composition.updated` | the authoritative canvas manifest                                                                                                                                                                                                               |
-| `elicitation.request` | one to three clarifying questions; **pauses and ends the stream** (delta 1)                                                                                                                                                                     |
-| `suggestions`         | follow-up chips (may be empty in v1; delta 8)                                                                                                                                                                                                   |
-| `error`               | stream-fatal tool error (delta 4)                                                                                                                                                                                                               |
-| `done`                | turn complete: `trace_id` + final composition or null, and `new_question` (delta 27)                                                                                                                                                            |
+| `event`               | What it is                                                                                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `message.delta`       | append to the streaming assistant message; text is GitHub-flavored Markdown; render it                                                                                                                                               |
+| `message.complete`    | final text for the turn's message. A turn its cards answer sends the text streamed beside its calls, the notes and the basis line, and none when it has none of these.                                                               |
+| `plan.proposed`       | the plan awaiting approval; **pauses and ends the stream**                                                                                                                                                                           |
+| `plan.versioned`      | a new plan replaces the one `supersedes` names; a fresh `plan.proposed` follows. `version` can be lower than the superseded one (see below)                                                                                          |
+| `plan.approved`       | the plan the user approved; sent by the segment whose `approve` node takes the approval, and again as the first frame of an answer retry or `turn.resume` that carries on a turn which already took it; a page keys it by `revision` |
+| `activity.step`       | one execution step, the only progress channel; `step_id` is the call's position within the stream (see `docs/frontend-interface.md`)                                                                                                 |
+| `component.created`   | a new card: opaque `payload` + `fact_summary` + inline `provenance`                                                                                                                                                                  |
+| `component.revised`   | new revision under the same `component_id`                                                                                                                                                                                           |
+| `composition.updated` | the authoritative canvas manifest                                                                                                                                                                                                    |
+| `elicitation.request` | one to three clarifying questions; **pauses and ends the stream**                                                                                                                                                                    |
+| `suggestions`         | follow-up chips (may be empty)                                                                                                                                                                                                       |
+| `error`               | stream-fatal tool error                                                                                                                                                                                                              |
+| `done`                | turn complete: `trace_id` + final composition or null, and `new_question`                                                                                                                                                            |
 
 `component.created.payload` / `component.revised.payload` are the platform's resolved revision, passed through verbatim as the envelope `{schema_version, catalog_version, component_id, revision, provenance, component}` that dfo-spec-kit's `envelope.schema.json` defines. `payload.component` is the resolved component for its type, points included, and `payload.provenance` is the platform's provenance for that revision, authoritative for the card's back. The member is opaque to this contract, which does not restate its shape.
 
@@ -168,7 +172,7 @@ pause; `plan.proposed` has a second showing a failed switch).
 
 `fact_summary.period_mode`, `fact_summary.period_start`, `fact_summary.period_end`, `fact_summary.latest_periods` and `fact_summary.period_grain` ride the `component.created` and `component.revised` frames alone, as the Presentation write reply states them. `period_mode` is `fixed` when the card's span of periods stays as published and `rolling` when it moves with newer data. `period_start` and `period_end` are the first and last period of the window the card draws, period labels in the frame's grain, on every card that draws a period: a chart's axis window, a table's first and last row period, an entity bar chart's one period, a stat card's period or its change's two periods. `period_grain` is that grain: `year`, `month` or `day`. `latest_periods` is N, a positive integer, for a card whose window is the latest N periods; a `rolling` card without such a window (no window, a one-sided window, data that stops before a stated end) carries none. Each key is absent when the reply states none or a value the harness does not know. presentation-mcp carries them to the harness in the `write_component` result's `_meta` (`PERIOD_META_KEY`), outside the text and `structuredContent` a model reads; `describe_component` passes the platform's read body to the model whole. A state read's stored cards carry none of the five; the component read (`GET /api/presentation/components/{id}`) states them for a card read back.
 
-### Interrupt resume protocol (delta 1)
+### Interrupt resume protocol
 
 `plan.proposed` and `elicitation.request` are **terminal for their HTTP
 response**: the run is genuinely paused (nothing is computed; the plan's data may already be loading),
@@ -181,7 +185,7 @@ through the website proxy and Cloud Run are fragile.
 Amendment flow: `decision: "amend"` yields `plan.versioned` followed by a
 fresh `plan.proposed` (a new pause, new `interrupt_id`) on the new stream.
 The new `version` is higher than the one it supersedes. An `amend` whose
-text asks a different question ends the turn instead (delta 27, below).
+text asks a different question ends the turn instead ("A new question on the plan card", below).
 
 A plan the harness cannot read when the client approves or amends it is
 planned again from the question. The new stream sends a `message.delta`
@@ -212,7 +216,7 @@ different answer finds no pending interrupt and answers 404 `not_found`. The app
 once per `interrupt_id`, on its first answer, however many times the
 resume itself retries.
 
-### `seq` (delta 2)
+### `seq`
 
 `seq` increases **per turn**, across resumed segments. Each segment of a
 turn reserves a block of 1,048,576 numbers (2^20) when it is claimed (a
@@ -222,13 +226,13 @@ before. The first frame after a resume therefore carries a number past
 the paused segment's last, with a gap between them. Gaps are legal, and
 `seq` always orders frames. Use it for ordering only.
 
-### Heartbeats (delta 3)
+### Heartbeats
 
 During long tool calls (data mints run up to ~125 s) the stream carries SSE
 comment lines (`: ka`) roughly every 5 seconds. Standard SSE clients
 ignore comments; proxies see traffic. Heartbeats carry no `seq`.
 
-### Error fatality (delta 4)
+### Error fatality
 
 Two failure channels, by scope:
 
@@ -259,13 +263,13 @@ conversation. `/cancel` on an unknown or idle conversation is a no-op
 conversation answers 409 `transient_unavailable` with
 `retry_after_seconds` set to the live segment's remaining lease.
 
-### `interrupt_id` is opaque (delta 7)
+### `interrupt_id` is opaque
 
 Wire interrupt ids are opaque per-interrupt strings. Echo them verbatim.
 The fixtures' literal `"approve"` is a sample value; the server mints a
 fresh id per pause.
 
-## Card edits, follow-ups, and canvas questions (deltas 11-13, v1.1)
+## Card edits, follow-ups, and canvas questions
 
 Three turn shapes beyond the plain data question:
 
@@ -300,11 +304,11 @@ rows).
 Nothing about this appears on the wire: no new frames, no new request
 fields.
 
-## Composition state (delta 9)
+## Composition state
 
 The harness owns a minimal composition manifest in conversation state:
-blocks (component_id, revision, type, title, pinned, optional `meta`
-(delta 13)), server-computed `counts`, `revision`, and `layout_hints`. The front end holds no layout
+blocks (component_id, revision, type, title, pinned, optional `meta`),
+server-computed `counts`, `revision`, and `layout_hints`. The front end holds no layout
 state of its own; re-render from every `composition.updated` frame and
 from `/api/studio/composition` responses. `expected_revision` mismatches
 refuse with `edit_conflict`. `/composition` can land while a turn streams
@@ -317,12 +321,11 @@ pinned, and no card's place on it: the blocks keep the order cards joined
 the canvas and any `reorder` ops, which is not the order Studio's board
 shows.
 
-## Plan detail (delta 17, v1.2)
+## Plan detail
 
-`plan.proposed` gains three optional fields, and `PlanStep` gains one.
-Every addition is additive: `steps` and `version` keep the shape they had
-in v1, so a client built against the earlier contract keeps working
-unchanged.
+Among its optional fields, `plan.proposed` carries the three below, and `PlanStep` the fourth.
+`steps` and `version` keep their original shape, so a client that reads
+only them works unchanged.
 
 - `PlanStep.args`: the tool arguments backing the step, for a client that
   wants to show more than the label.
@@ -334,20 +337,19 @@ unchanged.
   requirement omits `requirement_id`.
 
 `sentence` on both `PlanRequirement` and `PlanOperation` is composed
-server-side (`harness/plan_display.py`), never assembled by the client, so
+server-side (`harness/cards/plan_card/display.py`), never assembled by the client, so
 the plan card and the model's own narration describe the same plan in the
 same words.
 
-## Seeds from Search (delta 18, v1.3)
+## Seeds from Search
 
 `TurnRequest.seed_spec` is a list of 1 to `MAX_SEEDS` (6) `Seed`s, each
-`{spec, operations}`, or `null`. The member was first reserved as one
-`{spec_id, content_version}` reference, which the server parsed and did
-not act on. That shape still parses and still seeds nothing, since a
+`{spec, operations}`, or `null`. The reserved single
+`{spec_id, content_version}` reference shape still parses and seeds
+nothing, since a
 reference carries no Spec block to start from: the turn runs from the
 question, and the `seed` node reports the reference in a failed step,
-`seed_reference_unused`. The change adds a shape and removes none, so
-`schema_version` stays 1.
+`seed_reference_unused`.
 
 - `spec` is a definite part's Search API Spec block (`SeedSpec`), capped
   at `MAX_SEED_SPEC_BYTES` as posted. The harness keeps its `spec_id`,
@@ -363,7 +365,7 @@ question, and the `seed` node reports the reference in a failed step,
   projects to, 1000 to 2200, set on a `forecast` alone.
 
 A seed is browser input, so every member the harness keeps is bounded
-(`harness.wire`'s `MAX_SEED_*`, each stating the Search API limit it
+(`harness.wire.seed`'s and `harness.wire.requests`'s `MAX_SEED_*`, each stating the Search API limit it
 comes from). The harness reads nothing else of it. Every label,
 sentence, coverage count, headline, slot and summability flag a seeded
 turn uses comes from the Search API's own answer for the seed's
@@ -373,14 +375,13 @@ answer past a bound is refused whole.
 The wire holds the items unparsed, and the route refuses a body past
 `MAX_TURN_REQUEST_BYTES` before parsing it. A seeded request cannot
 carry an `edit` `component_ref`. The workflow's `seed` node, the first of
-every turn, reads each item once as a `Seed` (`harness.seeds.take_seeds`),
+every turn, reads each item once as a `Seed` (`harness.graph.seeds.take_seeds`),
 so one the harness cannot use fails its own `seed-<n>` step
 (`seed_invalid`, `identity_mismatch`, or `seed_duplicate` for a `spec_id`
 an earlier usable seed names) and the others go on.
 
 The node then resolves every usable seed's identity again, all at once:
-one `resolve_definition` call per seed to the data-mcp at
-`DATA_MCP_URL`, which posts the identity alone to the Search API's
+one `resolve_definition` call per seed to data-mcp, in process, which posts the identity alone to the Search API's
 `dataset_resubmit` door and stores the definition Search answers with,
 so the `get_data` that retrieves the seed reads it wherever data-mcp
 runs. The turn waits for the slowest answer. A seed data-mcp or Search
@@ -404,7 +405,7 @@ goes on from the question alone. The node retrieves nothing.
 
 Fixture: `request-11-turn-seeded.json`.
 
-## A question that names no place (delta 19, v1.4)
+## A question that names no place
 
 A dataset that names no place covers every place with data, at every
 level: the world, regions, World Bank groups, countries and their
@@ -448,11 +449,11 @@ the place party in `across`, so the card's "every place with data", the
 level step and the `place_types` argument all follow from `across`.
 
 A question that names its places ("the states of India", "the world")
-retrieves those places and shows no level step. `schema_version` stays 1.
+retrieves those places and shows no level step.
 
-## Requested outputs on the plan card (delta 20, v1.5)
+## Requested outputs on the plan card
 
-`plan.proposed` gains an optional `asks`: each output the user asked for,
+`plan.proposed` carries an optional `asks`: each output the user asked for,
 in the order the agent listed them when it called the
 planner, as `{ask, answered_by, declined?, not_computed?}`. `answered_by`
 holds the `PlanStep` ids whose results answer the ask; `declined` says in
@@ -464,9 +465,9 @@ answered in part. An ask the user removed by amending the plan is
 declined with the reason "you removed it from the plan", on every later
 version of the plan until the user's own amendment asks for it again.
 Every ask is answered, declined, or answered in part exactly once. A
-plan given no asks omits the field. `schema_version` stays 1.
+plan given no asks omits the field.
 
-## Several questions in one pause (delta 21, v1.6)
+## Several questions in one pause
 
 `elicitation.request` carries `questions`, one to three, in place of the
 top-level `question`, `input`, `options`, `allow_free_text` and
@@ -496,7 +497,7 @@ exactly once:
 ```
 
 An answer is `{"kind": "option", "option_id"}`, one of that question's
-offered ids; `{"kind": "text", "text"}`, non-empty; or
+offered ids; `{"kind": "text", "text"}`, non-empty, which a question with `allow_free_text` accepts and which reaches the agent or the planner in the user's words; or
 `{"kind": "skipped"}`, only on a question marked `skippable`, which
 leaves that choice to the agent and still resumes the turn. The route
 answers 422 `binding_invalid` for a missing or extra question id, an
@@ -507,16 +508,16 @@ a plan interrupt, an `answer` with neither `answers` nor `payload`
 that carries `payload` or `answers`, and `skip` on a frame that is not
 skippable.
 
-An elicitation opened before this delta and still paused takes its one
+An elicitation opened in the single-question form, with a top-level `question` and no `questions`, and still paused takes its one
 answer as `payload` (an offered option id, or free text). Any other
-elicitation refuses `payload`. `schema_version` stays 1.
+elicitation refuses `payload`.
 
 `/interrupt` reads at most 641,536 bytes of body and refuses more with 413 `resource_exhausted` before parsing. `payload` and a `text` answer take at most 16,000 characters each. A longer one gets a 422 `string_too_long` on the field. `/resume` carries a stored answer whole, whatever its length.
 
-## Plan summary, answer step, failed switch and approval (delta 22, v1.7)
+## Plan summary, answer step, failed switch and approval
 
-Every addition is optional, so a client built against an earlier contract
-ignores it and an older harness omits it.
+Every member below is optional, so a client that does not know one
+ignores it and a harness that predates it omits it.
 
 - `PlanStep.gives_answer`: true on the one step whose result answers the
   user's question; at most one step of a plan carries it. `label` stays
@@ -528,18 +529,17 @@ ignores it and an older harness omits it.
   set on the plan re-offered after a switch that did not apply.
   `choice_id` and `option_id` name the option the user picked, `code` is
   the refusal's code, and `reason` says in a reader's words why it failed.
-- `plan.approved`: `{plan_version_id, version, revision?, title, summary?, steps[], choices[]}`. Each step is `{label, gives_answer?}`;
-  each choice is `{question, chosen, changed_from?}`, where `question` is
+- `plan.approved`: `{plan_version_id, version, revision?, title, summary?, steps[], choices[], caveats}`. Each step is `{id?, label, gives_answer?}`;
+  each choice is `{question, chosen, changed_from?, choice_id, step_ids?, kind?}`, where `question` is
   the choice's short name (for example "Basis"), `chosen` the option label
   and `changed_from` the label it held before the user switched it. The
-  harness sends it once, on the `approve` answer to
-  `/api/studio/interrupt`, before the first frame of the resumed run. The
+  harness sends it on the `approve` answer to
+  `/api/studio/interrupt`, before the first frame of the resumed run, and an answer
+  retry or `turn.resume` sends it again (see the frame table). The
   client attaches it to the message that stream produces and keeps it in
   the chat snapshot.
 
-`schema_version` stays 1.
-
-## Stable choice ids, a stopped switch and caveats (delta 23, v1.8)
+## Stable choice ids, a stopped switch and caveats
 
 - `PlanDecision.choice_id` is `"<requirement id>:<axis>"`: the first
   requirement pinning a source the row stands for, and the axis the
@@ -574,28 +574,24 @@ ignores it and an older harness omits it.
   choice holds another label, whether the user switched it or a
   switch moved it, across several switches.
 
-`schema_version` stays 1.
-
-## Approved choices carry their id (delta 24, v1.9)
+## Approved choices carry their id
 
 - `plan.approved.choices[].choice_id` is the id the plan card's
   `PlanDecision.choice_id` carries for the same row:
   `"<requirement id>:<axis>"` for a scope choice and `"decision/<slot>"`
   for a planner decision. A client tells the two apart by the
-  `decision/` prefix. The field is present from v1.9. A `plan.approved`
+  `decision/` prefix. A `plan.approved`
   a client stored earlier, such as one in a chat snapshot, has no
   `choice_id` on its choices, and the client reads it without one.
 
-`schema_version` stays 1.
-
-## A new plan in the same turn (delta 25, v1.10)
+## A new plan in the same turn
 
 - `plan.proposed.new_plan` is `true` on a plan card that starts a new plan
   after an earlier plan in the same turn, and absent otherwise. A first draft made after an
   earlier plan card in the turn starts a new plan: its card has a `plan_version_id` of its own,
   no `plan.versioned` precedes it, and its `version` counts from 1. A client treats it as a new
   plan and drops the choice labels it kept from the earlier plan. A client
-  that ignores the member reads the card as before. The member is optional
+  that ignores the member reads the card without it. The member is optional
   and absent from a `plan.proposed` stored earlier.
 - A plan drafted over a plan the harness could not read restarts too: its
   `version` counts from 1 and its `plan_version_id` is new. Its first card
@@ -603,9 +599,7 @@ ignores it and an older harness omits it.
   replaces is superseded, as for any revision, and a client keeps the choice
   labels it holds.
 
-`schema_version` stays 1.
-
-## Resuming a turn and reading the conversation (delta 26, v1.11)
+## Resuming a turn and reading the conversation
 
 A turn makes progress only while a client holds its stream. When the client leaves, the server stops the running segment and clears the lease, and the turn stays open at the node it was running. A page that comes back reads the conversation's state and carries the turn on.
 
@@ -617,13 +611,13 @@ Every stream, from `/turn`, `/interrupt` and `/resume`, names the index of the t
 
 `GET /api/studio/state?conversation_id=<id>&since=<n>` answers `ConversationRead` as a JSON body. It takes no lock and no lease, so it answers while a turn streams on any instance, and it changes nothing. An unknown `conversation_id` answers 404 `not_found`. Members with no value are left out, as frames leave them out.
 
-| Member         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `turn`         | the latest turn: `index`, `status` (`running`, `paused`, `done`, `failed`, `cancelled`, `abandoned`), `trace_id`, `user_message` (as `closed_since` words it, so a page can show the prompt of a turn it never held), `approved`, the `plan.approved` frame of each plan the open turn approved, one per `revision`, absent when it approved none, `card_change` on a turn that asks a change of a card in place (delta 35), `lease_live`, and `retry_after_seconds`, the lease's remaining time, while `lease_live` is true; absent before the first turn                                                                                                                                                                                                                                                                                                                                                                |
-| `closed_since` | the closed turns after `since`, oldest first, at most 3: `turn_index`, `user_message`, `reply` (as `message.complete` sent it, empty when the turn closed with none), `component_ids`, `cards` (each id's stored card: `component_id`, `type`, `title`, `revision`, `fact_summary`, `unit_change` and `replaces` as `component.created` gives them (delta 32), `plan_version_id` and `plan_step_id` as its `created_from` gives them (delta 34), and `card_changes` as `component.created` gives it (delta 35); no `payload` or `provenance`, which the component id reads from the presentation platform), `approved`, the `plan.approved` frame of each plan the turn approved, one per `revision`, `error`, the code a turn that did not end cleanly closed on, `new_question` on a turn ended by one (delta 27), and `card_change` on a turn that asked a change of a card in place (delta 35); empty without `since` |
-| `closed_total` | how many closed turns the conversation holds, which is the index of the last one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `pause`        | when `turn.status` is `paused`: the `interrupt_id` to answer, its `kind` (`plan` or `elicitation`), and `frames`, the frames the pause was sent as, its `plan.proposed` or `elicitation.request` last, each with the `seq` it went out with                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `manifest`     | the composition manifest; absent when the conversation has no canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Member         | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `turn`         | the latest turn: `index`, `status` (`running`, `paused`, `done`, `failed`, `cancelled`, `abandoned`), `trace_id`, `user_message` (as `closed_since` words it, so a page can show the prompt of a turn it never held), `approved`, the `plan.approved` frame of each plan the open turn approved, one per `revision`, absent when it approved none, `card_change` on a turn that asks a change of a card in place, `lease_live`, and `retry_after_seconds`, the lease's remaining time, while `lease_live` is true; absent before the first turn                                                                                                                                                                                                                                                                                                                    |
+| `closed_since` | the closed turns after `since`, oldest first, at most 3: `turn_index`, `user_message`, `reply` (as `message.complete` sent it, empty when the turn closed with none), `component_ids`, `cards` (each id's stored card: `component_id`, `type`, `title`, `revision`, `fact_summary`, `unit_change` and `replaces` as `component.created` gives them, `plan_version_id` and `plan_step_id` as its `created_from` gives them, and `card_changes` as `component.created` gives it; no `payload` or `provenance`, which the component id reads from the presentation platform), `approved`, the `plan.approved` frame of each plan the turn approved, one per `revision`, `error`, the code a turn that did not end cleanly closed on, `new_question` on a turn ended by one, and `card_change` on a turn that asked a change of a card in place; empty without `since` |
+| `closed_total` | how many closed turns the conversation holds, which is the index of the last one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `pause`        | when `turn.status` is `paused`: the `interrupt_id` to answer, its `kind` (`plan` or `elicitation`), and `frames`, the frames the pause was sent as, its `plan.proposed` or `elicitation.request` last, each with the `seq` it went out with                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `manifest`     | the composition manifest; absent when the conversation has no canvas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 `user_message` is the turn's record. It holds the message, with a `(then: ...)` line for each amendment, answer or switch on the turn's cards.
 
@@ -652,7 +646,7 @@ One failure stays ambiguous. A turn whose work failed ends its stream on the wor
 
 ### `POST /api/studio/resume`
 
-`POST /api/studio/resume` takes `{kind: "turn.resume", schema_version: 1, conversation_id, turn_index}` and answers a NEW SSE stream continuing the turn. The segment runs the node the turn stopped in again from its start, so the stream carries no `activity.step` lines for nodes before it. A `plan.approved` the turn has not yet sent goes out once, as on an `interrupt.response` retry. The stream opens with the `plan.approved` of each plan the turn already approved, under fresh `seq`s, since the client that left may have read none of them. A page keys them by `revision` and ignores one it holds. Frame numbers continue past every one the turn's earlier segments reserved (delta 2). The stream ends as any segment does: `done`, a pause, or an `error` frame.
+`POST /api/studio/resume` takes `{kind: "turn.resume", schema_version: 1, conversation_id, turn_index}` and answers a NEW SSE stream continuing the turn. The segment runs the node the turn stopped in again from its start, so the stream carries no `activity.step` lines for nodes before it. A `plan.approved` the turn has not yet sent goes out once, as on an `interrupt.response` retry. The stream opens with the `plan.approved` of each plan the turn already approved, under fresh `seq`s, since the client that left may have read none of them. A page keys them by `revision` and ignores one it holds. Frame numbers continue past every one the turn's earlier segments reserved. The stream ends as any segment does: `done`, a pause, or an `error` frame.
 
 The route reads the standing before it claims the conversation and again after, since a segment whose lease lapsed can move the turn until the claim commits. Besides the answers in the table above:
 
@@ -664,17 +658,17 @@ The route reads the standing before it claims the conversation and again after, 
 
 Every 409 `edit_conflict` from `/resume` carries `refresh_then_retry` and `pointer: "/turn_index"`. Read the state again and follow what it shows. A resume whose client also leaves leaves the turn open in the same way, for the next resume.
 
-## A new question on the plan card (delta 27, v1.12)
+## A new question on the plan card
 
-Users type new questions into the plan card's revise box. The client sends them as `amend`, and the planner decides whether the text changes the plan or asks something else (`propose_plan`'s `starts_new_plan`, with or without `amends_version`). For a new question, the turn ends with its plan set aside unapproved. The new stream sends a `message.complete` saying the plan was set aside for a new question, which a client without this delta still shows, then `done` with `new_question` and no `plan.versioned` or new card. `new_question` is the user's latest words as sent. That is the `amend` text or, when the planner asked a question about the amendment and the answer was the new question, the answer's text. The turn closes `done`, its pending interrupt is cleared, so a later answer to it gets 404, and the conversation's next turn sees that the plan was set aside for a new question.
+Users type new questions into the plan card's revise box. The client sends them as `amend`, and the planner decides whether the text changes the plan or asks something else (a `plan` call with `new_question` hands the text back). For a new question, the turn ends with its plan set aside unapproved. The new stream sends a `message.complete` saying the plan was set aside for a new question, which a client that does not read `new_question` still shows, then `done` with `new_question` and no `plan.versioned` or new card. `new_question` is the user's latest words as sent. That is the `amend` text or, when the planner asked a question about the amendment and the answer was the new question, the answer's text. The turn closes `done`, its pending interrupt is cleared, so a later answer to it gets 404, and the conversation's next turn sees that the plan was set aside for a new question.
 
-When the user's words ask for a new question without stating it, as "I want to ask something else" does, the planner names no message (`new_question_in` `none`). The turn closes `done` the same way, with the plan set aside, but `message.complete` reads "The plan was set aside. What would you like to ask?" and `done` carries no `new_question`. The client closes the card and waits for the user's next message.
+When the user's words ask for a new question without stating it, as "I want to ask something else" does, `new_question` carries those words like any other.
 
-The client closes the card ("Taken as a new question") and sends `new_question` as the next `turn.request`, which is metered, opens its own trace, and plans or answers the question like any other. A state read's closed turn carries the same `new_question`, for a page that lost the stream before `done`. A client that ignores the field shows the message and loses the question. The delta adds one optional member, `done.new_question`, and keeps the existing frames, request kinds and turn statuses.
+The client closes the card ("Taken as a new question") and sends `new_question` as the next `turn.request`, which is metered, opens its own trace, and plans or answers the question like any other. A state read's closed turn carries the same `new_question`, for a page that lost the stream before `done`. A client that ignores the field shows the message and loses the question. `done.new_question` is optional, and the turn adds no frame, request kind or turn status.
 
-## A turn that names the turn it follows (delta 28, v1.13)
+## A turn that names the turn it follows
 
-A page that sends a closed turn's `new_question` as the next turn sends it automatically, and two pages open on one conversation can both send it. `turn.request` gains an optional `after_turn`, the index of the turn the request follows, as a state read's `turn.index` or the stream's `x-dfo-turn-index` header gives it (0 before the first turn). The server compares it with the conversation's latest turn index under the row lock every turn's claim takes, in the claim's transaction, so of two requests naming the same turn at most one begins a turn. The other is answered 409:
+A page that sends a closed turn's `new_question` as the next turn sends it automatically, and two pages open on one conversation can both send it. `turn.request` carries an optional `after_turn`, the index of the turn the request follows, as a state read's `turn.index` or the stream's `x-dfo-turn-index` header gives it (0 before the first turn). The server compares it with the conversation's latest turn index under the row lock every turn's claim takes, in the claim's transaction, so of two requests naming the same turn at most one begins a turn. The other is answered 409:
 
 ```json
 {
@@ -689,10 +683,13 @@ A page that sends a closed turn's `new_question` as the next turn sends it autom
 
 `constraint_id: "turn_moved"` tells this refusal apart from a busy conversation, which answers 409 `transient_unavailable` with `retry_after_seconds`. A busy refusal comes first while another request's stream holds the conversation; once that stream ends, the retry answers `turn_moved`. On `turn_moved` the page reads the state, shows the turns it lacks, and does not send the question again. The check begins no turn, meters nothing and writes nothing. A request without `after_turn` is admitted as before.
 
-## Count chips and count rows on the plan card (delta 29, v1.14)
+## Count chips and count rows on the plan card
 
-- Answers offer count chips, `apply_choice` chips with `choice_id`
-  `"<spec_id>:count"` (`docs/frontend-interface.md` 4.1.2).
+- `suggestions` offers count chips: `apply_choice` chips with `choice_id`
+  `"<spec_id>:count"` and `option_id` the spec_id of another way of counting
+  the part's flow that Search offered, such as net disbursements beside gross.
+  They take the shape and request of a scope chip and run first
+  (`docs/frontend-interface.md` 4.1.2).
 - The row stating how a pinned source's flow is counted ("How the flow is
   counted.", with options such as "gross disbursements" and "net
   disbursements") carries `choice_id` `"<requirement id>:count"`,
@@ -716,9 +713,7 @@ A page that sends a closed turn's `new_question` as the next turn sends it autom
   A client tells it from a scope row by the `:count` ending, where it
   wants to word it apart.
 
-`schema_version` stays 1.
-
-## A unit question, a card's unit change and several answers (delta 30, v1.15)
+## A unit question, a card's unit change and several answers
 
 A unit is a currency, a price basis, and for constant prices a base year. Three shapes carry it.
 
@@ -736,7 +731,7 @@ ApplyUnit     {component_id, spec_id, turn, unit}
 
 ### The unit question
 
-`elicitation.request.questions[].input` gains `"unit"`. Such a question carries `unit`, a `UnitOffer`, and no `options`; `allow_free_text` is `false`. `unit` is absent on every other input. It may be `skippable`.
+`elicitation.request.questions[].input` may be `"unit"`. Such a question carries `unit`, a `UnitOffer`, and no `options`; `allow_free_text` is `false`. `unit` is absent on every other input. It may be `skippable`.
 
 ```json
 {
@@ -769,9 +764,9 @@ A `multi_select` question has `options` set and `allow_free_text` is `true`. Its
 
 ### Question forms a client declares
 
-`turn.request` and `interrupt.response` gain `client_features`, an optional list of at most 16 strings: `"unit_question"` when the client renders a question whose `input` is `unit`, and `"multi_select"` when it renders one whose `input` is `multi_select`. The harness ignores a value it does not know, and refuses a longer list with 422. The conversation stores the list the latest request carrying the field declared (`ConversationState.client_features`); a request without it leaves the list as it was, empty on a new conversation, and every question the turn asks, before and after a resume and on any instance, takes the forms it names (`harness.studio_translate._asked_question`).
+`turn.request` and `interrupt.response` carry `client_features`, an optional list of at most 16 strings: `"unit_question"` when the client renders a question whose `input` is `unit`, and `"multi_select"` when it renders one whose `input` is `multi_select`. The harness ignores a value it does not know, and refuses a longer list with 422. The conversation stores the list the latest request carrying the field declared (`ConversationState.client_features`); a request without it leaves the list as it was, empty on a new conversation, and every question the turn asks, before and after a resume and on any instance, takes the forms it names (`harness.studio.translate.questions.asked_question`).
 
-Without `"unit_question"`, a unit question is sent as `input: "single_select"` with no `unit` and `allow_free_text: false`. Its options are both price bases of the offer's start currency, or, when that currency serves one basis, of the first offered currency that serves both, the start's basis first, each id naming its unit (`harness.unit_offer.whole_units`). A constant unit takes the start's base year when the currency's range holds it, else the currency's latest.
+Without `"unit_question"`, a unit question is sent as `input: "single_select"` with no `unit` and `allow_free_text: false`. Its options are both price bases of the offer's start currency, or, when that currency serves one basis, of the first offered currency that serves both, the start's basis first, each id naming its unit (`harness.cards.units.offer.whole_units`). A constant unit takes the start's base year when the currency's range holds it, else the currency's latest.
 
 ```json
 {
@@ -786,29 +781,27 @@ Without `"unit_question"`, a unit question is sent as `input: "single_select"` w
 }
 ```
 
-An `option` answer to it resumes as the unit its option names, as a `unit` answer does, and a `text` answer is refused with 422. Without `"multi_select"`, a multi-select question is sent as `input: "single_select"` with the same options and free text, and an `option` answer resumes as a one-item `options` answer. A question keeps the form it was sent in (`_PendingQuestion.input`, with its own form as `native_input`), so its answer is checked against that form whatever the answering request declares.
+An `option` answer to it resumes as the unit its option names, as a `unit` answer does, and a `text` answer is refused with 422. Without `"multi_select"`, a multi-select question is sent as `input: "single_select"` with the same options and free text, and an `option` answer resumes as a one-item `options` answer. A question keeps the form it was sent in (`PendingQuestion.input`, with its own form as `native_input`), so its answer is checked against that form whatever the answering request declares.
 
 The harness deploys before the website: a harness without the field refuses it with 422, and a page opened before the website deployed sends none and gets the `single_select` forms on a conversation no newer page declared features for. The website sends both features on every turn and interrupt request.
 
 ### A card's unit change
 
-`component.created` gains an optional `unit_change`, a `UnitChange`: the `spec_id` of the one reading the card draws from, which is the card's `provenance.inputs[0].spec_id`, and the offer its unit can move within. `offer.start` is the card's current unit. It is set when the card draws the frame of one `get_data` retrieval, with no `scope`, of a spec Search converts; a card on a derived frame, or on a retrieval whose rendering the harness cannot map back to `get_data`'s arguments, carries none. `component.revised` does not carry it, since a revise keeps the spec, the sum and the Search block the offer reads.
+`component.created` carries an optional `unit_change`, a `UnitChange`: the `spec_id` of the one reading the card draws from, which is the card's `provenance.inputs[0].spec_id`, and the offer its unit can move within. `offer.start` is the card's current unit. It is set when the card draws the frame of one `get_data` retrieval, with no `scope`, of a spec Search converts; a card on a derived frame, or on a retrieval whose rendering the harness cannot map back to `get_data`'s arguments, carries none. `component.revised` does not carry it, since a revise keeps the spec, the sum and the Search block the offer reads.
 
 A client moves the card with `turn.request` carrying `apply_unit`, an `ApplyUnit`: the `component_id`, the `spec_id` from `unit_change`, the `turn` that drew the card (from 1), and the new `unit`. Like `apply_choice`, it comes alone: a request with `apply_unit` and `message`, `seed_spec`, `component_ref` or `apply_choice` fails validation. A request carries `message`, `apply_choice` or `apply_unit`.
 
 The route answers 422 `constraint_violation` before any stream starts when the change cannot apply. `constraint_id` is `scope_choice_stale` (pointer `/apply_unit`) when the card is no longer on the canvas or its `provenance.inputs[0].spec_id` is not `spec_id`, and `unit_not_offered` (pointer `/apply_unit/unit`) for a card on the canvas that offers no unit change, a unit outside the card's offer or the unit it already shows. `detail` is copy for the user. `turn` is not checked beyond its range, so a card from any earlier turn, a pinned one included, can change unit, also on a reopened conversation.
 
-Otherwise the change runs in code, with no model call, as the Edit Card route does (`harness.studio_edit.unit_events`). Search reads the card's spec in the new unit, `get_data` fetches the new spec with the arguments that shaped the card's frame, and the card is written again from its stored intent on the new frame. Its title names the new unit where it named the old, and a title the client overrides moves with the card. The stream sends `activity.step` frames, a `component.created` for the new card with a fresh `unit_change` whose `offer.start` is the new unit, a `composition.updated` whose manifest holds the new card in the old card's slot, `suggestions` and `done`. `component.created` names the old card in `replaces` and is sent only after the canvas write that swaps the new card in commits. The new block keeps the old block's `pinned` flag and `meta`, the words of `meta`'s `subtitle`, `description`, `x_label` and `y_label` that named the old unit naming the new one (`harness.card_unit.retitled`). A `row` entry of `layout_hints` that named the old card names the new one; a `comparison` entry, which aligns its members' units, drops it, and goes when fewer than two members remain. A card that leaves the canvas while its new unit is read ends the stream on a failed `activity.step` and a `message.complete` saying "This card is no longer on the canvas, so nothing changed.", with no `component.created`. The stream sends no `message.complete` when the change lands: the redrawn card is the answer. The turn's record keeps the sentence "The card now shows constant 2023 US dollars." for the next turn's model, and a state read gives the turn's `reply` as empty, as the stream sent it. A step that fails ends the stream on its failed step and a `message.complete` that begins "The card is unchanged.". The change counts as a turn. Its record reads "Changed Aid to Kenya to constant 2023 US dollars (spec\_…).", and the new reading joins the turn's readings, so the next turn's model reads the card in the new unit under its new spec_id. A state read gives the turn's `user_message` as "Change Aid to Kenya to constant 2023 US dollars.", with no spec_id.
+Otherwise the change runs in code, with no model call, as the Edit Card route does (`harness.studio.edit.change.change_events`). Search reads the card's spec in the new unit, `get_data` fetches the new spec with the arguments that shaped the card's frame, and the card is written again from its stored intent on the new frame. Its title names the new unit where it named the old, and a title the client overrides moves with the card. The stream sends `activity.step` frames, a `component.created` for the new card with a fresh `unit_change` whose `offer.start` is the new unit, a `composition.updated` whose manifest holds the new card in the old card's slot, `suggestions` and `done`. `component.created` names the old card in `replaces` and is sent only after the canvas write that swaps the new card in commits. The new block keeps the old block's `pinned` flag and `meta`, the words of `meta`'s `subtitle`, `description`, `x_label` and `y_label` that named the old unit naming the new one (`harness.cards.units.moves.retitled`). A `row` entry of `layout_hints` that named the old card names the new one; a `comparison` entry, which aligns its members' units, drops it, and goes when fewer than two members remain. A card that leaves the canvas while its new unit is read ends the stream on a failed `activity.step` and a `message.complete` saying "This card is no longer on the canvas, so nothing changed.", with no `component.created`. The stream sends no `message.complete` when the change lands: the redrawn card is the answer. The turn's record keeps the sentence "The card now shows constant 2023 US dollars." for the next turn's model, and a state read gives the turn's `reply` as empty, as the stream sent it. A step that fails ends the stream on its failed step and a `message.complete` that begins "The card is unchanged.". The change counts as a turn. Its record reads "Changed Aid to Kenya to constant 2023 US dollars (spec\_…).", and the new reading joins the turn's readings, so the next turn's model reads the card in the new unit under its new spec_id. A state read gives the turn's `user_message` as "Change Aid to Kenya to constant 2023 US dollars.", with no spec_id.
 
-`schema_version` stays 1.
-
-## A unit row on the plan card (delta 31, v1.16)
+## A unit row on the plan card
 
 After the user answers a unit question, the plan card states the unit in one row for the parts the question covered that are served in the unit chosen. That row can be switched to another unit. A part Search could not read in that unit has a row of its own stating the unit it is served in, with no `choice_id`, and a switch of the unit row leaves it as it is.
 
-- `PlanDecision` gains an optional `unit`, a `UnitOffer`, set only on a row that also carries `choice_id`, `active_option_id` and `options`. The row's `choice_id` is `"decision/user_unit_<lead part>"`, the lead part being the first spec_id the question covered. `unit.currencies` lists every unit all the series the plan reads for those parts convert into, a count or scope switch of the card included, and `unit.start` is the unit the plan states for them now.
+- `PlanDecision` carries an optional `unit`, a `UnitOffer`, set only on a row that also carries `choice_id`, `active_option_id` and `options`. The row's `choice_id` is `"decision/user_unit_<lead part>"`, the lead part being the first spec_id the question covered. `unit.currencies` lists every unit all the series the plan reads for those parts convert into, a count or scope switch of the card included, and `unit.start` is the unit the plan states for them now.
 - The row's `options` are whole units, so a client that renders no unit picker switches between them: both price bases of the start's currency, the start first and active; or, when that currency serves one basis, the start and then both bases of the first offered currency that serves both. Each `option_id` names its unit as a unit question's whole units do (`USD-current`, `USD-constant-2023`), and each `status` is `available`.
-- `interrupt.response` gains an optional `unit`, a `UnitChoice`, allowed only with `decision: "switch"`. `choice_id`, `option_id` and `plan_revision` stay required; `option_id` names the unit `unit` carries in the same form. The harness reads `unit` when present, else the unit `option_id` names among the row's options, and refuses a unit outside the row's offer. A switch re-reads in that unit every series the plan reads for the parts the row covers and offers the revised plan; one series Search cannot re-read leaves every part as it was, and the plan comes back with `switch_failed`.
+- `interrupt.response` carries an optional `unit`, a `UnitChoice`, allowed only with `decision: "switch"`. `choice_id`, `option_id` and `plan_revision` stay required; `option_id` names the unit `unit` carries in the same form. The harness reads `unit` when present, else the unit `option_id` names among the row's options, and refuses a unit outside the row's offer. A switch re-reads in that unit every series the plan reads for the parts the row covers and offers the revised plan; one series Search cannot re-read leaves every part as it was, and the plan comes back with `switch_failed`.
 - A row stating a unit without `choice_id` cannot be switched.
 
 ```json
@@ -822,19 +815,17 @@ After the user answers a unit question, the plan card states the unit in one row
 }
 ```
 
-`schema_version` stays 1.
-
-## A Stop that names its turn, and a stored card's unit and slot (delta 32, v1.17)
+## A Stop that names its turn, and a stored card's unit and slot
 
 ### A Stop that names its turn
 
-`turn.cancel` gains an optional `turn_index`, the turn the Stop is for. It is the index the stream's `x-dfo-turn-index` header named, from 1 to 2147483647. A page leaves it out until a stream's header names its turn, and drops the index it held when it sends a `/turn`, which starts a new turn. A Stop sent before the new header arrives then reaches the new turn once that turn's claim has landed. One that lands earlier, on another server instance, can answer 204 without reaching the new turn, so a page that sent a Stop in that window sends it again with the new `turn_index` once the header arrives.
+`turn.cancel` carries an optional `turn_index`, the turn the Stop is for. It is the index the stream's `x-dfo-turn-index` header named, from 1 to 2147483647. A page leaves it out until a stream's header names its turn, and drops the index it held when it sends a `/turn`, which starts a new turn. A Stop sent before the new header arrives then reaches the new turn once that turn's claim has landed. One that lands earlier, on another server instance, can answer 204 without reaching the new turn, so a page that sent a Stop in that window sends it again with the new `turn_index` once the header arrives.
 
 - When the conversation's latest turn is `turn_index`, the route acts on the Stop and answers 204. On a live lease, the Stop is recorded at once naming that turn, so a turn begun after it under the same lease runs on. When that lease was claimed by a `/turn` for the next turn, the save that begins the next turn closes the named turn `cancelled` when it has a cursor, and the next turn runs. An Edit Card or unit-change turn left open has no cursor and closes `abandoned`. A lease on that turn that goes live while the Stop is recorded, from an `/interrupt` or `/resume` of another tab, takes the Stop.
 - When the latest turn is another, the route answers 200 with a `CancelSkipped` JSON body, `{"code": "turn_moved", "turn_index": <the latest turn>}`, `turn_index` being 0 before the first turn, and the conversation stays as it was. The turn the page stopped has already ended, and a later turn, begun from another tab say, runs on. A `turn_index` above the latest turn gets the same answer. A page sends only an index a header named. `/turn` answers a stale `after_turn` in another shape, a 409 `edit_conflict` whose `constraint_id` is `turn_moved`.
-- Without `turn_index`, the Stop is for whatever turn the conversation runs, as before.
+- Without `turn_index`, the Stop is for whatever turn the conversation runs.
 
-A release from before this delta refuses `turn_index` with a 422, as it refuses any member it does not name. A page that gets a 422 for a Stop carrying `turn_index` sends the Stop again without it.
+A harness that does not know `turn_index` refuses it with a 422. A page that gets a 422 for a Stop carrying `turn_index` sends the Stop again without it.
 
 ```json
 {
@@ -847,18 +838,18 @@ A release from before this delta refuses `turn_index` with a 422, as it refuses 
 
 ### A stored card's unit and slot
 
-A state read's stored card (`closed_since[].cards[]`, `StoredCard`) gains `unit_change` and `replaces`, with the names and shapes `component.created` gives them, so a page applies one rule to a card from a stream and one from a state read.
+A state read's stored card (`closed_since[].cards[]`, `StoredCard`) carries `unit_change` and `replaces`, with the names and shapes `component.created` gives them, so a page applies one rule to a card from a stream and one from a state read.
 
 - `unit_change`, a `UnitChange`, is the card's offer now, as `apply_unit` reads it from what the conversation keeps with the card. It is set while the card is on the canvas, and its `offer.start` is the unit the card shows. It can differ from the offer the card's `component.created` sent when a later turn kept a newer Search block for the same spec.
 - `replaces` names the card whose canvas slot this card took, as for a unit change or an Edit Card rebuild. It comes on the closed turn that swapped the card in, recorded when the swap committed. A later turn that revised the card lists it with no `replaces`, and a card an earlier release stored has none.
 
-Each is left out when it has no value. `schema_version` stays 1.
+Each is left out when it has no value.
 
-## Where a typed question came from (delta 33, v1.18)
+## Where a typed question came from
 
-`turn.request` gains an optional `prompt_source`, set when the page filled in the question for the user: `"example"` for a Studio landing example, `"availability"` for the button asking what data is available, and `"search_example"` for a Search example handed over to the Studio. A question the user typed carries none. The harness drops any other value, as it does an absent one, and runs the turn. The turn's `studio.turn` log line names it as `prompt_source`, and its Langfuse trace holds it under the metadata key `prompt_source`; a resume or an answer to the turn's pause keeps it.
+`turn.request` carries an optional `prompt_source`, set when the page filled in the question for the user: `"example"` for a Studio landing example, `"availability"` for the button asking what data is available, and `"search_example"` for a Search example handed over to the Studio. A question the user typed carries none. The harness drops any other value, as it does an absent one, and runs the turn. The turn's `studio.turn` log line names it as `prompt_source`, and its Langfuse trace holds it under the metadata key `prompt_source`; a resume or an answer to the turn's pause keeps it.
 
-A release from before this delta refuses `prompt_source` with a 422, as it refuses any member it does not name, so the harness deploys before a page that sends it. `schema_version` stays 1.
+A harness that does not know `prompt_source` refuses it with a 422, so the harness deploys before a page that sends it.
 
 ```json
 {
@@ -870,31 +861,31 @@ A release from before this delta refuses `prompt_source` with a 422, as it refus
 }
 ```
 
-## Plan steps on cards, activity lines and choices (delta 34, v1.19)
+## Plan steps on cards, activity lines and choices
 
 Each frame that concerns a plan step names it by the step's own id, `PlanStep.id`, so a page lists a plan's cards under it and joins its steps, Activity lines and choices without matching labels.
 
-- `component.created.created_from` gains `plan_version_id` and `plan_step_id` on a card drawn from a plan step's result: the plan's `plan_version_id`, as `plan.proposed` and `plan.approved` carry it, and the step's `id`. A frame's registration records the plan step that returned it and the revision of the plan that step ran in, and a card the agent draws on that frame as the plan handed it back names that plan, as the turn's `approved` plans carry it. A card on a frame a replan carried forward names the earlier approved plan, the one its step ran in. A card drawn on any other frame names neither, and so does a card on a plan's frame that the agent fetched again itself, or one two final steps of the plan both returned, since the card draws the result of both. A card that takes another card's slot (`replaces`: a unit change, an Edit Card rebuild) names the plan of the card it replaced. A card drawn on the frame of a run an earlier turn left unfinished, which a later turn carries on, names no plan. `step_id` is the `activity.step` line that wrote the card.
-- `activity.step` gains `plan_version_id` and `plan_step_id` on a line that runs a plan step: the `plan_version_id` of the card whose plan runs, and the `id` of the card step the line runs for, both or neither. A step the card shows no row for, such as a copy of a dataset read from its first year, runs for the row of the step it copies, so `plan_step_id` always names a step in the card's `steps`. A line of the agent's own work, such as a status line or a chart it draws, has neither.
-- A state read's stored card (`closed_since[].cards[]`, `StoredCard`) gains `plan_version_id` and `plan_step_id`, as the card's `created_from` named them, so a page that missed the stream links the card to the turn's `approved` plan.
-- `plan.approved.steps[]` gains `id`, the step's `PlanStep.id` on the approved card, so an approved step and its Activity lines share one id.
-- `plan.proposed.decisions[]` and `plan.approved.choices[]` gain `step_ids`, the ids of the plan steps the decision applies to: the steps carrying out a requirement that cites it and every step reading their results. A decision no requirement cites applies to the whole plan and names every step.
+- `component.created.created_from` carries `plan_version_id` and `plan_step_id` on a card drawn from a plan step's result: the plan's `plan_version_id`, as `plan.proposed` and `plan.approved` carry it, and the step's `id`. A frame's registration records the plan step that returned it and the revision of the plan that step ran in, and a card the agent draws on that frame as the plan handed it back names that plan, as the turn's `approved` plans carry it. A card on a frame a replan carried forward names the earlier approved plan, the one its step ran in. A card drawn on any other frame names neither, and so does a card on a plan's frame that the agent fetched again itself, or one two final steps of the plan both returned, since the card draws the result of both. A card that takes another card's slot (`replaces`: a unit change, an Edit Card rebuild) names the plan of the card it replaced. A card drawn on the frame of a run an earlier turn left unfinished, which a later turn carries on, names no plan. `step_id` is the `activity.step` line that wrote the card.
+- `activity.step` carries `plan_version_id` and `plan_step_id` on a line that runs a plan step: the `plan_version_id` of the card whose plan runs, and the `id` of the card step the line runs for, both or neither. A step the card shows no row for, such as a copy of a dataset read from its first year, runs for the row of the step it copies, so `plan_step_id` always names a step in the card's `steps`. A line of the agent's own work, such as a status line or a chart it draws, has neither.
+- A state read's stored card (`closed_since[].cards[]`, `StoredCard`) carries `plan_version_id` and `plan_step_id`, as the card's `created_from` named them, so a page that missed the stream links the card to the turn's `approved` plan.
+- `plan.approved.steps[]` carries `id`, the step's `PlanStep.id` on the approved card, so an approved step and its Activity lines share one id.
+- `plan.proposed.decisions[]` and `plan.approved.choices[]` carry `step_ids`, the ids of the plan steps the decision applies to: the steps carrying out a requirement that cites it and every step reading their results. A decision no requirement cites applies to the whole plan and names every step.
 
-A replan or a second plan in the turn can reuse step ids, so a page keys a plan step by the plan's `plan_version_id` and the step id together. A `plan.approved` a client stored earlier, such as one in a chat snapshot, has no `id` on its steps and no `step_ids` on its choices, and the client reads it without them. Each member is left out when it has no value. `schema_version` stays 1.
+A replan or a second plan in the turn can reuse step ids, so a page keys a plan step by the plan's `plan_version_id` and the step id together. A `plan.approved` a client stored earlier, such as one in a chat snapshot, has no `id` on its steps and no `step_ids` on its choices, and the client reads it without them. Each member is left out when it has no value.
 
-## A card's years and places, and what a plan decision settles (delta 35, v1.20)
+## A card's years and places, and what a plan decision settles
 
-A card drawn from one retrieval can change its years and its places with no model call, through the flow a unit change runs (delta 30), and the changes compose: each change starts from the card's arguments, years and places as the last change left them.
+A card drawn from one retrieval can change its years and its places with no model call, through the flow a unit change runs, and the changes compose: each change starts from the card's arguments, years and places as the last change left them.
 
-- `component.created` and a state read's stored card gain `card_changes`, `{spec_id, window?, places?}`, set while the card is on the canvas and offers at least one change. A card revised in place through Edit Card offers what its revision draws. `component.revised` gains an optional `card_changes` in this shape, set on every revise in place through Edit Card: the years and places the revision offers, or `null` when it offers neither, as when the revised card cannot be read as one that offers changes. Other revises leave it out. A state read gives the offers the frame carries. Its `unit_change`, which the frame does not carry, stays as the card was created with it, except on a revised card that cannot be read, which offers no unit change either. The website ignores members of `component.revised` it does not know, so the harness and the website can deploy in either order. `spec_id` is the spec a change names. `window` is `{start_year, end_year, first_year, last_year, missing_years?, single?}`: the years the card draws, and the first and last years the spec holds over the places the card shows, with the years inside them that hold no figures (Search's `years_with_data`, else the window its answer serves, with none missing). The spec's Search block states the years of its own places. A card whose places a change moved off them offers the years one Search read states for the new places (a `resolve_definition` of the block's identity with those places, the facets and the `include` the card's fetch binds, made once per change that needs it), and no `window` when that read states none or fails; a card the model drew over other places than its block's offers no `window` until a change of places reads them. `start_year` equals `end_year` on a card that shows one year, including one asked for its latest year. `single: true` marks a card that shows one value per series, a key number or a bar chart of one year: `start_year` and `end_year` both name the one year it draws, read from its drawn payload (a key number's `period`, a bar chart's `category_axis.period`), so the picker starts on that year. Its years change one at a time, and a change names one year as both `start_year` and `end_year`. A change of its places fetches the new places at the year it shows, so the redrawn value is that year's, and a new place with no figures for it ends as a retrieval with no figures. Such a card whose drawn year cannot be read offers no `window`. Other cards leave it out. It is set when the spec holds more than one year. `places` lists one entry per role whose places the card binds, `{role, multiple, chosen[]}`, each place `{id, label}`: the places the card draws, the ones its chart's `select` names for the role where it names any of the frame's, else every place the frame holds, and whether the role takes more than one. Each place carries a name, and a role showing a place with no name (one the card's retrieval resolved without naming) is left out. `multiple` is fixed by the card's encoding, whatever number of places it shows: a role takes several where each place draws its own series, on a table, on a line chart whose `select` lists no other dimension, and on a bar chart whose listed dimension is the role's (one bar per place). It takes one on a key number, on a line or bar chart listing another dimension, on a line or bar chart where another place role already draws several series, and on a bar chart of one series over time, which a second place would turn into one bar per place at one period. A `select` entry holding a list of one value lists its dimension beside a role the `select` names. Beside a role it leaves unbound, only a list of two or more values lists one. An entry gains `max` and `label`, each left out when it has no value. `max` is the most places the card can draw for the role, read from the chart's own limit (`harness.chart_binding.chart_draws`) as the admitted release states it: `MAX_LINE_CHART_SERIES` on a line chart, `MAX_SERIES_PER_COMPONENT` on a bar chart, and on a table no more than fit `MAX_TABLE_ROWS` rows over the periods it draws, years, months or days, as its fact summary's window states them, and none on a table whose periods the server cannot count, such as quarters; 1 where `multiple` is false; and absent on a card stored before it was kept. A role that draws more places than its `max` has no entry. `label` is what the card's served data calls the role's places, `{singular?, plural?}`, from the `noun` of the retrieval manifest's `coverage.dimensions` entry whose `axis` or `label` is the role: both forms where the entry states both, else the one it states, and never neither. It is absent where the data names none, as for `observationAbout`, and the page keeps its own word. It is set only where the deployment reads Search's places door, that is, where `STUDIO_PLACE_OPTIONS` is on (the default) and apis serves the `options` door. When the door answers 404 or outside its contract and Search's capabilities document lists no live `options` door, cards offer no places for 60 s, and `/places` answers `capability_unavailable` during that time; a card drawn then offers its places once the 60 s end. A role `observationAbout` is offered only where the places the card reads for it share one type, `Country` or `Continent`, as its Search block states their types, since Search lists the peers of no other; a place whose type the block does not state counts as either. A card cut to its largest members at one period ("10 largest of 70 in 2023"), as `make_charts` recorded it, has no `window` and no `places`, since another year or other places have other largest members. A card drawn on a derived frame has `card_changes` only when the frame is one sum by year of the card's one retrieval: the recipe dfo-apis' analysis runner stored with the frame is one `aggregate` call with `aggregation` `sum` over that retrieval's frame, with the period among its `group_by` columns, no rolling anchor, no parameter `aggregate` does not take, and any unit it pins named by ref (`harness.card_unit.summed_frame`, read once as the card is drawn). Such a card has no `unit_change`. A change of its years or places fetches the retrieval over the new scope, facets bound, calls `aggregate` again with the recorded parameters on the new frame, and redraws the card on that sum. The facets it binds on the fetch are the ones the card drew, the unit the sum pins, and the one value each facet axis of the retrieval's own frame holds, read from that frame's view, since the sum's series may name none. A frame view that cannot be read ends the change with "The card is unchanged. The total for that choice could not be worked out.", and one that names another value than the card drew, or another unit than the sum pins, with "The card is unchanged. The data for that choice is counted another way.". Before the sum, the new retrieval's frame view is read. A facet axis (`unit`, `provenance`, `measurementMethod`) holding two values ends the change with "The card is unchanged. The data for that choice is counted more than one way, so it cannot be totalled.", and one value other than the card's, or than the unit the sum pins, with "The card is unchanged. The data for that choice is counted another way.". A sum that analysis-mcp refuses, cannot work out, or finds no rows for ends on the frames a retrieval with no figures ends on, the card unchanged: "The card is unchanged." and the sentence for the refusal's code, "The total for that choice could not be worked out.", or "The data holds no figures for that choice.". The redrawn sum's title follows a plain card's rules, except that a title holding a number before its period other than a year the card's `window` spans ("from 32 donors", "8 largest of 36") is built from the block, and an axis label naming a number outside the unit's words is dropped, since the new sum can count other members. A role whose frame column the sum keeps (`group_by`) is offered as on any card. A role whose column the sum adds up is offered only while the card shows one place for it, with `multiple` false and `max` 1, so the sum still runs over one place; with several places shown it is left out, since other places would give another sum under the same title. The places a sum adds up draw no series of their own, so they leave the other roles' `multiple` as it would be without them. Any other derived frame, such as a share or a ranking, has no `card_changes`.
+- `component.created` and a state read's stored card carry `card_changes`, `{spec_id, window?, places?}`, set while the card is on the canvas and offers at least one change. A card revised in place through Edit Card offers what its revision draws. `component.revised` carries an optional `card_changes` in this shape, set on every revise in place through Edit Card: the years and places the revision offers, or `null` when it offers neither, as when the revised card cannot be read as one that offers changes. Other revises leave it out. A state read gives the offers the frame carries. Its `unit_change`, which the frame does not carry, stays as the card was created with it, except on a revised card that cannot be read, which offers no unit change either. The website ignores members of `component.revised` it does not know, so the harness and the website can deploy in either order. `spec_id` is the spec a change names. `window` is `{start_year, end_year, first_year, last_year, missing_years?, single?}`: the years the card draws, and the first and last years the spec holds over the places the card shows, with the years inside them that hold no figures (Search's `years_with_data`, else the window its answer serves, with none missing). The spec's Search block states the years of its own places. A card whose places a change moved off them offers the years one Search read states for the new places (a `resolve_definition` of the block's identity with those places, the facets and the `include` the card's fetch binds, made once per change that needs it), and no `window` when that read states none or fails; a card the model drew over other places than its block's offers no `window` until a change of places reads them. `start_year` equals `end_year` on a card that shows one year, including one asked for its latest year. `single: true` marks a card that shows one value per series, a key number or a bar chart of one year: `start_year` and `end_year` both name the one year it draws, read from its drawn payload (a key number's `period`, a bar chart's `category_axis.period`), so the picker starts on that year. Its years change one at a time, and a change names one year as both `start_year` and `end_year`. A change of its places fetches the new places at the year it shows, so the redrawn value is that year's, and a new place with no figures for it ends as a retrieval with no figures. Such a card whose drawn year cannot be read offers no `window`. Other cards leave it out. It is set when the spec holds more than one year. `places` lists one entry per role whose places the card binds, `{role, multiple, chosen[]}`, each place `{id, label}`: the places the card draws, the ones its chart's `select` names for the role where it names any of the frame's, else every place the frame holds, and whether the role takes more than one. Each place carries a name, and a role showing a place with no name (one the card's retrieval resolved without naming) is left out. `multiple` is fixed by the card's encoding, whatever number of places it shows: a role takes several where each place draws its own series, on a table, on a line chart whose `select` lists no other dimension, and on a bar chart whose listed dimension is the role's (one bar per place). It takes one on a key number, on a line or bar chart listing another dimension, on a line or bar chart where another place role already draws several series, and on a bar chart of one series over time, which a second place would turn into one bar per place at one period. A `select` entry holding a list of one value lists its dimension beside a role the `select` names. Beside a role it leaves unbound, only a list of two or more values lists one. An entry carries `max` and `label`, each left out when it has no value. `max` is the most places the card can draw for the role, read from the chart's own limit (`harness.cards.charts.binding.chart_draws`) as the admitted release states it: `MAX_LINE_CHART_SERIES` on a line chart, `MAX_SERIES_PER_COMPONENT` on a bar chart, and on a table no more than fit `MAX_TABLE_ROWS` rows over the periods it draws, years, months or days, as its fact summary's window states them, and none on a table whose periods the server cannot count, such as quarters; 1 where `multiple` is false; and absent on a card stored before it was kept. A role that draws more places than its `max` has no entry. `label` is what the card's served data calls the role's places, `{singular?, plural?}`, from the `noun` of the retrieval manifest's `coverage.dimensions` entry whose `axis` or `label` is the role: both forms where the entry states both, else the one it states, and never neither. It is absent where the data names none, as for `observationAbout`, and the page keeps its own word. It is set only where the deployment reads Search's places door, that is, where apis serves the `options` door. When the door answers 404 or outside its contract and Search's capabilities document lists no live `options` door, cards offer no places for 60 s, and `/places` answers `capability_unavailable` during that time; a card drawn then offers its places once the 60 s end. A role `observationAbout` is offered only where the places the card reads for it share one type, `Country` or `Continent`, as its Search block states their types, since Search lists the peers of no other; a place whose type the block does not state counts as either. A card cut to its largest members at one period ("10 largest of 70 in 2023"), as `make_charts` recorded it, has no `window` and no `places`, since another year or other places have other largest members. A card drawn on a derived frame has `card_changes` only when the frame is one sum by year of the card's one retrieval: the recipe dfo-apis' analysis runner stored with the frame is one `aggregate` call with `aggregation` `sum` over that retrieval's frame, with the period among its `group_by` columns, no rolling anchor, no parameter `aggregate` does not take, and any unit it pins named by ref (`harness.cards.units.card.summed_frame`, read once as the card is drawn). Such a card has no `unit_change`. A change of its years or places fetches the retrieval over the new scope, facets bound, calls `aggregate` again with the recorded parameters on the new frame, and redraws the card on that sum. The facets it binds on the fetch are the ones the card drew, the unit the sum pins, and the one value each facet axis of the retrieval's own frame holds, read from that frame's view, since the sum's series may name none. A frame view that cannot be read ends the change with "The card is unchanged. The total for that choice could not be worked out.", and one that names another value than the card drew, or another unit than the sum pins, with "The card is unchanged. The data for that choice is counted another way.". Before the sum, the new retrieval's frame view is read. A facet axis (`unit`, `provenance`, `measurementMethod`) holding two values ends the change with "The card is unchanged. The data for that choice is counted more than one way, so it cannot be totalled.", and one value other than the card's, or than the unit the sum pins, with "The card is unchanged. The data for that choice is counted another way.". A sum that analysis-mcp refuses, cannot work out, or finds no rows for ends on the frames a retrieval with no figures ends on, the card unchanged: "The card is unchanged." and the sentence for the refusal's code, "The total for that choice could not be worked out.", or "The data holds no figures for that choice.". The redrawn sum's title follows a plain card's rules, except that a title holding a number before its period other than a year the card's `window` spans ("from 32 donors", "8 largest of 36") is built from the block, and an axis label naming a number outside the unit's words is dropped, since the new sum can count other members. A role whose frame column the sum keeps (`group_by`) is offered as on any card. A role whose column the sum adds up is offered only while the card shows one place for it, with `multiple` false and `max` 1, so the sum still runs over one place; with several places shown it is left out, since other places would give another sum under the same title. The places a sum adds up draw no series of their own, so they leave the other roles' `multiple` as it would be without them. Any other derived frame, such as a share or a ranking, has no `card_changes`.
 - `GET /api/studio/places?conversation_id=…&component_id=…&role=…` answers the places the role can change to, read from Search when asked for the identity the card reads now (its block's, with the places and window its scope names, so the other roles' places and the card's years filter the list, as they do for the check of a change of places), `{component_id, role, options[], truncated}`: at most 300 places `{id, label}` in label order (case and accents ignored, ties by `id`), `truncated` when Search listed more. The list holds the places with data in the card's years. Search lists every place with data at any date, so where the identity's `requested_window` is a range the server asks for each place's coverage over it and leaves out a place with none; a place Search lists with no coverage, as it does when its coverage read fails, is kept. Under `all` or `latest` every listed place holds data, so the server asks for no coverage. A card showing one value per series whose scope names no window is read over the one year it shows, `{kind: "range", start_year, end_year}` both that year, the year a change of its places fetches. On a local Search over the dev catalogue a first read of an identity took 0.25 to 1.3 s with coverage and up to 1.1 s without, and a repeat, answered from Search's cache, about 10 ms. It is read with no lease, as `/state` is. It refuses an unknown conversation 404 `not_found`, a card off the canvas or offering no change 422 `scope_choice_stale` (pointer `/component_id`), a role the card does not offer, or one whose places Search refuses to list (a 400 or 422, such as places of a type it lists no peers for), 422 `change_not_offered` (pointer `/role`), Search's door failing, taking more than 2 s or answering outside its contract 503 `transient_unavailable` with `constraint_id` `place_options_unavailable` and `retry_after_seconds`, and a deployment with the door off 503 `capability_unavailable`. A role's places are kept for 60 s, so a change applied from an open picker reads none again, and reads of one role made while its lookup runs share that lookup; a lookup that fails is kept for none and fails each read waiting on it.
-- `turn.request` gains `apply_change: {component_id, spec_id, change}`, which comes alone, as `apply_unit` does. `change` is `{kind: "window", start_year, end_year}`, with `end_year` equal to or after `start_year` (one year when equal), or `{kind: "places", role, entities[]}`, the place ids for that role, 1 to 50. A places change replaces that role's places and keeps the others.
-- The server refuses a change it cannot apply before the stream starts, `pointer` `/apply_change`: 422 `constraint_violation` with `scope_choice_stale` when the card has left the canvas or no longer reads `spec_id`, `change_not_offered` for a card on the canvas that offers no change (one cut to its largest members, say), years outside `first_year` to `last_year`, the years the card already draws, a range on a card whose `window` is `single`, a role it does not offer, two places for a role whose `multiple` is false, more places than the role's `max` (refused before Search is read), the places the card already shows (in any order), a place Search does not list for the role, or a role whose places Search refuses to list (a 400 or 422), and `change_no_data` for years that all fall in `missing_years`; and 503 `transient_unavailable`, `place_options_unavailable`, when Search's list for a places change cannot be read, which the server checks every place against, or 503 `capability_unavailable` when the deployment reads no places door (`STUDIO_PLACE_OPTIONS=false`) or apis serves none, as `/places` answers, including for the 60 s the offers stay stopped after the server learnt it.
+- `turn.request` carries `apply_change: {component_id, spec_id, change}`, which comes alone, as `apply_unit` does. `change` is `{kind: "window", start_year, end_year}`, with `end_year` equal to or after `start_year` (one year when equal), or `{kind: "places", role, entities[]}`, the place ids for that role, 1 to 50. A places change replaces that role's places and keeps the others.
+- The server refuses a change it cannot apply before the stream starts, `pointer` `/apply_change`: 422 `constraint_violation` with `scope_choice_stale` when the card has left the canvas or no longer reads `spec_id`, `change_not_offered` for a card on the canvas that offers no change (one cut to its largest members, say), years outside `first_year` to `last_year`, the years the card already draws, a range on a card whose `window` is `single`, a role it does not offer, two places for a role whose `multiple` is false, more places than the role's `max` (refused before Search is read), the places the card already shows (in any order), a place Search does not list for the role, or a role whose places Search refuses to list (a 400 or 422), and `change_no_data` for years that all fall in `missing_years`; and 503 `transient_unavailable`, `place_options_unavailable`, when Search's list for a places change cannot be read, which the server checks every place against, or 503 `capability_unavailable` when apis serves no places door, as `/places` answers, including for the 60 s the offers stay stopped after the server learnt it.
 - The stream is a unit change's: `activity.step` frames, a `component.created` for the redrawn card, with `replaces`, the old card's plan, a fresh `unit_change` and `card_changes`, then `composition.updated`, `suggestions` and `done`. A retrieval that holds no figures for the new years or places ends on a failed `activity.step` and a `message.complete`, and the card keeps its slot and its offers; neither frame carries a code for it. A card-change turn that ends with reply text was refused or failed, and the text is the reason shown to the reader. After a change of years the title keeps the subject it named before its period and ends on the new period ("2010 to 2024", or one year for a one-year period). After a change of places the title names the new places where it named the old ones: the old places' words as a list ("Kenya and Uganda") replaced whole, else, for a change swapping places one for one, each place left that the title names once replaced by the one that took its place ("Health aid to Kenya, 2015 to 2020" becomes "Health aid to Uganda, 2015 to 2020"). Where neither holds, where the title already names a place the change brings, or where a place left is still named after it, the title is built from the block: the text of the first part of its Search answer's `sentence_plan` whose `axis` is `what` ("Gross ODA disbursements"), else its concept, else its measure, then the card's places, then the period the title named. A built title can leave out a qualifier the old title named, such as a sector. A built title is at most 120 characters, its period always whole and last. Its places give way before its subject: they are listed as far as they fit, closing on "and N others", then counted ("2 places"), then left out. A title never names a place by its ref; a place with no name leaves the places out. A year inside the served unit's words ("constant 2023 US dollars") is no period, and stays. A change of places rewrites only the changed role's `select` entry, the one keyed by the frame column the role is served in (`financingRecipient` for `destination`, `financingProvider` for `origin`, else the role's own name), so another role naming the same place keeps it. The places a card draws for a role are read from that entry too. Every change of years or places fetches with the facets the card was drawn with bound (`scope.facets`: `provenance`, `measurementMethod` and `unit`, the ones every drawn series' coordinates share, and each the spec's identity binds by ref), so the data API elects none again. A card whose fact summary lists only some of its series (`series_truncated`) binds none, since a series left out may name another facet, and a card on its retrieval's own frame then offers no change of years or places. A spec whose identity binds a facet by request, as constant prices do, binds none on the fetch. A retrieval whose series the data API continued with its source's estimates (its manifest's `trace.continuations`) binds no `measurementMethod`, since a bound method stops the continuation, and the redraw is held to the method the card drew all the same. A unit change binds the source and method on the identity it asks Search for. A redraw whose series name another facet on a bound axis is refused, the card unchanged, with "The card is unchanged. The data for that choice is counted another way.", and a bound facet with no data in the new scope ends as a retrieval with no figures. The model's `subtitle` and `description` are dropped, and an axis label is kept only when it names no four-digit year outside the unit's words and no place the card showed, so the chart's own labels show there. A unit change names the new unit in the title and `meta` where they named the old, in the unit offer's own words. The turn's record names the `get_data` arguments, scope included, that draw the new card, and its canvas entry keeps them, so the next turn's model fetches what the card shows. The entry of a card on a sum also names the `aggregate` step and its arguments (`summed_with`). A `comparison` layout hint keeps the card. A state read gives the turn's `user_message` as "Change Aid to Kenya to 2010 to 2024.".
-- A state read's `closed_since[]` turns and its open `turn` gain `card_change`, `{component_id, kind, role?}`, on a turn that asked a change of a card in place, whether or not the change landed: the card the `apply_unit` or `apply_change` request named (the one the change replaced), `kind` `unit`, `window` or `places`, and `role` for a change of places. A page rebuilding its transcript shows such a turn as a change on that card; the turn's `reply` or `error` says how it ended. Other turns have none.
-- `plan.proposed.decisions[]` and `plan.approved.choices[]` gain `kind`, what the decision settles, by the first rule that holds: `unit` for a unit question's row, `count` for the row of how pinned sources' flows are counted, the scope choice's axis (`sector`, `region`, `measure_basis`, `provider`), `unit` for a decision fixing the unit or its prices, `window` for one fixing the period or its first or last year, `places` for one fixing the places. It is left out where none holds.
+- A state read's `closed_since[]` turns and its open `turn` carry `card_change`, `{component_id, kind, role?}`, on a turn that asked a change of a card in place, whether or not the change landed: the card the `apply_unit` or `apply_change` request named (the one the change replaced), `kind` `unit`, `window` or `places`, and `role` for a change of places. A page rebuilding its transcript shows such a turn as a change on that card; the turn's `reply` or `error` says how it ended. Other turns have none.
+- `plan.proposed.decisions[]` and `plan.approved.choices[]` carry `kind`, what the decision settles, by the first rule that holds: `unit` for a unit question's row, `count` for the row of how pinned sources' flows are counted, the scope choice's axis (`sector`, `region`, `measure_basis`, `provider`), `unit` for a decision fixing the unit or its prices, `window` for one fixing the period or its first or last year, `places` for one fixing the places. It is left out where none holds.
 
-Each member is left out when it has no value. `schema_version` stays 1.
+Each member is left out when it has no value.
 
 ```json
 {
@@ -909,28 +900,28 @@ Each member is left out when it has no value. `schema_version` stays 1.
 }
 ```
 
-## Cards a drawing step announces, and a removal held until then (delta 36, v1.21)
+## Cards a drawing step announces, and a removal held until then
 
 A page can hold a place for each card a turn is about to draw, so the canvas shows where the cards will land and never goes blank between a removal and the cards that replace it.
 
-- The `running` `activity.step` of a `make_charts` call gains `coming`, `[{placeholder_id, type, title}]`, one entry per chart the call asks for, in its order, up to the 8 one call draws (`MAX_CHARTS_PER_CALL`). `placeholder_id` is `"<step_id>.<entry index>"`, the index of the chart in the call's `charts`. An entry whose type or title does not read is left out, and its index is skipped. `coming` comes on the running frame only.
-- `component.created.created_from` gains `placeholder_id`, the entry the card fills. The harness takes it from the chart `make_charts` was drawing when it wrote the card (`orchestrator_tools.current_chart_entry`, the call's id and the entry's index), so two entries with the same title and type each get their own card.
+- The `running` `activity.step` of a `make_charts` call carries `coming`, `[{placeholder_id, type, title}]`, one entry per chart the call asks for, in its order, up to the 8 one call draws (`MAX_CHARTS_PER_CALL`). `placeholder_id` is `"<step_id>.<entry index>"`, the index of the chart in the call's `charts`. An entry whose type or title does not read is left out, and its index is skipped. `coming` comes on the running frame only.
+- `component.created.created_from` carries `placeholder_id`, the entry the card fills. The harness takes it from the chart `make_charts` was drawing when it wrote the card (`harness.tools.charts.current_chart_entry`, the call's id and the entry's index), so two entries with the same title and type each get their own card.
 - A placeholder ends when a card names it, when its step's line closes (`complete` or `failed`), or when the stream ends (`done`, a pause, `error`) or drops. No frame withdraws one. A refused chart's placeholder is named by no card and ends with its line. A redraw is a new `make_charts` call: a new line with new ids. Nothing is stored: `/resume` reruns the node and sends a new line, and a state read reports cards only.
 - A page may rely on three things. The announced `type` is the type that lands. The card's title can differ from the announced one, since `make_charts` adds the period the card shows. A call draws at most the cards it lists, and may draw fewer.
-- `turn.request`, `interrupt.response` and `turn.resume` gain `hold_removals`, an optional boolean, last in each body. Absent or `false` is the default. Any other value is refused with 422, as is the member on a harness without this delta. It applies to the one stream its request opens, so each request of a turn chooses again.
+- `turn.request`, `interrupt.response` and `turn.resume` carry `hold_removals`, an optional boolean, last in each body. Absent or `false` is the default. Any other value is refused with 422, as is the member on a harness that does not know it. It applies to the one stream its request opens, so each request of a turn chooses again.
 - Without `hold_removals`, a `remove_cards` call's `composition.updated` goes out as the harness translates the call's answer, ahead of the call's closing `activity.step` line and of the frames of any card in the same records. Nothing is held. A turn that removes cards and then draws sends the removal's `running` line, the update, the removal's `complete` line, then the `make_charts` `running` line.
 - With `hold_removals: true`, the update is held and goes out at the first of three points in the segment: right after the next `make_charts` running line whose `coming` announces at least one card, in the same frame batch; ahead of the frames of the next card that lands, whichever step drew it, a plan step's card or a card of a `make_charts` call whose line went out before the removal ran included; or as the segment ends. The same turn sends the removal's `running` and `complete` lines, the `make_charts` `running` line, then the update. A `make_charts` line that announces no card, as for `charts: []`, releases nothing, and neither does a response that draws nothing, whether it calls other tools or only writes text, so the update waits through a turn's search and fetch responses. A turn that never draws sends it after its reply's text, just before the frame that ends the stream. Several removals before one release point go out as one update, which carries all of them. The held update carries the canvas as stored when it goes out, so a `/composition` edit committed while it was held is on it.
-- With `hold_removals: true`, a segment that ends with a removal no frame reported sends the update before the frame that ends the stream, whatever ends it: `done`, a pause, a recorded failure, a Stop, an `error` frame the server raised, or the transient error of a turn another instance abandoned or took over. That covers a removal the translator holds and one whose answer the drive never reached (`ConversationState.take_unreported_removal`). The stream's owner asks the work for what it owes as every segment ends (`studio_stream.Work.owed`). The instance that took a lease over cannot send it, since the unreported removal is this instance's process state. The manifest is one this instance committed, which a page ignores when it already rendered a newer revision.
+- With `hold_removals: true`, a segment that ends with a removal no frame reported sends the update before the frame that ends the stream, whatever ends it: `done`, a pause, a recorded failure, a Stop, an `error` frame the server raised, or the transient error of a turn another instance abandoned or took over. That covers a removal the translator holds and one whose answer the drive never reached (`ConversationState.take_unreported_removal`). The stream's owner asks the work for what it owes as every segment ends (`harness.studio.stream.stream.Work.owed`). The instance that took a lease over cannot send it, since the unreported removal is this instance's process state. The manifest is one this instance committed, which a page ignores when it already rendered a newer revision.
 - Without `hold_removals`, a segment owes nothing as it ends. A removal whose answer the drive never reached stays marked on the conversation. When the turn has a next stream on this instance, a `/interrupt` or `/resume`, that stream reports it at its first drain. When it has none, the next `/turn` starts a new turn (`ConversationState.begin_turn`), which clears the mark, and no frame reports the removal. The page learns the canvas from the next `done.composition` or from `GET /api/studio/state`.
 - A removal is reported at most once, whichever mode each request of a turn asks for, and exactly once except in the case above. A removal reported by a segment, at its drain or as it ends, is not sent again by a later `/interrupt` or `/resume` in either mode. A removal an earlier segment left marked goes out from the later stream at its first drain, ahead of that drain's frames, without `hold_removals`, and held to that stream's next drawing line or its end with it.
 
-Each member is left out when it has no value. `schema_version` stays 1. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
+Each member is left out when it has no value. `event-24-activity-step-coming-cards.json` shows a running line with `coming`, and `event-06-component-created.json` a card naming its placeholder.
 
-## Sample fixture values (delta 10)
+## Sample fixture values
 
 Fixture values that are samples:
 
-- The fixtures' `interrupt_id: "approve"` literal is a sample value (see delta 7).
+- The fixtures' `interrupt_id: "approve"` literal is a sample value (see "`interrupt_id` is opaque").
 - Forward-dated catalogue versions in fixtures (e.g. `2026.10.0`) are
   sample values.
 - Fixture tool names (e.g. `datasets.get`) are samples; `tool` in
@@ -948,108 +939,14 @@ Fixture values that are samples:
 
 ## Reference implementation and fixtures
 
-- Models (enforced): `services/harness/src/harness/wire.py`
-- Server: `services/harness/src/harness/studio.py` (routes, runner, SSE),
-  `studio_state.py`, `studio_translate.py`, and `studio_edit.py`, behind
-  `POST /api/studio/*` on the harness app
+- Models (enforced): `services/harness/src/harness/wire/` (`frames.py` for frames, `requests.py` for requests, `seed.py`, `units.py` and `cards.py` for their shapes, `base.py` for the error grammar)
+- Server: `services/harness/src/harness/studio/`, behind `POST /api/studio/*` on the harness app:
+  `routes/` (one module per route), `runner.py` (the turn runner), `stream/` (the SSE stream),
+  `translate/` (frames from the turn's events) and `edit/` (card changes); the stored
+  conversation is `services/harness/src/harness/turn/conversation/store/`
 - Static fixtures (one per frame/request):
   `services/harness/tests/wire_fixtures/studio/`
 - To run a conversation yourself:
   `just studio-live` (it runs the harness on the local Postgres `just pg-up`
-  starts, unless `.env` sets `DATABASE_URL`) then
-  a local (untracked) `test_scripts/studio_client.py` on the dev machine;
-  any SSE client following the resume protocol above reproduces them
-
-## Delta index
-
-1. Interrupts close the stream; `/api/studio/interrupt` answers with a new
-   stream continuing the turn.
-1. `seq` is monotonic per turn across segments; gaps legal.
-1. SSE comment heartbeats (`: ka`) ~every 5 s during long calls.
-1. `activity.step status=failed` is recoverable; a top-level `error` frame
-   is stream-fatal and `done` does not follow.
-1. `Authorization: Bearer <token>` + client-minted `conversation_id` on
-   every request;
-   `composition.mutate` gains `conversation_id`; conversation state keyed
-   per principal; each conversation maps to its own platform
-   `x-dfo-session` server-side.
-1. `surface` optional, default `"studio"`.
-1. Wire `interrupt_id`s are opaque; never hardcode fixture literals.
-1. `suggestions` may be empty in v1.
-1. The harness owns the minimal composition manifest;
-   `expected_revision` → `edit_conflict` on mismatch.
-1. Sample fixture values named (see above).
-1. `turn.request.auto_add` (default `true`) decouples component creation
-   from composition membership; `component.created` on an auto_add=false
-   turn does not imply a composition block; `composition.mutate` gains the
-   `add` op, and `composition_id` becomes optional: omitted targets the
-   current composition, and an all-`add` mutate on an empty canvas
-   bootstraps one.
-1. Elicitations may set `allow_free_text` and `skippable`;
-   `decision: "skip"` dismisses the whole pause; an answer may be free
-   text when `allow_free_text`, and reaches the agent or the planner in
-   the user's words. Delta 21 moves both flags onto each question and
-   keeps a whole-pause `skippable` on the frame.
-1. `CompositionBlock.meta` (`set_card_meta` op) carries presentation-only
-   card fields (subtitle/description/axis labels/style) the platform
-   intent cannot hold; harness-owned, never sent to the platform.
-1. `POST /api/studio/cancel` aborts the in-flight segment, reaching one
-   running on any instance within one heartbeat interval; the stream ends
-   with error code `cancelled`. Client disconnect stops the stream and
-   leaves the turn for the next request to carry on.
-1. `message.delta` / `message.complete` text is GitHub-flavored Markdown;
-   render it, don't escape it.
-1. (folded into delta 11.)
-1. `plan.proposed` gains `revision`, `requirements`, and `operations`, and
-   `PlanStep` gains `args`, all optional; `steps` and `version` are
-   unchanged.
-1. `turn.request.seed_spec` is a list of 1 to 6 `Seed`s
-   (`{spec, operations}`) handed over from Search; the reserved
-   single-reference shape still parses and seeds nothing. The harness
-   keeps each seed's `spec_id`, `definition` and
-   operations, and reads every other fact from Search's answer for the
-   identity.
-1. A plan that ranks, totals or shares a dataset naming no place keeps
-   one level of place first, and the card shows that step; no wire shape
-   changes.
-1. `plan.proposed` gains `asks`, each `{ask, answered_by, declined?, not_computed?}`: the outputs the user asked for, each with the steps
-   that answer it, the reason it is declined, or both with the part not
-   computed; optional.
-1. `elicitation.request` carries one to three `questions`, each with its
-   own options, free-text and skip flags; the frame keeps a whole-pause
-   `skippable`. `interrupt.response` answers them with `answers` keyed by
-   question id.
-1. `PlanStep` gains `gives_answer`; `plan.proposed` gains `summary` and
-   `switch_failed`; a new `plan.approved` frame carries the approved plan
-   on the approve answer, once the run has accepted it. All optional.
-1. `choice_id` is `"<requirement id>:<axis>"`, stable across switches;
-   `switch_failed` gains `retryable`; a `/cancel` during a switch
-   re-offers the unchanged plan on a live pause under `switch_cancelled`,
-   with a reason the client shows as a quiet note;
-   `plan.proposed` and `plan.approved` gain `caveats`, and `changed_from`
-   names the label before the turn's first switch.
-1. `plan.approved.choices[]` gains `choice_id`, the id the plan card's
-   choice carries, so a client tells a planner decision
-   (`"decision/<slot>"`) from a scope choice; present from v1.9, absent
-   from a `plan.approved` stored earlier.
-1. `plan.proposed` gains an optional `new_plan`, `true` on a plan card that
-   starts a new plan after an earlier plan in the same turn, so a first draft made after an
-   earlier plan card in the turn reads as a new plan with its own `plan_version_id`.
-1. `POST /api/studio/resume` (`turn.resume`) carries on a running turn whose client left, on a new stream; `GET /api/studio/state` reads the conversation as stored (turn status and lease, closed turns after `since` with `closed_total`, the open pause and its frames, the manifest) with no lease; every stream names its turn in the `x-dfo-turn-index` header.
-1. `done` gains an optional `new_question`: an `amend` whose text asks a different question ends the turn, its plan set aside, and the client sends the text as the next `turn.request`. An `amend` that asks for a new question without stating it ends the turn the same way with no `new_question`, and the reply asks the user for their question.
-1. `turn.request` gains an optional `after_turn`, the turn it follows; a request whose `after_turn` is not the conversation's latest turn is refused 409 `edit_conflict` with `constraint_id: "turn_moved"` and begins no turn.
-1. `suggestions` gains count chips: `apply_choice` chips whose `choice_id`
-   is `"<spec_id>:count"` and whose `option_id` is the spec_id of another
-   way of counting the part's flow that Search offered, such as net
-   disbursements beside gross. They take the shape and request of a scope
-   chip and run first (`docs/frontend-interface.md` 4.1.2). The plan card's
-   row stating how a pinned source is counted gains `choice_id`
-   `"<requirement id>:count"`, so a switch can name it (see "Count chips and
-   count rows on the plan card").
-1. `elicitation.request` questions gain `input: "unit"` with a `unit` offer, and `multi_select` is emitted; answers gain `{kind: "unit", ...}` and `{kind: "options", option_ids}`. `turn.request` and `interrupt.response` gain `client_features`; a client that declares no `unit_question` or `multi_select` gets those questions as `single_select` (see "Question forms a client declares"). `component.created` gains `unit_change` and `replaces`; `turn.request` gains `apply_unit`, which comes alone (see "A unit question, a card's unit change and several answers").
-1. `plan.proposed.decisions[]` gains `unit` on the row stating a unit question's whole unit, whose `options` are whole units; `interrupt.response` gains `unit` on a `switch` (see "A unit row on the plan card").
-1. `turn.cancel` gains an optional `turn_index`; a Stop naming another turn than the latest is answered 200 `{"code": "turn_moved", "turn_index"}` and leaves the conversation as it was. A state read's stored card gains `unit_change` and `replaces` (see "A Stop that names its turn, and a stored card's unit and slot").
-1. `turn.request` gains an optional `prompt_source` (`"example"`, `"availability"` or `"search_example"`), which the turn's `studio.turn` line and Langfuse trace metadata carry; any other value is dropped (see "Where a typed question came from").
-1. `component.created.created_from` gains `plan_version_id` and `plan_step_id`, `activity.step` and a state read's stored card gain `plan_version_id` and `plan_step_id`, `plan.approved.steps[]` gains `id`, and `plan.proposed.decisions[]` and `plan.approved.choices[]` gain `step_ids`, all optional (see "Plan steps on cards, activity lines and choices").
-1. `component.created` and a state read's stored card gain `card_changes`, the years a card can change to and the roles whose places can change; `GET /api/studio/places` reads a role's places on demand; a state read's turns gain `card_change`; `turn.request` gains `apply_change`, which comes alone; `plan.proposed.decisions[]` and `plan.approved.choices[]` gain `kind`, all optional (see "A card's years and places, and what a plan decision settles").
-1. The running `activity.step` of a `make_charts` call gains `coming`, the cards it may draw, each `{placeholder_id, type, title}`; `component.created.created_from` gains `placeholder_id`, the entry the card fills; `turn.request`, `interrupt.response` and `turn.resume` gain `hold_removals`, with which a removal's `composition.updated` waits for the next drawing line (see "Cards a drawing step announces, and a removal held until then").
+  starts, unless `.env` sets `DATABASE_URL`) and any SSE client that follows the resume protocol
+  above; `just ask "<question>"` drives one turn from the shell

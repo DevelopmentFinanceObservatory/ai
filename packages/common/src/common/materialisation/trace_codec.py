@@ -2,7 +2,7 @@
 persists a `StoredFrameTrace` through.
 
 A durable record outlives the deploy that wrote it -- the bucket's own
-30-day lifecycle rule is its only expiry (`gcs_store.py`'s own docstring),
+30-day lifecycle rule is its only expiry (`common.materialisation.stores.gcs`'s own docstring),
 so a newer deploy must read last month's records and an older instance
 must read what a newer one wrote during a rollout. Two things make that
 possible: `kind` names which registered codec a record decodes through,
@@ -15,7 +15,7 @@ default rather than required.
 
 `encode_trace` dispatches on `type(trace)`; `decode_trace` dispatches on
 `record["kind"]`. `MaterialisationTrace` registers here, at import time,
-since `common` owns that type; `analysis_mcp.trace` registers its own
+since `common` owns that type; `analysis_mcp.frames.trace` registers its own
 `Trace` the same way, at its own import time, passing this module its own
 class object -- `common` never imports `analysis_mcp`.
 """
@@ -105,12 +105,15 @@ class _MaterialisationTraceRecord(BaseModel):
     options: dict[str, Any] | None = None
     enrichment_stamp: str | None = None
     artifact_digest: str | None = None
+    dataset_content_version: str | None = None
+    rendered_content_version: str | None = None
 
 
 def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]:
-    """The trace's members. `options`, `enrichment_stamp` and `artifact_digest` are
-    written only when set, so a trace without them encodes with the members of an older
-    trace, and a reader without a member ignores it (`_MaterialisationTraceRecord`)."""
+    """The trace's members. `options`, `enrichment_stamp`, `artifact_digest`,
+    `dataset_content_version` and `rendered_content_version` are written only when set,
+    so a trace without them encodes with the members of an older trace, and a reader
+    without a member ignores it (`_MaterialisationTraceRecord`)."""
     encoded: dict[str, Any] = {
         "upstream_trace": trace.upstream_trace,
         "spec_id": trace.spec_id,
@@ -122,6 +125,10 @@ def _encode_materialisation_trace(trace: MaterialisationTrace) -> dict[str, Any]
         encoded["enrichment_stamp"] = trace.enrichment_stamp
     if trace.artifact_digest is not None:
         encoded["artifact_digest"] = trace.artifact_digest
+    if trace.dataset_content_version is not None:
+        encoded["dataset_content_version"] = trace.dataset_content_version
+    if trace.rendered_content_version is not None:
+        encoded["rendered_content_version"] = trace.rendered_content_version
     return encoded
 
 
@@ -134,6 +141,8 @@ def _decode_materialisation_trace(record: dict[str, Any]) -> MaterialisationTrac
         options=parsed.options,
         enrichment_stamp=parsed.enrichment_stamp,
         artifact_digest=parsed.artifact_digest,
+        dataset_content_version=parsed.dataset_content_version,
+        rendered_content_version=parsed.rendered_content_version,
     )
 
 

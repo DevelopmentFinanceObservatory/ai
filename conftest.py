@@ -2,28 +2,38 @@
 
 Lives at the workspace root so it applies to every member's suite, whether
 run together (`just test`) or one at a time (`just test-harness`).
+
+`PYTEST_SHARD=i/n` (1 <= i <= n) runs one slice of the collected tests.
+The item at 0-based position k in collection order stays when `k % n == i - 1`.
+The slice is taken after `-m`, `-k` and `--deselect`, so the n shards of one
+selection are disjoint and together cover it. CI sets it on the pytest matrix
+jobs. Unset, it changes nothing. Any other value is a usage error.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from common import auth as mcp_auth
-from common.materialisation import record_lookup_held, reset_record_lookup
-from common.row_budget import set_row_budget
+from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
+from common.service import auth as mcp_auth
+from common.service.row_budget import set_row_budget
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-# presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL` and
-# `presentation_mcp.server` builds its settings at import, so any suite that
-# imports the server (the harness mounts it) collects only with a value set.
-# Set at import time because collection runs before any fixture.
+# `pg_empty_engine`, which the harness suite and the evals build on.
+pytest_plugins = ["testkit.postgres"]
+
+# presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and
+# any suite that starts presentation-mcp (the harness runs it in process) or calls its
+# tools reads them (`presentation_mcp.settings.settings`). Set at import time, before
+# any test reads them.
 os.environ.setdefault("PRESENTATION_PUBLIC_URL", "http://localhost:8080/mcp/presentation")
 
 # presentation-mcp's `PRESENTATION_RELEASE_REQUIRED` defaults to true, which
@@ -50,6 +60,42 @@ _SPAN_PROVIDER.add_span_processor(SimpleSpanProcessor(_SPAN_EXPORTER))
 trace.set_tracer_provider(_SPAN_PROVIDER)
 
 
+_SHARD_KEY: pytest.StashKey[tuple[int, int]] = pytest.StashKey()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Parse `PYTEST_SHARD` on the xdist controller and on every worker."""
+    raw = os.environ.get("PYTEST_SHARD")
+    if raw is None:
+        return
+    index, sep, count = raw.partition("/")
+    if not (
+        sep and index.isascii() and index.isdecimal() and count.isascii() and count.isdecimal()
+    ):
+        raise pytest.UsageError(f"PYTEST_SHARD={raw!r}: expected i/n with integers")
+    i, n = int(index), int(count)
+    if not 1 <= i <= n:
+        raise pytest.UsageError(f"PYTEST_SHARD={raw!r}: need 1 <= i <= n")
+    config.stash[_SHARD_KEY] = (i, n)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> Generator[None]:
+    """Keep this shard's round-robin slice, after `-m`, `-k` and `--deselect` ran."""
+    result = yield
+    shard = config.stash.get(_SHARD_KEY, None)
+    if shard is not None:
+        i, n = shard
+        kept = [item for k, item in enumerate(items) if k % n == i - 1]
+        dropped = [item for k, item in enumerate(items) if k % n != i - 1]
+        if dropped:
+            config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
+    return result
+
+
 @pytest.fixture
 def exported_spans() -> InMemorySpanExporter:
     """The shared in-memory exporter, emptied so a test sees only its own spans."""
@@ -72,7 +118,7 @@ def _isolate_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_mcp_auth_gate() -> Any:
-    """`common.auth` resolves its bearer-token policy once per process
+    """`common.service.auth` resolves its bearer-token policy once per process
     (first caller wins), and every member's suite runs in this one process,
     so a test that resolves it (directly, or by building any FastMCP app
     that calls `apply_gate`) must not leak into a later, unrelated test.
@@ -83,7 +129,7 @@ def _reset_mcp_auth_gate() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_row_budget() -> Any:
-    """`common.row_budget` holds one budget per process, and every member's
+    """`common.service.row_budget` holds one budget per process, and every member's
     suite runs in this one process, so a budget a test installs, and any
     claim it leaves open, must not reach a later test. The next
     `row_budget()` builds a fresh one from settings.
@@ -94,7 +140,7 @@ def _reset_row_budget() -> Any:
 
 @pytest.fixture(autouse=True)
 def _reset_record_lookup() -> Any:
-    """`common.materialisation.record_lookup` holds one dfo-apis client per process,
+    """`common.materialisation.records.record_lookup` holds one dfo-apis client per process,
     which a service lifespan with a frame store bucket installs and, on exit, closes,
     after which a lookup answers `NameUnread`. Every member's suite runs in this one
     process, so neither the client, left open, nor the closed state may reach a later

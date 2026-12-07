@@ -25,8 +25,8 @@ the turn accepted when the cursor owes it (`Cursor.owed`).
 
 `run_segment` runs `drive` under the conversation's lease (`StudioStore.renew`), renewing it every
 `HEARTBEAT_INTERVAL_S`. The renewal reports the Stop live for the turn, posted from any instance
-(`StudioStore.request_cancel`, `harness.studio_store.StopState`). While a node holds the turn's
-`StopScope` armed, the first Stop ends only the scope's work, and the turn's next pause write
+(`StudioStore.request_cancel`, `harness.turn.conversation.store.standing.StopState`). While a node holds the
+turn's `StopScope` armed, the first Stop ends only the scope's work, and the turn's next pause write
 records it taken, which ends it. Any other Stop cancels the node and closes the turn `cancelled`. A
 lost lease cancels the node and leaves the cursor to the instance that holds the lease. Either way
 the segment then reads the turn back, and reports a close or a pause that committed before the cut
@@ -56,13 +56,13 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, override
 
-from compiler.surface import transient
-
-from harness.conversation import ledger_conversation_id
-from harness.studio_state import HEARTBEAT_INTERVAL_S, SegmentLost, _wire_id
+from harness.pipeline.surface.context import ledger_conversation_id
+from harness.pipeline.surface.tool_surface import transient
 from harness.turn import transcript as entries
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.node import Next, Node, NodeCtx, Pause, StopScope, TurnKey
+from harness.turn.segment import HEARTBEAT_INTERVAL_S, SegmentLost, wire_id
 from harness.turn.store import (
     CLOSED,
     Cursor,
@@ -80,8 +80,6 @@ from harness.turn.transcript import Transcript
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection
-
-    from harness.studio_store import StudioStore
 
 logger = logging.getLogger(__name__)
 
@@ -147,8 +145,8 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True)
 class Answer:
-    """The user's answer `value` to the turn's open pause `(interrupt_id,
-    round)`, and `request`, the answer as the client sent it, which the
+    """The user's answer `value` to the turn's open pause `(interrupt_id, round)`,
+    and `request`, the answer as the client sent it, which the
     turn records beside it (`TurnStore.record_answer`)."""
 
     interrupt_id: str
@@ -247,17 +245,17 @@ class Segment:
 
 
 # The attributes an exception sets to name the MCP call whose pinned timeout
-# it hit (`harness.mcp_client`).
+# it hit (`harness.studio.clients.executor`).
 _TIMEOUT_ATTRIBUTES = ("timeout_tool", "timeout_key")
 
 
 def failure(node: str, error: Exception) -> dict[str, Any]:
     """The error a turn closed on `error` at `node` records: `node`, the
     exception's `type` and `message`, whether a later attempt may not meet
-    it (`transient`, `compiler.surface.transient`), the `refusal` it states
+    it (`transient`, `harness.pipeline.surface.tool_surface.transient`), the `refusal` it states
     when it states one, and `timeout_tool` and `timeout_key` when it hit an
     MCP call's pinned timeout. These are what the Studio error frame reads
-    off the exception (`harness.studio_translate._stream_fatal`), so a
+    off the exception (`harness.studio.translate.fatal.stream_fatal`), so a
     reader of the closed turn with no exception at hand words the same
     frame."""
     recorded: dict[str, Any] = {
@@ -472,18 +470,18 @@ def _closes(before: Cursor, *, segment_id: str, status: TurnStatus) -> Callable[
 # The longest the commit's owed work `_settle` starts may run, and the
 # tasks running it, each held until it ends (`pending_owed_work`).
 OWED_WORK_TIMEOUT_S = 30.0
-_OWED_WORK: set[asyncio.Task[None]] = set()
+OWED_WORK: set[asyncio.Task[None]] = set()
 
 
 def pending_owed_work() -> frozenset[asyncio.Task[None]]:
     """The tasks running a committed write's owed work that a cut segment
     left behind (`_settle`), for the app's shutdown to wait on."""
-    return frozenset(_OWED_WORK)
+    return frozenset(OWED_WORK)
 
 
 def _start_owed(owed: _Owed, key: TurnKey) -> None:
     """Run the works of `owed` not yet started in a task of their own,
-    bounded at `OWED_WORK_TIMEOUT_S` and held in `_OWED_WORK` until it ends,
+    bounded at `OWED_WORK_TIMEOUT_S` and held in `OWED_WORK` until it ends,
     when any exception it ended on, a cancellation included, is logged."""
 
     async def bounded() -> None:
@@ -491,10 +489,10 @@ def _start_owed(owed: _Owed, key: TurnKey) -> None:
             await owed.run()
 
     task = asyncio.create_task(bounded(), name=f"owed work of turn {key} node {owed.node}")
-    _OWED_WORK.add(task)
+    OWED_WORK.add(task)
 
     def ended(done: asyncio.Task[None]) -> None:
-        _OWED_WORK.discard(done)
+        OWED_WORK.discard(done)
         if done.cancelled():
             logger.error("turn %s: the owed work of node %s was cancelled", key, owed.node)
         elif (error := done.exception()) is not None:
@@ -643,7 +641,7 @@ def _following(graph: Graph[Any], node: str, result: Next | Pause) -> str | None
 
 def _lineage_scope(key: TurnKey) -> str:
     """The conversation the process's frame lineage store holds `key`'s
-    frames under (`harness.conversation.ledger_conversation_id`), which the
+    frames under (`harness.pipeline.surface.context.ledger_conversation_id`), which the
     turn store keeps and restores them by."""
     return ledger_conversation_id(key.principal, key.conversation_id)
 
@@ -1060,7 +1058,7 @@ async def drive[E](
                 # leaves another way, ends, or goes past that node is stopped.
                 return await _close_on_taken_stop(store, segment, key=key, segment_id=segment_id)
 
-            interrupt_id = _wire_id("int")
+            interrupt_id = wire_id("int")
             segment.writing = _Writing(
                 reports=Paused(
                     kind=result.kind,

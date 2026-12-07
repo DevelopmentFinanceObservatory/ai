@@ -1,0 +1,161 @@
+{
+  "ask_user": {
+    "description": "Ask the user one to three questions with likely answers, and end your turn after calling it.",
+    "name": "ask_user",
+    "parameters_json_schema": {
+      "$defs": {
+        "AskOption": {
+          "description": "Likely answers; empty for a unit question.",
+          "properties": {
+            "label": {
+              "description": "The answer as the user reads it.",
+              "title": "Label",
+              "type": "string"
+            },
+            "spec_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The candidate's spec_id, for a candidate answer.",
+              "title": "Spec Id"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "title": "AskOption",
+          "type": "object"
+        },
+        "AskQuestion": {
+          "description": "One question with the answers it offers.",
+          "properties": {
+            "question": {
+              "description": "The question as the user reads it.",
+              "title": "Question",
+              "type": "string"
+            },
+            "options": {
+              "description": "Likely answers; empty for a unit question.",
+              "items": {
+                "$ref": "#/$defs/AskOption"
+              },
+              "title": "Options",
+              "type": "array"
+            },
+            "unit_of": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Spec_id of the part whose unit is asked.",
+              "title": "Unit Of"
+            },
+            "prices": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "current",
+                    "constant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Prices a skill prefers, on a unit question.",
+              "title": "Prices"
+            },
+            "multi_select": {
+              "default": false,
+              "description": "True when several answers can hold together.",
+              "title": "Multi Select",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "title": "AskQuestion",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/AskQuestion"
+          },
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "questions"
+      ],
+      "title": "ask_userParams",
+      "type": "object"
+    }
+  },
+  "get_skill": {
+    "description": "Load a skill a search result named, or one of its files, a page at a time.",
+    "name": "get_skill",
+    "parameters_json_schema": {
+      "properties": {
+        "skill_id": {
+          "description": "Id of a skill a search result named.",
+          "title": "Skill Id",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A file path as the skill lists it.",
+          "title": "Path"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Page start: 0 or a closing line's offset.",
+          "title": "Offset",
+          "type": "integer"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The digest a closing line names.",
+          "title": "Digest"
+        }
+      },
+      "required": [
+        "skill_id"
+      ],
+      "title": "get_skillParams",
+      "type": "object"
+    }
+  }
+}

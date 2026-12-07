@@ -1,0 +1,27 @@
+[project]
+name = "evals"
+version = "0.1.0"
+description = "Eval sets for the harness: the planner-entry gate, the studio contract and live cases, and the `ask` CLI."
+requires-python = ">=3.13"
+dependencies = [
+    "harness",
+    "testkit",
+    # The planner-entry eval and the studio eval call Gemini directly, and classify
+    # its transport errors.
+    "google-genai>=2.34.0",
+    "httpx>=0.28.1",
+    # `planner_entry.langfuse_store` and `planner_entry.run` push runs to Langfuse
+    # datasets.
+    "langfuse>=5.2,<6.0",
+    "opentelemetry-sdk>=1.42",
+    # `planner_entry.minimal_entry` counts the planner's prefix in o200k tokens.
+    "tiktoken>=0.14.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.29,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+harness = { workspace = true }
+testkit = { workspace = true }

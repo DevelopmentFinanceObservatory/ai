@@ -1,0 +1,80 @@
+{
+  "id": "rank-gdp-every-country-2022",
+  "kind": "rank",
+  "origin": "authored",
+  "question": "Which ten countries had the largest GDP in 2022?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "GDP",
+          "time": "2022"
+        }
+      ]
+    }
+  ],
+  "brief": "Which ten countries had the largest GDP in 2022?",
+  "asks": [
+    "The ten countries with the largest GDP in 2022"
+  ],
+  "required_kinds": [
+    "dataset",
+    "rank"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "rank"
+  ],
+  "period_reduction": "none",
+  "reference_payload": {
+    "question": "Which ten countries had the largest GDP in 2022?",
+    "answer_mode": "computed",
+    "decisions": [],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "gdp",
+        "measure": "GDP",
+        "entities": [],
+        "period": {
+          "start": 2022,
+          "end": 2022
+        },
+        "source_spec_id": "spec_ac6bd09630143829a98233b29828bb76",
+        "across": [
+          "country"
+        ]
+      },
+      {
+        "kind": "filter",
+        "id": "gdp_countries",
+        "input_id": "gdp",
+        "predicates": [
+          {
+            "kind": "place_level",
+            "level": "Country"
+          }
+        ]
+      },
+      {
+        "kind": "rank",
+        "id": "top",
+        "input_id": "gdp_countries",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "country",
+        "reduction": "sum",
+        "limit": 10
+      }
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "top"
+        ]
+      }
+    ]
+  }
+}

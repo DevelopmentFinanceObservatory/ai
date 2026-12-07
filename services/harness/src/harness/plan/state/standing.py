@@ -1,0 +1,246 @@
+"""The standing search blocks a plan holds, and the found and read sources saved for them."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Mapping
+from typing import Any, overload
+
+from pydantic import ValidationError
+
+from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.plan.state.plan_slots import (
+    ALIGNED_PIN_WARNINGS_STATE_KEY,
+    FOUND_SOURCES_STATE_KEY,
+    SCOPE_UNREAD_BLOCK_KEY,
+    AlignedPin,
+    CompileKey,
+    CompileWarnings,
+    PinSource,
+    SessionState,
+    WindowedPin,
+    aligned_pins,
+    earlier_blocks,
+    found_sources,
+    pin_sources,
+    states_scope_choices,
+)
+from harness.plan.terms.records import warn_left_out
+
+logger = logging.getLogger(__name__)
+
+
+def include_block(
+    spec_id: str,
+    *,
+    blocks: Mapping[str, PinSource],
+    copies: Mapping[str, WindowedPin],
+) -> Mapping[str, Any] | None:
+    """The spec block a retrieval of the pin `spec_id` reads its `include` against
+    (`licensed_include`): for a windowed copy in `copies` (`windowed_pins`), the
+    block of the pin it was copied from; otherwise the pin's own, from `blocks`,
+    the blocks on record. Admission (`harness.agents.planner.submit.chain._window_pins`) and
+    discovery (`harness.pipeline.translation.discovery`) both resolve it here. `None` where neither
+    is on record."""
+    copy = copies.get(spec_id)
+    origin = copy.windowed_from if copy is not None else spec_id
+    source = blocks.get(origin)
+    return source.spec_block(origin) if source is not None else None
+
+
+def save_found_sources(state: SessionState, blocks: Mapping[str, Mapping[str, Any]]) -> None:
+    """Hold `blocks`, by spec_id, beside the found sources' blocks already held
+    (`with_blocks`)."""
+    state[FOUND_SOURCES_STATE_KEY] = with_blocks(found_sources(state), blocks)
+
+
+# The key a found block carries for the `plan_revision` of the discovery search
+# that wrote its rows
+# (`harness.pipeline.translation.discovery.discover_source.build_discover_source`). A found block a
+# scope read answered carries none.
+FOUND_BY_BLOCK_KEY = "_found_by"
+
+# The key a found block carries, `True`, when its rows are ones no discovery
+# search recorded: those of a block the planner was shown, a compile, or another
+# block so marked, held by a scope read or the price gate (`save_read_sources`).
+# A later discovery search leaves them (`save_searched_sources`).
+READ_ROWS_BLOCK_KEY = "_rows_read"
+
+# The keys a spec block carries for the search answer that served it rather
+# than for the series its spec_id names: the source constraints the part was
+# asked with, the entity rows it bound (`harness.plan.search.envelope.outcome_from_envelope`),
+# the draft whose search found it (`FOUND_BY_BLOCK_KEY`), and whether no search
+# recorded those rows (`READ_ROWS_BLOCK_KEY`).
+SHOWING_KEYS = ("_resolved_sources", "_bound_refs", FOUND_BY_BLOCK_KEY, READ_ROWS_BLOCK_KEY)
+
+
+@overload
+def standing_block(
+    holder: Mapping[str, Any],
+    *rivals: Mapping[str, Any] | None,
+    compiled: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any]: ...
+
+
+@overload
+def standing_block(
+    holder: Mapping[str, Any] | None,
+    *rivals: Mapping[str, Any] | None,
+    compiled: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None: ...
+
+
+def standing_block(
+    holder: Mapping[str, Any] | None,
+    *rivals: Mapping[str, Any] | None,
+    compiled: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None:
+    """The block read for one spec_id that an entry holds as `holder`, where
+    `rivals`, blocks a search or a scope read answered, and `compiled`, the
+    block of a compile, are held for the same spec_id. `holder` itself, the
+    same object, when it stands; `None` when every block is `None`.
+
+    Every reader that meets two blocks of one spec_id decides by this rule
+    (`with_blocks`, `held_sources`):
+
+    - One spec_id names one series, so its blocks differ in what they say
+      about its scope choices (`_scope_rank`): stated, then none where
+      Search counts it no other way, then unread (`SCOPE_UNREAD_BLOCK_KEY`).
+      The block saying most stands: `holder`'s on a tie, then `compiled`'s,
+      then each of `rivals` in order.
+    - Only the scope content moves. `holder` keeps the record of the answer
+      that served it (`SHOWING_KEYS`, and the warnings its entry holds
+      beside the block), and no other block's record moves to it.
+    - The axes a block marks as the planner's (`PLANNER_AXES_BLOCK_KEY`) say
+      who settled the scope choices it states, so they move with a search's
+      or a read's choices. A compile's marks name the axes alignment moved
+      for the pin it was compiled from, so a compile standing for `holder`
+      keeps `holder`'s marks, and the user's or Search's choices on those
+      axes are not read as the planner's.
+    """
+    best, marks = holder, holder
+    for rival, moves_marks in ((compiled, False), *((rival, True) for rival in rivals)):
+        if rival is not None and _scope_rank(rival) > _scope_rank(best):
+            best, marks = rival, rival if moves_marks else holder
+    if best is holder or best is None:
+        return best
+    record = {key: holder[key] for key in SHOWING_KEYS if holder is not None and key in holder}
+    axes = (marks or {}).get(PLANNER_AXES_BLOCK_KEY)
+    return {
+        **{
+            key: value
+            for key, value in best.items()
+            if key not in SHOWING_KEYS and key != PLANNER_AXES_BLOCK_KEY
+        },
+        **record,
+        **({PLANNER_AXES_BLOCK_KEY: axes} if axes else {}),
+    }
+
+
+def _scope_rank(block: Mapping[str, Any] | None) -> int:
+    """How much `block` says about its spec_id's scope choices: 2 where it states
+    them, 1 where it states none and is not marked, as a series Search counts
+    no other way, 0 where it is marked unread (`SCOPE_UNREAD_BLOCK_KEY`), and
+    -1 where it is absent."""
+    if block is None:
+        return -1
+    if block.get(SCOPE_UNREAD_BLOCK_KEY):
+        return 0
+    return 2 if states_scope_choices(block) else 1
+
+
+def with_blocks(
+    held: Mapping[str, Mapping[str, Any]], blocks: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Mapping[str, Any]]:
+    """`held`, spec blocks by spec_id, with each of `blocks`, a newer answer,
+    held for its spec_id: the newer answer holds it, and the held block's
+    scope content stands where it says more (`standing_block`). A held
+    block `blocks` does not answer is kept as the same object: writers
+    replace a block whole, so the shared object stays as stored."""
+    return {
+        **held,
+        **{
+            spec_id: dict(standing_block(block, held.get(spec_id)))
+            for spec_id, block in blocks.items()
+        },
+    }
+
+
+def compile_warnings(state: SessionState) -> dict[CompileKey, tuple[str, ...]]:
+    """The warning codes `ALIGNED_PIN_WARNINGS_STATE_KEY` holds, by compile; empty when unset.
+
+    An entry stored in a shape `CompileWarnings` rejects is left out, and the
+    omission is logged; its compile is then read as one held before the slot
+    existed.
+    """
+    held: dict[CompileKey, tuple[str, ...]] = {}
+    errors: list[ValidationError] = []
+    for raw in state.get(ALIGNED_PIN_WARNINGS_STATE_KEY) or []:
+        try:
+            entry = CompileWarnings.model_validate(raw)
+        except ValidationError as exc:
+            errors.append(exc)
+        else:
+            held[entry.key] = entry.warnings
+    if errors:
+        warn_left_out(logger, ALIGNED_PIN_WARNINGS_STATE_KEY, errors, entries=len(errors))
+    return held
+
+
+def held_sources(state: SessionState) -> dict[str, PinSource]:
+    """The spec block on record for each spec_id `state` holds one for: the datasets
+    the planner was shown (`pin_sources`), then each compiled pin's
+    (`AlignedPin.block`) the planner was not shown, then each source
+    translation's discovery found or a scope read answered (`found_sources`)
+    that neither holds.
+
+    Read for what a spec_id is, its identity, years and codes, which every
+    holder of the spec_id shares. A compiled pin's or found source's entry
+    states that block alone, so nothing about how the pin was chosen is read
+    from it. Where several hold a block for one spec_id, the entry is the
+    first of them and its block the one `standing_block` reads: a shown
+    entry keeps what it records of the showing, and reads the scope content
+    of a compiled or found block that says more about its scope choices.
+    Only the spec_ids held more than once are ranked.
+    """
+    return held_blocks(pin_sources(state), aligned_pins(state), found_sources(state))
+
+
+def held_blocks(
+    shown: Mapping[str, PinSource],
+    compiled: Iterable[AlignedPin],
+    found: Mapping[str, Mapping[str, Any]],
+) -> dict[str, PinSource]:
+    """`held_sources` of a state whose `pin_sources` are `shown`, whose
+    `aligned_pins` are `compiled` and whose `found_sources` are `found`."""
+    compiled_blocks = {pin.spec_id: block for pin in compiled if (block := pin.block) is not None}
+    held = {
+        **{
+            spec_id: PinSource(block=dict(block))
+            for spec_id, block in compiled_blocks.items()
+            if spec_id not in shown
+        },
+        **shown,
+    }
+    held |= {
+        spec_id: PinSource(block=dict(block))
+        for spec_id, block in found.items()
+        if spec_id not in held
+    }
+    rivalled = shown.keys() & (compiled_blocks.keys() | found.keys()) | (
+        compiled_blocks.keys() & found.keys()
+    )
+    earlier = earlier_blocks()
+    for spec_id in rivalled:
+        source = held[spec_id]
+        if spec_id in shown:
+            holder = source.spec_block(spec_id, earlier)
+            block = standing_block(
+                holder, found.get(spec_id), compiled=compiled_blocks.get(spec_id)
+            )
+        else:
+            holder = compiled_blocks[spec_id]
+            block = standing_block(holder, found.get(spec_id))
+        if block is not holder and block is not None:
+            held[spec_id] = source.model_copy(update={"block": dict(block), "earlier_turn": False})
+    return held

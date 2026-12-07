@@ -6,7 +6,7 @@ signature, and the text a client reads.
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
-`harness.public_parent.public_tool` lists them, so the catalogue cannot
+`harness.public_mcp.server.middleware.public_tool` lists them, so the catalogue cannot
 drift from the server a step finally calls. The macros (`top_n`, `share_of_total`,
 `change_over`, `total_by`) and the chart recipes exist only here, so pydantic models
 below declare them. Signatures, the op enum and the `run_steps` description are
@@ -19,11 +19,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
-from common.next_moves import GOAL_DESCRIPTION
+from common.moves.rules import GOAL_DESCRIPTION
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
-from presentation_mcp.assembler_holder import held_release
-from presentation_mcp.platform_contract import ChartLimits
+from presentation_mcp.assembler.contract import ChartLimits
+from presentation_mcp.assembler.holder import held_release
 from pydantic import BaseModel, ConfigDict, Field
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
@@ -337,7 +337,7 @@ def recipe_caps(limits: ChartLimits) -> dict[Recipe, int]:
     """The most series or bars each chart recipe draws under `limits`: a `line_chart`
     select's most values, and the most series the assembler draws in one component. A
     table draws fewer when its series over the periods its window draws pass
-    `limits.table_rows` rows (`harness.chart_binding.chart_draws`)."""
+    `limits.table_rows` rows (`harness.cards.charts.binding.chart_draws`)."""
     return {
         "trend": limits.line_chart_series,
         "ranked_bar": limits.series_per_component,
@@ -358,7 +358,7 @@ def _recipe_description(limits: ChartLimits) -> str:
 
 
 class ChartWindow(BaseModel):
-    """The years drawn; a revise's window replaces the stored one."""
+    """Years drawn; on a revise, {} clears it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -392,8 +392,8 @@ class ChartArgs(BaseModel):
     show: list[str] | Frame | None = Field(
         default=None,
         description=(
-            "Values of compare to draw, or a ranked frame whose members to draw; omitted, "
-            "every value, or past the cap the largest."
+            "Values of compare, or a ranked frame's members; omitted, all or past the cap "
+            "the largest."
         ),
     )
     window: ChartWindow | None = None
@@ -403,8 +403,9 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise this component: sending compare, window, show, recipe or frame_ref "
-            "redoes unsent window and show; none keeps both."
+            "Revise: unsent compare, show, window stay stored; compare alone "
+            "redraws members. A new recipe or frame_ref creates from the call, keeping "
+            "compare and title. A headline keeps its change."
         ),
     )
     write_token: str | None = Field(
@@ -650,7 +651,7 @@ async def read_catalogue(
     """The catalogue over every tool `children` serve, each as `shape` lists it, its
     `chart` op built on `chart` as `Catalogue.from_public_tools` builds it.
 
-    Pass `harness.public_parent.public_tool` as `shape`, and call this once every
+    Pass `harness.public_mcp.server.middleware.public_tool` as `shape`, and call this once every
     child has its tools."""
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools((shape(tool) for tool in tools), chart=chart)
@@ -658,7 +659,7 @@ async def read_catalogue(
 
 # The arguments each op `/mcp` writes itself takes: the macros and `chart`, which answer
 # a refusal of a child tool they run with the child's row only where every argument that
-# row names is one of these (`harness.public_mcp.refusals.row_of`).
+# row names is one of these (`harness.public_mcp.ops.refusals.row_of`).
 OP_ARGUMENTS: Mapping[str, frozenset[str]] = {
     **{
         macro: frozenset(plain_schema(model)["properties"])

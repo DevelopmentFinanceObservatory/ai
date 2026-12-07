@@ -1,0 +1,22 @@
+[project]
+name = "testkit"
+version = "0.1.0"
+description = "Test support shared by the workspace's suites: network guard, fake GCS blobs, ASGI lifespan driver, fake clock, env fixtures, digest-budget gate, frame builder, Postgres plugin."
+requires-python = ">=3.13"
+dependencies = [
+    "common",
+    # `testkit.frames` builds a `Frame` from the frame grammar `common` stores.
+    "dfo-spec-kit-frame-grammar",
+    # `testkit.postgres` drives the server `HARNESS_TEST_DATABASE_URL` names.
+    "asyncpg>=0.30",
+    "pytest>=9.1.0",
+    "sqlalchemy[asyncio]>=2",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.29,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+common = { workspace = true }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/frame-grammar" }

@@ -1,0 +1,20 @@
+# Weekly advisory scan for SHA-pinned GitHub Actions and this repository's
+# Docker images. Findings appear as code-scanning alerts in the Security tab.
+name: Advisory scan
+
+on:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+      actions: read # upload-sarif reads the workflow run on private repositories
+    uses: DevelopmentFinanceObservatory/.github/.github/workflows/advisory-scan.yml@cc5aadefadc7f23c07d1b1863969b08cfc10e6f8 # main
+    with:
+      dockerfiles: '["deploy/Dockerfile.ai"]'

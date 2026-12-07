@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
 #
 # Cloud Run image for the `ai` service (dfo-ai workspace): the harness plus
-# the data-mcp, analysis-mcp, and presentation-mcp FastMCP apps it mounts
-# in-process (see harness.server.create_app) -- one warm Cloud Run
-# instance, no cold starts on agent tool calls, loopback instead of network
-# hops. The packages stay separate (see deploy/README.md).
+# the data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
+# in process (see harness.server.create_app) -- one warm Cloud Run
+# instance, no cold starts on agent tool calls, no network hops. The packages stay separate (see deploy/README.md).
 #
 # Build from the REPO ROOT, not from deploy/, so uv can see the workspace
 # manifest and the workspace-source dependencies (common, data_mcp,
@@ -12,7 +11,10 @@
 #
 #   docker buildx build -f deploy/Dockerfile.ai -t <image> .
 
-FROM ghcr.io/astral-sh/uv:python3.13-trixie-slim AS builder
+# Both base images are pinned by multi-arch index digest, which Dependabot
+# (docker ecosystem, directory /deploy) bumps, and its config holds python at
+# 3.13, the minor the builder image's venv is built for.
+FROM ghcr.io/astral-sh/uv:python3.13-trixie-slim@sha256:9e39bc6371dd6bbbff46f98f7228ad4aa0ba50a4082055908b4344f205c49e00 AS builder
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -32,16 +34,20 @@ RUN apt-get update \
 
 # Workspace metadata first: the root manifest/lockfile plus every member
 # pyproject.toml the harness image needs -- itself, packages/common, and
-# the MCP packages it mounts (data_mcp, analysis_mcp, presentation_mcp).
+# the MCP packages it runs (data_mcp, analysis_mcp, presentation_mcp) -- plus
+# packages/testkit and evals, workspace members that uv.lock lists and the
+# image never installs.
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/pyproject.toml
+COPY packages/testkit/pyproject.toml packages/testkit/pyproject.toml
+COPY evals/pyproject.toml evals/pyproject.toml
 COPY services/harness/pyproject.toml services/harness/pyproject.toml
 COPY services/data-mcp/pyproject.toml services/data-mcp/pyproject.toml
 COPY services/analysis-mcp/pyproject.toml services/analysis-mcp/pyproject.toml
 COPY services/presentation-mcp/pyproject.toml services/presentation-mcp/pyproject.toml
 
 # Dependency-only layer: resolves from uv.lock and installs third-party deps
-# for the harness closure, since harness depends on the mounted MCP
+# for the harness closure, since harness depends on the in-process MCP
 # packages as workspace packages. --no-install-workspace skips building the
 # workspace packages themselves, since their source isn't copied in yet --
 # this keeps the slow dependency layer cacheable across source-only
@@ -55,16 +61,31 @@ COPY services/data-mcp/src services/data-mcp/src
 COPY services/analysis-mcp/src services/analysis-mcp/src
 COPY services/presentation-mcp/src services/presentation-mcp/src
 
-# Full sync: builds and installs common, harness, and the mounted MCP
+# Full sync: builds and installs common, harness, and the in-process MCP
 # packages into the same venv. --no-editable is required here -- the
 # runtime stage below copies only /app/.venv, not the source tree, so a
 # default editable install (a .pth file pointing back at builder-stage
-# source) would leave `import harness` (and the mounted MCP packages)
+# source) would leave `import harness` (and the in-process MCP packages)
 # broken at runtime.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package harness
 
-FROM python:3.13-slim AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+
+# Debian fixes not yet in the pinned python:3.13-slim digest: openssl,
+# libssl3t64 and openssl-provider-legacy (CVE-2026-107494, CVE-2026-124709)
+# and libzstd1 (CVE-2026-124851). Drop this layer once the pinned digest
+# carries them.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        openssl libssl3t64 openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The base image's system pip vendors setuptools, msgpack and urllib3 copies
+# the scanner reports (CVE-2025-47273, CVE-2026-114613, CVE-2026-97687,
+# CVE-2026-97689). Nothing at runtime calls pip: the venv is copied from the
+# builder stage and CMD runs harness-server.
+RUN python -m pip uninstall --yes pip
 
 RUN groupadd --system app \
     && useradd --system --gid app --uid 1000 --home-dir /app --no-create-home app
@@ -80,7 +101,7 @@ USER app
 EXPOSE 8080
 
 # Cloud Run sets $PORT at runtime; harness-server (FastAPI/uvicorn) reads it
-# via Settings and mounts data-mcp/analysis-mcp/presentation-mcp at
-# /mcp/data, /mcp/analysis, and /mcp/presentation on that same port -- see
+# via Settings, runs data-mcp/analysis-mcp/presentation-mcp in process and
+# serves them through the combined server at /mcp/ on that same port -- see
 # harness.server.create_app.
 CMD ["harness-server"]

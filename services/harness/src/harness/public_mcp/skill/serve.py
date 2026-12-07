@@ -2,7 +2,7 @@
 
 The skill is built from the `/mcp` catalogue and the Skills API's listing
 (`generate.build_skill`) on first use and kept for `MAX_AGE_S`. The listing is the
-one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
+one `skills/list` reads (`data_mcp.skills.client.fetch_skill_list`). When the Skills API
 cannot answer it, the read is served the skill without its source-skill index and logs
 one `SOURCE_SKILLS_UNAVAILABLE` warning, and the next read tries the listing again.
 Every way a client reads a skill answers the `dfo` id here
@@ -18,7 +18,7 @@ and passes any other id to data-mcp, which reads apis' Skills API:
 - `skills/list` and `skills/get` (`DfoSkillsExtension`): the list names `dfo` first,
   then the Skills API's advertised skills; `skills/get` answers `dfo`'s entry.
 
-Each read logs one `skill.read` line (`data_mcp.skill_read_log`), as data-mcp's do.
+Each read logs one `skill.read` line (`data_mcp.skills.read_log`), as data-mcp's do.
 """
 
 from __future__ import annotations
@@ -30,10 +30,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import cache
 from typing import Any, override
 
-from common.logging import JSON_FIELDS
-from data_mcp.get_skill_tool import get_skill as data_mcp_get_skill
-from data_mcp.skill_read_log import log_skill_read
-from data_mcp.skills_client import (
+from common.service.logging import JSON_FIELDS
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.refusals.refusal import ToolRefusal, to_tool_result
+from data_mcp.skills.client import (
     SKILL_MAIN_FILE,
     Skill,
     SkillReadRefused,
@@ -46,7 +46,7 @@ from data_mcp.skills_client import (
     skill_uri,
     with_closing_line,
 )
-from data_mcp.skills_extension import (
+from data_mcp.skills.extension import (
     SKILLS_GET_METHOD,
     SKILLS_LIST_METHOD,
     HandlerGuard,
@@ -54,8 +54,9 @@ from data_mcp.skills_extension import (
     SkillsGetParams,
     SkillsListParams,
 )
-from data_mcp.skills_resources import MANIFEST_PATH, parse_skill_uri
-from data_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
+from data_mcp.skills.read_log import log_skill_read
+from data_mcp.skills.resources import MANIFEST_PATH, parse_skill_uri
+from data_mcp.skills.tool import get_skill as data_mcp_get_skill
 from fastmcp.exceptions import ResourceError
 from fastmcp.resources.base import Resource, ResourceContent, ResourceResult
 from fastmcp.server.extensions import ExtensionRequestHandler, MethodBinding
@@ -71,7 +72,7 @@ from mcp.types import ResourceLink, TextContent
 from pydantic import AnyUrl, BaseModel, PrivateAttr
 
 from harness.public_mcp.catalogue import Catalogue
-from harness.public_mcp.ops import OpExecutor, OpResult, op_result
+from harness.public_mcp.ops.executor import OpExecutor, OpResult, op_result
 from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     MEDIA_TYPE,
@@ -190,7 +191,7 @@ async def get_dfo_skill(skill: DfoSkill, arguments: Mapping[str, Any]) -> ToolRe
                     type="resource_link",
                     uri=skill_uri(SKILL_ID, file.path),
                     name=file.path,
-                    mimeType=file.media_type,
+                    mime_type=file.media_type,
                     size=file.size,
                 )
                 for file in loaded.other_files
