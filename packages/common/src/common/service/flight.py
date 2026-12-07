@@ -60,17 +60,17 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
 
         When work under `key` is running, its task is returned and neither `work` nor
         `context` is called, so a joiner builds no coroutine and no context and
-        evaluates none of their arguments. Otherwise `work()` is called here, in the
-        caller, so its arguments are read in the caller's context, and only the
-        coroutine's body runs in the context `context()` builds then (the caller's
-        own, copied, when `context` is `None`).
+        evaluates none of their arguments. Otherwise `context()` is called first, so
+        a factory that raises leaves no coroutine built, and then `work()`, here in
+        the caller, so its arguments are read in the caller's context; only the
+        coroutine's body runs in the context `context()` built (the caller's own,
+        copied, when `context` is `None`).
         """
         if (task := self._tasks.get(key)) is not None:
             return task
+        made = None if context is None else context()
         coro = work()
-        task = asyncio.create_task(
-            self._run(key, coro), context=None if context is None else context()
-        )
+        task = asyncio.create_task(self._run(key, coro), context=made)
         self._tasks[key] = task
         task.add_done_callback(functools.partial(self._ended, key, coro))
         return task
