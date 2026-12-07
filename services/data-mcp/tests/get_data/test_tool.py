@@ -1009,14 +1009,14 @@ _LONG_POST_BUDGET = CallBudget(
 
 
 def _post_mint_within(
-    upstream: UpstreamClient, seconds: float
+    upstream: UpstreamClient, seconds: float, *, body: Mapping[str, Any] = _REQUEST_BODY
 ) -> asyncio.Task[httpx2.Response | ToolResult]:
-    """A `_post_mint` of `_REQUEST_BODY` under `_LONG_POST_BUDGET` with `seconds` left."""
+    """A `_post_mint` of `body` under `_LONG_POST_BUDGET` with `seconds` left."""
     with use_call_budget(_LONG_POST_BUDGET):
         return asyncio.create_task(
             get_data_mint._post_mint(
                 upstream,
-                _REQUEST_BODY,
+                body,
                 spec_id="spec",
                 settings=_settings(),
                 deadline=CallDeadline.after(seconds),
@@ -1179,6 +1179,47 @@ async def test_closing_the_mints_closes_every_open_post_before_the_client_closes
     assert closed_before_the_client == 1
     assert isinstance(refused, ToolResult)
     assert (refused.structured_content or {})["code"] == "service_unavailable"
+
+
+@pytest.mark.parametrize("waiting", ["joined", "queued"])
+async def test_closing_the_mints_leaves_no_call_to_post_after_it(waiting: str) -> None:
+    """At shutdown `aclose_mints` closes a POST whose body was not yet written out, which
+    frees its ledger slot. The calls it wakes send nothing after the drain: a call
+    joined to that POST (`joined`) and one queued for the slot it held (`queued`) each
+    refuse `mint_not_sent`, retryable, as its sender does."""
+    apis = _ApisAnswersAfter(5.0, write_after_s=5.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 5.0)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            if waiting == "joined":
+                other = _post_mint_within(upstream, 5.0)
+                while not any(
+                    post.waiting == 2 for post in get_data_mint._open_mint_posts.values()
+                ):
+                    await asyncio.sleep(0.01)
+            else:
+                other = _post_mint_within(upstream, 5.0, body={"input": {"spec_id": "other"}})
+                while not get_data_mint._mint_ledger._queue:
+                    await asyncio.sleep(0.01)
+            await get_data_mint.aclose_mints()
+            await asyncio.wait({sender, other}, timeout=0.5)
+            posts_after_the_drain = apis.posts
+            # A call that posted again waits on that POST: end it.
+            other.cancel()
+            ended = await asyncio.gather(sender, other, return_exceptions=True)
+
+    assert posts_after_the_drain == 1
+    for result in ended:
+        assert isinstance(result, ToolResult), result
+        refusal = result.structured_content or {}
+        assert refusal["code"] == "service_unavailable"
+        assert refusal["retry_mode"] == "retry_after_delay"
+        assert "elapsed_s" not in refusal["fix"]
+    assert not get_data_mint._open_mint_posts
+    assert not get_data_mint._mint_ledger._held
 
 
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
