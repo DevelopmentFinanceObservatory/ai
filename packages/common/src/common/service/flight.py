@@ -1,0 +1,109 @@
+"""Work that concurrent callers share while it runs.
+
+`SingleFlight` holds the work running now under each key: the first caller to miss
+starts it, and every caller that asks for the same key while it runs joins it. Each
+caller waits through `asyncio.shield`, so a caller that goes away leaves the work to
+the others. The work leaves the map in the step that ends it, so the next caller
+after it starts afresh; a result worth keeping is kept by the work itself, in a
+cache its callers read before they join.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import functools
+from collections.abc import Callable, Coroutine, Iterator, Mapping
+from typing import Any
+
+
+class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
+    """The work running now under each key, which concurrent callers share. Each
+    caller's wait is shielded; the work leaves the map in the step that ends it; its
+    failure is read as it ends and passed to `on_failure` when one is given.
+
+    Read as a mapping from key to the task running the work. Only `start`, `join` and
+    `cancel_all` change it.
+    """
+
+    def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:
+        self._tasks: dict[K, asyncio.Task[T]] = {}
+        self._on_failure = on_failure
+
+    def __getitem__(self, key: K) -> asyncio.Task[T]:
+        return self._tasks[key]
+
+    def __iter__(self) -> Iterator[K]:
+        return iter(self._tasks)
+
+    def __len__(self) -> int:
+        return len(self._tasks)
+
+    def start(
+        self,
+        key: K,
+        work: Callable[[], Coroutine[Any, Any, T]],
+        *,
+        context: contextvars.Context | None = None,
+    ) -> asyncio.Task[T]:
+        """The task running the work under `key`, started from `work` when none is.
+
+        When work under `key` is running, its task is returned and `work` is not
+        called, so a joiner builds no coroutine and evaluates none of its arguments.
+        Otherwise `work()` is called here, in the caller, so its arguments are read in
+        the caller's context, and only the coroutine's body runs in `context` (the
+        caller's own, copied, when `None`).
+        """
+        if (task := self._tasks.get(key)) is not None:
+            return task
+        coro = work()
+        task = asyncio.create_task(self._run(key, coro), context=context)
+        self._tasks[key] = task
+        task.add_done_callback(functools.partial(self._ended, key, coro))
+        return task
+
+    async def join(
+        self,
+        key: K,
+        work: Callable[[], Coroutine[Any, Any, T]],
+        *,
+        context: contextvars.Context | None = None,
+    ) -> T:
+        """The outcome of the work under `key`, started as `start` starts it, awaited
+        through `asyncio.shield`, so a caller that goes away leaves it running.
+
+        Raises:
+            BaseException: Whatever the work raised.
+        """
+        return await asyncio.shield(self.start(key, work, context=context))
+
+    def cancel_all(self) -> None:
+        """Cancel every task running and forget it, so the next caller of each key
+        starts afresh."""
+        for task in self._tasks.values():
+            task.cancel()
+        self._tasks.clear()
+
+    async def _run(self, key: K, coro: Coroutine[Any, Any, T]) -> T:
+        try:
+            return await coro
+        finally:
+            self._forget(key, asyncio.current_task())
+
+    def _forget(self, key: K, task: asyncio.Future[Any] | None) -> None:
+        # Only the task held under `key` removes it: a task `cancel_all` dropped can end
+        # after another under the same key began.
+        if self._tasks.get(key) is task:
+            del self._tasks[key]
+
+    def _ended(self, key: K, coro: Coroutine[Any, Any, T], task: asyncio.Task[T]) -> None:
+        # A task cancelled before its first step never entered `_run`: forget it here,
+        # and close its coroutine, which nothing awaited (a no-op once it ran).
+        self._forget(key, task)
+        coro.close()
+        if task.cancelled():
+            return
+        # Read as it ends, since every caller may have stopped waiting by then.
+        exc = task.exception()
+        if exc is not None and self._on_failure is not None:
+            self._on_failure(key, exc)
