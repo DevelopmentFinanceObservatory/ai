@@ -33,12 +33,13 @@ class Slot[R, W = R]:
     """One key of a turn's state: the JSON stored under `key`, the value a
     read gives (`R`) and the value a write takes (`W`). `load` turns the
     stored JSON, `None` when the key is unset, into the value read, and
-    `dump` turns the value written into the JSON stored. A reader that tests
-    the stored value's type, or tells an unset key from an empty value,
-    reads the key itself."""
+    `dump` turns the value written into the JSON stored. Both default to
+    the value as it is. A reader that tests the stored value's type, or tells
+    an unset key from an empty value, reads a slot that loads the stored JSON
+    as it is, or the key itself."""
 
     key: str
-    load: Callable[[Any], R]
+    load: Callable[[Any], R] = _same
     dump: Callable[[W], Any] = _same
 
     def read(self, state: SessionState | Mapping[str, Any]) -> R:
