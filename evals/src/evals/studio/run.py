@@ -231,14 +231,19 @@ def _elicitation_reply(
             reply[question["id"]] = {"kind": "skipped"}
         elif offer and "unit" in entry:
             reply[question["id"]] = _unit_answer(offer, entry["unit"])
-        elif (
-            question.get("input") == "multi_select"
-            and entry.get("options")
-            and all(0 < n <= len(options) for n in entry["options"])
-        ):
+        elif "options" in entry:
+            # An explicit tick list is fulfilled whole or missed, never
+            # replaced by the single `option` pick.
+            ticks = entry["options"]
+            if (
+                question.get("input") != "multi_select"
+                or not ticks
+                or not all(0 < n <= len(options) for n in ticks)
+            ):
+                return reply, _scripted_miss(position, len(options), entry)
             reply[question["id"]] = {
                 "kind": "options",
-                "option_ids": [options[n - 1]["id"] for n in entry["options"]],
+                "option_ids": [options[n - 1]["id"] for n in ticks],
             }
         elif 0 < entry.get("option", 0) <= len(options):
             picked = options[entry["option"] - 1]["id"]
@@ -250,11 +255,15 @@ def _elicitation_reply(
                 else {"kind": "option", "option_id": picked}
             )
         else:
-            return reply, (
-                f"elicitation.request question {position + 1} offers {len(options)} option(s) "
-                f"and the turn answers it with {entry!r}"
-            )
+            return reply, _scripted_miss(position, len(options), entry)
     return reply, None
+
+
+def _scripted_miss(position: int, offered: int, entry: dict[str, Any]) -> str:
+    return (
+        f"elicitation.request question {position + 1} offers {offered} option(s) "
+        f"and the turn answers it with {entry!r}"
+    )
 
 
 def _unit_answer(offer: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
