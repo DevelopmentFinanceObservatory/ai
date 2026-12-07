@@ -284,7 +284,7 @@ SINGLE_BLOCK = {
 @pytest.fixture(autouse=True)
 def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each frame's mint record, where a kinds read reads it
-    (`harness.frame_rows.member_kinds`), as the test's executor states it
+    (`harness.cards.frames.rows.member_kinds`), as the test's executor states it
     (`FakeExecutor.record_of`)."""
     FakeExecutor.current = None
 
@@ -3213,7 +3213,7 @@ class RaisingExecutor(FakeExecutor):
 
 class UnreadableCardExecutor(FakeExecutor):
     """Answers every write as `McpExecutor` does for a card the platform stored
-    and the harness cannot read (`harness.mcp_client._withheld_card`)."""
+    and the harness cannot read (`harness.studio.clients.summaries.withheld_card`)."""
 
     async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
         if tool != "write_component":
@@ -3507,7 +3507,8 @@ class WideFrameExecutor(FakeExecutor):
         return _platform_refusal(intent, rows=self.platform_rows(), view=self.view)
 
     def refuse(self, args: dict[str, Any], refusal: Refusal) -> dict[str, Any]:
-        """The write `args` refused with `refusal`, as `harness.mcp_client` reads it."""
+        """The write `args` refused with `refusal`, as `harness.studio.clients.executor`
+        reads it."""
         self.calls.append(("write_component", args))
         self.refusals.append(refusal)
         result = presentation_mcp_tools._refusal_result(refusal, tool="write_component")
@@ -4490,7 +4491,7 @@ class _ChangeRefused(WideFrameExecutor):
 
 
 def _platform_refused(error: str, pointer: str) -> dict[str, Any]:
-    """dfo-apis' refusal `error` at `pointer`, as `harness.mcp_client` reads
+    """dfo-apis' refusal `error` at `pointer`, as `harness.studio.clients.executor` reads
     presentation-mcp's answer."""
     refusal = Refusal(
         error=error, retry=RetryMode.CORRECT_AND_RETRY, detail="refused", pointer=pointer
@@ -4722,7 +4723,7 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
     monkeypatch: pytest.MonkeyPatch, title: str, whole: str, drawn: str
 ) -> None:
     """A frame a plan handed back with the whole its shares divide by
-    (`plan_display.share_wholes`) is drawn with that whole in the card's
+    (`harness.cards.plan_card.populations.share_wholes`) is drawn with that whole in the card's
     title, before the period, or in its note when the title of 120
     characters cannot hold it beside the subject."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
@@ -6526,7 +6527,7 @@ async def test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_ever
 
 
 class RollingPlatform(FakeExecutor):
-    """Answers around a frame as `harness.mcp_client.McpExecutor` does: a view
+    """Answers around a frame as `harness.studio.clients.executor.McpExecutor` does: a view
     of thirty reporters marked `rolling` when `cards` says the frame rolls,
     and every write passed through `RollingCards.admit`."""
 
@@ -7628,7 +7629,8 @@ async def test_get_skill_reports_a_refusal_and_its_absence():
 
 
 class UnreachableSurface(FakeSurface):
-    """A surface whose call times out, as `compiler.surface`'s per-tool timeout raises.
+    """A surface whose call times out, as the per-tool timeout of
+    `harness.pipeline.surface.tool_surface` raises.
 
     `retryable` is the mark the raise site gives the error."""
 
@@ -8788,8 +8790,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     several. A chart whose rows could not be read, or that fits, is written as
     it is, and dfo-apis' refusal is relayed exactly as presentation-mcp gave
     it. No read of a frame hands its rows back out of the row budget's claim, on
-    the placement path (`harness.frame_rows.read_frame`) or any other
-    (`harness.frame_rows.frame_work`)."""
+    the placement path (`harness.cards.frames.rows.read_frame`) or any other
+    (`harness.cards.frames.rows.frame_work`)."""
     cell = _CUT_CASES[case]
     store = _Counted(cell.make())
     read, read_rows = charts_.frame_work, frame_rows.read_frame
@@ -8948,7 +8950,7 @@ async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
 
 class ScriptedWrites(WideFrameExecutor):
     """`WideFrameExecutor` whose writes answer in turn as `answers` gives
-    them: a presentation-mcp refusal as `harness.mcp_client` reads it, an
+    them: a presentation-mcp refusal as `harness.studio.clients.executor` reads it, an
     exception raised, or None to accept the write."""
 
     def __init__(self, answers: list[Refusal | Exception | None], **wide: Any) -> None:
@@ -9329,7 +9331,7 @@ async def test_a_trend_fetch_of_current_money_serves_constant_prices_by_default(
 async def test_a_defaulted_series_draws_a_card_that_offers_current_prices() -> None:
     """The frame a default served names the series it was fetched as, whose
     block the turn holds: a card on it starts on constant 2024 US dollars
-    and offers current US dollars (`card_unit.card_unit_change`)."""
+    and offers current US dollars (`harness.cards.units.changes.card_unit_change`)."""
     tools, ctx, _ = await _searched_us_total(_UnitSearch())
 
     found = await tools["fetch"](_US_TOTAL_ID, ctx, scope=_TREND)
@@ -9460,7 +9462,7 @@ async def _decided_by(
     prices to the user `how`: skipped, answered with a unit Search refused,
     or answered in current US dollars; or after a fetch defaulted it and the
     user then changed the card drawn on that series to current US dollars
-    (as `harness.studio_edit` records a card's unit change)."""
+    (as `harness.studio.edit.change` records a card's unit change)."""
     conversation = ConversationState(conversation_id="c1")
     if how == "skipped":
         await _answered(first.state, search, {"kind": "skipped"})
@@ -9530,7 +9532,7 @@ async def test_a_pick_holds_a_later_search_of_the_part_under_another_window(
 ) -> None:
     """The user picked US total ODA's prices in turn 1. Turn 3 searches it
     again, and Search answers it over other years under another spec_id,
-    the same part (`harness.price_decisions.part_identity`): a fetch over
+    the same part (`harness.cards.units.price_decisions.part_identity`): a fetch over
     several years serves it in the unit the pick left it in, current US
     dollars as searched, or constant 2024 US dollars through its series,
     with no default named. US bilateral ODA, searched beside it, still

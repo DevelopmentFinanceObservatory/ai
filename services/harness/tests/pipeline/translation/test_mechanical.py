@@ -1,16 +1,16 @@
-"""Tests for `translator.mechanical` -- the discover-then-compile loop as code.
+"""Tests for `harness.pipeline.translation.mechanical` -- the discover-then-compile loop as code.
 
 `build_translation` is exercised first, on its own: the claim under test is
 that it is a pure, deterministic function of a plan's own requirements (plus
 the sources discovery found), never a fresh choice. `run_translate` is then
-driven end to end through `translator.tool.build_translator_core`, against
+driven end to end through `harness.agents.planner.translate.core.build_translator_core`, against
 an `ParentSurface` combining the shared canned `data_server` (data-mcp's
 `search`/`describe`, so `discover_source` answers stay under this suite's
 control) with the real `get_data` tool object (`data_mcp.server`, added onto
 the same server so its capability schema matches production and
 `propose_operations` compiles for real) and the real `analysis_mcp` app
 (every verb's own real capability schema). Nothing here calls `get_data`:
-`translator.tool`'s module docstring states translation retrieves no
+`harness.agents.planner.translate.tool`'s module docstring states translation retrieves no
 observations, so only its schema, never its implementation, has to be real.
 """
 
@@ -270,7 +270,7 @@ def test_build_translation_matches_a_retrieve_and_aggregate_pair(draft: DraftFac
 def test_operation_for_copies_every_derived_kind_verbatim(
     requirement: object, expected: object
 ) -> None:
-    """Every derived requirement kind builds the one operation `planner.proof.mismatches`
+    """Every derived requirement kind builds the one operation `harness.plan.model.proof.mismatches`
     would accept for it, with no field a plan did not already state."""
     built = _operation_for(requirement, {})  # type: ignore[arg-type]
 
@@ -314,7 +314,7 @@ def _rolling_rank(rolling: RollingWindow) -> RankRequirement:
 )
 def test_operation_for_carries_a_rolling_window_the_proof_accepts(requirement: object) -> None:
     """A growth or rank that follows the newest data ("since 2019", "the last five
-    years") builds an operation with the same `rolling`, so `planner.proof.mismatches`
+    years") builds an operation with the same `rolling`, so `harness.plan.model.proof.mismatches`
     finds nothing to refuse."""
     built = _operation_for(requirement, {})  # type: ignore[arg-type]
 
@@ -391,7 +391,7 @@ async def test_a_compiled_plan_reaches_the_model_carrying_no_upstream_envelope(
     """A successful compile answers the model with the same typed shape a
     referral does.
 
-    `tests/translator/test_model_facing_tool_results.py` holds this boundary
+    `tests/pipeline/translation/test_model_facing_tool_results.py` holds this boundary
     on the discovery and refusal paths. A compile runs the most upstream
     calls of any path (`search` and `describe` per requirement, then every
     capability schema `propose_operations` reads), so it is the path with
@@ -621,7 +621,7 @@ async def test_run_translate_refuses_an_unmodeled_requirement_kind_rather_than_r
     `build_translation`.
 
     `JoinRequirement` is dropped from `_BUILDERS` for this test alone, since
-    every kind `planner.plan` actually defines is covered today; this is
+    every kind `harness.plan.model.requirements` actually defines is covered today; this is
     the shape a *future* uncovered kind takes, not a live gap.
     """
     monkeypatch.delitem(_BUILDERS, JoinRequirement)

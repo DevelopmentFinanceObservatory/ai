@@ -1,20 +1,20 @@
 """Pins on Pydantic AI behaviour the planner relies on, which its docs do not promise.
 
 These tests and the tests of the planner's turns, events and spans
-(`tests/test_minimal_planner.py`, `tests/test_planner_events.py` and
+(`tests/agents/host/test_minimal_planner.py`, `tests/agents/host/test_planner_events.py` and
 `tests/telemetry/test_planner_spans.py`) gate raising the `pydantic-ai-slim` pin
 together. A failure here names the
 Pydantic AI behaviour the code depends on.
 
 The shipping code reaches three underscore-named Pydantic AI objects, all in
-`harness.gemini_agent.GeminiModel`: the `_FrameworkNote` part type, and the
+`harness.agents.models.gemini_agent.GeminiModel`: the `_FrameworkNote` part type, and the
 `_map_model_request` and `_lookalike_note` methods it overrides. The tests under
 "Where the notes on lookalike frames go" pin them. Otherwise what it relies on
 is behaviour the library's guides do not state: how a request is shaped on the wire,
 which calls a run retries, when a tool runs within the run, how streamed chunks
 merge, when a run stops, and which span is current and what Pydantic AI writes on
 it. Each test drives that behaviour through
-`planner.pydantic_agent.run_planner` (on an agent from `gemini_planner`) or
+`harness.agents.planner.pydantic_run.run_planner` (on an agent from `gemini_planner`) or
 `harness.agents.models.gemini_model.gemini_model` over a scripted google-genai client (`ScriptedGenai`), so nothing reaches the network. A
 test marked as a control runs Pydantic AI without the planner's setting and shows the
 behaviour the setting exists to change.

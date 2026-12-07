@@ -1,5 +1,5 @@
 """The ranking that cuts a select over the series cap
-(`harness.chart_binding.top_members`) and the members it compares
+(`harness.cards.charts.binding.top_members`) and the members it compares
 (`comparable_members`)."""
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """The Gemini requests the orchestrator sends, against recorded ones.
 
-`fixtures/orchestrator_requests/hydrogen_*.json` pin them: each scenario of
+`fixtures/agents/orchestrator_requests/hydrogen_*.json` pin them: each scenario of
 `pai_runs.SCENARIOS` replayed with its model replies, search results and
 hand-back, the refused plan's next step worded as `plan_done` words it, and
 each tool's declaration.

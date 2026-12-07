@@ -1,6 +1,6 @@
 """Search answers for a share of US health aid in the US donor total, each input
 carrying a measure-basis scope choice, for the tests of putting a calculation's
-inputs on one basis (`submission.service._aligned_bases`)."""
+inputs on one basis (`harness.agents.planner.submit.alignment.bases`)."""
 
 from __future__ import annotations
 

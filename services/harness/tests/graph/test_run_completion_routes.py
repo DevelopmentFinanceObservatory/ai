@@ -1,5 +1,5 @@
 """A planned turn's run left unfinished, carried on through the Studio routes
-over the conversation's stored run ledger (`harness.run_ledger.StudioRunLedger`):
+over the conversation's stored run ledger (`harness.turn.ledger.StudioRunLedger`):
 a publication left pending, and a computation a client left mid-run."""
 
 from __future__ import annotations

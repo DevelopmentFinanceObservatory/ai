@@ -1,10 +1,10 @@
 """The caller reaches the child servers on both of the harness's call paths.
 
-`harness.mcp_client.McpExecutor` (the direct `get_data`) and the surface
-`harness.agents.build_studio_surface` builds (the executor's verbs) each call the
+`harness.studio.clients.executor.McpExecutor` (the direct `get_data`) and the surface
+`harness.agents.host.surface.build_studio_surface` builds (the executor's verbs) each call the
 child servers in process, naming the current conversation and turn in the call's
-context (`compiler.parent_surface.call_child`). The first two tests serve both
-paths from probe servers (`harness.mcp_client._child_server` and the surface's
+context (`harness.pipeline.surface.parent.call_child`). The first two tests serve both
+paths from probe servers (`harness.studio.clients.resolver._child_server` and the surface's
 own servers).
 
 The turn test runs the composed app's real child servers with dfo-apis stubbed

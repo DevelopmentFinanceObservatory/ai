@@ -1,4 +1,4 @@
-"""The orchestrator agent (`orchestrator.agent`): its instruction, thinking and
+"""The orchestrator agent (`harness.agents.orchestrator.agent`): its instruction, thinking and
 the request it opens a turn with, through a scripted google-genai client."""
 
 from __future__ import annotations

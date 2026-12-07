@@ -1,4 +1,4 @@
-"""`harness.tool_contracts.graph_envelope` against the search envelope's parts."""
+"""`harness.pipeline.contracts.graph_envelope` against the search envelope's parts."""
 
 from __future__ import annotations
 
@@ -1017,7 +1017,7 @@ _SERVED_1960_2023 = {"start": "1960", "end": "2023"}
 
 def test_the_captured_two_country_fixture_carries_the_coverage_window() -> None:
     """The captured "life expectancy in Nigeria and Guatemala" envelope
-    (`fixtures/resolve_life_expectancy_two_countries.json`) asked no time
+    (`fixtures/pipeline/resolve_life_expectancy_two_countries.json`) asked no time
     text at all, so the identity's `requested_window` is `{"kind": "all"}`,
     data-mcp's own vocabulary for "no specific span"
     (`data_mcp.get_data.digest._coverage_window_text`), naming no range of
@@ -1174,7 +1174,7 @@ def test_a_latest_window_with_no_headline_year_is_the_one_year_the_mint_writes(
 def test_tool_contracts_import_stays_a_leaf() -> None:
     """`data_mcp.get_data.tool` drags `httpx2`, `fastmcp`, `mcp.types` and
     `data_mcp.upstream.client` into whatever imports it -- the upstream client, fastmcp's own
-    tool machinery, and the mint call's request/response types. `harness.tool_contracts`
+    tool machinery, and the mint call's request/response types. `harness.pipeline.contracts`
     must import neither `data_mcp.get_data.tool` nor `data_mcp.search.tool`.
 
     Run in a fresh interpreter, not in this test process: by the time any test here

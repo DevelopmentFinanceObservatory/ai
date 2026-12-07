@@ -1,31 +1,30 @@
 """A guard: the deleted planners stay deleted.
 
-`harness.studio_planner` and `harness.studio_plan` were the studio's own
-pinned planner agent and its plan contract. The frozen adapter that drove
-them, `harness.planner_adapter`, exported `PlannerAgent` and
-`PlannerAgentError`. That module path now names its replacement instead
-(`harness.planner_adapter.PlannerAdapter`, over `planner.pydantic_agent` and
-`translator.tool`), so banning the path would also ban legitimate use of
+The studio's own pinned planner agent and its plan contract are gone. The
+frozen adapter that drove them exported `PlannerAgent` and
+`PlannerAgentError`. Its old module path now names its replacement
+(`harness.agents.host.adapter.PlannerAdapter`, over
+`harness.agents.planner.pydantic_run` and `harness.agents.planner.translate.tool`),
+so banning the path would also ban legitimate use of
 the current adapter. Banning `PlannerAgent`/`PlannerAgentError` by name is
 strictly stronger than banning the old path was: it catches the frozen
 adapter reintroduced under any module, not only the one it used to live at.
 
-The guard also bans the `planner.agent` module and the names
+The guard also bans the ADK planner's agent module and the names
 `create_planner_agent`, `SpecTool` and `prepend_brief`. Each belonged to the
 planner that ran on Google ADK: its agent builder, its tool wrapper, and the model
 callback that showed the brief. The planner runs on Pydantic AI alone
-(`planner.pydantic_agent`).
+(`harness.agents.planner.pydantic_run`).
 
 It bans the modules of the planner that drafted a plan through `propose_plan`
-too: `planner.specs`, `planner.tool_spec`, `planner.declaration` and
-`planner.instruction`, its tool specs, their declarations and its instruction, and
+too (`_PROPOSE_PLAN_MODULES`): its tool specs, their declarations and its instruction, and
 the names `ToolSpec`, `planner_specs`, `planner_tool_specs`, `planner_instruction`
 and `PlannerRun`. The planner drafts a program through `plan`
-(`planner.minimal`), and none of those modules exists.
+(`harness.agents.planner.draft`), and none of those modules exists.
 
-It bans `harness.minimal_planner` and `MinimalPlannerAdapter`, the subclass that
-hosted that planner beside the old one. The one adapter is
-`harness.planner_adapter.PlannerAdapter`.
+It bans the minimal planner module (`_DELETED_MODULES`) and `MinimalPlannerAdapter`,
+the subclass that hosted that planner beside the old one. The one adapter is
+`harness.agents.host.adapter.PlannerAdapter`.
 
 This walks every module under `services/harness/src` and asserts none of
 the banned names is imported, so a reintroduced import fails loudly here
@@ -130,7 +129,7 @@ def test_the_guard_catches_a_banned_module_import(tmp_path: Path, source: str, m
 @pytest.mark.parametrize("symbol", ["PlannerAgent", "MinimalPlannerAdapter"])
 def test_the_guard_catches_a_banned_symbol_import(tmp_path: Path, symbol: str) -> None:
     """The symbol ban is provably failable too: `PlannerAgent` imported from
-    any module, not only the old `harness.planner_adapter` path, is caught --
+    any module, not only the old adapter path, is caught --
     the coverage a module-path ban on that path alone could not offer, since
     the path is now legitimately in use by its replacement."""
     scratch = tmp_path / "offender.py"

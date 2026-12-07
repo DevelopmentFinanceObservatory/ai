@@ -437,7 +437,7 @@ HANDED_BACK_KINDS = (
 def _ask_event(candidates: list[dict[str, str]], *, call_id: str = "call-1") -> AgentRecord:
     """The model response holding `ask_user_question`'s own call, carrying
     `candidates` in its `args` and `call_id` in its `id`: the shape
-    `planner.call.elected_spec_ids` pairs against a matching `_answer_event`."""
+    `harness.agents.planner.call.elected_spec_ids` pairs against a matching `_answer_event`."""
     return model_response(tool_call(call_id, PLANNER_ASK, {"candidates": candidates}))
 
 
@@ -491,7 +491,7 @@ def _studio_translator() -> Translator:
 def _show(
     ctx: _FakeToolContext, spec_id: str, *, settled: bool = True, earlier_turn: bool = False
 ) -> None:
-    """Add `spec_id` to the datasets `harness.planner_adapter` showed the planner."""
+    """Add `spec_id` to the datasets `harness.agents.host.adapter` showed the planner."""
     sources = pin_sources(ctx.state)
     sources[spec_id] = PinSource(settled=settled, earlier_turn=earlier_turn)
     save_pin_sources(ctx.state, sources)
@@ -524,7 +524,7 @@ def _propose(
 
     A plan already recorded in `ctx` means this call patches it, so
     `amends_version` defaults to that recorded version, the reading the tool
-    requires the model to state (`submission.service._resolve_intent`). A first
+    requires the model to state (`harness.agents.planner.submit.held.resolve_intent`). A first
     call passes nothing. `answer_mode` defaults to `computed`, since
     `requirements` is the read pair every caller passes unless it overrides
     it. A test about a call that states its intent wrongly, or not at all,
@@ -553,7 +553,7 @@ def _translate(
 ) -> Plan:
     """Complete the draft in `ctx` the way the translator would, through the real transition.
 
-    Mirrors `tests/planner/test_plan.py`'s `_translation`/`_workflow` helpers:
+    Mirrors `tests/plan/model/test_plan.py`'s `_translation`/`_workflow` helpers:
     a `RetrieveOperation` for the dataset requirement, an `AggregateOperation`
     for the derived one that reads it, and a workflow whose `EvidenceBinding`
     carries the source's `spec_id`. `searched_as` and `warnings` land on the
@@ -5020,7 +5020,7 @@ def _from_donors(block: dict[str, Any], donors: list[str]) -> dict[str, Any]:
 def _by_instrument(block: dict[str, Any], codes: list[str], *, added: list[str]) -> dict[str, Any]:
     """A copy of `block` with a CRS type-of-finance slot bound to `codes`, one a
     value and several a set, widened by the code index to `added` as Search
-    states it (`compiler.sources.slot_codes`)."""
+    states it (`harness.plan.search.families.slot_codes`)."""
     block = json.loads(json.dumps(block))
     values = [{"ref": {"ref": code}, "value_kind": "enum_value"} for code in codes]
     binding = (
@@ -9216,7 +9216,7 @@ class _SearchWhole:
 def _without_derived(block: dict[str, Any]) -> dict[str, Any]:
     """`block`, a whole's spec block, as an answer for its spec_id other than to the
     `whole` request states it: with no `resolved.scope_choices.derived`, as
-    `translator.discovery`'s recorded-source read returns it."""
+    `harness.pipeline.translation.discovery.discover_source`'s recorded-source read returns it."""
     stated = json.loads(json.dumps(block))
     del stated["resolved"]["scope_choices"]["derived"]
     return stated
@@ -9294,7 +9294,8 @@ def _part_source(
     """The part's source as discovery records it where the part resolved `donor` by
     `route`, `None` where the source built from its shown block stands: by the refs
     the graph resolved the name to (`entity_refs`), or as a pin Search answered again
-    over another window (`translator.discovery._recorded_source`), whose answer
+    over another window
+    (`harness.pipeline.translation.discovery.discover_source._recorded_source`), whose answer
     restates no entity row, its name then resolved by the graph."""
     if route == "entity-refs":
         source = source_from_spec_block(block)
@@ -10948,7 +10949,8 @@ def test_two_unpinned_leaves_read_one_series_only_when_they_are_one_leaf(
     wholes: tuple[str, str], kept_apart: bool
 ) -> None:
     """Two sides each reading a US total ODA input and a declared whole, which has
-    no basis and no reads (`_Reads`) while alignment runs: moving the net input onto
+    no basis and no reads (`harness.agents.planner.submit.alignment.bases.Reads`) while alignment
+    runs: moving the net input onto
     gross puts the two sides on one series only where the wholes are one
     requirement, since two different wholes count different totals."""
     gross = basis_block(TOTAL, narrow=False, active="measure_basis:gross", provenance="explicit")
@@ -12500,8 +12502,8 @@ def _switch_unit_row(
 ) -> dict[str, object]:
     """Admission of the revision a switch of `plan`'s unit rows to `units`,
     by slot, proposes: `requirements`, each restated in its row's unit, as
-    `harness.graph.switch` re-pins them, with no model call
-    (`harness.planner_adapter.PlannerAdapter.revise`)."""
+    `harness.graph.nodes.switch` re-pins them, with no model call
+    (`harness.agents.host.adapter.PlannerAdapter.revise`)."""
     unit_of = {
         requirement.id: next(
             (unit for slot, unit in units.items() if slot in requirement.decision_ids),
@@ -15138,7 +15140,7 @@ def test_propose_plan_accepts_a_user_election_from_the_graphs_clarify_interrupt(
     """`harness.graph`'s `clarify` interrupt carries its candidates at
     `args["payload"]["candidates"]`, which is easy to confuse with
     `ask_user`'s own flat `args["candidates"]` --
-    `planner.call._offered_candidates` reads both."""
+    `harness.agents.planner.call._offered_candidates` reads both."""
     tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records = [
@@ -15252,8 +15254,8 @@ def test_the_summary_carries_nothing_the_plan_record_already_states(
 ) -> None:
     """`declare_ready`'s summary is what a caller cannot read off the record.
 
-    `harness.studio_translate` builds the user's plan card from the plan record
-    through `harness.plan_display`, and translation reads the record out
+    `harness.studio.translate.translator` builds the user's plan card from the plan record
+    through `harness.cards.plan_card.display`, and translation reads the record out
     of session state, so a copy of the decisions, requirements, sources or
     steps here is a second description of one plan that can disagree with the
     first. Nothing on the served path reads a restated copy of the plan back
@@ -15716,7 +15718,7 @@ def _drafted_arguments(decision: DecisionFactory, requirements: RequirementPair)
 
 async def _compiled_then_rejected(call: Any) -> dict[str, object]:
     """An `ok` translation after which the plan on record is rejected, so
-    `planner.tools.declare_ready`'s gate refuses it."""
+    `harness.agents.planner.tools.declare_ready`'s gate refuses it."""
     _translate(call)
     plan = load_plan(call.state)
     assert plan is not None
@@ -17447,10 +17449,11 @@ def test_a_period_rolling_open_over_a_pin_with_no_identity_on_record(
     block, whose definition no search recorded. Shown from a clean search part, the
     plan is refused: nothing on record can be retrieved with no end year. Shown from
     one that dropped the roles asked, the translator searches for the requirement
-    whatever its pin (`translator.discovery.narrowed_pin`), so the plan is recorded
+    whatever its pin (`harness.pipeline.translation.discovery.pins.narrowed_pin`), so the plan is
+    recorded
     with the pin as written. Shown with a block whose identity is past
     `MAX_IDENTITY_BYTES`, the refusal names that cause
-    (`planner.plan.identity_or_refusal`)."""
+    (`harness.plan.state.plan_slots.identity_or_refusal`)."""
     ctx = _FakeToolContext()
     pin, block = _AID_SPEC, None
     if past_cap:

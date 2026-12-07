@@ -517,7 +517,8 @@ def test_a_year_filter_rolling_from_its_start_reads_the_copy_of_its_dataset_and_
     source: SourceFactory,
 ) -> None:
     """The filter keeps 2012, before the stated 2015. It reads its dataset from the first
-    year on record, 1990 (`planner.plan.whole_history_split`), so it reads a copy and the
+    year on record, 1990 (`harness.plan.model.requirements.whole_history_split`), so it reads a
+    copy and the
     series answer keeps the stated 2015-2024."""
     predicates = (PeriodThreshold(op="eq", year=2012, rolling=RelativePeriod(offset=-12)),)
 
@@ -566,7 +567,8 @@ def test_a_growth_rolling_from_its_start_before_the_stated_period_reads_the_whol
 ) -> None:
     """Stated 2019-2024 with 2010 on record, a growth over the last five years stated from
     2023 starts in 2018. Its copy of the dataset starts in 2010, so the window falls inside
-    the years it reads, as the plan's own shape rule holds (`planner.plan._growth_shape`)."""
+    the years it reads, as the plan's own shape rule holds
+    (`harness.plan.model.requirements.growth_shape`)."""
     growth_req, change = _growth_pair(window_start=2018, window_end=2023, reads="debt_history")
 
     result = build(
@@ -596,9 +598,10 @@ def test_a_growth_rolling_from_its_start_before_the_stated_period_reads_the_whol
 def test_each_retrievals_shape_starts_in_the_year_its_pins_requested_window_starts(
     decision: DecisionFactory, requirement: RequirementFactory, source: SourceFactory
 ) -> None:
-    """The window `submission.service` mints for a pin (`_open_window`) starts at the first year on
-    record for a whole-history read and at the stated start otherwise, and `retrieves_period`
-    accepts exactly that window. The shape the compiler resolves for the retrieval starts at the
+    """The window `harness.agents.planner.submit.chain` mints for a pin (`_open_window`) starts at
+    the first year on record for a whole-history read and at the stated start otherwise, and
+    `retrieves_period` accepts exactly that window. The shape the compiler resolves for the
+    retrieval starts at the
     same year, so the frame holds what the pin retrieves."""
     dataset = requirement(period_end_open=True)
     then = FilterRequirement(

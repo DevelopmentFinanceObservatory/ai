@@ -15,7 +15,7 @@ from .support.agents.planner_expectations import expect, shared
 @pytest.fixture
 def stored(tmp_path, monkeypatch):
     """An empty expectations directory with one shared value, `{"temperature": 0}`
-    as `shared/config.json`."""
+    named `config`."""
     monkeypatch.setattr(planner_expectations, "PLANNER_RUNS", tmp_path)
     monkeypatch.setattr(planner_expectations, "_SHARED", tmp_path / "shared")
     monkeypatch.setattr(planner_expectations, "_WRITING", False)

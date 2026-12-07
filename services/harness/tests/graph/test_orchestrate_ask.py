@@ -718,7 +718,7 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     Search. The `ask` node records the series the agent fetches for the part
     and the unit that series is served in: the chosen unit, or, when Search
     refused it, the unit the part is served in, so plan admission holds the
-    plan to what the agent fetches (`planner.call.prices_chosen`)."""
+    plan to what the agent fetches (`harness.agents.planner.call.prices_chosen`)."""
     search = UnitSearch(refusal=refusal)
     state: dict[str, Any] = {
         ORCHESTRATOR_SPECS_KEY: {FK_GROSS: FRANCE_KENYA},

@@ -1,5 +1,5 @@
-"""Tests for `planner.operations` (the closed set the translator may propose)
-and `planner.proof.mismatches` (whether an operation carries out a requirement).
+"""Tests for `harness.plan.terms.operations` (the closed set the translator may propose)
+and `harness.plan.model.proof.mismatches` (whether an operation carries out a requirement).
 """
 
 from __future__ import annotations

@@ -246,7 +246,8 @@ _PRICES_SLOT = f"user_prices_{SPEC_A}"
 
 def _picked_window(plan: PlannerPlan) -> DecisionPick:
     """The pick of a planner decision the card offers to switch
-    (`plan_display.switchable_decision`): `_pickable_plan`'s prices row switched to
+    (`harness.cards.plan_card.display.switchable_decision`): `_pickable_plan`'s prices row switched
+    to
     constant prices on `plan`."""
     return DecisionPick.on_card(authored(plan), slot=_PRICES_SLOT, chosen=CONSTANT_PRICES)
 
@@ -1114,7 +1115,7 @@ async def test_a_switch_posts_the_parts_groups_as_every_resubmit_posts_them(
 ) -> None:
     """The part's block names Africa as the set its recipients were asked for,
     with the total party Search states for it. The switch posts the set as a
-    compile on another basis does (`compiler.sources.wire_groups`): its label
+    compile on another basis does (`harness.plan.search.groups.wire_groups`): its label
     and ref, and no total, which Search recomputes. It reads the block again,
     so a reading stored when an earlier release could not read the set switches
     once this release can. A set naming a class of party this release does not
@@ -1302,7 +1303,7 @@ async def test_a_switch_that_cannot_apply_offers_the_plan_unchanged_with_why(
     a Search that could not answer "just now" can,
     leaves the readings as they were and the planner's drafting state as it
     found it. A revision's refusal gives the reason its own
-    (`harness.sentences.refusal_reason`); only one Search could not answer
+    (`harness.cards.plan_card.sentence_tables.refusal_reason`); only one Search could not answer
     in time can succeed later. The part Search answered stays in the turn's
     resolve store, which holds whatever the switch's outcome."""
     scope = _hashed_scope()
@@ -1544,7 +1545,8 @@ async def test_no_stop_is_taken_once_the_revision_has_finished(
 
 async def test_a_replan_that_asked_in_the_same_wait_as_the_stop_stays_paused() -> None:
     """A pick's replan ends on the planner's question to the user as the Stop
-    lands. The question is the user's to answer, so `_unless_stopped` answers
+    lands. The question is the user's to answer, so `harness.graph.nodes.switch.unless_stopped`
+    answers
     it for the planner node to pause on, and no `switch_failed` follows."""
     ctx = node_ctx()
 
@@ -2285,7 +2287,7 @@ class _Admitted(Exception):  # noqa: N818 -- a stop signal, not a fault
 async def _counted_entry(
     task_id: str = "aggregate-total-oda-kenya",
 ) -> tuple[PlannerPlan, dict[str, Any], dict[str, Any]]:
-    """The plan admission records for task `task_id` (`evals/planner_entry`), its
+    """The plan admission records for task `task_id` (`evals/src/evals/planner_entry`), its
     reference plan proposed over the task's recording, with the turn's state and the
     recording. For total ODA to Kenya, the default, admission wrote the row stating
     how its one pin is counted, gross disbursements, beside net disbursements."""
@@ -2366,7 +2368,7 @@ async def test_a_count_row_switch_repins_the_plan_to_the_other_count_with_no_sea
 async def test_a_revision_landing_records_what_it_read_and_a_failed_switch_puts_it_back() -> None:
     """A count switch's revision, admitted for real, records how many
     transcript records it read as the point the plan on record landed
-    (`planner.call.PLAN_READ_STATE_KEY`), so a user's answer before the
+    (`harness.agents.planner.call.PLAN_READ_STATE_KEY`), so a user's answer before the
     switch reads as older than the plan it revised. A switch that then
     fails puts the point back where it stood, with the plan."""
     plan, state, recording = await _counted_entry()

@@ -1,4 +1,4 @@
-"""What the `harness.live_refresh` tests share: apis as a fake whose answers
+"""What the `harness.studio.refresh` tests share: apis as a fake whose answers
 on the live-refresh routes are the ones apis recorded.
 
 `RecordedApis` extends `replay_support.FakeApis` (the versions route) with the component read, the recipe read, the frame refresh, the replay

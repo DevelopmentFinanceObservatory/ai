@@ -1,4 +1,5 @@
-"""Tests for `translator.discovery`: bounded per revision, built from the requirement.
+"""Tests for `harness.pipeline.translation.discovery`: bounded per revision, built from the
+requirement.
 
 The tools are exercised through the MCP protocol against the canned
 `data-mcp` server, so what is asserted is what a real server would see.
@@ -3250,7 +3251,8 @@ async def test_a_retryable_refusal_is_kept_for_its_translation_alone() -> None:
 
 async def test_concurrent_identical_resolves_in_one_invocation_wait_on_the_first() -> None:
     """Two identical calls in one invocation, one inside a translation's own block
-    (`translator.tool.build_translate`), reach Search once and share its answer."""
+    (`harness.agents.planner.translate.tool.build_translate`), reach Search once and share its
+    answer."""
     held = _HeldResolve()
     state: dict[str, Any] = {}
 

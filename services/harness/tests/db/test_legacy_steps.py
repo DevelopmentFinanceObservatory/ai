@@ -3,7 +3,7 @@
 `fixtures/plan/legacy_compiled_plans.json` holds 108 plans the planner-entry eval's
 recordings compile to, each with its workflow as the compiler wrote it while a
 step named its tool as `{server, name}`, and the revision that code computed.
-`planner.legacy_steps` rewrites each step to name its op by its bare name, and
+`harness.db.legacy_steps` rewrites each step to name its op by its bare name, and
 recomputes from legacy rows the revision, run key and submission digest they
 were stored under.
 """

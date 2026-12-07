@@ -1,4 +1,4 @@
-"""How a Studio stream's owner ends a segment (`harness.studio_stream`).
+"""How a Studio stream's owner ends a segment (`harness.studio.stream.stream`).
 
 `test_every_ending_is_the_tables` pins `ending`, cell by cell.
 

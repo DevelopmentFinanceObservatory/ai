@@ -1,5 +1,5 @@
 """The public refusal a tool or op of `/mcp` answers a child's refusal with
-(`harness.public_mcp.refusals`, `harness.public_mcp.ops.public_refusal`).
+(`harness.public_mcp.ops.refusals`, `harness.public_mcp.ops.ops.public_refusal`).
 
 The table is checked against every code each child tool behind a public tool can refuse
 with, enumerated from each child's own registry where it keeps one and from its refusal

@@ -1,7 +1,8 @@
-"""The planner's Pydantic AI run (`planner.pydantic_agent.run_planner`) on a scripted client.
+"""The planner's Pydantic AI run (`harness.agents.planner.pydantic_run.run_planner`) on a scripted
+client.
 
 Each test drives `run_planner` over a few small tools, declared as the served
-planner declares its own (`harness.gemini_agent.declared_tool`), whose functions
+planner declares its own (`harness.agents.models.gemini_agent.declared_tool`), whose functions
 say what each call does, so each test reads the run loop alone: what it yields,
 when it stops, what it keeps, and what it logs.
 """

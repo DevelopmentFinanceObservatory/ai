@@ -52,7 +52,7 @@ STUB_RELEASE: dict[str, Any] = {
 
 
 class StubPlatform:
-    """Stands in for `presentation_mcp.server.PlatformAssembler`: serves `STUB_RELEASE`,
+    """Stands in for `presentation_mcp.assembler.client.PlatformAssembler`: serves `STUB_RELEASE`,
     mints `cmp_1` and its write token for any create, refuses `not_found` for
     any revise, and answers any describe `transient_unavailable`, as the
     assembler does when the platform cannot be reached."""

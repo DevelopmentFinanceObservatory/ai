@@ -1,4 +1,4 @@
-"""Tests for `planner.skills`: the planner's one skill tool, `get_skill`.
+"""Tests for `harness.pipeline.surface.skills`: the planner's one skill tool, `get_skill`.
 
 It calls data-mcp's `get_skill` through the surface it was built over, and answers
 with data-mcp's text, a refusal's included. It records each page or file read

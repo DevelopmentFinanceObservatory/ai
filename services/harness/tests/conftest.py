@@ -74,8 +74,8 @@ SPEC_KENYA = "spec_" + "a" * 32
 @pytest.fixture
 def in_a_segment(monkeypatch: pytest.MonkeyPatch) -> Iterator[object]:
     """Run the test's recorder calls inside a running segment, as a Studio work's
-    `begin` opens one (`harness.studio._open_recorders`), for a test that drives a
-    recorder (`harness.studio_translate._Records`) with no work around it. Each
+    `begin` opens one (`harness.studio.runner._open_recorders`), for a test that drives a
+    recorder (`harness.studio.translate.recording._Records`) with no work around it. Each
     conversation's segment opens under the fixture's token on the recorder's first
     look at it, and `release` ends it as it ends any segment: a later call under the
     token is dropped."""

@@ -1,4 +1,4 @@
-"""Unit tests for `translator.outcome_metric.matches_subset`.
+"""Unit tests for `tests.support.outcome_metric.matches_subset`.
 
 Model-free: this pins the matcher's own rules (keys the expectation leaves
 out are not compared, lists match by position and length, `sources` in any

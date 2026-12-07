@@ -1,7 +1,7 @@
-"""Tests for `compiler.frame_columns`: binding a plan's role columns to a frame's,
+"""Tests for `harness.pipeline.surface.frame_columns`: binding a plan's role columns to a frame's,
 and bounding a step's StatVar count by the frame it reads.
 
-`tests/executor/test_wide_frame.py` runs every verb over a CRS family frame
+`tests/pipeline/execution/test_wide_frame.py` runs every verb over a CRS family frame
 end to end; these pin the binding rules, the argument rewrite and the StatVar
 bounds on their own.
 """

@@ -1,6 +1,7 @@
 """The resubmits the planner posts to compile a pin on another basis or to ask for a
-declared whole (`planner.source_reads.compile_on_basis`,
-`planner.source_reads.compile_whole`), where what a resubmit posts of the part's named
+declared whole (`harness.agents.planner.reads.source_reads.compile_on_basis`,
+`harness.agents.planner.reads.source_reads.compile_whole`), where what a resubmit posts of the
+part's named
 sets cannot be read, or reads though the rest of the set does not, or where the part
 has nothing on record to post."""
 

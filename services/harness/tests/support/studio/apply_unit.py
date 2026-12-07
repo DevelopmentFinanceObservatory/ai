@@ -407,7 +407,7 @@ BASE_IDENTITY = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
 def default_series(facets: Mapping[str, Any] | None = None) -> str:
     """The series a trend fetch of the France to Kenya part over `facets`
     serves it through in constant 2023 US dollars, the default
-    (`harness.unit_series.series_identity`)."""
+    (`harness.cards.units.series.series_identity`)."""
     identity = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
     series, _ = series_identity(
         identity, facets=facets, unit=UnitChoice.model_validate(CONSTANT_2023)

@@ -148,7 +148,7 @@ def rolling_past_the_data(plan: _Json, *, past: int = 2) -> _Json:
     return legacy
 
 
-# The requirement kinds `harness.plan.model.plan._ProviderAligned` drops
+# The requirement kinds `harness.plan.model.requirements._ProviderAligned` drops
 # `accept_provider_difference` from.
 _PROVIDER_ALIGNED = frozenset({"comparison", "sum_of", "share_of", "quotient"})
 

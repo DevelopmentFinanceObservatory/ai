@@ -1,6 +1,6 @@
 """The draft program lowers to the plans the planner entry eval's tasks state.
 
-For every reference and alternative payload in `evals/planner_entry/cases`, the
+For every reference and alternative payload in `evals/src/evals/planner_entry/cases`, the
 payload goes through the eval's own entry (`validate.accepted_run`): admission,
 production's translation over the task's recording, and the compiler. Its
 projection, `lower(project(payload))`, goes through the same entry and has to
@@ -95,8 +95,8 @@ INEXPRESSIBLE = {
     "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative/reference": (
         "one provider option per figure"
     ),
-    # The full draft lowers to another plan (`harness.agents.planner.draft.model._same_plan`). A pinned
-    # read's open side becomes the reading's block.
+    # The full draft lowers to another plan (`harness.agents.planner.draft.project._same_plan`).
+    # A pinned read's open side becomes the reading's block.
     "rank-dac-humanitarian-2023/reference": "another plan: humanitarian_aid ",
     "rank-top-donors-afghanistan-somalia-haiti-2020/reference": "another plan: aid_afghanistan ",
     "share-saudi-arabia-of-all-donors-oda-2022/reference": "another plan: ",
@@ -2393,7 +2393,7 @@ LEGACY_PICKS_HELD = {
 async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -> None:
     """A plan the old planner left on an open conversation's card projects to the
     program the minimal planner redrafts from, the user's picks on its steps
-    (`harness.switch_outcome.program_of`), in the state its entry compiled it in,
+    (`harness.agents.host.switch_outcome.program_of`), in the state its entry compiled it in,
     or is pinned in `LEGACY_INEXPRESSIBLE` with why."""
     entry.quiet_logs()
     task_id, label = legacy["id"].split("/")

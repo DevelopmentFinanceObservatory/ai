@@ -6,7 +6,7 @@ partly reported years, such as CRS 2025, and the projected years continuing a
 reported series, such as IDS 2026 to 2030. `propose_plan` refuses a step reading a partly reported year the user's
 words do not name with `period_partial_unnamed`, and one reading a projected
 year they neither name nor ask about the future for with
-`period_projected_unasked` (`submission.service._held_back_years_read`).
+`period_projected_unasked` (`harness.agents.planner.submit.pins._held_back_years_read`).
 """
 
 from __future__ import annotations
@@ -693,7 +693,7 @@ async def test_an_amendment_in_a_later_turn_keeps_the_licence_an_earlier_turn_se
 ) -> None:
     """Turn 1's words ask about projections, and its plan reads 2026 to 2028.
     The conversation keeps the licence at the turn's close (`keep_turn_records`),
-    and a later turn opens on it (`harness.studio._turn_opening`), so that turn's
+    and a later turn opens on it (`harness.studio.answers.turn_opening`), so that turn's
     amendment of turn 1's plan, its words naming no year, is admitted."""
     conversation = ConversationState(conversation_id="conv_licence")
 

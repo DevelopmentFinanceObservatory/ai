@@ -1,4 +1,4 @@
-"""Tests for `compiler.evidence`: does a discovered source meet a requirement?"""
+"""Tests for `harness.pipeline.evidence`: does a discovered source meet a requirement?"""
 
 from __future__ import annotations
 
@@ -710,7 +710,7 @@ def _identity_entity_maps(value: object) -> Iterator[dict[str, object]]:
 
 # The roles a dataset declares that a recorded identity keys its refs by outside
 # `IDENTITY_KEY_AXES`, each compared as an axis of its own
-# (`harness.plan.search.envelope.identity_side`). No recorded answer keys one.
+# (`harness.plan.search.groups.identity_side`). No recorded answer keys one.
 _RECORDED_DECLARED_ROLES: frozenset[str] = frozenset()
 
 

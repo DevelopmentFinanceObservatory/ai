@@ -1,11 +1,11 @@
 """The boundary where an upstream envelope stops and a typed tool result starts.
 
 The planner and the translator do not expose data-mcp or analysis-mcp to a
-model. Their tools call `compiler.surface.ToolSurface` from Python and answer
-the model with one of `planner.tool_results`' shapes (`ok`, `problem`,
+model. Their tools call `harness.pipeline.surface.tool_surface.ToolSurface` from Python and answer
+the model with one of `harness.pipeline.results`' shapes (`ok`, `problem`,
 `referred`): a flat `outcome` plus named fields.
 
-`translator.discovery.discover_source` is where an upstream envelope actually
+`harness.pipeline.translation.discovery.discover_source` is where an upstream envelope actually
 arrives and is read by code: `outcome_from_envelope` over the envelope in
 `answer.meta` turns a `search` answer into a `DiscoveryOutcome`, and the tool
 answers the model with `compact_source`'s own field set, one entry per source,
@@ -122,7 +122,7 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
     derived_requirement: Callable[..., Any],
 ) -> None:
     # The canned `search` refuses whenever the requirement's own measure is
-    # the literal "refuse" (`translator/tests/conftest.py`). The derived
+    # the literal "refuse" (`services/harness/tests/pipeline/translation/conftest.py`). The derived
     # requirement keeps the plan valid, since it reads the dataset one.
     plan = draft(evidence_requirements=[requirement(measure="refuse"), derived_requirement()])
     context = context_holding(plan)

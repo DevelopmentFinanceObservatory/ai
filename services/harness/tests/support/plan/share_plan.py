@@ -301,7 +301,7 @@ def _compiled(
     given, then read by each of `then`, and the plan compiled with each
     dataset read from a source stating `sources`' fields. With `summed`, the
     whole is read through the sum `propose_plan` adds over its open side
-    (`planner.plan.with_whole_sums`)."""
+    (`harness.plan.model.requirements.with_whole_sums`)."""
     steps: list[Then] = []
     sums: tuple[WholeSum, ...] = ()
     if summed:

@@ -1,4 +1,5 @@
-"""`harness.next_line`: the public parent renders the `Next:` line of the moves a child's
+"""`harness.public_mcp.server.next_line`: the public parent renders the `Next:` line of the moves a
+child's
 result carries in `_meta`, as its offer projects them, within the call's deadline."""
 
 from __future__ import annotations

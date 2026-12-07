@@ -1540,7 +1540,7 @@ def test_a_seed_takes_every_key_search_serves_on_a_set(case: str) -> None:
 def test_a_set_keeps_its_posted_identity_past_a_field_it_does_not_post(
     unread: dict[str, object],
 ) -> None:
-    """A resubmit posts a set's label and node alone (`compiler.sources.wire_groups`),
+    """A resubmit posts a set's label and node alone (`harness.plan.search.groups.wire_groups`),
     so a field it does not post that does not parse is dropped and the set stands."""
     block = _region_members_block()
     block["resolved"]["entity_groups"] = {

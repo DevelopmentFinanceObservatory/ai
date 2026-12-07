@@ -1,4 +1,4 @@
-"""Tests for `harness.unit_switch`: a part re-resolved in another unit through Search."""
+"""Tests for `harness.cards.units.switch`: a part re-resolved in another unit through Search."""
 
 from __future__ import annotations
 

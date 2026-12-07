@@ -1,7 +1,8 @@
-"""Tests for `compiler.shapes`: the compiler's own driver for the frame-shape algebra.
+"""Tests for `harness.pipeline.compilation.shapes`: the compiler's own driver for the frame-shape
+algebra.
 
-`planner.shapes` is exercised directly in `tests/plan/shapes/test_shapes.py`; this
-file covers what `compiler.shapes` adds on top of it -- wrapping each role
+`harness.plan.shapes.rules` is exercised directly in `tests/plan/shapes/test_shapes.py`; this
+file covers what `harness.pipeline.compilation.shapes` adds on top of it -- wrapping each role
 dimension with the literal source column behind it (`ResolvedRole`), and
 `shapes_for`'s walk over a translation's own operations, sources and
 requirements rather than over a plan's requirements. Each case drives
@@ -843,7 +844,7 @@ def test_the_newest_year_over_a_fixed_cap_is_refused_naming_the_step_reading_it(
 ) -> None:
     """Over a dataset retrieved with no end year the newest year passes 2024
     and the filter keeps none. A dataset with a fixed end holds no later year,
-    and where a rolling step reads it `compiler.compile` reports
+    and where a rolling step reads it `harness.pipeline.compilation.compile` reports
     `ROLLING_NEEDS_OPEN_PERIOD`. Compared with a closed dataset no rolling
     step reads, the newest year passes that dataset's 2024 the same way."""
     cap = FilterOperation(
@@ -930,7 +931,7 @@ def test_a_growth_whose_window_year_newer_data_takes_out_of_its_input_is_refused
     """A growth reads each entity's values in its window's two years. The
     newest year passes a fixed cap, and a first year on the newest passes a
     fixed window start, so either year leaves the input. A dataset with a
-    fixed end holds no later year, and `compiler.compile` reports
+    fixed end holds no later year, and `harness.pipeline.compilation.compile` reports
     `ROLLING_NEEDS_OPEN_PERIOD` for it."""
     kept = FilterOperation(id="kept", requirement_id="kept", input="debt", predicates=(bound,))
     growth = GrowthOperation(

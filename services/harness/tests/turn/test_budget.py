@@ -1,4 +1,4 @@
-"""Tests for `harness.turn_budget`: one request's bounds on its model calls.
+"""Tests for `harness.turn.budget`: one request's bounds on its model calls.
 
 Each call is a scripted stream: a text chunk, or `_STALL`, which waits until
 the call is cut or cancelled. The bounds are fractions of a second, so a cut

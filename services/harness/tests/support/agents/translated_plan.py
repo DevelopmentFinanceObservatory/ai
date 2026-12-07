@@ -23,7 +23,7 @@ def _translated_plan(
 ) -> Plan:
     """A `PENDING_APPROVAL` plan, built through the real `with_translation`
     transition -- the minimal shape a graph node and `declare_ready` alike
-    accept -- mirroring `tests/planner/test_agent.py`'s `_translate` helper.
+    accept -- mirroring `services/harness/tests/agents/planner/test_agent.py`'s `_translate` helper.
     """
     made_decision: Decision = decision()
     dataset = requirement()

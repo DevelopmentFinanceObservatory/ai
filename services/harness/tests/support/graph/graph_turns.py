@@ -143,7 +143,7 @@ def _part_text(part: types.Part) -> str:
 
 
 def hand_back_text(result: Mapping[str, Any]) -> str:
-    """A hand-back's result (`harness.graph.orchestrate.AgentHandBack.response`)
+    """A hand-back's result (`harness.graph.nodes.orchestrate.AgentHandBack.response`)
     as lines: its text, its structured fields as one JSON object, then its
     plan record."""
     if "result" not in result:

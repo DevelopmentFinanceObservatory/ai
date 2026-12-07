@@ -1,6 +1,6 @@
-"""The minimal planner (`planner.minimal`) run through the eval's `minimal` entry, scripted.
+"""The minimal planner (`harness.agents.planner`) run through the eval's `minimal` entry, scripted.
 
-Each run replays a task's recording through the eval's entry (`evals/planner_entry`),
+Each run replays a task's recording through the eval's entry (`evals/src/evals/planner_entry`),
 with a scripted model in place of Gemini (`validate.ScriptedModel`), so the brief,
 the three tools, lowering, admission, translation and the record are production's
 and the eval's own. Recorded drafts of earlier live runs replay through lowering and
@@ -275,7 +275,7 @@ def test_a_result_scope_refusal_offers_a_total_or_a_figure_per_member(
 
 
 def _ends(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """How each run the entry makes ends (`planner_adapter._ended`), in order."""
+    """How each run the entry makes ends (`harness.agents.host.answers.ended`), in order."""
     ends: list[Any] = []
     ended = answers.ended
 
@@ -682,7 +682,7 @@ async def test_a_sum_of_the_shown_provider_flows_is_admitted_unasked(
     oof: str, first: str | None
 ) -> None:
     """Admission adds two tables of a provider's flows the plan pins with no ask of the
-    user (`submission.service._combination_unasked`), as the task's reference plan
+    user (`harness.agents.planner.submit.pins._combination_unasked`), as the task's reference plan
     does. A sum pinning another spec asks the user first."""
     task = next(task for task in recordings.load_tasks() if task.id == "sum-oda-oof-ethiopia")
     body = copy.deepcopy(task.reference_payload)
@@ -702,7 +702,7 @@ async def test_a_sum_the_user_agrees_to_add_is_admitted_as_theirs_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The refusal, the ask and the user's pick are steps of the session admission
-    reads (`planner.call.combination_picks`), and lowering reads the pick too. A
+    reads (`harness.agents.planner.call.combination_picks`), and lowering reads the pick too. A
     replay of the run's record puts them back before the resumed draft."""
     task_id = "sum-oda-oof-ethiopia"
     task = next(task for task in recordings.load_tasks() if task.id == task_id)
@@ -1008,7 +1008,7 @@ def _served(name: str) -> types.FunctionDeclaration:
 
 
 def test_ask_user_and_get_skill_are_the_shared_objects() -> None:
-    """The planner declares `ask_user` and `get_skill` from `harness.shared_tools`'
+    """The planner declares `ask_user` and `get_skill` from `harness.tools.shared`'
     own objects, as the orchestrator serves them, and validates an ask with the
     shared `AskQuestion`."""
     for built, name, description in (
@@ -1095,7 +1095,8 @@ _COMPARE_WITHOUT_OF = {
 
 
 def test_the_plan_declaration_takes_reads_apart_and_of_on_every_other_step() -> None:
-    """Every op but a read takes `of` (`planner.draft.lower`), so the declaration
+    """Every op but a read takes `of` (`harness.agents.planner.draft.lower.lower`), so the
+    declaration
     requires it on each step, and reads go apart: a compare sent without it is no
     call the declaration allows."""
     schema = plan_declaration().parameters_json_schema
@@ -1439,7 +1440,7 @@ async def test_a_run_cut_off_by_the_time_limit_keeps_its_plan_calls(
 
 
 async def test_the_entrys_time_includes_the_hand_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """As the baseline's (`entry.run_entry`), the clock starts before `plan_start`."""
+    """As a served turn's (`minimal_entry.served_run`), the clock starts before `plan_start`."""
     opened = minimal_entry.plan_start
 
     class Slow:
@@ -1623,7 +1624,7 @@ async def test_a_refused_change_removing_an_ask_records_no_plan(
 async def test_a_session_state_the_store_refuses_leaves_the_plan_untranslated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """As the baseline's (`entry.Probe.translate`): the plan stands, and is not
+    """As the entry's (`minimal_entry._Translation`): the plan stands, and is not
     translated, since it could not be translated again."""
     propose = planner_tools.propose_and_translate
 

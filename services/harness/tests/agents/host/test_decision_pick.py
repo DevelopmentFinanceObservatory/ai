@@ -1,14 +1,15 @@
 """A replan for the option the user picked on the plan card holds that pick.
 
-The planner adapter records the pick for the entry (`planner.plan.
-DECISION_PICK_STATE_KEY`), with the scope the card gave the replan
-(`DecisionPick.on_card`, as `harness.decision_pick.decision_pick` reads it off the card). `propose_plan` admits a plan only when it keeps
+The planner adapter records the pick for the entry
+(`harness.plan.state.plan_slots.DECISION_PICK_STATE_KEY`), with the scope the card gave the replan
+(`DecisionPick.on_card`, as `harness.agents.host.decision_pick.decision_pick` reads it off the
+card). `propose_plan` admits a plan only when it keeps
 every other requirement exactly as the card had it, ids and citations
 included, keeps every decision of the user's and every one a kept
 requirement cites unchanged, cited and uncontradicted, replaces the card's
 requirements citing the picked decision with requirements that read
 something else, and states the picked option fixing something
-(`submission.service._picked_decision`). That decision is recorded as the
+(`harness.agents.planner.submit.chain._picked_decision`). That decision is recorded as the
 user's. Anything else is refused `USER_PICK_NOT_HELD`, whatever the session
 records of the user's words, since a pick is none.
 """

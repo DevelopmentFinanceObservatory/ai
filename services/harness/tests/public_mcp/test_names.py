@@ -2,17 +2,17 @@
 
 The corpus is the recorded replies the repo holds, each served as `/mcp` serves it:
 
-- `fixtures/public_mcp_chart_replies.json`, the `describe_frame`, `rank` and
+- `fixtures/public_mcp/public_mcp_chart_replies.json`, the `describe_frame`, `rank` and
   `write_component` replies deployed dev gave to charts: each as the `chart` tool answers
-  it (`harness.public_mcp.ops.as_tool_result`), a refusal as the chart's own and a success
-  in `/mcp`'s words (`harness.public_mcp.chart.in_public_words`), and each frame read as
+  it (`harness.public_mcp.ops.ops.as_tool_result`), a refusal as the chart's own and a success
+  in `/mcp`'s words (`harness.public_mcp.tools.chart.run.in_public_words`), and each frame read as
   the `describe` tool answers it;
 - presentation-mcp's recorded `describe_component` result, taken with
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
 - data-mcp's recorded Search answers (`resolve_*.json`, and `search_climate_finance_weak.json`
   here), as `search`'s digest on `/mcp` (`data_mcp.search.digest.render_digest` with
-  `harness.public_parent.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
+  `harness.public_mcp.server.middleware.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
 - the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
   `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
   digest (`data_mcp.get_data.statistics_digest.render_get_data_digest`);

@@ -241,7 +241,7 @@ def _every_kind_plan(decision: Decision) -> Plan:
     for `rank_a`'s population claim to validate). `dataset_b` feeds
     `filtered_b` (filter). `joined` (join) reads `filtered_b` and
     `dataset_a`, the one creditor and the one debtor each keeps paired
-    (`planner.shapes.join_key_pairs`). `share_a` (share_of), `quotient_a`
+    (`harness.plan.shapes.rules.join_key_pairs`). `share_a` (share_of), `quotient_a`
     (quotient_of), `comparison_a` (comparison) and `sum_a` (sum_of) each
     read both `totals_a` and `filtered_b`; `comparison_a` is terminal.
     """
@@ -2273,8 +2273,8 @@ def test_a_rank_with_no_reduction_beside_another_role_needs_one_value_per_ranked
     donor, so the rank needs no reduction. Each other axis that can repeat a
     donor's rows needs one: a second recipient, a set read as its members, a
     second open party, a breakdown, or several years ranked together. Whether
-    the name binds one party on the source is `submission.service`'s check
-    (`tests/planner/test_rank_roles.py`)."""
+    the name binds one party on the source is `harness.agents.planner.submit.pins`'s check
+    (`tests/agents/planner/test_rank_roles.py`)."""
     aid = requirement(**(_KENYA_2022 | dataset))
     ranked = _rank(aid.id, axis="donor", **rank)
     if refusal is not None:
@@ -4534,7 +4534,8 @@ def test_the_decision_cap_leaves_out_the_decisions_qualifying_the_answer(
 def test_every_requirement_carries_a_caveat_for_each_axis_its_inputs_differ_on() -> None:
     """A plan at `MAX_PLAN_DECISIONS` whose every requirement cites one decision
     qualifying the answer per difference axis (`DifferenceCaveat`), as
-    `submission.service._difference_decisions` writes for a calculation whose inputs
+    `harness.agents.planner.submit.chain._difference_decisions` writes for a calculation whose
+    inputs
     differ on both, validates."""
     record = plan_record()
     for requirement in record["evidence_requirements"]:
@@ -4818,7 +4819,7 @@ def test_a_cut_question_is_a_valid_plan_question(
 
 
 def _rolling_error(exc: ValidationError) -> RollingPlanError:
-    """The `RollingPlanError` behind `exc`, as `submission.service` reads it."""
+    """The `RollingPlanError` behind `exc`, as `harness.agents.planner.submit.chain` reads it."""
     (cause,) = [
         error["ctx"]["error"]
         for error in exc.errors()
@@ -5164,7 +5165,7 @@ def test_a_max_by_entity_beside_a_whole_history_reads_the_stated_years(
     series covering 2015-2024, and a series from a following first year
     covers too few. A filter whose first year follows the newest data above
     the pair is refused on its own account, since newer data moves its first
-    year past a year the max fell in (`planner.shapes._picked_year_leaves`)."""
+    year past a year the max fell in (`harness.plan.shapes.rules._picked_year_leaves`)."""
     dataset = requirement(period_end_open=True)
     requirements = _with_history(dataset, steps) if split else [dataset, *steps]
     whole = _WHOLE if split else {}
@@ -5449,7 +5450,7 @@ def test_rolling_years_no_result_reads_together_may_state_two_newest_years(
     decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
     """The run resolves a newest year for each group of rolling steps one
-    result reads (`compiler.rolling.anchor_groups`), so two results over one
+    result reads (`harness.pipeline.compilation.rolling.anchor_groups`), so two results over one
     dataset count from newest years of their own."""
     steps = [
         filter_of("since", _DATASET, _gte(2019, -5)),
@@ -5726,7 +5727,7 @@ def test_a_two_sided_step_holds_an_open_side_to_a_newest_year_read_over_it(
     refused: str | None,
 ) -> None:
     """The run reads the newest year over the datasets the rolling steps
-    counting from it reach (`compiler.rolling.anchor_groups`). An open side
+    counting from it reach (`harness.pipeline.compilation.rolling.anchor_groups`). An open side
     no such step reaches holds its own newest year, which can lag the other
     side's, so the pair keeps no year once the other side reports one it
     lacks. A rolling bound reading both sides counts both."""
@@ -6896,7 +6897,8 @@ def test_a_part_naming_the_set_it_read_across_keeps_its_whole_s_sum(
     """Every G7 donor's aid to Africa, totalled, as a share of their aid to every
     recipient, the recipients summed keeping each donor apart. The part restated
     naming the G7 in place of its `across` donors, as the translator restates a
-    part whose pin holds that side to one set (`translator.discovery.name_pinned_groups`),
+    part whose pin holds that side to one set
+    (`harness.pipeline.translation.discovery.groups.name_pinned_groups`),
     keeps the sum, which then keeps the G7 apart in place of each donor."""
     sums = (WholeSum(whole_id=_G7_WHOLE.id, sum_id="g7_total_aid_sum"),)
     g7 = Entity(name="Group of Seven", role="donor")

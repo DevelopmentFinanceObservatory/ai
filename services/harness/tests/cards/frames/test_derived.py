@@ -1,4 +1,4 @@
-"""`harness.derived_frames`: how the harness reads a frame dfo-apis' runner stored."""
+"""`harness.cards.frames.derived`: how the harness reads a frame dfo-apis' runner stored."""
 
 from __future__ import annotations
 

@@ -1,10 +1,10 @@
 """A plan's retrieval of a part in the unit the conversation decided for it.
 
 A trend fetch of US total ODA in current US dollars decides the part
-`default` in constant 2024 US dollars (`harness.price_gate.serve_part`). A
+`default` in constant 2024 US dollars (`harness.turn.price_gate.serve_part`). A
 plan over the same part, proposed through `propose_plan` and translated over
 data-mcp's `search` and `resolve_definition`, retrieves the part in that unit
-(`harness.price_gate.price_plan_reads`): its `get_data` step fetches the
+(`harness.turn.price_gate.price_plan_reads`): its `get_data` step fetches the
 series the fetch read, over the plan's years. An operation pairing a decided
 part with an undecided one reads both in the decided unit. A unit the plan
 states keeps the plan's retrieval in it, and a part decided as searched, or
@@ -1208,7 +1208,7 @@ _CONSTANT_USD = UnitChoice.model_validate(_CONSTANT_2024)
 
 async def test_a_series_serving_a_group_part_by_default_names_the_set_its_search_named() -> None:
     """The series serving the DAC part in constant 2024 US dollars, which a
-    fetch takes by default (`harness.unit_series.resolve_series`), is Search's
+    fetch takes by default (`harness.cards.units.series.resolve_series`), is Search's
     answer for an identity with no words. Its block keeps the rows the part's
     search bound, so "DAC countries" names the set on it."""
     origin = _dac_origin()
@@ -1231,7 +1231,7 @@ async def test_a_series_serving_a_group_part_by_default_names_the_set_its_search
 
 async def test_a_plan_read_moved_to_a_series_keeps_its_parts_rows_on_the_block_it_holds() -> None:
     """A plan reads the DAC part in constant 2024 US dollars, so its read moves
-    to the series serving it (`harness.price_gate._series_source`), resolved
+    to the series serving it (`harness.turn.price_gate._series_source`), resolved
     for an identity with no words. The block held for the series, which a
     later pin of it reads, keeps the rows the part's search bound, so "DAC
     countries" names the set on it."""

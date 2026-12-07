@@ -21,7 +21,7 @@ ARCHIVED = {*ADK_TABLES, "adk_ledger_imports"}
 
 
 # ADK's v1 tables as google-adk 2.13 creates them on PostgreSQL, from
-# `google/adk/sessions/schemas/v1.py`: StorageSession (`sessions`),
+# google-adk's v1 session schema: StorageSession (`sessions`),
 # StorageEvent (`events`, with its foreign key to `sessions` and its index),
 # StorageAppState (`app_states`), StorageUserState (`user_states`) and
 # StorageMetadata (`adk_internal_metadata`). Key columns are varchar(128),

@@ -1,4 +1,5 @@
-"""Tests for `executor.artifacts`: reading a frame reference out of a tool result."""
+"""Tests for `harness.pipeline.execution.artifacts`: reading a frame reference out of a tool
+result."""
 
 from __future__ import annotations
 

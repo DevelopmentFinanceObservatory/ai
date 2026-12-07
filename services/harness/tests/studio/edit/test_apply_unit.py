@@ -808,13 +808,13 @@ def test_the_replaces_guard_finds_every_way_of_setting_it(source: str) -> None:
 
 def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> None:
     """`component.created` names the card it `replaces`, whose slot the new
-    card takes. Only two functions of `harness.studio_edit` set it: `_swapped`,
+    card takes. Only two functions of `harness.studio.edit` set it: `swapped`,
     which builds the card swap of a unit change (`apply_unit`) and of an Edit
     Card rebuild, and `_swap_frames`, which writes that swap's frames. That
     module names no frame a turn pauses on. So no card the agent removed
     before a pause is replaced once the turn resumes, and the client holds
-    no removal across a pause. `_swapped` also stores the replaced id with
-    the new card, and the state read's `harness.studio._stored_card` gives
+    no removal across a pause. `swapped` also stores the replaced id with
+    the new card, and the state read's `harness.studio.routes._stored_card` gives
     that stored id back, setting nothing new."""
     setting = {
         f"{path.relative_to(_SRC)}:{name}"
@@ -4725,7 +4725,7 @@ def _resolves(search: Search) -> list[dict[str, Any]]:
     """What `search` was posted to resolve a series of the France to Kenya
     part: its identity, whose entities a scope leaves alone, apart from the
     reads of the retrievals a change drew over other places
-    (`studio_edit._drawn_readings`)."""
+    (`harness.studio.edit.reads.drawn_readings`)."""
     entities = ENVELOPE["parts"][0]["spec"]["definition"]["identity"]["entities"]
     return [posted for posted in search.posted if posted["identity"]["entities"] == entities]
 

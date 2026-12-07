@@ -2,12 +2,12 @@
 
 The planner declares the option the user's words ask a figure to count
 (`DatasetRequirement.scope_options`). Admission counts the pin on it
-(`submission.service._declared_claims`), refuses a pin that cannot count it, refuses a
-share, quotient or comparison only some of whose inputs declare one
+(`harness.agents.planner.submit.alignment.bases.declared_claims`), refuses a pin that cannot
+count it, refuses a share, quotient or comparison only some of whose inputs declare one
 (`_half_declared`), refuses a sum adding such a requirement to imputed multilateral
 aid (`_stated_summed`), and writes a line on the plan card's provider row where the
 figure and the user's words part (`_provider_line`). Search's reader reads the turn's
-words once (`planner.stated_scope`).
+words once (`harness.pipeline.stated_scope`).
 
 The reader answers each text as dfo-apis' route recorded it
 (`fixtures/agents/stated_scope_readings.json`), through `LiveApisClient`. The G7 blocks are
@@ -1446,7 +1446,7 @@ async def test_a_plan_declaring_nothing_reads_the_words_on_each_provider_row() -
 
 
 class _NoRevision:
-    """A `harness.graph.PlannerModel` that offers the plan it was given back."""
+    """A `harness.graph.interfaces.PlannerModel` that offers the plan it was given back."""
 
     async def revise(self, **kwargs: Any) -> dict[str, Any]:
         return {"plan": kwargs["prior_plan"], "summary": "revised"}
@@ -1763,7 +1763,7 @@ async def test_a_plan_holds_the_years_its_words_name_through_an_amendment_naming
 async def test_a_fresh_plan_under_words_naming_no_year_holds_the_conversations_licence() -> None:
     """Turn 1 names 2025 and asks about projections. Turn 2, "Show it as a bar
     chart.", names neither, and its fresh plan holds turn 1's licence, as the
-    orchestrator's `fetch` reads it (`planner.stated_scope.turn_licence`)."""
+    orchestrator's `fetch` reads it (`harness.pipeline.stated_scope.turn_licence`)."""
     ctx = _Context()
     dac1 = _block("dac1")
     _show(ctx, dac1)
@@ -2074,7 +2074,7 @@ async def test_a_stored_plan_carrying_accept_provider_difference_still_loads() -
 
 def test_every_provider_option_the_harness_reads_can_be_declared() -> None:
     """A provider choice the harness reads holds options of its provider scopes alone
-    (`harness.scope_choices.ProviderScope`), so `scope_options` admits exactly one id
+    (`harness.plan.search.scope_choices.ProviderScope`), so `scope_options` admits exactly one id
     per scope and every option `_half_declared`'s repair names is declarable."""
     assert set(get_args(ProviderOptionId)) == {
         f"provider:{scope}" for scope in get_args(ProviderScope)
@@ -2502,7 +2502,7 @@ async def test_a_provider_whole_is_the_whole_search_derives_from_its_part(
 async def test_a_stored_plan_with_a_sector_whole_is_planned_again() -> None:
     """A plan an earlier release stored with a whole over every sector, an axis Search
     derives no whole on, reads as no plan: the node reading it clears the slot
-    (`harness.graph.state.readable_plan`), so the question is planned again rather
+    (`harness.turn.slots.searches.readable_plan`), so the question is planned again rather
     than failing."""
     ctx = _Context()
     recorded = _WHOLES["us_bilateral"]
@@ -2691,7 +2691,7 @@ def test_how_search_states_it_derived_a_whole_is_what_its_block_serves(name: str
     """Every whole Search answered the `whole` request with: where it states it summed
     a donor or recipient side over its members, the block leaves that side open, and
     where it states a published total or an option, the block binds it
-    (`compiler.sources.open_side_column`), so the source built from any answer for
+    (`harness.plan.search.groups.open_side_column`), so the source built from any answer for
     the whole's spec_id reads the side as Search derived it. Where Search moved a side
     beside the widened axis (`rebind`), the block binds that total there."""
     whole = _WHOLES[name]["whole"]

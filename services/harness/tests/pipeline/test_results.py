@@ -1,4 +1,4 @@
-"""Tests for `planner.tool_results`: the one result shape every tool answers with."""
+"""Tests for `harness.pipeline.results`: the one result shape every tool answers with."""
 
 from __future__ import annotations
 

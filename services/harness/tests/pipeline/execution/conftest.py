@@ -155,12 +155,14 @@ def _stats_by_manifest() -> _StatsRegistry:
 def _stub_fetch_series_statistics(
     monkeypatch: pytest.MonkeyPatch, _stats_by_manifest: _StatsRegistry
 ) -> None:
-    """Stand in for `executor.run.fetch_series_statistics_table`: every test in this suite
-    scripts `get_data`'s own manifest dict directly (`ScriptedSurface`), never a real
-    signed-URL round trip, so the real fetch -- which needs a live `data_mcp.upstream.holder` client
-    and a real Parquet GET -- has nothing to reach here. Reads `_stats_by_manifest`, which
-    the `manifest`/`manifest_for` factories populate by `(spec_id, content_version)`, the
-    same pair `executor.run._fetch_series_stats` looks the artifact up under.
+    """Stand in for `data_mcp.frames.series_statistics.fetch_series_statistics_table`:
+    every test in this suite scripts `get_data`'s own manifest dict directly
+    (`ScriptedSurface`), never a real signed-URL round trip, so the real fetch -- which needs
+    a live `data_mcp.upstream.holder` client and a real Parquet GET -- has nothing to reach
+    here. Reads `_stats_by_manifest`, which the `manifest`/`manifest_for` factories populate
+    by `(spec_id, content_version)`, the same pair
+    `harness.pipeline.execution.statistics.default_fetch_series_stats` looks the artifact up
+    under.
     """
 
     async def _stub(*, subject_id: str, content_version: str, artifact: Any, **_: Any) -> Any:

@@ -1,4 +1,5 @@
-"""Tests for `harness.sentences`: every code the user can be told about has its sentence."""
+"""Tests for `harness.cards.plan_card.sentences`: every code the user can be told about has its
+sentence."""
 
 from __future__ import annotations
 

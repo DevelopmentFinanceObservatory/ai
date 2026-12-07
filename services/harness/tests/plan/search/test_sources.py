@@ -1,4 +1,4 @@
-"""Tests for `compiler.sources`: reading a `search` envelope into selectable sources."""
+"""Tests for `harness.plan.search.envelope`: reading a `search` envelope into selectable sources."""
 
 from __future__ import annotations
 

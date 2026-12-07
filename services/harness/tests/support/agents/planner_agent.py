@@ -101,9 +101,9 @@ class _FakeToolContext:
     (`..planner_tools`).
 
     `.state` (a plain, mutable mapping), `.records` (the turn's transcript,
-    read through `planner.session.session_steps` by
-    `planner.call.elected_spec_ids` to find what the user chose answering
-    `ask_user_question`, and by `planner.call.answered_since_referral` to
+    read through `harness.agents.planner.session.session_steps` by
+    `harness.agents.planner.call.elected_spec_ids` to find what the user chose answering
+    `ask_user_question`, and by `harness.agents.planner.call.answered_since_referral` to
     find whether they answered at all), `.run_ended` (where
     `declare_ready` ends the run) and the call's `.function_call_id` are all the
     planner's tool functions use. The records are empty by default: a test
@@ -156,10 +156,10 @@ _ASK_PAUSE_ID = "int_ask"
 
 def _clarify_ask_event(*questions: list[dict[str, str]]) -> AgentRecord:
     """The `ask` pause the graph's own `ask` node puts to the user, its
-    payload `planner.call._offered_candidates` reads, distinct from
+    payload `harness.agents.planner.call._offered_candidates` reads, distinct from
     `ask_user`'s flat `args["candidates"]`: the pause's payload nests under
     `args["payload"]`. Each argument is one question's candidates, under the
-    ids `q1`, `q2`, ... by position (`harness.graph.state.ask_questions`)."""
+    ids `q1`, `q2`, ... by position (`harness.turn.slots.asks.ask_questions`)."""
     return turn_pause(
         "ask",
         _ASK_PAUSE_ID,
@@ -412,7 +412,7 @@ def _over_period(block: dict[str, Any], period: Period) -> str:
     """The spec_id a requirement over `period` pins in place of `block`'s.
 
     A shown block whose identity hashes to its spec_id is on record, so a pin of
-    it moves to its definition over `period` (`submission.service._window_pins`).
+    it moves to its definition over `period` (`harness.agents.planner.submit.chain._window_pins`).
     That is the spec_id itself when the definition is over `period` already.
     Computed from the block's own identity, with no call to the code under test,
     so a block production fails to put on record fails the test that expects it

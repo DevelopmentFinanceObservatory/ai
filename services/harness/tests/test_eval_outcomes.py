@@ -9,11 +9,11 @@ at all, so this module is the only thing that checks them.
 For every case in `fixtures/plan/harness-translator-v1.evalset.json`, it loads the seeded
 plan and drives the real `discover_source` and
 `propose_operations`/`return_to_planner` functions
-(`translator.tool.build_translator_core`, the same three translation drives
-directly, in Python) against `translator.discovery_stub.EvalSurface`
+(`harness.agents.planner.translate.core.build_translator_core`, the same three translation drives
+directly, in Python) against `tests.support.discovery_stub.EvalSurface`
 on a fake call context (`FakeToolContext`), and asserts the result against the
 case's own expected `tool_responses` entry with
-`translator.outcome_metric.matches_subset`.
+`tests.support.outcome_metric.matches_subset`.
 
 A mapping case's translation is built by `mirror`: one `retrieve` per dataset
 requirement, naming the spec_id discovery found for it, and one operation of
@@ -96,7 +96,7 @@ _TRANSLATOR_CASES = _cases(_TRANSLATOR_CASES_FILE)
 class FakeToolContext:
     """A minimal stand-in for the context a planner tool call runs on
     (`.planner_tools`): `.state`, `.function_call_id` and `.records` are
-    read (the latter two by `planner.call.
+    read (the latter two by `harness.agents.planner.call.
     elected_spec_ids`, which `propose_plan` checks a `resolved_by=user`
     source pin against)."""
 
@@ -140,7 +140,7 @@ def mirror(plan: Plan, spec_ids: dict[str, str]) -> Translation:
     exactly. Inputs are resolved through the requirement id -> operation id
     map this function builds as it walks `plan.evidence_requirements`, which
     it assumes lists a requirement before anything that reads it -- true of
-    every plan this module drives, since `planner.plan` requires the
+    every plan this module drives, since `harness.plan.model.plan` requires the
     requirement graph to be a DAG and every eval case lists dataset
     requirements first.
 

@@ -2,7 +2,7 @@
 through the turn loop on Postgres.
 
 The orchestrator sits in a one-node graph built here: the node runs
-`orchestrator.run.run_orchestrator`, ends the turn on its answer, and pauses
+`harness.agents.orchestrator.run.run_orchestrator`, ends the turn on its answer, and pauses
 the turn on a hand-off with the run's history in the turn state, which the
 node's `resume` runs on with the user's answer as the hand-back.
 """

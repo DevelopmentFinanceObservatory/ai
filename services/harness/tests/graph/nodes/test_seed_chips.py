@@ -1,11 +1,11 @@
 """A chip under an answer, applied by the `seed` node with no search, on the
 turn loop over Postgres.
 
-The turn opens with the chip (`harness.graph.state.APPLY_CHOICE_STATE_KEY`)
+The turn opens with the chip (`harness.turn.slots.keys.APPLY_CHOICE_STATE_KEY`)
 and the reading an earlier turn stored, and the real `seed`, `orchestrate`
 and `ask` nodes run in a test-only graph (`tests.support.graph.graph_turns`). The chip's
 resubmit reaches data-mcp in process over a `SearchStub`, and its fetch is
-the orchestrator's own `fetch` tool (`harness.graph.seed.chip_fetch`).
+the orchestrator's own `fetch` tool (`harness.graph.nodes.seed.chip_fetch`).
 """
 
 from __future__ import annotations
@@ -181,7 +181,7 @@ async def test_a_chip_posts_the_groups_its_reading_was_resolved_with(
 ) -> None:
     """The answer's reading came from a search whose block named Africa as the
     set its recipients were asked for, and no plan kept that block. The chip's
-    resubmit posts the set as every resubmit does (`compiler.sources.wire_groups`),
+    resubmit posts the set as every resubmit does (`harness.plan.search.groups.wire_groups`),
     one naming a class of party this release does not know too, since the reading
     stored what the resubmit posts of it."""
     scope = _hashed_scope()

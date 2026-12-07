@@ -1,4 +1,4 @@
-"""Unit tests for `harness.studio_translate`'s pure helpers.
+"""Unit tests for `harness.studio.translate.translator`'s pure helpers.
 
 The `_interrupt_frames` tests below drive the translator's pause branches
 directly with a `Paused` event built from a plain payload, since those
@@ -557,7 +557,7 @@ def test_a_scope_decision_on_the_card_carries_its_choice_and_every_option(
 def test_a_planner_decision_the_server_cannot_restate_is_a_row_with_no_switch() -> None:
     """Kenya life expectancy with its measure decision fixing the measure, on a plan
     stored with no program: the server cannot restate a pick of it
-    (`harness.switch_outcome.picked_revision`), and no redraft holds it, so the row
+    (`harness.agents.host.switch_outcome.picked_revision`), and no redraft holds it, so the row
     shows the decision with no switch, as a rationale-only decision does."""
     plan = fixing_measure(scripted_plan("kenya life expectancy", spec_id=None))
     (measure,) = plan.decisions
@@ -692,7 +692,7 @@ def _pricing_part(plan: Plan) -> Plan:
     """`plan` (the scripted Kenya life expectancy plan) as one stating the user's
     current prices for its part in place of its measure decision: a row the card
     offers to switch on a stored plan with no program
-    (`harness.switch_outcome`)."""
+    (`harness.agents.host.switch_outcome`)."""
     dataset = next(r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement))
     slot = f"user_prices_{dataset.source_spec_id or SCRIPTED_SPEC}"
     prices = Decision(
@@ -748,7 +748,7 @@ def test_a_rank_decision_on_among_is_a_row_with_no_switch(
 ) -> None:
     """A rank decision the planner wrote as `among`'s values ("population",
     "named") on a stored plan with no program: the server cannot restate a
-    pick of `among` (`harness.switch_outcome.picked_revision`), and no redraft holds
+    pick of `among` (`harness.agents.host.switch_outcome.picked_revision`), and no redraft holds
     it, so the card shows the row with no switch, and the approval node sends no pick
     of it."""
     plan = donor_rank_plan(decision)
@@ -1419,7 +1419,8 @@ def test_a_restarted_plan_opens_a_new_line_of_plan_versions(
 
 
 class _UnreachableSurface:
-    """A `ToolSurface` the `_RecordingSurface` these tests build never calls."""
+    """A `ToolSurface` the `harness.studio.translate.recording.RecordingSurface` these tests build
+    never calls."""
 
     async def list_tools(self) -> list[ToolSchema]:
         raise AssertionError("not called")
@@ -1445,7 +1446,7 @@ def _progress(
     description: Any = None,
     gives_answer: Any = None,
 ) -> StepProgress:
-    """A plan step's progress report as `harness.graph.execute` emits it, its step
+    """A plan step's progress report as `harness.graph.nodes.execute` emits it, its step
     computing `verb`, by default `tool`."""
     return StepProgress(
         step_id=step_id,
@@ -1473,7 +1474,7 @@ def _settled(
     result: ToolCallResult | None = None,
     duration_ms: int | None = None,
 ) -> StepSettled:
-    """Plan step `step_id`'s ending as `harness.graph.execute` emits it once
+    """Plan step `step_id`'s ending as `harness.graph.nodes.execute` emits it once
     its run is over: complete, or failed with `failure`'s terms or with
     `result`, its own call to `tool` the tool refused. A complete step's
     `result` is its call's answer."""
@@ -2176,7 +2177,8 @@ async def test_the_stream_sends_each_event_as_the_segment_emits_it() -> None:
 
 async def test_a_failed_turn_ends_on_the_sentence_of_its_fault() -> None:
     """The turn loop reports a node that raised as the turn's failure, and
-    the stream ends on its error frame, read as `_stream_fatal` reads it."""
+    the stream ends on its error frame, read as `harness.studio.translate.fatal.stream_fatal` reads
+    it."""
     translator = _translator()
     fault = ResolverError("search refused", refusal={"code": "rate_limited"})
 
@@ -2564,7 +2566,7 @@ async def _component_frames_of(
     write_token: str | None = None,
     card_lineage: CardLineage | None = None,
 ) -> list[Any]:
-    """`translator._component_frames` for a component that passed the wire contract."""
+    """`Translator._component_frames` for a component that passed the wire contract."""
     return await translator._component_frames(
         component,
         land=land,
@@ -2968,7 +2970,7 @@ async def test_component_frames_land_true_holds_when_auto_add_is_off(
     pg_engine: AsyncEngine,
 ) -> None:
     """`land=True` against a conversation with `auto_add` off resolves to
-    `harness.studio_state.land_component`'s `"held"`: no block for
+    `harness.turn.conversation.state.land_component`'s `"held"`: no block for
     `composition.updated` to report. The held card's digest entry and the
     write token its create returned are stored at once, with no block."""
     current_conversation_id.set("c1")
@@ -3020,7 +3022,7 @@ async def test_component_frames_store_a_cards_lineage_only_when_it_lands_on_the_
 
 async def test_component_frames_land_false_emits_only_component_created() -> None:
     """`land=False` marks a write `make_charts` did not stamp to land. It
-    skips `harness.studio_state.land_component` entirely. The component
+    skips `harness.turn.conversation.state.land_component` entirely. The component
     streams, no block lands for it, and the canvas is untouched."""
     current_conversation_id.set("c1")
     translator = _translator()
@@ -3592,7 +3594,7 @@ async def test_a_pause_completes_the_running_line_before_its_card() -> None:
 
 def _planner_ask(args: dict[str, Any]) -> Paused:
     """The pause the graph's planner node makes on the planner's ask with the
-    call arguments `args` (`harness.graph.planning.planner_ask_pause`)."""
+    call arguments `args` (`harness.graph.nodes.planning.planner_ask_pause`)."""
     pause = planner_ask_pause({"call_id": "ask-1", "args": args})
     return _pause(pause.kind, pause.payload, message=pause.message)
 
@@ -3743,7 +3745,7 @@ async def _asked_through_the_adapter(
     response in a run of the served planner, and each of `then` as a later
     response, every event through the translator, then the segment's end.
     The node pauses on an accepted ask as the graph's planner node does
-    (`harness.graph.planning.planner_ask_pause`), and otherwise finishes on
+    (`harness.graph.nodes.planning.planner_ask_pause`), and otherwise finishes on
     what the adapter returned. `returned`, given, gets the plan or refusal
     the planner node outputs, and stays empty while the run waits on an ask.
     With `answer`, a segment paused on the planner's question resumes with
@@ -3957,7 +3959,8 @@ async def test_an_ask_after_a_refused_ask_pauses_on_its_question() -> None:
 
 
 def _timed_out(tool: str) -> Exception:
-    """The exception `mcp_client._raise_call_tool_error` raises for a call past its timeout."""
+    """The exception `harness.studio.clients.resolver._raise_call_tool_error` raises for a call
+    past its timeout."""
     exc = TimeoutError(f"{tool} timed out")
     exc.timeout_tool = tool  # type: ignore[attr-defined]
     exc.timeout_key = f"{tool}:{{}}"  # type: ignore[attr-defined]
@@ -4920,7 +4923,7 @@ def _land_drawn(
 ) -> None:
     """Land card `number`, drawing `window` from a frame whose one retrieval's
     manifest is `manifest`. Its freshness lists the runs cut to the window,
-    as `harness.mcp_client` writes them."""
+    as `harness.studio.clients.executor` writes them."""
     lineage = CardLineage(
         component_id=f"cmp_held_{number}",
         frame=(f"spec_{number}", "v1"),
@@ -5258,7 +5261,7 @@ def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The card reads which rows the server can switch by a dry run of each
-    (`harness.switch_outcome.offered_slots`), and the plan card's span carries how
+    (`harness.agents.host.switch_outcome.offered_slots`), and the plan card's span carries how
     long that took and how many rows it offers."""
     plan = _pricing_part(scripted_plan("kenya life expectancy", spec_id=None))
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}

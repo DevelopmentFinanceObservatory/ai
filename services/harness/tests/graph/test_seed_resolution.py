@@ -233,7 +233,7 @@ async def test_a_seeded_turn_hands_the_agent_each_seed_as_a_definite_search_part
 
 
 # The hand-back's opening on the download surface, which fetches one dataset
-# and never plans (`harness.turn.slots.keys.DOWNLOAD_BUDGETS`).
+# and never plans (`harness.turn.slots.budgets.DOWNLOAD_BUDGETS`).
 _SEEDED_ON_DOWNLOAD = (
     "The user brought these datasets from Search: fetch each with its spec_id. A part's "
     "operations are what the user's question asked of it; they cannot run here, so tell the "
@@ -548,7 +548,7 @@ async def test_a_seed_resolves_its_sets_as_the_harness_reads_them_searched(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """A recorded block's sets, seeded, post on the seed's resubmit as the same
-    block's sets, searched, post on theirs (`compiler.sources.wire_groups`)."""
+    block's sets, searched, post on theirs (`harness.plan.search.groups.wire_groups`)."""
     fixture = (
         Path(__file__).parents[1] / "fixtures" / "agents" / "share_whole_dac_donor_wholes.json"
     )
@@ -722,7 +722,7 @@ def _refused_mint(request: httpx2.Request) -> httpx2.Response:
 class _DataMcpGetData(_Steps):
     """`get_data` through data-mcp in process over its own definition `store`,
     its upstream mint answered by `respond`, read as
-    `harness.mcp_client.McpExecutor` reads a refusal."""
+    `harness.studio.clients.executor.McpExecutor` reads a refusal."""
 
     def __init__(
         self, store: InMemoryDefinitionStore, respond: Callable[[httpx2.Request], httpx2.Response]

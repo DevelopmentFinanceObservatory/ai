@@ -1,7 +1,7 @@
-"""Tests for `compiler.surface`, including against the real tool surface.
+"""Tests for `harness.pipeline.surface.tool_surface`, including against the real tool surface.
 
 The `test_the_real_surface_*` cases read data-mcp and analysis-mcp in process
-through `compiler.parent_surface.ParentSurface`, the surface Studio runs on. They
+through `harness.pipeline.surface.parent.ParentSurface`, the surface Studio runs on. They
 fail when a tool the compiler builds calls for is renamed or changes its
 required arguments. The other call tests run on `ParentSurface` over probe
 servers.

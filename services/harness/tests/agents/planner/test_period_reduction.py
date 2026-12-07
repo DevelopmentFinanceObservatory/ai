@@ -4,12 +4,12 @@ A dataset requirement's `period` is the window of the search that found its
 source, which for a question naming no years is every year the source holds.
 `propose_plan` refuses an `aggregate` without `period` in its `group_by`, or a
 `rank` with a `reduction`, over such years with `period_reduction_unstated`
-(`planner.plan.unstated_period_reductions`) unless every answering result
+(`harness.plan.model.plan.unstated_period_reductions`) unless every answering result
 computed from the step answers asks across years, and only those, or the step
 holds a licence. Where the planner reads the user's own words, in an entry
 the user's amendment opened, a step it names in
 `across_years` takes one, and keeps it while the step keeps its kind and
-states no other reduction (`planner.plan.period_licences_held`). Elsewhere
+states no other reduction (`harness.plan.model.plan.period_licences_held`). Elsewhere
 `propose_plan` ignores the field.
 """
 
@@ -392,7 +392,7 @@ def test_a_first_draft_declines_no_ask_a_reduction_refusal_named(
     outcome: tuple[Outcome, str | None],
 ) -> None:
     """A first draft's permission to decline as `no_operation_covers`
-    (`harness.planner_adapter`) covers no ask a `period_reduction_unstated`
+    (`harness.agents.planner.submit.pins`) covers no ask a `period_reduction_unstated`
     refusal named in the entry, and still covers an ask it did not name."""
     ctx = _context(asks=(ASK, OTHER_ASK))
     record_optional_decline(ctx.state, UnsupportedOperation.NO_OPERATION_COVERS, terminal=True)
@@ -2346,7 +2346,7 @@ def _follow(requirements: list[EvidenceRequirement], refused: dict[str, Any]) ->
 
     The step, the kind of change, the year and the offset come from the
     gap's `one_year`, and the edit from the sentence the refusal states it
-    in, written here without `planner.plan.one_year_followed`. That the two
+    in, written here without `harness.plan.model.requirements.one_year_followed`. That the two
     agree is what this checks.
     """
     (gap,) = refused["detail"]["gaps"]
@@ -3289,7 +3289,7 @@ def test_the_sides_of_a_pairing_are_offered_one_year_together(
 # --- The whole-history split -------------------------------------------------
 #
 # A dataset read from its first year serves only the steps rolling from their
-# start (`harness.plan.model.plan.whole_history_split`), and every other reader keeps its
+# start (`harness.plan.model.requirements.whole_history_split`), and every other reader keeps its
 # stated years. These rows read the plan `propose_plan` validates before it
 # records the split: its requirements as the model wrote them, and the first
 # year on record of each dataset pinned to `_OPEN_SPEC`, which `_SHOWN_OPEN`

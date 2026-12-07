@@ -5,7 +5,8 @@ that runs the segment, writes its close and puts the stream's frames on a
 channel. The response class relays the channel to the client and, in a
 `finally` around its ASGI `__call__`, sets the client-gone flag and awaits the
 owner under a shield. These tests run that response class
-(`harness.studio_relay.StudioStream`) with a scripted owner on uvicorn over a real socket, with the server configuration
+(`harness.studio.stream.relay.StudioStream`) with a scripted owner on uvicorn over a real socket,
+with the server configuration
 `harness.server.main` uses, and check every way a stream can end: the client
 closes before the response starts, while the relay waits for a frame, while
 the relay is blocked sending, or during a slow owner write; the server shuts
@@ -15,7 +16,8 @@ keep-alive connection carries a second request after a stream.
 In each shape the `finally` runs, the owner finishes uncancelled, and it
 finishes before the ASGI call returns. Past a graceful-shutdown timeout uvicorn
 stops waiting for the response, so the app's lifespan shutdown also awaits
-every live owner (`harness.studio_stream.LiveOwners`); without that wait the event loop's teardown cancels an owner
+every live owner (`harness.studio.stream.stream.LiveOwners`); without that wait the event loop's
+teardown cancels an owner
 still in its closing write.
 
 uvicorn's HTTP protocols report ASGI spec version 2.3, so Starlette's

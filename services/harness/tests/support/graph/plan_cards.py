@@ -119,7 +119,7 @@ def _planner_plan(
     stat_vars: str | None = None,
     terminal: tuple[str, ...] = ("totals",),
 ) -> PlannerPlan:
-    """A real, translated `planner.plan.Plan` -- the shape a `PlannerModel` hands back.
+    """A real, translated `harness.plan.model.plan.Plan` -- the shape a `PlannerModel` hands back.
 
     `stat_vars` is the reading its `get_data` step sends, for a plan whose
     source is a family of StatVars; `None` sends none. `terminal` names the
@@ -258,6 +258,6 @@ def _scoped_plan(
 
 def _row_id(plan: PlannerPlan, axis: str) -> str:
     """The plan card's id for the row of `plan`'s one dataset's choice on `axis`
-    (`harness.plan_display.choice_id`)."""
+    (`harness.cards.plan_card.display.choice_id`)."""
     (dataset,) = [r for r in plan.evidence_requirements if isinstance(r, DatasetRequirement)]
     return f"{dataset.id}:{axis}"

@@ -1355,7 +1355,7 @@ def _rebuilt_pair(lost: dict[str, str]) -> dict[str, str]:
 def _losing_platform(
     requests: list[httpx2.Request], lost: dict[str, str], *, status: int, retryable: bool
 ) -> Callable[..., PlatformAssembler]:
-    """A factory for `presentation_mcp.server.PlatformAssembler` over a platform that
+    """A factory for `presentation_mcp.assembler.client.PlatformAssembler` over a platform that
     serves `STUB_RELEASE`, refuses `lost` as `frame_unavailable` with `status` and
     `retryable`, and holds `_rebuilt_pair` of it. That is the Spec's newest version,
     read or drawn when the spec_id comes alone, or the pair the analysis runner's
@@ -2127,7 +2127,7 @@ def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
 def _overrun_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give every call the standard `get_data` deadline whatever the limit, so a call that
     overruns its own deadline reaches the limit's stop, the safety net a server's own
-    deadline normally sits inside (`public_parent.external_deadline_s`)."""
+    deadline normally sits inside (`harness.public_mcp.server.admission.external_deadline_s`)."""
     assert EXTERNAL_CALL_BUDGET.deadline_s is not None
     monkeypatch.setattr(
         public_parent, "external_deadline_s", lambda _: EXTERNAL_CALL_BUDGET.deadline_s
@@ -2732,7 +2732,7 @@ async def test_a_timeout_error_a_tool_raises_itself_is_an_internal_error(
 
 
 def _logged_trace_id(caplog: pytest.LogCaptureFixture) -> str:
-    """The trace id on the one ERROR record `harness.combined_mcp` logged."""
+    """The trace id on the one ERROR record `harness.public_mcp.server.combined` logged."""
     [record] = [
         r for r in caplog.records if r.name == "harness.combined_mcp" and r.levelno >= logging.ERROR
     ]
@@ -3174,7 +3174,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
-    # dfo-analytics' `dbt/models/staging/stg_mcp_calls.sql` (`mcp_line`) reads these lines
+    # dfo-analytics' staging model of the MCP calls (`mcp_line`) reads these lines
     # into mcp_daily, and `stg_mcp_call_lines.sql` reads their fields one by one. A line
     # `mcp_line` does not match counts as `unparsed`. The pattern is copied from
     # stg_mcp_calls.sql, with BigQuery's `r'...'` quoting removed.
@@ -4205,7 +4205,7 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
     assert after == 0
 
 
-# `_guard_extension_method`, called directly.
+# `harness.public_mcp.server.admission.guard_extension_method`, called directly.
 
 
 def _guarded(

@@ -208,7 +208,7 @@ def _handed_back(ctx: _FakeToolContext, *, held: bool, envelope: Mapping[str, An
     """Translation's verdict on the first draft: `uk_total_oda`'s pin not found,
     `FOUND` offered in its place, as discovery records what its search
     answered (`envelope`), and the blocks it found when `held`
-    (`translator.discovery.found_blocks`)."""
+    (`harness.pipeline.translation.discovery.discover_source.found_blocks`)."""
     outcome = outcome_from_envelope(envelope)
     (candidate,) = (source for source in outcome.sources if source.spec_id == FOUND)
     referral = Referral(

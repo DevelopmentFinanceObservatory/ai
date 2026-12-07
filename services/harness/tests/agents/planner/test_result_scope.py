@@ -2,10 +2,10 @@
 
 A dataset requirement's `across` reads every donor, and a growth read straight
 off it is one growth per donor. `propose_plan` refuses such a plan with
-`result_scope_unstated` (`planner.plan.unstated_result_scopes`) until an
+`result_scope_unstated` (`harness.plan.model.plan.unstated_result_scopes`) until an
 aggregate sums the donors away or a decision states per-donor results, and
 the plan card says how many figures each answering result gives
-(`harness.plan_display.answer_scopes`, at the end of its step's description).
+(`harness.cards.plan_card.steps.answer_scopes`, at the end of its step's description).
 """
 
 from __future__ import annotations

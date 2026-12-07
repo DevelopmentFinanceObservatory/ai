@@ -1,4 +1,5 @@
-"""Tests for `compiler.arguments`: does a set of arguments fit a tool's own schema?"""
+"""Tests for `harness.pipeline.surface.arguments`: does a set of arguments fit a tool's own
+schema?"""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-"""Child servers that answer `harness.mcp_client`'s in-process calls from a stand-in.
+"""Child servers that answer `harness.studio.clients`'s in-process calls from a stand-in.
 
 A stand-in is any object with fastmcp `Client.call_tool`'s signature, such as a
 scripted client or a fake platform. `serve_children` makes every child server
-`McpResolver` and `McpExecutor` call in process (`harness.mcp_client._child_server`)
+`McpResolver` and `McpExecutor` call in process (`harness.studio.clients.resolver._child_server`)
 answer through it, so a test scripts the child's answers and still runs the
 executor's real call path: the vouched executor, the call's deadline, its caller
 and its `_meta`.

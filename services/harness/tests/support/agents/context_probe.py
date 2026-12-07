@@ -5,7 +5,7 @@ grew. The canonical forms below bound its *stability*: whether the part already
 cached still matches, which is not a size question at all. The third
 is the plan: `plan_record` and `field_limits_record` build the largest legal
 plan, and `unbounded_paths` finds any string, array or map in a schema with no
-bound, for `planner.plan`'s own limit tests.
+bound, for `harness.plan.model.plan`'s own limit tests.
 
 That second job exists because the prefix is cached. Gemini's implicit caching
 matches it across requests, so that saving holds only while the system
@@ -45,7 +45,7 @@ makes this bucket the exact text a fix has to remove: a change that silenced
 the payloads but left the framing behind would still read as a non-zero
 bucket.
 
-The planner's brief (`planner.minimal.brief.render_brief`) is the other text part on
+The planner's brief (`harness.agents.planner.prompt.brief.render_brief`) is the other text part on
 the planner path, and it buckets separately as `text(planner-brief)` on its opening
 words. It is the first message of every planner run: the question, the asks, the
 search readings and the skills they name, and on an amendment, a resume or a repair
@@ -355,8 +355,8 @@ def bucket_chars(record: dict[str, Any], bucket: str) -> int:
 
 # The largest legal plan ----------------------------------------------------------
 #
-# `Plan` limits every string and collection it holds (`harness.plan.model.plan.MAX_*`) and
-# the serialised size of the model-authored part as a whole
+# `Plan` limits every string and collection it holds (the `MAX_*` limits
+# `harness.plan.model.plan` imports) and the serialised size of the model-authored part as a whole
 # (`MAX_PLAN_RECORD_CHARS`), so the largest plan the schema accepts fixes how
 # large a stored plan can get. Three builders here: the record with
 # every field at its own limit, which is over the size limit and so is not a

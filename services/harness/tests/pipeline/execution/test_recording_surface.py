@@ -1,6 +1,6 @@
-"""Tests for `harness.studio_translate._RecordingSurface`: the approved-plan
-path's own writer into `harness.provenance.ProvenanceStore` (shared with
-`harness.mcp_client.McpExecutor`'s direct-fetch writer, so a component
+"""Tests for `harness.studio.translate.recording.RecordingSurface`: the approved-plan
+path's own writer into `harness.cards.frames.provenance.ProvenanceStore` (shared with
+`harness.studio.clients.executor.McpExecutor`'s direct-fetch writer, so a component
 assembled from a plan step's frame carries real provenance), and the two
 gaps in its own activity recording -- a call whose transport never comes
 back leaves no record at all, and a call that succeeds but is refused
@@ -11,7 +11,7 @@ The multi-input tests use `join_plan` and `two_input_plan` (a compare or a
 share_of) in place of `approved_plan`. Their one terminal frame rests on two
 retrievals, so it gets a two-input lineage, and a card built from it names
 both sources. `test_a_retrieval_terminal_plan_links_its_own_frame` in
-`tests/executor/test_retrieval_terminal_surface.py` covers the plan whose
+`tests/pipeline/execution/test_retrieval_terminal_surface.py` covers the plan whose
 terminal is the retrieval itself.
 """
 
@@ -86,7 +86,7 @@ async def _assembled_component(executor: Any, **kwargs: Any) -> dict[str, Any] |
 
 
 def _today_utc() -> str:
-    """Today's date in UTC, the zone `_wire_provenance`'s fallback
+    """Today's date in UTC, the zone `harness.studio.clients.summaries.wire_provenance`'s fallback
     `last_refreshed` is computed in."""
     return datetime.now(UTC).date().isoformat()
 
@@ -232,7 +232,8 @@ def test_create_app_shares_one_provenance_store_between_executor_and_surface_rec
     pg_database_url: str,
 ) -> None:
     """`harness.server.create_app` must build ONE `ProvenanceStore` and hand
-    it to both `McpExecutor` and `_RecordingSurface` -- two independent
+    it to both `McpExecutor` and `harness.studio.translate.recording.RecordingSurface` -- two
+    independent
     stores would leave a planned run's manifests unreadable to component
     assembly even with both writers wired."""
     from harness.server import create_app  # noqa: PLC0415 -- isolate this suite's own import cost
@@ -482,7 +483,7 @@ async def test_a_single_source_chain_states_exactly_its_one_retrievals_provenanc
 
 # The version dfo-apis renders for an implied sum of a retrieval's StatVars, which an
 # analysis answer's `stat_vars_summed` names in place of the version the call read
-# (dfo-apis `scripts/local-stack/smoke.py` `check_summed`).
+# (dfo-apis's local-stack smoke check `check_summed`).
 _SUMMED_RENDERING = "cv_" + "5" * 32
 
 
@@ -527,7 +528,7 @@ async def test_a_card_counts_the_stat_vars_of_the_frame_it_draws_from(
         retrieved = manifest_for(family) | {"stat_var_count": 1, "summed_stat_var_count": 3}
     else:
         # Read separately, the family reaches the aggregate unsummed, and the runner
-        # sums it on read (`harness.plan.shapes.roles.FrameShape.summed_on_read`).
+        # sums it on read (`harness.plan.shapes.rules.FrameShape.summed_on_read`).
         dataset = requirement(stat_vars=StatVarReading.SEPARATE)
         trace = manifest_for(family)["trace"] | {
             "resolved_stat_vars": [
@@ -672,7 +673,8 @@ def _stated(
 
 @dataclass
 class _TwoInputRun:
-    """A two-retrieval plan run to `Accepted` through a `_RecordingSurface`, not yet linked."""
+    """A two-retrieval plan run to `Accepted` through a
+    `harness.studio.translate.recording.RecordingSurface`, not yet linked."""
 
     plan: Plan
     store: ProvenanceStore

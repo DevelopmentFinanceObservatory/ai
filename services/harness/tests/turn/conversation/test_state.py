@@ -2,7 +2,7 @@
 
 The turn's `studio.turn` line and outcome observation, which a Studio write
 writes once it commits a close and the turn's cursor write once it commits a
-pause (`harness.studio_store.write_pause_line`), are pinned against Postgres
+pause (`harness.studio.store.turn_lines.write_pause_line`), are pinned against Postgres
 near the bottom of the file, with `common.telemetry.tracing.record_turn_outcome`
 faked to prove the wiring; its own backend handling is covered by
 `packages/common/tests/telemetry/test_telemetry.py`.
@@ -170,7 +170,7 @@ _VISITOR = "ip:" + "b" * 32
 
 
 def _spy_outcomes(monkeypatch) -> list[dict[str, Any]]:
-    """Fake `record_turn_outcome` in `harness.studio_store` and return the
+    """Fake `record_turn_outcome` in `harness.studio.store.turn_lines` and return the
     arguments of every outcome written."""
     written: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -203,7 +203,8 @@ def test_a_turn_that_recorded_no_one_takes_the_resuming_users_identity(recorded)
 
 def _component(component_id: str, *, revision: int = 1, kind: str = "line_chart") -> dict[str, Any]:
     """A minimal `write_component` result: just what `land_component` and
-    `_digest_entry` read (`component_id`, `type`, `revision`) -- the rest
+    `harness.turn.conversation.digest.digest_entry` read (`component_id`, `type`, `revision`) --
+    the rest
     of a real platform payload is exercised in `test_studio_translate.py`'s
     `_written_component`."""
     return {"component_id": component_id, "revision": revision, "type": kind}
@@ -437,7 +438,7 @@ ASTRAL = "\U0001f600"
 
 
 def _fact_summary(series: int = 1) -> dict[str, Any]:
-    """A fact summary shaped like `mcp_client._wire_fact_summary`'s output."""
+    """A fact summary shaped like `harness.studio.clients.summaries.wire_fact_summary`'s output."""
     return {
         "component_id": "cmp_01j9zc3aqw",
         "revision": 1,
@@ -1277,7 +1278,7 @@ def test_a_component_id_a_type_and_a_title_of_any_size_are_cut_to_their_caps():
     """The digest's maximum holds for every field of a block.
 
     The id and the type come from the platform and the title from an edit the
-    model wrote (`studio_edit._record_revision` stores `patch["title"]` as given),
+    model wrote (`harness.studio.edit.decide.record_revision` stores `patch["title"]` as given),
     so none of the three can be assumed short.
     """
     huge_id = "cmp_" + "i" * BIG
@@ -1418,7 +1419,7 @@ def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     state.turns[0]["price_decisions"] = {part: user}
     assert state.price_decision(part) == user
     # A default under the part's identity yields to the user's pick under
-    # its spec_id, as `harness.turn.slots.keys.price_decision` reads them.
+    # its spec_id, as `harness.turn.slots.units.price_decision` reads them.
     default = {**user, "route": "unit_request", "source": "default"}
     state.turns[0]["price_decisions"] = {part_identity(_FAMILY_BLOCK, part): default, part: user}
     assert part_identity(_FAMILY_BLOCK, part) != part
@@ -2184,7 +2185,7 @@ def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -
 
 # The members each model of a stored pause or approved plan has on two releases
 # this one can be rolled back to, each of which refuses any other, with the layers
-# of `studio_store._ADDED_MEMBERS` whose keys that release reads back. The base,
+# of `harness.studio.store.serialize.ADDED_MEMBERS` whose keys that release reads back. The base,
 # `feat/studio-prototype`, reads none; `3b2996ad` reads `added`, and puts back
 # every member stored under its keys. Each set is the model's `model_fields` in
 # `git show <release>:services/harness/src/harness/wire/frames.py`.
