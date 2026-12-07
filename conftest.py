@@ -22,6 +22,7 @@ import pytest
 from common.materialisation.records.record_lookup import record_lookup_held, reset_record_lookup
 from common.service import auth as mcp_auth
 from common.service.row_budget import set_row_budget
+from common.service.settings import reset_settings
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -136,6 +137,17 @@ def _reset_row_budget() -> Any:
     """
     yield
     set_row_budget(None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_settings() -> Any:
+    """Every member's suite runs in this one process, so the settings a
+    `common.service.settings.SettingsAccessor` holds, read from one test's
+    environment or set by it, must not reach a later test. The reset reads nothing,
+    so the next read sees the environment the test runs under."""
+    reset_settings()
+    yield
+    reset_settings()
 
 
 @pytest.fixture(autouse=True)

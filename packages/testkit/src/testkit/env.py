@@ -30,6 +30,6 @@ def no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
     (`common.moves.jev.jev_settings`) and outranks a `.env` file's key."""
     monkeypatch.setenv("DFO_JEV_API_KEY", "")
-    jev_settings.cache_clear()
+    jev_settings.set(None)
     yield
-    jev_settings.cache_clear()
+    jev_settings.set(None)
