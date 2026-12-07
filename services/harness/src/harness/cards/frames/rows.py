@@ -78,8 +78,8 @@ from harness.cards.charts.binding import (
     unsplit_facets,
     window_periods,
 )
+from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.derived import DerivedFile, derived_file
-from harness.cards.units.card import frame_arguments
 
 logger = logging.getLogger(__name__)
 
