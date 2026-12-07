@@ -127,7 +127,8 @@ def render_get_data_digest(
         coverage, the components of a composite frame (`trace.components`), the group totals apis left out of the frame
         (`trace.party_totals_left_out`), any warnings that qualify that coverage, the period note
         of a one-year frame (`common.reading.period_note.period_note`), the partial and
-        projected years the frame holds or left out (`_held_lines`), the frame
+        projected years the frame holds or left out
+        (`data_mcp.get_data.digest.manifest_held_lines`), the frame
         reference for downstream tools, then the citation, per-series statistics, any
         dropped-role, remint-persistence, or operation-poll
         notes, any degraded-fetch note, the `stat_vars_summed` warning, and
@@ -210,14 +211,15 @@ def _statistics_sections(
     `manifest.series_count` is `None` for a manifest minted before the field existed
     -- that snapshot renders everything else and simply carries no
     statistics section, the same as `0` (a mint that resolved to no series
-    at all): neither is worth a line. Past `_STATISTICS_SERIES_CAP`, or on a
+    at all): neither is worth a line. Past `data_mcp.get_data.digest.STATISTICS_SERIES_CAP`, or on a
     fetch failure the caller already tried and reports via `fetch_failed`,
     only the count is rendered -- `series_stats` is never read in either
     case. Otherwise `series_stats` is exactly what the caller fetched from
     the manifest's own statistics artifact; series membership comes from
     those rows alone, never from `coverage.dimensions` or any other reading
     of the frame's own rows. `summed_ref` is the `stat_var` of a summed
-    family's series and `family` its name (`_family_name`), both `None` for a
+    family's series and `family` its name (`data_mcp.get_data.digest.family_name`), both `None` for
+    a
     frame that summed none. On a `breakdown` mint each row holds the family summed
     within one code, which the row's `stat_var_<code_system>` entity names.
     """

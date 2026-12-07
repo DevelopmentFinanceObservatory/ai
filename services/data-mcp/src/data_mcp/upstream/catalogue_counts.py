@@ -6,7 +6,7 @@ years of aid data. It answers 503 while no catalogue is published. This
 module is data-mcp's one reader of that route. The `sources` tool opens its
 catalogue digest with `counts_sentence` and carries the counts in its structured
 answer, so `describe("sources")` on `/mcp` quotes them. Studio's `explain_dfo`
-(`harness.dfo_faq.read_counts`) calls `read_catalogue_counts` and quotes the same
+(`harness.tools.reference.read_counts`) calls `read_catalogue_counts` and quotes the same
 sentence.
 
 A failed read gives no count. `COUNTS_UNAVAILABLE` says so in place of the

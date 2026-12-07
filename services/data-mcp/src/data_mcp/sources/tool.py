@@ -291,7 +291,7 @@ async def named_source_documents(
     `sources` call with its ref. A `dataset`'s or `provenance`'s summary is its
     heading, publisher, first description sentence, coverage and licence
     (`_documentation_summary`); a publisher's (`source`) is its dataset lines
-    without descriptions from one catalogue read (`_publisher_summary`), `""`
+    without descriptions from one catalogue read (`data_mcp.sources.named.publisher_summary`), `""`
     when the catalogue groups none under it. `refused` holds the code of each
     source whose read a retry would not change, such as `node_not_held` or
     `capability_unavailable`, and `NOT_READABLE` for each one never read: a ref
@@ -340,7 +340,7 @@ async def _named_publishers(
     publishers: Mapping[str, str], *, deadline: CallDeadline | None
 ) -> dict[str, str] | ToolResult:
     """Each named publisher's summary from one catalogue read, keyed by its ref
-    (`_publisher_summary`). A publisher the catalogue groups no datasets under
+    (`data_mcp.sources.named.publisher_summary`). A publisher the catalogue groups no datasets under
     maps to `""`, which the digest reads as "groups none"; the result is the
     catalogue read's refusal when that read failed."""
     catalogue = await _source_catalogue(deadline=deadline)

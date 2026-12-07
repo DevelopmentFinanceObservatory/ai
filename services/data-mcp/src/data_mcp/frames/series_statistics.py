@@ -36,12 +36,11 @@ free of nulls, and every `facet` a JSON object of the shape
 `SeriesStatisticsModel.facet` accepts. `fetch_series_statistics` converts
 that table into one `SeriesStatisticsModel` per row. A row costs about
 7.4 KiB as models and about 0.3 KiB as Arrow at 25,000 CRS-shaped series, so
-a caller that reads every series (`harness.compiler.evidence`, the harness
+a caller that reads every series (`harness.pipeline.evidence`, the harness
 process) takes the table, and `get_data/digest.py`, which renders at most
 `_STATISTICS_SERIES_CAP` series in full, takes the models. Both processes
 have data-mcp's `data_mcp.upstream.holder` live, since the deployed topology runs
-data-mcp in process in both today, per `upstream/holder.py`'s own docstring,
-so neither parses the Parquet bytes on its own.
+data-mcp in process in both (`upstream/holder.py`), so neither parses the Parquet bytes on its own.
 
 The verified table is kept per process under `artifact.artifact_digest`, the
 sha256 of its bytes, with the `expected_series` and `continuing` it was

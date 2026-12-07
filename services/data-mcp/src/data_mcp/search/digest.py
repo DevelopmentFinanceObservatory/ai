@@ -101,7 +101,7 @@ def render_digest(
     part's own warnings render inside its block, though a refused part
     (`_is_refusal`) limits its warnings to those about the caller's own
     input. The skills the envelope's specs name render next, each with its
-    id and description, most specific first and capped at `_SKILL_CAP`, so a
+    id and description, most specific first and capped at `data_mcp.search.answer.SKILL_CAP`, so a
     model can load one with `get_skill`. The envelope's diagnostics warnings
     render as a shared trailer beneath everything. A catalogue answer naming no
     source ends with `sources_pointer`, the sentence saying where to read what
@@ -294,7 +294,7 @@ def _ambiguous_entity_lines(
     the `role_text` of the row its options pin to a candidate, else the role
     of the sentence slot sharing its `entity_choice`. An option settles the
     group its `entity_choice` names or, without one, every group its
-    mentions name. Candidates are capped at `_CANDIDATE_CAP`, with a trailing
+    mentions name. Candidates are capped at `data_mcp.search.answer.CANDIDATE_CAP`, with a trailing
     count of the rest.
     """
     groups = no_data.get("ambiguous_entities") or []
@@ -350,7 +350,8 @@ def _ambiguous_source_lines(groups: Sequence[Mapping[str, Any]]) -> list[str]:
 
     Each candidate reads as its label, then its ref and kind (`provenance`,
     `dataset` or `source`), so a model can ask the user which one is meant.
-    Candidates are capped at `_CANDIDATE_CAP`, with a trailing count of the rest.
+    Candidates are capped at `data_mcp.search.answer.CANDIDATE_CAP`, with a trailing count of the
+    rest.
     """
     lines = []
     for group in groups:
@@ -471,7 +472,8 @@ def _spec_summary(number: int, spec: Mapping[str, Any]) -> str:
 
 
 def _measure_line(spec: Mapping[str, Any]) -> str | None:
-    """One line saying what `spec` measures (`_measure`), naming no member StatVar.
+    """One line saying what `spec` measures (`data_mcp.search.answer.measure`), naming no member
+    StatVar.
 
     For example "Measure: gross disbursements · 3,687 StatVars varying by
     sector, instrument." A count Search states as a floor reads "at least".
@@ -503,7 +505,8 @@ def _measure_line(spec: Mapping[str, Any]) -> str | None:
 
 
 def _measure_choice_line(spec: Mapping[str, Any]) -> str | None:
-    """One line naming the elected measure, then each sibling by its own spec_id (`_measure_choice`).
+    """One line naming the elected measure, then each sibling by its own spec_id
+    (`data_mcp.search.answer.measure_choice`).
 
     For example "Counted as gross disbursements; other counts: net
     disbursements [spec_b]; other prices: constant prices [spec_c]." No line
@@ -525,7 +528,8 @@ def _measure_choice_line(spec: Mapping[str, Any]) -> str | None:
 
 
 def _scope_choice_lines(spec: Mapping[str, Any]) -> list[str]:
-    """One line per scope choice (`_scope_choices`): axis, active option, provenance, other options.
+    """One line per scope choice (`data_mcp.search.answer.scope_choices`): axis, active option,
+    provenance, other options.
 
     For example "Scope choice sector: Health incl. population and
     reproductive health (default); 1 other option available [sector:120]."
@@ -547,7 +551,8 @@ def _scope_choice_lines(spec: Mapping[str, Any]) -> list[str]:
 
 
 def _dropped_scope_entry_lines(spec: Mapping[str, Any]) -> list[str]:
-    """One line per dropped scope entry (`_dropped_scope_entries`): the option asked for, its provenance, the option served, and why.
+    """One line per dropped scope entry (`data_mcp.search.answer.dropped_scope_entries`): the
+    option asked for, its provenance, the option served, and why.
 
     For example "Scope choice provider not applied: asked for bilateral
     plus imputed multilateral (explicit); served bilateral, because imputed
@@ -732,7 +737,8 @@ def _unbound_qualifier_lines(unbound_qualifiers: Sequence[Mapping[str, Any]]) ->
 
 
 def _skills_section(envelope: Mapping[str, Any]) -> str | None:
-    """The skills the envelope attaches to its specs: one line each, up to `_SKILL_CAP`.
+    """The skills the envelope attaches to its specs: one line each, up to
+    `data_mcp.search.answer.SKILL_CAP`.
 
     Ordered by `common.mcp.skills.ordered_skill_ids`, so the most specific skill
     of the first result leads. A `None` or empty map renders nothing.

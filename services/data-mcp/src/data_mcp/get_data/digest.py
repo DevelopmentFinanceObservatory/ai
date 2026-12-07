@@ -2,9 +2,9 @@
 
 On a successful call, this digest is the entire model-facing surface. The
 harness reads `structuredContent` in code, so a model only ever sees this
-digest. `harness.mcp_client.McpExecutor._get_data` takes the mint manifest
+digest. `harness.studio.clients.executor.McpExecutor._get_data` takes the mint manifest
 for the provenance store and the frame reference, then answers the graph
-with `_manifest_summary`'s one line, and `executor.run` records this digest
+with `_manifest_summary`'s one line, and `harness.pipeline.execution.run` records this digest
 text as its step's `StepRecord.digest` for `narrate` to read. So whatever
 this module doesn't render into the digest text, a successful `get_data`
 call never puts in front of the model at all.
@@ -226,7 +226,7 @@ def statistics_needs_fetch(series_count: int | None) -> bool:
 
     `get_data/tool.py` calls this before touching the network, so a call
     whose count is `None` (an old record), `0`, or past
-    `_STATISTICS_SERIES_CAP` never fetches the statistics artifact at all --
+    `STATISTICS_SERIES_CAP` never fetches the statistics artifact at all --
     the digest renders a count-only line, or nothing, from `series_count`
     alone in every one of those cases.
     """
@@ -285,7 +285,7 @@ def acknowledgement_line(
     `StoredDefinition` carries only `{spec_id, schema_version, canonical_bytes}`
     -- so this states only what the identity document itself says: what shape
     was minted, and for whom. A summed mint instead names its `family`
-    (`_family_name`) and says the family's StatVars were summed into one total series
+    (`family_name`) and says the family's StatVars were summed into one total series
     per entity role, or, on a `breakdown` mint, into one series per entity role and code
     at the breakdown's level. apis sums away the
     StatVar axis and keeps every declared role column, a role the question

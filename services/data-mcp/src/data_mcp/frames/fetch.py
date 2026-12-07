@@ -37,7 +37,7 @@ _ARTIFACT_GONE_STATUS = 410
 # Every role column apis reads as a party of a flow and gives a `{role}_party_kind` column when
 # asked for the kinds: each graph role with a flow axis and each axis label. The roles come from
 # dfo-spec-kit's `FLOW_ROLE_AXES`, so a role the kit adds is covered here with no edit. The tables
-# data-mcp serves today spell their sides `PARTY_ROLES`, a subset of these.
+# data-mcp serves spell their sides `PARTY_ROLES`, a subset of these.
 FLOW_PARTY_ROLE_COLUMNS: frozenset[str] = frozenset(FLOW_ROLE_AXES) | frozenset(
     FLOW_ROLE_AXES.values()
 )
@@ -48,8 +48,8 @@ class FetchProgress:
     """How many bare GETs a fetch has actually made so far.
 
     Mutable and passed by reference from `materialise_and_register` down through
-    `_fetch_artifact_bytes` into `_fetch_artifact_bytes_uncapped`, rather than returned
-    alongside the fetched bytes: `_fetch_artifact_bytes`'s own return shape (`bytes | None`)
+    `fetch_artifact_bytes` into `_fetch_artifact_bytes_uncapped`, rather than returned
+    alongside the fetched bytes: `fetch_artifact_bytes`'s own return shape (`bytes | None`)
     is what `data_mcp`'s and `harness`'s own test suites monkeypatch directly, and a
     `TimeoutError` cancelling the fetch coroutine mid-flight would lose a plain return
     value along with the cancelled frame anyway.

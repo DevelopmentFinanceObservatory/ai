@@ -245,7 +245,8 @@ async def materialise_and_register(
 
     A call that asks for the party kinds, by `kinds_asked` or a kind token in
     `options.columns`, needs `{role}_party_kind` beside every flow party role column
-    the frame holds (`FLOW_PARTY_ROLE_COLUMNS`, `_kind_columns_refusal`), or it refuses
+    the frame holds (`FLOW_PARTY_ROLE_COLUMNS`, `data_mcp.frames.fetch.kind_columns_refusal`), or
+    it refuses
     `upstream_response_unusable`. A fetched artifact is checked on its footer's columns,
     after the row ceiling and before any row is claimed, stored or recorded. A held pair is
     checked on the columns read back, whoever wrote it. This check covers `get_data` and
@@ -451,7 +452,8 @@ def _held_kinds_checked(
 ) -> MaterialisationOutcome:
     """`checked`, the outcome the store read settled on, or the refusal of a held frame of
     `spec_id` that lacks a flow party role's kind column when the call asked for the kinds
-    (`_kind_columns_refusal`), read off the columns the frame was read back with."""
+    (`data_mcp.frames.fetch.kind_columns_refusal`), read off the columns the frame was read back
+    with."""
     if not kinds_asked or checked.role_keys is None:
         return checked
     refusal = kind_columns_refusal(
@@ -640,7 +642,8 @@ async def _verify_parse_and_register(
     and until the store write ends; a claim that does not fit refuses
     `service_unavailable`. Before the claim, a call that asks for the party kinds
     (`kinds_asked`) refuses when the footer's columns hold a flow party role without that
-    role's kind column (`_kind_columns_refusal`), so no such frame is stored or recorded.
+    role's kind column (`data_mcp.frames.fetch.kind_columns_refusal`), so no such frame is stored
+    or recorded.
     """
     computed_digest = f"sha256:{hashlib.sha256(fetched).hexdigest()}"
     if computed_digest != artifact_digest:
