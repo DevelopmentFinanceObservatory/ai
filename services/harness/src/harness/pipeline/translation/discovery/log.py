@@ -7,7 +7,7 @@ import json
 import logging
 import uuid
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, Literal, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 from weakref import WeakValueDictionary
 
 from data_mcp.definitions.identity import IdentityMismatch
@@ -36,7 +36,7 @@ from harness.plan.model.requirements import (
     side_entities,
 )
 from harness.plan.search.envelope import DiscoveryStatus, PartWarning
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.terms.parties import FlowSide, flow_side, party_role
 from harness.plan.terms.records import (
     AmbiguousEntityReading,
@@ -57,9 +57,13 @@ logger = logging.getLogger(__name__)
 # plan revision; `selectable`, `candidates_for`, `pinnable_for` and `nearest_for` are counted
 # per requirement instead -- see `requirement_revision`.
 DISCOVERY_STATE_KEY = "translator:discovery"
+DISCOVERY_SLOT: Final[Slot[str | Mapping[str, Any] | None, Mapping[str, Any]]] = Slot(
+    DISCOVERY_STATE_KEY
+)
 
 # The session-state slot holding this session's lock token. See `discovery_lock`.
 DISCOVERY_LOCK_TOKEN_KEY = "translator:discovery_lock_token"
+DISCOVERY_LOCK_TOKEN_SLOT: Final[Slot[str | None, str]] = Slot(DISCOVERY_LOCK_TOKEN_KEY)
 
 # One `asyncio.Lock` per session token. Weak, so a session's lock is collected
 # once no call holds it; a waiter keeps its lock alive through `async with`,
@@ -823,7 +827,7 @@ def load_log(state: SessionState) -> DiscoveryLog:
     and is discovered again. A rejected record that names no requirement is
     left out alone.
     """
-    raw = state.get(DISCOVERY_STATE_KEY)
+    raw = DISCOVERY_SLOT.read(state)
     if not raw:
         return DiscoveryLog()
     if isinstance(raw, str):
@@ -880,15 +884,18 @@ def save_log(state: SessionState, log: DiscoveryLog) -> None:
     Persisted as a dict keyed by each record's own `id`, with `sources`
     keyed the same way `DiscoveryLog.sources` already is.
     """
-    state[DISCOVERY_STATE_KEY] = {
-        "records": {record.id: record.model_dump(mode="json") for record in log.records},
-        "sources": {
-            requirement_id: {
-                spec_id: source.model_dump(mode="json") for spec_id, source in by_spec.items()
-            }
-            for requirement_id, by_spec in log.sources.items()
+    DISCOVERY_SLOT.write(
+        state,
+        {
+            "records": {record.id: record.model_dump(mode="json") for record in log.records},
+            "sources": {
+                requirement_id: {
+                    spec_id: source.model_dump(mode="json") for spec_id, source in by_spec.items()
+                }
+                for requirement_id, by_spec in log.sources.items()
+            },
         },
-    }
+    )
 
 
 def session_token(state: SessionState) -> str:
@@ -901,10 +908,10 @@ def session_token(state: SessionState) -> str:
     their own per-session object keyed by this same token, so either one
     minting it first fixes it for the other.
     """
-    token = state.get(DISCOVERY_LOCK_TOKEN_KEY)
+    token = DISCOVERY_LOCK_TOKEN_SLOT.read(state)
     if token is None:
         token = uuid.uuid4().hex
-        state[DISCOVERY_LOCK_TOKEN_KEY] = token
+        DISCOVERY_LOCK_TOKEN_SLOT.write(state, token)
     return token
 
 

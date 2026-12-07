@@ -171,13 +171,14 @@ from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     AMENDMENT_ENTRY_SLOT,
     ASKS_SLOT,
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
-    PICKS_WARNED_STATE_KEY,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PICKS_WARNED_SLOT,
     PIN_SOURCES_SLOT,
     PLAN_ROUNDS_SLOT,
     clear_plan,
     windowed_origins,
 )
+from harness.plan.state.slot import Slot
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
 from harness.settings import ThinkingLevelName
 from harness.turn.budget import TurnBudget, current_turn_budget
@@ -626,7 +627,7 @@ class _Run:
     # The picked steps the answers of the response being answered name as dropped,
     # by the state key of the reason (a step left out, a share of one total), warned
     # of once the model reads those answers (`warn`).
-    warning: dict[str, set[str]] = field(default_factory=dict)
+    warning: dict[Slot[tuple[str, ...], Sequence[str]], set[str]] = field(default_factory=dict)
     # Whether one of the calls of the response being answered was `plan` or `ask_user`.
     planned: bool = False
     asked: bool = False
@@ -746,8 +747,8 @@ class _Run:
         warning, self.warning = self.warning, {}
         if self.ended:
             return
-        for key, steps in warning.items():
-            self.state[key] = sorted({*warned_steps(self.state, key), *steps})
+        for slot, steps in warning.items():
+            slot.write(self.state, sorted({*warned_steps(self.state, slot), *steps}))
 
     def _responded(self, response: PlannerResponse) -> None:
         """Record one model call (`Generation`) and hand `emit` its response."""
@@ -1072,12 +1073,10 @@ class _Run:
         for said in answer["problems"]:
             if said["code"] == "picked_step_dropped":
                 # The one-total problem names the step's pick, the left-out one its id.
-                key = (
-                    PICKS_WARNED_ONE_TOTAL_STATE_KEY
-                    if said["field"] == "picked"
-                    else PICKS_WARNED_STATE_KEY
+                slot = (
+                    PICKS_WARNED_ONE_TOTAL_SLOT if said["field"] == "picked" else PICKS_WARNED_SLOT
                 )
-                self.warning.setdefault(key, set()).add(str(said["step"]))
+                self.warning.setdefault(slot, set()).add(str(said["step"]))
         return answer
 
     def _lowered(self, draft: Draft) -> Proposal | list[dict[str, Any]] | _PicksNotHeld:

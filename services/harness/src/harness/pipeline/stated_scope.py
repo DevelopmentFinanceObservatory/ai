@@ -48,10 +48,10 @@ import asyncio
 import copy
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Final, NamedTuple, Protocol
 
 from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
@@ -62,7 +62,7 @@ from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.surface.context import current_user_message
 from harness.plan.model.text import MAX_NAMED_YEARS
 from harness.plan.search.scope_choices import PROVIDER_AXIS
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, tuple_of
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.records import StrictModel
 
@@ -71,22 +71,30 @@ logger = logging.getLogger(__name__)
 # The session-state slot holding the turn's words and Search's reading of each
 # text read this turn (`StatedScopeRecord`).
 STATED_SCOPE_STATE_KEY = "planner:stated_scope"
+STATED_SCOPE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(STATED_SCOPE_STATE_KEY)
 
 # The session-state slot holding the turn's words Search's reader did not read, with
 # the refusal a read of them answers this turn (`None` for a route not served) and
 # whether the next read calls Search again (`retry`, set after the first failure that
 # can pass), as `{"words", "refusal", "retry"}`.
 UNREAD_STATE_KEY = "planner:stated_scope_unread"
+UNREAD_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(UNREAD_STATE_KEY)
 
 # The session-state slot holding each pin Search refused to compile on the provider
 # option a requirement declares, with that option and Search's answer, as
 # `[spec_id, option_id, cause]` (`stated_uncompiled`).
 UNCOMPILED_STATE_KEY = "planner:stated_scope_uncompiled"
+UNCOMPILED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    UNCOMPILED_STATE_KEY, load=tuple_of
+)
 
 # The session-state slot holding each compile moving a declared provider option and a
 # calculation's axis together that Search refused for good this turn, as
 # `[spec_id, option_ids, code, reason, unanswered]` (`combined_refused`).
 COMBINED_REFUSED_STATE_KEY = "planner:stated_scope_combined_refusals"
+COMBINED_REFUSED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    COMBINED_REFUSED_STATE_KEY, load=tuple_of
+)
 
 # The most characters of the turn's words one read sends. The route takes at most its
 # `max_query_chars` per text (2,000 by default), so this must not exceed it. Studio
@@ -271,13 +279,14 @@ def apis_stated_scope_reader(*, base_url: str) -> ApisStatedScopeReader:
 def stated_scope_record(state: SessionState) -> StatedScopeRecord | None:
     """The turn's words and the readings held (`STATED_SCOPE_STATE_KEY`); `None` where
     no reading of the turn's words is held."""
-    raw = state.get(STATED_SCOPE_STATE_KEY)
+    raw = STATED_SCOPE_SLOT.read(state)
     return StatedScopeRecord.model_validate(raw) if raw else None
 
 
 # The session-state slot holding the user's licence to read partly reported and
 # projected years (`LicenceRecord`), kept for the conversation.
 LICENCE_STATE_KEY = "planner:licence"
+LICENCE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(LICENCE_STATE_KEY)
 
 
 class LicenceRecord(StrictModel):
@@ -294,7 +303,7 @@ class LicenceRecord(StrictModel):
 
 def licence_record(state: SessionState) -> LicenceRecord:
     """The licence `LICENCE_STATE_KEY` holds; an empty one where none is held."""
-    raw = state.get(LICENCE_STATE_KEY)
+    raw = LICENCE_SLOT.read(state)
     return LicenceRecord.model_validate(raw) if raw else LicenceRecord()
 
 
@@ -373,12 +382,12 @@ async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, obj
     """`read_stated_scope` with no pending read taken first."""
     words = _turn_words(current_user_message.get())
     if words is None:
-        state[STATED_SCOPE_STATE_KEY] = None
+        STATED_SCOPE_SLOT.write(state, None)
         return None
     held = stated_scope_record(state)
     if held is not None and words in held.readings:
         return None
-    unread = state.get(UNREAD_STATE_KEY)
+    unread = UNREAD_SLOT.read(state)
     held_unread = unread if isinstance(unread, dict) and unread.get("words") == words else None
     if held_unread is not None and not held_unread.get("retry"):
         return held_unread.get("refusal")
@@ -396,25 +405,28 @@ async def _read(state: SessionState, reader: StatedScopeReader) -> dict[str, obj
             if exc.retryable
             else _stated_scope_unreadable(status=exc.status, code=exc.code)
         )
-        state[UNREAD_STATE_KEY] = {
-            "words": words,
-            "refusal": refusal,
-            "retry": exc.retryable and held_unread is None,
-        }
+        UNREAD_SLOT.write(
+            state,
+            {
+                "words": words,
+                "refusal": refusal,
+                "retry": exc.retryable and held_unread is None,
+            },
+        )
         return refusal
     except StatedScopeNotServedError:
         # A route not served holds no reading and no retry changes it, so the
         # words license nothing and every later read of the turn answers the
         # same without calling Search.
-        state[STATED_SCOPE_STATE_KEY] = None
-        state[UNREAD_STATE_KEY] = {"words": words, "refusal": None, "retry": False}
+        STATED_SCOPE_SLOT.write(state, None)
+        UNREAD_SLOT.write(state, {"words": words, "refusal": None, "retry": False})
         return None
     readings = {**(held.readings if held is not None else {}), words: reading}
-    state[STATED_SCOPE_STATE_KEY] = StatedScopeRecord(words=words, readings=readings).model_dump(
-        mode="json"
+    STATED_SCOPE_SLOT.write(
+        state, StatedScopeRecord(words=words, readings=readings).model_dump(mode="json")
     )
     if (read := _licence_read(reading)) is not None:
-        state[LICENCE_STATE_KEY] = read.model_dump(mode="json")
+        LICENCE_SLOT.write(state, read.model_dump(mode="json"))
     return None
 
 
@@ -452,7 +464,7 @@ def start_stated_scope_read(state: SessionState, reader: StatedScopeReader) -> N
     """
     words = _turn_words(current_user_message.get())
     if words is None:
-        state[STATED_SCOPE_STATE_KEY] = None
+        STATED_SCOPE_SLOT.write(state, None)
         return
     absent = object()
     scratch = {
@@ -524,7 +536,7 @@ def _holds_outcome(state: SessionState, words: str) -> bool:
     record = stated_scope_record(state)
     if record is not None and words in record.readings:
         return True
-    unread = state.get(UNREAD_STATE_KEY)
+    unread = UNREAD_SLOT.read(state)
     return isinstance(unread, dict) and unread.get("words") == words
 
 
@@ -574,7 +586,7 @@ def stated_uncompiled(state: SessionState) -> dict[tuple[str, str], str]:
     option, by pin and option (`UNCOMPILED_STATE_KEY`)."""
     return {
         (str(spec_id), str(option_id)): str(cause)
-        for spec_id, option_id, cause in state.get(UNCOMPILED_STATE_KEY) or ()
+        for spec_id, option_id, cause in UNCOMPILED_SLOT.read(state)
     }
 
 
@@ -596,8 +608,7 @@ def combined_refused(state: SessionState) -> dict[tuple[str, tuple[str, ...]], C
         (str(spec_id), tuple(str(o) for o in option_ids)): CombinedRefusal(
             str(code), str(reason), int(unanswered)
         )
-        for spec_id, option_ids, code, reason, unanswered in state.get(COMBINED_REFUSED_STATE_KEY)
-        or ()
+        for spec_id, option_ids, code, reason, unanswered in COMBINED_REFUSED_SLOT.read(state)
     }
 
 
@@ -608,9 +619,13 @@ def record_combined_refused(
     later proposal compiles the declared option alone
     (`harness.agents.planner.reads.source_reads.compile_on_basis`)."""
     held = {**combined_refused(state), (spec_id, tuple(option_ids)): refusal}
-    state[COMBINED_REFUSED_STATE_KEY] = [
-        [pin, list(options), *held_refusal] for (pin, options), held_refusal in sorted(held.items())
-    ]
+    COMBINED_REFUSED_SLOT.write(
+        state,
+        [
+            [pin, list(options), *held_refusal]
+            for (pin, options), held_refusal in sorted(held.items())
+        ],
+    )
 
 
 def record_stated_uncompiled(
@@ -620,6 +635,6 @@ def record_stated_uncompiled(
     `cause`, so admission refuses the pin as one that cannot count the option
     (`harness.agents.planner.submit.alignment.bases.declared_claims`)."""
     held = {**stated_uncompiled(state), (spec_id, option_id): cause}
-    state[UNCOMPILED_STATE_KEY] = [
-        [pin, option, reason] for (pin, option), reason in sorted(held.items())
-    ]
+    UNCOMPILED_SLOT.write(
+        state, [[pin, option, reason] for (pin, option), reason in sorted(held.items())]
+    )

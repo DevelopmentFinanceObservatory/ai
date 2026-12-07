@@ -106,7 +106,7 @@ from google.genai import Client
 
 from harness.agents.host import switch_outcome
 from harness.agents.host.answers import (
-    PAUSED_KEEP_STATE_KEY,
+    PAUSED_KEEP_SLOT,
     PlannerEntry,
     Prepared,
     RevisionSession,
@@ -143,7 +143,7 @@ from harness.agents.host.switch_outcome import (
 from harness.agents.models.gemini_wire import StreamResumedError
 from harness.agents.models.settings import AgentSettings
 from harness.agents.models.surface import resolved_model_name
-from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step
+from harness.agents.planner.call import PLAN_READ_SLOT, Step
 from harness.agents.planner.draft.model import note_step, session_steps
 from harness.agents.planner.draft.program import store_program
 from harness.agents.planner.entry_ends import (
@@ -515,8 +515,8 @@ class PlannerAdapter:
             # A turn paused on an earlier planner's ask may hold its keep question
             # beside it; the planner drafts again from the user's reply, which the
             # brief carries, and the question is dropped.
-            if state.get(PAUSED_KEEP_STATE_KEY) is not None:
-                state[PAUSED_KEEP_STATE_KEY] = None
+            if PAUSED_KEEP_SLOT.read(state) is not None:
+                PAUSED_KEEP_SLOT.write(state, None)
             note_held_ask(ctx.state, entry.asked)
             planner_reply = reply(entry.answer)
             # A pick of the served reading the question about a stated choice Search
@@ -675,7 +675,7 @@ class PlannerAdapter:
             hold_pick=hold_pick,
         )
         if "plan" in revised:
-            ctx.state[PLAN_READ_STATE_KEY] = len(session_steps(ctx.state))
+            PLAN_READ_SLOT.write(ctx.state, len(session_steps(ctx.state)))
         return revised
 
     async def _revised(

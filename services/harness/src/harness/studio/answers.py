@@ -33,7 +33,7 @@ from harness.cards.units.offer import (
 )
 from harness.cards.units.place_options import PlaceOptionsReader, RolePlaces
 from harness.graph.seeds import seeds_slot
-from harness.pipeline.stated_scope import LICENCE_STATE_KEY
+from harness.pipeline.stated_scope import LICENCE_SLOT
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
 from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
@@ -600,7 +600,7 @@ def turn_opening(
     # years, which the turn's read of the user's words updates and
     # `keep_turn_records` keeps back.
     if conversation.licence:
-        state[LICENCE_STATE_KEY] = dict(conversation.licence)
+        LICENCE_SLOT.write(state, dict(conversation.licence))
     if body.apply_choice is not None:
         # `graph.seed` applies the chip, and the turn neither searches nor plans.
         APPLY_CHOICE_SLOT.write(state, body.apply_choice.model_dump(mode="json"))

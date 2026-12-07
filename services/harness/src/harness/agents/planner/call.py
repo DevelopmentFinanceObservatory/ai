@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal, NamedTuple, Protocol
+from typing import Any, Final, Literal, NamedTuple, Protocol
 
 from harness.agents.planner.submit.alignment.bases import Admission, Combination, ReferralAnswers
 from harness.agents.planner.submit.chain import PROPOSE_PLAN as PROPOSE_PLAN_PROPOSER
@@ -54,7 +54,7 @@ from harness.plan.state.plan_slots import (
     record_reduction_refused_asks,
     record_unsupported,
 )
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
@@ -66,6 +66,7 @@ from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 # A step from a later record came after the plan (`prices_answers`). The
 # state is the turn's own, so the count is always of this turn's transcript.
 PLAN_READ_STATE_KEY = "planner:plan_read"
+PLAN_READ_SLOT: Final[Slot[object, int]] = Slot(PLAN_READ_STATE_KEY)
 
 
 class Step(NamedTuple):
@@ -287,7 +288,7 @@ def plan_read(state: SessionState) -> int:
     """How many records of the turn's transcript the call recording the plan
     on record read (`PLAN_READ_STATE_KEY`), 0 when no plan was recorded this
     turn."""
-    read = state.get(PLAN_READ_STATE_KEY)
+    read = PLAN_READ_SLOT.read(state)
     return read if isinstance(read, int) else 0
 
 
@@ -827,7 +828,7 @@ class CallSession:
         """Record `admission` in the call's state, with how many records of
         the turn's transcript the call read (`PLAN_READ_STATE_KEY`)."""
         state = self.call.state
-        state[PLAN_READ_STATE_KEY] = self.call.records_read()
+        PLAN_READ_SLOT.write(state, self.call.records_read())
         if admission.windowed_pins is not None:
             WINDOWED_PINS_SLOT.write(state, admission.windowed_pins)
         ALIGNMENTS_SLOT.write(state, admission.alignments)

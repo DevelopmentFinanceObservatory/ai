@@ -4,8 +4,8 @@ realignments a referral asks for.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, NamedTuple, cast
+from collections.abc import Mapping, Sequence
+from typing import Any, Final, NamedTuple, cast
 
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.discovery.describe import requirement_revision
@@ -25,7 +25,7 @@ from harness.plan.state.plan_slots import (
     CompileWarnings,
     aligned_pins,
 )
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, tuple_of
 from harness.plan.state.standing import compile_warnings
 from harness.plan.terms.records import StrictModel
 
@@ -90,6 +90,9 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
 # the planner pinned no dataset for (`SearchedPin`), which `aligned_bases`
 # reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes.
 SEARCHED_PINS_STATE_KEY = "planner:searched_pins"
+SEARCHED_PINS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    SEARCHED_PINS_STATE_KEY, load=tuple_of
+)
 
 
 class SearchedPin(StrictModel):
@@ -122,15 +125,13 @@ class SearchedPin(StrictModel):
 
 def searched_pins(state: SessionState) -> tuple[SearchedPin, ...]:
     """The searches `SEARCHED_PINS_STATE_KEY` holds, oldest first; empty when unset."""
-    return tuple(
-        SearchedPin.model_validate(raw) for raw in state.get(SEARCHED_PINS_STATE_KEY) or ()
-    )
+    return tuple(SearchedPin.model_validate(raw) for raw in SEARCHED_PINS_SLOT.read(state))
 
 
 def save_searched_pin(state: SessionState, pin: SearchedPin) -> None:
     """Hold `pin`, in place of any search of the same requirement content."""
     kept = [held for held in searched_pins(state) if held.requirement_key != pin.requirement_key]
-    state[SEARCHED_PINS_STATE_KEY] = [held.model_dump(mode="json") for held in (*kept, pin)]
+    SEARCHED_PINS_SLOT.write(state, [held.model_dump(mode="json") for held in (*kept, pin)])
 
 
 class Unpinned(StrictModel):

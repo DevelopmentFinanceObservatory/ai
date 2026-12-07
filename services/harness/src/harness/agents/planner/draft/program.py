@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 from common.canonical import canonical_digest
 
@@ -22,6 +22,7 @@ from harness.agents.planner.draft.model import (
 from harness.agents.planner.submit.pins import COMBINE_OPTION
 from harness.pipeline.prices import PRICES_SLOT_PREFIX
 from harness.plan.model.plan import Plan, authored
+from harness.plan.state.slot import Slot
 
 # The stored program.
 
@@ -29,6 +30,7 @@ from harness.plan.model.plan import Plan, authored
 # (`store_program`, `load_program`). A `planner:` key, so a switch that fails puts it
 # back (`harness.agents.host.switch_outcome.restore`).
 PROGRAM_STATE_KEY = "planner:program"
+PROGRAM_SLOT: Final[Slot[object, Mapping[str, Any] | None]] = Slot(PROGRAM_STATE_KEY)
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +58,15 @@ def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
     """Keep `draft`, as lowered to `plan`, in `state` against `plan`. The draft is kept
     as lowering reads it (`without_removed`), so an edit of it and its lowering see
     the same steps."""
-    state[PROGRAM_STATE_KEY] = {
-        "plan": program_key(plan),
-        "draft": without_removed(draft).model_dump(
-            mode="json", by_alias=True, exclude_defaults=True
-        ),
-    }
+    PROGRAM_SLOT.write(
+        state,
+        {
+            "plan": program_key(plan),
+            "draft": without_removed(draft).model_dump(
+                mode="json", by_alias=True, exclude_defaults=True
+            ),
+        },
+    )
 
 
 def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
@@ -69,7 +74,7 @@ def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
     none for that plan. A program kept
     for another plan is logged as an error: a revision of the plan that carried no
     program onto it (`repinned_program`)."""
-    held = state.get(PROGRAM_STATE_KEY)
+    held = PROGRAM_SLOT.read(state)
     if not isinstance(held, Mapping):
         return None
     if held.get("plan") != program_key(plan):
@@ -109,7 +114,7 @@ def prices_sites(plan: Plan, draft: Draft) -> dict[str, Site]:
 def drop_program(state: dict[str, Any]) -> None:
     """Forget the program `state` keeps, so the next entry reads the plan as one with
     none."""
-    state[PROGRAM_STATE_KEY] = None
+    PROGRAM_SLOT.write(state, None)
 
 
 def repinned_program(
