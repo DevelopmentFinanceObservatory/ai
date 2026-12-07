@@ -1,4 +1,5 @@
-"""A composite frame's components, as a `get_data` manifest's trace lists them.
+"""A composite frame's components, as a `get_data` manifest's trace lists them, and the
+years they serve.
 
 dfo-apis mints a composite definition (bilateral plus imputed multilateral aid, say)
 as one frame whose rows each belong to one component, and lists the components under
@@ -19,7 +20,9 @@ COMPONENTS_KEY = "components"
 class ManifestComponent(BaseModel):
     """One entry of the manifest's `trace.components`.
 
-    Stacked components share years and each row is one component's; spliced ones
+    A composite definition binds a declared composite provenance, which no graph node
+    holds, and apis mints the frame from the tables its components name. Stacked
+    components share years and each row is one component's; spliced ones
     serve disjoint years. `role` names what the component holds, `provenance` the
     table it was read from, `periods` the years it serves as closed spans,
     `dropped_years` the years left out of it, `stat_vars` its members, `rows` its rows

@@ -5,9 +5,11 @@ stored pair as, and the layout apis writes a version's canonical frame in.
 `frame.columns` in order, with exactly `canonical_frame_schema(frame.columns)` (`value`
 a double, `unit` the `{ref, request, composed}` struct with `composed` a composed unit's
 JCS text, `status` Arrow's null type, every other column a string). Parquet keeps the
-Arrow schema in its footer. Its `metadata` parameter becomes the file's key-value
-metadata; Parquet accepts it only at write time, so a store's envelope rides in the
-object through it, and the decoder drops it from the table.
+Arrow schema in its footer. `frame_to_parquet_bytes`'s `metadata` parameter becomes the
+file's key-value metadata. Parquet accepts it only at write time, so
+`Table.replace_schema_metadata` runs before `pq.write_table`, and a caller that wants
+its own metadata (a store's envelope) riding in the object passes it here. The
+decoder drops it from the frame's table.
 
 `frame_from_verified_parquet_bytes` reads it back for a caller that verified the bytes.
 It wraps the table with `Frame.from_table`, which refuses any schema other than
@@ -25,7 +27,8 @@ from dfo_frame_grammar import Frame
 
 
 def frame_to_parquet_bytes(frame: Frame, *, metadata: Mapping[str, bytes] | None = None) -> bytes:
-    """`frame` as a whole Parquet file's bytes."""
+    """`frame` as a whole Parquet file's bytes, with `metadata` as the file's key-value
+    metadata when given. The module docstring has the column layout."""
     table = frame.table
     if metadata:
         table = table.replace_schema_metadata(metadata)

@@ -456,7 +456,9 @@ def create_app(
     # Resolver and executor call the child servers in process; the agents build
     # their genai clients lazily, so construction here stays keyless. A missing
     # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error
-    # frame.
+    # frame. The planner node is the planner with
+    # `harness.agents.planner.translate.tool.build_translate`'s translation run on each
+    # `plan` call, behind `harness.agents.host.adapter.PlannerAdapter`.
     # The server allows exactly the origins listed in STUDIO_CORS_ORIGINS (a
     # browser page on another port during local testing); with the list
     # empty it sends no CORS headers, which is the deployed posture.

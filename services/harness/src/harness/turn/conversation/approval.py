@@ -3,8 +3,8 @@
 `ApprovalRecord` is written at the HTTP boundary in the `/interrupt` route
 of `harness.studio.routes`, for every decision a user makes (approve, amend
 or reject). It records the act, not its consequence: whether the graph
-goes on to execute the named revision is decided one step later against the
-same revision.
+goes on to execute the named revision is decided by the `approve` node one step
+later against the same revision.
 
 The record persists with the rest of the conversation: `StudioStore` writes
 every `ApprovalRecord` a conversation accumulates to its
@@ -17,7 +17,9 @@ requests bearing the same token produce the same `approver`. When
 `STUDIO_API_TOKEN` is unconfigured any non-empty token is accepted, so
 `approver` then identifies whichever token the caller chose to send.
 `auth_enforced` records which case applied: it is
-`settings.studio_api_token is not None` at the moment the record is written.
+`settings.studio_api_token is not None` at the moment the record is written, so a
+record made while the token gate was open is never mistaken for one made while it
+was closed.
 """
 
 from __future__ import annotations
