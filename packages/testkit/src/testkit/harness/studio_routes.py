@@ -56,7 +56,7 @@ from testkit.harness.scripted import (
     ScriptedPlannerModel,
     scripted_publish_result,
 )
-from testkit.harness.scripted_genai import Reply, Request, ScriptedGenai, _stream
+from testkit.harness.scripted_genai import Reply, Request, ScriptedGenai, reply_stream
 from testkit.harness.scripted_plan import scripted_fetch_series_stats
 from testkit.harness.scripted_tools import no_resolver
 from testkit.harness.turn_driver import CONVERSATION, MODEL
@@ -105,7 +105,7 @@ class ScriptLlm(ScriptedGenai):
         reply = entry if isinstance(entry, Reply) else Reply(chunks=[[entry]])
         if reply.open_error is not None:
             raise reply.open_error
-        return _stream(reply)
+        return reply_stream(reply)
 
 
 def frame_for(spec_id: str = SCRIPTED_SPEC) -> str:
