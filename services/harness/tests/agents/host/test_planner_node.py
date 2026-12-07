@@ -24,6 +24,7 @@ from google import genai
 from google.genai import errors, types
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.models import usage
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.prompt.declaration import NOT_RUN, PLAN_NAME
 from harness.agents.planner.run import MINIMAL_AGENT_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE
@@ -575,7 +576,12 @@ async def test_a_stream_google_genai_resumed_over_a_repeated_call_ends_the_turn_
             async_client_args={"transport": httpx.MockTransport(handler)}
         ),
     )
-    adapter = PlannerAdapter(settings=Settings(), surface=FixtureSurface(schemas=[]), client=client)
+    adapter = PlannerAdapter(
+        settings=Settings(),
+        agent_settings=AgentSettings(),
+        surface=FixtureSurface(schemas=[]),
+        client=client,
+    )
 
     frames = await _studio_frames(adapter, pg_engine)
 

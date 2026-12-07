@@ -32,6 +32,7 @@ from harness.agents.host.switch_outcome import (
     offered_slots,
     switch_context,
 )
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.call import PLAN_READ_STATE_KEY, Step, prices_answers
 from harness.agents.planner.carried import proposal_arguments
 from harness.agents.planner.draft import model as draft_module
@@ -1263,6 +1264,7 @@ async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     translation = surface.translation
     adapter = PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=surface.tools,
         translate=build_translate(
             surface=translation,

@@ -62,7 +62,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from harness.agents.models.settings import AGENT_THINKING_CONFIG, AgentSettings
+from harness.agents.models.settings import AgentSettings, agent_thinking_config
 from harness.agents.models.surface import check_studio_models
 from harness.settings import Settings
 from harness.wiring import build_stated_scope_reader
@@ -196,7 +196,9 @@ def experiment(
         "turn_wall_s": settings.turn_wall_s,
         "model_first_chunk_s": settings.model_first_chunk_s,
         "planner_runner": PLANNER_RUNNER,
-        "planner_thinking_level": AGENT_THINKING_CONFIG.thinking_level,
+        "planner_thinking_level": agent_thinking_config(
+            AgentSettings().planner_thinking_level
+        ).thinking_level,
     }
     return hashlib.sha256(json.dumps(treatment, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -354,11 +356,12 @@ async def _run_all(
     records_path: Path = args.out / "records.jsonl"
     recordings = {task.id: load_recording(task.recording_id, recorded.cases) for task in tasks}
     by_id = {task.id: task for task in tasks}
-    model = AgentSettings().planner_model_name
+    agent = AgentSettings()
+    model = agent.planner_model_name
     # The texts the planner reads were written for one model (`harness.agents.models.surface`).
     check_studio_models(model_name=Settings().model_name, planner_model_name=model)
     at = revision()
-    level = AGENT_THINKING_CONFIG.thinking_level
+    level = agent_thinking_config(agent.planner_thinking_level).thinking_level
     references = references_digest(by_id, recorded.cases)
     treatment = {
         "surface": "live" if live is not None else "recorded",
