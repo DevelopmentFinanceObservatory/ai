@@ -332,9 +332,11 @@ async def export_data(
     if not content_version:
         await record_bare_read(facts.frame.spec_id, facts.frame.content_version, logger=logger)
     url = client.public_url(facts.url_path)
+    # The pair dfo-apis exported, as plain JSON for the structured answer and `_meta`.
+    exported = facts.frame.model_dump()
     # The caller's pair, or the one dfo-apis resolved a bare spec_id to.
     named = (
-        {"spec_id": spec_id, "content_version": content_version} if content_version else facts.frame
+        {"spec_id": spec_id, "content_version": content_version} if content_version else exported
     )
     structured = {
         "url": url,
@@ -352,7 +354,7 @@ async def export_data(
             }
         ),
         "frame_ref": named,
-        "exported_frame_ref": facts.frame,
+        "exported_frame_ref": exported,
     }
     link = ResourceLink(
         type="resource_link",
@@ -364,7 +366,7 @@ async def export_data(
     export = {
         "link": link.model_dump(mode="json", by_alias=True, exclude_none=True),
         "frame_ref": named,
-        "exported_frame_ref": facts.frame,
+        "exported_frame_ref": exported,
     }
     return ToolResult(
         content=[TextContent(type="text", text=_render_digest(facts, url=url))],

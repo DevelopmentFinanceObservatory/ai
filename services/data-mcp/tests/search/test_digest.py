@@ -2192,10 +2192,14 @@ def test_direction_discarded_warnings_read_as_one_line_naming_the_places(
         pytest.param({}, id="no-spec"),
     ],
 )
-def test_a_warning_that_concerns_the_block_itself_prints_bare(scoped: dict[str, str]) -> None:
+@pytest.mark.parametrize("sent", ["Same.", "same."])
+def test_a_warning_that_concerns_the_block_itself_prints_bare(
+    scoped: dict[str, str], sent: str
+) -> None:
     """A warning one copy of which names the block's own spec, or no spec, concerns the
-    block itself, so it prints bare and never as another spec's alone."""
-    warning = {"code": "role_scope_defaulted", "severity": "warn", "message": "Same."}
+    block itself, so it prints bare and never as another spec's alone, however Search
+    cased it."""
+    warning = {"code": "role_scope_defaulted", "severity": "warn", "message": sent}
     part = _part(
         "definite",
         spec=_spec(),

@@ -37,6 +37,7 @@ from data_mcp.search.answer import (
     NEAREST_REAL_CAP,
     ambiguous_entities,
     answer_kind,
+    capitalised,
     dropped_scope_entries,
     measure,
     measure_choice,
@@ -319,7 +320,7 @@ def _render_no_data_part(part: Mapping[str, Any], *, sources_pointer: str) -> st
 def _no_data_header(no_data: Mapping[str, Any]) -> str:
     """Search's `message` for a `no_data` part, else a header naming no reason code."""
     if message := no_data.get("message"):
-        return _capitalised(str(message))
+        return capitalised(str(message))
     if no_data.get("category") == "unresolved":
         return "Search could not resolve this ask."
     if no_data.get("reason") == "qualifier_not_bound" and no_data.get("flagged_match"):
@@ -859,14 +860,9 @@ def _warning_lines(
             specs.pop(message)
             continue
         named = list(specs.pop(message))
-        message = _capitalised(message)
-        lines.append(message if message in bare else _prefixed(message, named))
+        shown = capitalised(message)
+        lines.append(shown if message in bare else _prefixed(shown, named))
     return [line for line in lines if line]
-
-
-def _capitalised(text: str) -> str:
-    """`text` with its first letter upper-case, for a sentence Search sent in lower case."""
-    return text[:1].upper() + text[1:]
 
 
 _DIRECTION_DISCARDED = "direction_discarded"

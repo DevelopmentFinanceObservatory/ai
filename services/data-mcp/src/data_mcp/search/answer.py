@@ -167,8 +167,14 @@ def _answer_spec(spec: Mapping[str, Any], *, definite: bool) -> dict[str, Any]:
     return entry
 
 
+def capitalised(text: str) -> str:
+    """`text` with its first letter upper-case, for a sentence Search sent in lower case.
+    The answer's warning messages and the digest's lines both state it."""
+    return text[:1].upper() + text[1:]
+
+
 def _answer_warning(warning: Mapping[str, Any]) -> dict[str, Any]:
-    entry = {"code": warning.get("code"), "message": warning.get("message", "")}
+    entry = {"code": warning.get("code"), "message": capitalised(str(warning.get("message", "")))}
     if warning.get("spec_id") is not None:
         entry["spec_id"] = warning["spec_id"]
     return entry

@@ -219,7 +219,7 @@ def test_diagnostics_warnings_sit_beside_the_parts() -> None:
     )
 
     assert render_answer(envelope)["warnings"] == [
-        {"code": "time_window_defaulted", "message": "no time was given", "spec_id": "s"}
+        {"code": "time_window_defaulted", "message": "No time was given", "spec_id": "s"}
     ]
 
 
