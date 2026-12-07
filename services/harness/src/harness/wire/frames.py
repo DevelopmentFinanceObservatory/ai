@@ -26,8 +26,8 @@ keeping the members a seed hands over and dropping the rest.
 its own (`harness.graph.seeds.seeds_slot`),
 so one bad seed fails its own step rather than the request.
 
-`conversation_id` is delta 5: the frontend client mints the conversation
-identifier and sends `Authorization: Bearer <token>` alongside it. The bearer
+The frontend client mints `conversation_id` and sends
+`Authorization: Bearer <token>` alongside it. The bearer
 token itself travels in the header, never in these bodies -- see
 `harness.studio.auth`.
 """
@@ -78,11 +78,11 @@ class PlanStep(WireModel):
     id: str
     label: str
     description: str | None = None
-    # Delta 17: the tool arguments backing this step, for a client that wants
+    # The tool arguments backing this step, for a client that wants
     # to show more than the label. Optional; a step without it renders the
     # label alone.
     args: dict[str, Any] | None = None
-    # Delta 22 (v1.7): true on the one step whose result answers the user's
+    # True on the one step whose result answers the user's
     # question; at most one step of a plan carries it.
     gives_answer: bool | None = None
 
@@ -267,24 +267,24 @@ class PlanProposed(WireModel):
     steps: list[PlanStep]
     actions: list[PlanAction]
     decisions: list[PlanDecision] | None = None
-    # Delta 17 (v1.2): additive only -- `steps` and `version` keep their
+    # Additive only: `steps` and `version` keep their
     # existing shape. `revision` is the plan's approval key, a string
     # distinct from the integer `version`; `requirements` and `operations`
     # are the evidence requirements and computed steps behind the plan.
     revision: str | None = None
     requirements: list[PlanRequirement] | None = None
     operations: list[PlanOperation] | None = None
-    # Delta 20 (v1.5): the outputs the user asked for, in the order the
+    # The outputs the user asked for, in the order the
     # brief lists them; absent when the plan was given none.
     asks: list[PlanAsk] | None = None
     # On the plan a switch offers: each other scope choice the switch moved.
     moved: list[PlanMoved] | None = None
-    # Delta 22 (v1.7): one plain sentence saying what is counted, for whom,
+    # One plain sentence saying what is counted, for whom,
     # when and from which source; `switch_failed` is set on the plan
     # re-offered after a switch that did not apply.
     summary: str | None = None
     switch_failed: PlanSwitchFailed | None = None
-    # Delta 23 (v1.8): the plan's decisions that qualify the answer, one
+    # The plan's decisions that qualify the answer, one
     # reader sentence each, which `plan.approved` carries once it is approved.
     caveats: list[str] = []
     # True on a plan card that starts a new plan after an earlier plan in the
@@ -341,7 +341,7 @@ class PlanApprovedChoice(WireModel):
     of the plan steps it applies to (`step_ids`, as `PlanDecision.step_ids`
     states them), and what it settles (`kind`, as `PlanDecision.kind`)."""
 
-    # Delta 24 (v1.9): a `plan.approved` stored before it has no `choice_id`.
+    # A `plan.approved` stored before this field existed has no `choice_id`.
     choice_id: str
     question: str
     chosen: str

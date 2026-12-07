@@ -491,7 +491,7 @@ class CompositionMutation(WireModel):
     kind: Literal["composition.mutate"]
     schema_version: Literal[1]
     conversation_id: str
-    # Optional (delta 11): omitted targets the conversation's current
+    # Optional: omitted targets the conversation's current
     # composition -- and, for `add` ops, bootstraps an empty one when the
     # conversation has no canvas yet (auto_add=false's first component).
     composition_id: str | None = None
