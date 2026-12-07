@@ -24,6 +24,7 @@ from common.mcp.public_shape import PublicShape
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 
@@ -100,7 +101,12 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     also installs the dfo-apis client that resolves a frame reference the store holds no
     mint record for (`common.materialisation.records.record_lookup.install_record_lookup`), and releases it on
     shutdown, which closes it once no service of the process holds it.
+
+    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
+    and closes it first as it shuts down, so every kept task, the mint POSTs and
+    statistics fetches among them, ends before a store or client closes.
     """
+    LIFECYCLE.open()
     config = settings()
     logger.info("search_sends_conversation_context=%s", config.search_sends_conversation_context)
     # `_build_store` can construct a real `storage.Client()`, which touches
@@ -130,6 +136,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_statistics_fetches)
         reopen_mints()
         closers.push_async_callback(aclose_mints)
+        # Pushed last, so it runs first: the process's gate shuts and its kept work
+        # ends before any store or client closes.
+        closers.push_async_callback(LIFECYCLE.close)
         yield
 
 

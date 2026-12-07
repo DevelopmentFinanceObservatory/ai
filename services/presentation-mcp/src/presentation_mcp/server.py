@@ -57,6 +57,7 @@ from common.mcp.declaration import declared_schema
 from common.mcp.public_shape import PublicShape, is_public_surface
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.apps import UI_MIME_TYPE, AppConfig, ResourceCSP, app_config_to_meta_dict
 from fastmcp.resources import ResourceContent, ResourceResult
@@ -407,7 +408,9 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     fetched once, and any failure brings the server up tool-less with
     `/healthz` reporting `degraded` until its next restart. Shutdown
     unregisters whatever mounted, puts back what the holder held before startup
-    (nothing, in a deployment), and closes the client.
+    (nothing, in a deployment), and closes the client. It opens the process lifecycle
+    (`common.service.lifecycle.LIFECYCLE`) as it starts and closes it before it
+    releases anything, so every kept task ends before a client closes.
 
     `settings().frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
@@ -437,62 +440,68 @@ async def _platform_lifespan() -> AsyncGenerator[None]:
     """
     config = settings()
     before = held()
+    LIFECYCLE.open()
     async with AsyncExitStack() as releases:
-        if config.frame_store_bucket is not None:
-            try:
-                install_store_if_unset(
-                    bucket_name=config.frame_store_bucket,
-                    verify_content_version_on_read=config.frame_store_verify_content_version,
-                )
-            except Exception as exc:
-                logger.exception(
-                    "could not install the shared frame materialisation store at startup"
-                )
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not install the frame store: {exc}")
-                yield
-                return
-            try:
-                install_record_lookup(base_url=config.dfo_apis_url)
-            except Exception as exc:
-                logger.exception("could not install the dfo-apis record lookup at startup")
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not install the record lookup: {exc}")
-                yield
-                return
-            # Released last, after the assembler, even when building or closing it raises.
-            releases.push_async_callback(aclose_record_lookup)
-
-        running = PlatformAssembler(
-            settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
-        )
-        releases.push_async_callback(running.aclose)
-        mounted: tuple[str, ...] = ()
+        # Closed first, on every path out: the process's gate shuts and its kept work
+        # ends before the stack releases the assembler and the record lookup.
         try:
+            if config.frame_store_bucket is not None:
+                try:
+                    install_store_if_unset(
+                        bucket_name=config.frame_store_bucket,
+                        verify_content_version_on_read=config.frame_store_verify_content_version,
+                    )
+                except Exception as exc:
+                    logger.exception(
+                        "could not install the shared frame materialisation store at startup"
+                    )
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not install the frame store: {exc}")
+                    yield
+                    return
+                try:
+                    install_record_lookup(base_url=config.dfo_apis_url)
+                except Exception as exc:
+                    logger.exception("could not install the dfo-apis record lookup at startup")
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not install the record lookup: {exc}")
+                    yield
+                    return
+                # Released last, after the assembler, even when building or closing it raises.
+                releases.push_async_callback(aclose_record_lookup)
+
+            running = PlatformAssembler(
+                settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
+            )
+            releases.push_async_callback(running.aclose)
+            mounted: tuple[str, ...] = ()
             try:
-                if config.presentation_release_required:
-                    mounted = await _mount_within_deadline(running)
+                try:
+                    if config.presentation_release_required:
+                        mounted = await _mount_within_deadline(running)
+                    else:
+                        mounted = await _mount(running)
+                except _ReleaseNotAdmittedError as exc:
+                    logger.exception("the platform's release could not be mounted at startup")
+                    if config.presentation_release_required:
+                        raise RuntimeError(str(exc)) from exc
+                    _set_health("degraded", str(exc))
+                except Exception as exc:
+                    logger.exception("could not fetch the platform's release at startup")
+                    if config.presentation_release_required:
+                        raise
+                    _set_health("degraded", f"could not reach the platform: {exc}")
                 else:
-                    mounted = await _mount(running)
-            except _ReleaseNotAdmittedError as exc:
-                logger.exception("the platform's release could not be mounted at startup")
-                if config.presentation_release_required:
-                    raise RuntimeError(str(exc)) from exc
-                _set_health("degraded", str(exc))
-            except Exception as exc:
-                logger.exception("could not fetch the platform's release at startup")
-                if config.presentation_release_required:
-                    raise
-                _set_health("degraded", f"could not reach the platform: {exc}")
-            else:
-                _set_health("ok")
-            yield
+                    _set_health("ok")
+                yield
+            finally:
+                for name in mounted:
+                    mcp.local_provider.remove_tool(name)
+                restore(before)
         finally:
-            for name in mounted:
-                mcp.local_provider.remove_tool(name)
-            restore(before)
+            await LIFECYCLE.close()
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
