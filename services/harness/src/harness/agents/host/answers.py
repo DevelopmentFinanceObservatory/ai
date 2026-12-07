@@ -40,16 +40,16 @@ from harness.plan.model.requirements import Unit, UnsupportedOperation
 from harness.plan.model.text import MAX_QUESTION_CHARS, cut_user_text
 from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
+    AMENDMENT_ENTRY_SLOT,
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
+    PLAN_ROUNDS_SLOT,
     RefusedSpec,
     clear_plan,
     clear_unsupported,
     load_refused_specs,
     record_optional_decline,
     record_unsupported,
-    save_amendment_entry,
-    save_plan_rounds,
     save_refused_specs,
     windowed_origins,
 )
@@ -209,7 +209,7 @@ def open_entry(
 ) -> None:
     """Ready `state` for a planner entry that does not resume on an answer.
 
-    `save_plan_rounds` resets the refer-and-repropose budget `MAX_PLAN_ROUNDS`
+    `PLAN_ROUNDS_SLOT` resets the refer-and-repropose budget `MAX_PLAN_ROUNDS`
     bounds. `amending` is whether the user's own words open the entry, which
     `propose_plan` reads to accept the steps its `across_years` names
     (`harness.agents.planner.submit.chain.admit`). `pick` is the option the user
@@ -226,11 +226,11 @@ def open_entry(
     (`harness.agents.planner.submit.pins._declinable`); a replan or an amendment earns each decline
     from a tool's answer.
     """
-    save_plan_rounds(state, 0)
+    PLAN_ROUNDS_SLOT.write(state, 0)
     for key in (PICKS_WARNED_STATE_KEY, PICKS_WARNED_ONE_TOTAL_STATE_KEY):
         if state.get(key):
             state[key] = []
-    save_amendment_entry(state, amending)
+    AMENDMENT_ENTRY_SLOT.write(state, amending)
     save_decision_pick(state, pick)
     clear_unsupported(state)
     ran = load_plan(state) if refusal is not None else None
@@ -481,7 +481,7 @@ def _spec_blocks(state: SessionState) -> dict[str, Mapping[str, Any]]:
 def _sources_by_spec_id(state: SessionState, plan: Plan) -> dict[str, SelectedSource]:
     """The source each spec_id a retrieval of `plan` pins reads, by spec_id,
     from the block `state` holds for it (`_spec_blocks`). A pin copied over
-    its requirement's window (`harness.plan.state.plan_slots.windowed_pins`) reads its
+    its requirement's window (`harness.plan.state.plan_slots.WINDOWED_PINS_SLOT`) reads its
     origin's block. A block not readable as a source is left out, so the
     retrieval is named by its composed label."""
     to_origin = windowed_origins(state)

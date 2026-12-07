@@ -24,7 +24,7 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.plan.model.decisions import PlanStatus
 from harness.plan.model.plan import Plan, plan_revision, stored_plan
 from harness.plan.state.held_plan import rests_on_stale_whole
-from harness.plan.state.plan_slots import alignments, windowed_origins
+from harness.plan.state.plan_slots import ALIGNMENTS_SLOT, windowed_origins
 from harness.plan.state.slot import SessionState
 from harness.turn.node import Next, Node, NodeCtx, Pause
 from harness.turn.slots.keys import APPROVE_PAUSE, APPROVED_RUN_SLOT
@@ -108,7 +108,9 @@ def _card_unit_offers(state: SessionState, node_input: Mapping[str, Any]) -> dic
     if on_record is None:
         return {}
     slots = {decision.get("slot") for decision in node_input.get("decisions") or ()}
-    stated = statement(on_record, to_origin=windowed_origins(state), alignments=alignments(state))
+    stated = statement(
+        on_record, to_origin=windowed_origins(state), alignments=ALIGNMENTS_SLOT.read(state)
+    )
     return {slot: offer for slot, offer in unit_row_offers(state, stated).items() if slot in slots}
 
 
@@ -179,7 +181,7 @@ def decide(
             choice_id=str(switch.get("choice_id")),
             option_id=str(switch.get("option_id")),
             to_origin=windowed_origins(cast(SessionState, ctx.state)),
-            alignments=alignments(cast(SessionState, ctx.state)),
+            alignments=ALIGNMENTS_SLOT.read(cast(SessionState, ctx.state)),
             offered=offered_slots(ctx.state, plan),
         )
         if pick is not None:

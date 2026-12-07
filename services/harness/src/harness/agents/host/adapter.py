@@ -178,9 +178,9 @@ from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import Unit
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
-    PICKS_WARNED_ONE_TOTAL_STATE_KEY,
+    PICKS_WARNED_ONE_TOTAL_SLOT,
+    PLAN_ROUNDS_SLOT,
     current_discovery_time_left,
-    save_plan_rounds,
 )
 from harness.plan.state.slot import SessionState
 from harness.settings import Settings
@@ -230,7 +230,7 @@ class PlannerAdapter:
       `_revision_refused` with the plan's words, any other through `_refused`; a plan
       not awaiting approval raises `PlannerAdapterError`;
     - the planner's own: a pin source for every reading on record
-      (`save_pin_sources`), the transcript records and events of its responses and
+      (`PIN_SOURCES_SLOT`), the transcript records and events of its responses and
       answers, its usage logs, the spans of its run naming the conversation
       (`gen_ai.conversation.id`), a tool's failure as `StopCode.PLANNER_TOOL_FAILED`,
       and a stream resumed over output raised as `StreamResumedError`; the keep
@@ -490,11 +490,11 @@ class PlannerAdapter:
             # (`harness.agents.planner.call.prices_answers`), whether the server or the planner
             # applies it, and a later entry of the turn reads it too.
             note_switch(ctx.state, entry.pick, resuming=entry.resuming)
-        if entry.resuming and ctx.state.get(PICKS_WARNED_ONE_TOTAL_STATE_KEY):
+        if entry.resuming and PICKS_WARNED_ONE_TOTAL_SLOT.read(ctx.state):
             # The resumed run's model reads only the brief, never the one-total problems
             # the earlier run answered, so each is said again; a left-out step's warning
             # carries.
-            ctx.state[PICKS_WARNED_ONE_TOTAL_STATE_KEY] = []
+            PICKS_WARNED_ONE_TOTAL_SLOT.write(ctx.state, [])
         amendment = entry.amendment
         if amendment and not entry.resuming:
             # The user's change typed on the card is their speaking since the plan on
@@ -698,7 +698,7 @@ class PlannerAdapter:
         state = cast(SessionState, ctx.state)
         prior = Plan.model_validate(prior_plan)
         save_plan(state, prior)
-        save_plan_rounds(state, 0)
+        PLAN_ROUNDS_SLOT.write(state, 0)
         call = SessionCall(ctx.transcript.records, state, None)
         view = RevisionSession(
             call=call, inherits=dict(inherits), picked=picked, units=units, hold_pick=hold_pick

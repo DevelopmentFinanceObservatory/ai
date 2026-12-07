@@ -169,13 +169,13 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
+    AMENDMENT_ENTRY_SLOT,
+    ASKS_SLOT,
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,
-    amendment_entry,
+    PIN_SOURCES_SLOT,
+    PLAN_ROUNDS_SLOT,
     clear_plan,
-    load_asks,
-    save_pin_sources,
-    save_plan_rounds,
     windowed_origins,
 )
 from harness.plan.texts import ASK_USER_NAME, GET_SKILL_NAME
@@ -404,10 +404,10 @@ def note_answer(
 
 
 def _save_pin_sources(state: dict[str, Any], held: HeldReadings) -> None:
-    """Write the entry's pin sources (`harness.plan.state.plan_slots.save_pin_sources`,
+    """Write the entry's pin sources (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`,
     `_pin_sources`).
     The rest of the entry's opening is `harness.agents.host.answers.open_entry`'s."""
-    save_pin_sources(state, _pin_sources(state, held))
+    PIN_SOURCES_SLOT.write(state, _pin_sources(state, held))
 
 
 def _pin_sources(state: dict[str, Any], held: HeldReadings | None = None) -> dict[str, Any]:
@@ -529,7 +529,7 @@ async def run_minimal_planner(
     `conversation_id`.
 
     A new question hands back `change` only on an entry the user's own words opened
-    (`harness.plan.state.plan_slots.amendment_entry`): a pick's change on the plan card is the
+    (`harness.plan.state.plan_slots.AMENDMENT_ENTRY_SLOT`): a pick's change on the plan card is the
     server's sentence (`harness.agents.host.answers.pick_change`).
     """
     referenced = _referenced_spec_ids(
@@ -569,7 +569,7 @@ async def run_minimal_planner(
         record=MinimalRun(brief=brief, replanned=replanned),
         emit=emit,
         content_on_spans=content_on_spans,
-        handed_back=handed_back(change if amendment_entry(state) else None, answered),
+        handed_back=handed_back(change if AMENDMENT_ENTRY_SLOT.read(state) else None, answered),
         prior_plan=prior_plan,
         prior_answered=answered_asks(prior_plan),
         prior_program=prior_program,
@@ -1045,7 +1045,7 @@ class _Run:
 
     def _declines_answered(self, proposal: Proposal) -> bool:
         """Whether `proposal` declines an ask the prior plan answered."""
-        asks = load_asks(self.state)
+        asks = ASKS_SLOT.read(self.state)
         refs = [(mapping(decline) or {}).get("ask_ref") for decline in proposal.declined]
         declined = {asks[ref] for ref in refs if isinstance(ref, int) and ref < len(asks)}
         return bool(declined & self.prior_answered)
@@ -1260,7 +1260,7 @@ def on_record(
     from it was earned when it was recorded
     (`harness.agents.planner.submit.pins._decline_unearned`)."""
     arguments = proposal_arguments(proposal)
-    save_plan_rounds(state, 0)
+    PLAN_ROUNDS_SLOT.write(state, 0)
     if prior_plan is None and not proposal.removed_asks:
         clear_plan(state)
         return arguments

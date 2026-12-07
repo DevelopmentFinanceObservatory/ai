@@ -10,10 +10,15 @@ move a key's stored JSON by name use it.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Protocol
+
+from pydantic import BaseModel, ValidationError
+
+from harness.plan.terms.records import warn_left_out
 
 
 class SessionState(Protocol):
@@ -69,3 +74,25 @@ def tuple_of(raw: Any) -> tuple[Any, ...]:
     tuple has no method that changes it in place, as `view_of`'s view has
     none."""
     return tuple(raw or ())
+
+
+def valid_entries[M: BaseModel](
+    raw: Any, model: type[M], *, logger: logging.Logger, state_key: str
+) -> list[M]:
+    """The entries of the list stored as `raw` that `model` validates, in
+    order; empty when the key is unset.
+
+    An entry stored in a shape `model` rejects, one a release with other
+    fields wrote, is left out, and the omission is logged on `logger`, the
+    reading module's own, under `state_key`
+    (`harness.plan.terms.records.warn_left_out`)."""
+    held: list[M] = []
+    errors: list[ValidationError] = []
+    for entry in raw or ():
+        try:
+            held.append(model.model_validate(entry))
+        except ValidationError as exc:
+            errors.append(exc)
+    if errors:
+        warn_left_out(logger, state_key, errors, entries=len(errors))
+    return held

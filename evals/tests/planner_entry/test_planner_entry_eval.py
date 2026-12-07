@@ -1951,7 +1951,6 @@ def test_a_read_resubmitted_on_other_years_reads_the_block_it_came_from(
     plan = SimpleNamespace(workflow=SimpleNamespace(sources=sources))
     monkeypatch.setattr(house_policy, "load_plan", lambda state: plan)
     monkeypatch.setattr(house_policy, "held_sources", lambda state: {})
-    monkeypatch.setattr(house_policy, "windowed_pins", lambda state: {})
 
     found = house_policy.plan_sources({}, ["spec_years", "spec_other"], {"spec_searched": searched})
 

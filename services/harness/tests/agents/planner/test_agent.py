@@ -207,11 +207,17 @@ from harness.plan.state.plan_slots import (
     ASKS_ACROSS_YEARS_STATE_KEY,
     ASKS_STATE_KEY,
     MAX_PLAN_ROUNDS,
+    OPTIONAL_DECLINES_SLOT,
+    PIN_SOURCES_SLOT,
     PIN_SOURCES_STATE_KEY,
+    PIN_VERDICTS_SLOT,
+    PLAN_ROUNDS_SLOT,
     PLAN_ROUNDS_STATE_KEY,
     PLAN_STATE_KEY,
     REFUSED_SPECS_STATE_KEY,
     SPEC_SEARCHED_STATE_KEY,
+    UNSUPPORTED_SLOT,
+    WINDOWED_PINS_SLOT,
     WINDOWED_PINS_STATE_KEY,
     AlignedPin,
     FullHistory,
@@ -225,18 +231,10 @@ from harness.plan.state.plan_slots import (
     current_recorded_identity,
     identity_on_record,
     identity_or_refusal,
-    load_optional_declines,
-    load_plan_rounds,
-    load_unsupported,
-    pin_sources,
-    pin_verdicts,
     record_optional_decline,
     record_unsupported,
     save_full_history,
-    save_pin_sources,
-    save_plan_rounds,
     save_refused_specs,
-    windowed_pins,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import compile_warnings, held_sources
@@ -491,9 +489,9 @@ def _show(
     ctx: _FakeToolContext, spec_id: str, *, settled: bool = True, earlier_turn: bool = False
 ) -> None:
     """Add `spec_id` to the datasets `harness.agents.host.adapter` showed the planner."""
-    sources = pin_sources(ctx.state)
+    sources = PIN_SOURCES_SLOT.read(ctx.state)
     sources[spec_id] = PinSource(settled=settled, earlier_turn=earlier_turn)
-    save_pin_sources(ctx.state, sources)
+    PIN_SOURCES_SLOT.write(ctx.state, sources)
 
 
 async def _propose_translated(
@@ -1257,9 +1255,9 @@ def test_propose_plan_counts_the_rounds_a_question_has_been_through(
     ctx = _FakeToolContext()
 
     _propose(tools, ctx, decision(), requirements)
-    first = load_plan_rounds(ctx.state)
+    first = PLAN_ROUNDS_SLOT.read(ctx.state)
     _propose(tools, ctx, decision(), requirements)
-    second = load_plan_rounds(ctx.state)
+    second = PLAN_ROUNDS_SLOT.read(ctx.state)
 
     assert (first, second) == (1, 2)
     assert PLAN_ROUNDS_STATE_KEY in ctx.state
@@ -1307,7 +1305,7 @@ def test_propose_plan_refuses_a_round_past_the_cap_and_touches_nothing(
     stored = load_plan(ctx.state)
     assert stored is not None
     assert stored.version == MAX_PLAN_ROUNDS
-    assert load_plan_rounds(ctx.state) == MAX_PLAN_ROUNDS
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == MAX_PLAN_ROUNDS
     assert load_referral(ctx.state) is not None
 
 
@@ -1331,18 +1329,18 @@ def test_a_fresh_entry_into_the_planner_starts_its_rounds_afresh(
 ) -> None:
     # The allowance is per entry into the planner, so a spent one does not stop
     # the user's next message amending the plan. `PlannerAdapter.__call__`
-    # zeroes the count on that entry (`save_plan_rounds` below stands in for
+    # zeroes the count on that entry (`PLAN_ROUNDS_SLOT` below stands in for
     # it), and the entry gets a full allowance while the version keeps climbing.
     tools = planner_tools()
     ctx = _FakeToolContext()
     _propose_up_to_the_cap(tools, ctx, decision(), requirements)
-    save_plan_rounds(ctx.state, 0)
+    PLAN_ROUNDS_SLOT.write(ctx.state, 0)
 
     first = _propose(tools, ctx, decision(rationale="Reconsidered."), requirements)
     second = _propose(tools, ctx, decision(), requirements)
 
     assert (first["version"], second["version"]) == (MAX_PLAN_ROUNDS + 1, MAX_PLAN_ROUNDS + 2)
-    assert load_plan_rounds(ctx.state) == 2
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == 2
 
 
 def test_the_refusal_at_the_cap_offers_an_approval_only_where_a_plan_compiled(
@@ -1394,7 +1392,7 @@ def test_a_first_draft_is_never_refused_by_the_round_count() -> None:
 
 def _shown_readings(ctx: _FakeToolContext) -> SourceReadings:
     """The readings of the blocks `ctx` shows the planner, as one proposal reads them."""
-    return SourceReadings.of_shown(pin_sources(ctx.state))
+    return SourceReadings.of_shown(PIN_SOURCES_SLOT.read(ctx.state))
 
 
 @pytest.mark.parametrize(
@@ -1501,7 +1499,7 @@ def test_propose_plan_reads_the_dataset_of_every_pin_it_sums(
         else:
             # A found source's identity is on record, so the pin moves to its copy
             # over the requirement's years.
-            copy = windowed_pins(ctx.state).get(aid.source_spec_id)
+            copy = WINDOWED_PINS_SLOT.read(ctx.state).get(aid.source_spec_id)
             assert copy is not None and copy.windowed_from == SPEC_GHANA_AID
 
 
@@ -1982,7 +1980,7 @@ def test_a_proposal_that_fails_validation_spends_no_round(
     last = _propose(tools, ctx, decision(), requirements)
 
     assert invalid["code"] == ProblemCode.INVALID_PLAN.value
-    assert load_plan_rounds(ctx.state) == MAX_PLAN_ROUNDS
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == MAX_PLAN_ROUNDS
     assert last["version"] == MAX_PLAN_ROUNDS
 
 
@@ -2156,7 +2154,7 @@ def test_propose_plan_refuses_an_amendment_while_the_user_has_not_answered_the_r
     pending referral all stay as they were.
     """
     tools, ctx, requirement_id = _recorded_after_a_handed_back_plan(decision, requirements, kind)
-    rounds_before = load_plan_rounds(ctx.state)
+    rounds_before = PLAN_ROUNDS_SLOT.read(ctx.state)
 
     refused = _propose(tools, ctx, decision(rationale="Reconsidered."), ())
 
@@ -2168,7 +2166,7 @@ def test_propose_plan_refuses_an_amendment_while_the_user_has_not_answered_the_r
     stored = load_plan(ctx.state)
     assert stored is not None
     assert stored.version == 1
-    assert load_plan_rounds(ctx.state) == rounds_before
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == rounds_before
     assert load_referral(ctx.state) is not None
 
 
@@ -3292,7 +3290,7 @@ def test_a_recorded_pin_over_two_periods_is_copied_over_each(
         for item in plan.evidence_requirements
         if isinstance(item, DatasetRequirement)
     ]
-    copies = windowed_pins(ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(ctx.state)
     assert len(set(pins)) == 2
     assert {copies[pin].windowed_from for pin in pins if pin is not None} == {_AID_SPEC}
 
@@ -3328,7 +3326,7 @@ def test_a_recorded_pin_is_copied_over_the_requirements_period_only_when_its_win
     assert isinstance(pinned, DatasetRequirement)
     assert pinned.source_spec_id == _AID_2020_2024_SPEC
     assert {
-        spec_id: copy.windowed_from for spec_id, copy in windowed_pins(ctx.state).items()
+        spec_id: copy.windowed_from for spec_id, copy in WINDOWED_PINS_SLOT.read(ctx.state).items()
     } == copies
 
 
@@ -3353,7 +3351,7 @@ def test_the_verdict_on_a_pin_names_the_pin_its_requirement_holds_after_windowin
     a dataset the planner was shown and so no copy, that dataset, so the
     translator compares it with the pin it reads."""
     ctx = _FakeToolContext()
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state, {spec_id: PinSource(settled=True) for spec_id in (pin, *also_shown)}
     )
 
@@ -3372,9 +3370,9 @@ def test_the_verdict_on_a_pin_names_the_pin_its_requirement_holds_after_windowin
     assert pinned.source_spec_id == _AID_2020_2024_SPEC
     assert {
         verdict.requirement_id: (verdict.spec_id, verdict.narrowed)
-        for verdict in pin_verdicts(ctx.state).values()
+        for verdict in PIN_VERDICTS_SLOT.read(ctx.state).values()
     } == {pinned.id: (_AID_2020_2024_SPEC, False)}
-    assert (_AID_2020_2024_SPEC in windowed_pins(ctx.state)) is (
+    assert (_AID_2020_2024_SPEC in WINDOWED_PINS_SLOT.read(ctx.state)) is (
         not also_shown and pin == _AID_SPEC
     )
 
@@ -3746,7 +3744,7 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
     assert second["outcome"] == Outcome.OK.value, second
     plan = load_plan(ctx.state)
     assert plan is not None
-    (copy,) = windowed_pins(ctx.state).values()
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
     assert copy.windowed_from == _NET
     (pinned,) = plan.evidence_requirements
     assert isinstance(pinned, DatasetRequirement)
@@ -4061,7 +4059,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
     assert result["outcome"] == Outcome.OK.value, result
     plan = load_plan(ctx.state)
     assert plan is not None
-    (copy,) = windowed_pins(ctx.state).values()
+    (copy,) = WINDOWED_PINS_SLOT.read(ctx.state).values()
     scoped = [d for d in plan.decisions if is_scope_choice(d)]
     assert [d.slot for d in scoped] == [
         scope_choice_slot(copy.spec_id, axis) for axis in ("sector", "region", "measure_basis")
@@ -4471,7 +4469,7 @@ async def test_a_compile_after_a_refused_one_records_nothing() -> None:
 
     assert result["code"] == ProblemCode.SURFACE_UNAVAILABLE.value, result
     assert surface.tools == ["resolve_definition"]
-    assert load_unsupported(ctx.state) == frozenset()
+    assert UNSUPPORTED_SLOT.read(ctx.state) == frozenset()
 
 
 async def test_a_refused_read_is_answered_before_a_later_one_that_crashed() -> None:
@@ -8097,7 +8095,7 @@ async def test_a_declared_whole_that_cannot_be_counted_from_its_part_is_refused_
     assert refused["code"] == code.value, refused
     assert len(surface.calls) == 1
     underivable = code is ProblemCode.SHARE_WHOLE_UNDERIVABLE
-    assert (UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)) is (
+    assert (UnsupportedOperation.UNSUPPORTED_ASK in OPTIONAL_DECLINES_SLOT.read(ctx.state)) is (
         underivable
     )
     if underivable:
@@ -8544,7 +8542,7 @@ async def test_a_declared_whole_over_every_donor_or_recipient_leaves_that_role_o
         assert surface.calls == []
         # Refused before Search is asked: the harness's own fault offers and earns no
         # decline.
-        assert UnsupportedOperation.UNSUPPORTED_ASK not in load_optional_declines(ctx.state)
+        assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
         assert "declined" not in result["message"]
         return
     assert result["outcome"] == Outcome.OK.value, result
@@ -9776,7 +9774,7 @@ async def test_a_whole_whose_answer_contradicts_how_search_derived_it_is_refused
     assert result["detail"]["whole"]["cause"] == "whole_refused"
     assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "donor"]
     # The harness's own reading earns no decline.
-    assert UnsupportedOperation.UNSUPPORTED_ASK not in load_optional_declines(ctx.state)
+    assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
 
 async def test_a_whole_pin_an_earlier_release_compiled_is_asked_of_search_once(
@@ -10178,7 +10176,7 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
     assert read is not None
     assert read(state) is None
 
-    assert pin_sources(state)[block["spec_id"]].warnings == (
+    assert PIN_SOURCES_SLOT.read(state)[block["spec_id"]].warnings == (
         "role_text_not_recognised",
         "wide_scope",
     )
@@ -10223,7 +10221,7 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
         warnings={spec_id: warnings},
     )
 
-    assert pin_sources(state)[spec_id].warnings == expected
+    assert PIN_SOURCES_SLOT.read(state)[spec_id].warnings == expected
     assert stored[spec_id].warnings == expected
 
 
@@ -11416,7 +11414,7 @@ def test_propose_plan_pins_a_recorded_identity_over_the_requirements_period(
     assert _source_pin(plan) == copied
     assert plan is not None
     assert plan.decisions == (decision(),)
-    assert windowed_pins(ctx.state) == {
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {
         copied: WindowedPin(
             spec_id=copied,
             identity=_GDP_1960_2024["identity"],
@@ -11451,7 +11449,7 @@ def test_an_amendment_reasons_about_a_recorded_pin_by_the_spec_id_shown(
         _GDP_ALL["identity"], {"kind": "range", "start_year": 2000, "end_year": 2024}
     )
     assert _source_pin(load_plan(ctx.state)) == copied
-    assert list(windowed_pins(ctx.state)) == [copied]
+    assert list(WINDOWED_PINS_SLOT.read(ctx.state)) == [copied]
 
 
 def test_propose_plan_keeps_a_pin_with_no_identity_on_record(
@@ -11466,7 +11464,7 @@ def test_propose_plan_keeps_a_pin_with_no_identity_on_record(
 
     assert result["outcome"] == Outcome.OK.value, result
     assert _source_pin(load_plan(ctx.state)) == _GDP_ALL["spec_id"]
-    assert windowed_pins(ctx.state) == {}
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
 
 
 def test_a_windowed_pin_stored_with_member_lists_is_left_out(
@@ -11484,7 +11482,7 @@ def test_a_windowed_pin_stored_with_member_lists_is_left_out(
     state: dict[str, Any] = {WINDOWED_PINS_STATE_KEY: [stale, kept.model_dump(mode="json")]}
 
     with caplog.at_level(logging.WARNING, logger="harness.plan.state.plan_slots"):
-        held = windowed_pins(state)
+        held = WINDOWED_PINS_SLOT.read(state)
 
     assert held == {kept.spec_id: kept}
     (logged,) = caplog.records
@@ -12114,7 +12112,7 @@ def _net_parts(*blocks: dict[str, Any]) -> Any:
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, *blocks)
     sources = _shown_readings(ctx)
-    return Parts(sources.get, sources.block, shown=pin_sources(ctx.state).keys())
+    return Parts(sources.get, sources.block, shown=PIN_SOURCES_SLOT.read(ctx.state).keys())
 
 
 def test_prices_unserved_names_the_series_the_requirement_pins(
@@ -12186,7 +12184,7 @@ def test_a_gross_part_and_a_net_part_each_hold_their_own_prices(
     found_net["spec_id"] = found_net["definition"]["spec_id"] = net_constant
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA, net, _constant_block(), found_net)
-    shown = pin_sources(ctx.state)
+    shown = PIN_SOURCES_SLOT.read(ctx.state)
     sources = _shown_readings(ctx)
     choices = {_GROSS: PricesChoice("constant", _CONSTANT_GROSS)}
     if net_priced:
@@ -12242,7 +12240,7 @@ def test_two_windows_of_one_measure_are_one_part(
     ctx = _FakeToolContext()
     _show_blocks(ctx, *readings, _constant_block())
     sources = _shown_readings(ctx)
-    parts = Parts.of_shown(pin_sources(ctx.state), sources.get, sources.block)
+    parts = Parts.of_shown(PIN_SOURCES_SLOT.read(ctx.state), sources.get, sources.block)
     priced, unpriced = (window, _GROSS) if window_priced else (_GROSS, window)
     choices = {priced: PricesChoice("constant", asked=True)}
     constant = Unit(currency="USD", prices="constant", base_year=2023)
@@ -13497,9 +13495,9 @@ def _window_reread(ctx: _FakeToolContext) -> None:
         "start_year": 2020,
         "end_year": 2024,
     }
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
-        {**pin_sources(ctx.state), _USD_READ_2020: PinSource(block=block, settled=True)},
+        {**PIN_SOURCES_SLOT.read(ctx.state), _USD_READ_2020: PinSource(block=block, settled=True)},
     )
     record_units_reread(ctx.state, {_GROSS_2020: (_USD_READ_2020, Unit(**_USD))})
 
@@ -13514,10 +13512,10 @@ def _window_left_out_then_switched(
     current euros; the plan reads the whole history alone, and a switch of
     its unit row to current US dollars lands. The plan the switch revised."""
     _two_windows_answered(ctx)
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            **pin_sources(ctx.state),
+            **PIN_SOURCES_SLOT.read(ctx.state),
             _USD_READ: PinSource(block=_read_in(_USD_READ, _USD), settled=True),
         },
     )
@@ -13992,10 +13990,10 @@ def test_a_fresh_plan_does_not_read_what_an_earlier_plan_s_unit_row_absorbed(
         "destination": ["country/KEN"],
         "origin": ["country/DEU"],
     }
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            **pin_sources(ctx.state),
+            **PIN_SOURCES_SLOT.read(ctx.state),
             _USD_READ: PinSource(block=_read_in(_USD_READ, _USD), settled=True),
             _DE_KENYA_EUR: PinSource(block=germany, settled=True),
         },
@@ -14369,7 +14367,7 @@ def test_a_whole_declared_from_a_priced_part_is_held_to_the_user_s_prices(
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
     sources = _shown_readings(ctx)
-    parts = Parts(sources.get, sources.block, shown=pin_sources(ctx.state).keys())
+    parts = Parts(sources.get, sources.block, shown=PIN_SOURCES_SLOT.read(ctx.state).keys())
     part = requirement(id="part", source_spec_id=_GROSS)
     total = requirement(
         id="total",
@@ -14658,10 +14656,10 @@ def test_one_prices_choice_fixes_the_price_basis_alone(
         _priced_block(_CONSTANT_GROSS, "ConstantUSD_2023", "USD"),
         _priced_block(_CONSTANT_2015_USD, "ConstantUSD_2015", "USD"),
     )
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
-            **pin_sources(ctx.state),
+            **PIN_SOURCES_SLOT.read(ctx.state),
             _NET: PinSource(
                 block=_priced_block(_NET, "CurrencyEUR", "EUR"), settled=True, other_count_of=_GROSS
             ),
@@ -15391,7 +15389,7 @@ async def test_a_bare_reproposal_after_a_transient_verdict_spends_no_round(
     assert (retried["outcome"], retried["version"]) == (Outcome.OK.value, version)
     assert retried["translation"] == {"outcome": Outcome.OK.value}
     assert translated == [1, version]
-    assert load_plan_rounds(ctx.state) == version
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == version
     assert load_referral(ctx.state) is None
 
 
@@ -15411,7 +15409,7 @@ def test_an_amendment_past_the_plan_size_limit_is_an_invalid_plan_that_costs_no_
         tool_context=ctx,
     )
     assert first["outcome"] == Outcome.OK.value
-    rounds = load_plan_rounds(ctx.state)
+    rounds = PLAN_ROUNDS_SLOT.read(ctx.state)
 
     longer = base.decisions[0].model_copy(update={"rationale": "r" * 10})
     refused = call_planner_tool(
@@ -15426,7 +15424,7 @@ def test_an_amendment_past_the_plan_size_limit_is_an_invalid_plan_that_costs_no_
     message = str(refused["message"])
     assert f"over the {MAX_PLAN_RECORD_CHARS:,} a plan may take" in message
     assert "requirement 'dataset_0'" in message
-    assert load_plan_rounds(ctx.state) == rounds
+    assert PLAN_ROUNDS_SLOT.read(ctx.state) == rounds
     recorded = load_plan(ctx.state)
     assert recorded is not None
     assert recorded.version == 1
@@ -16065,7 +16063,7 @@ def _creditor_context(
     ctx.state[ASKS_STATE_KEY] = list(asks)
     if by:
         ctx.state[ASK_BREAKDOWNS_STATE_KEY] = [AskBreakdown(ask=0, by=by).model_dump(mode="json")]
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             spec_id: PinSource(
@@ -16287,7 +16285,7 @@ def test_a_share_compares_its_whole_to_its_part_by_ref_where_the_pins_resolve_on
         AskBreakdown(ask=0, over=("donor",)).model_dump(mode="json")
     ]
     if pinned:
-        save_pin_sources(
+        PIN_SOURCES_SLOT.write(
             ctx.state,
             {
                 spec_id: PinSource(block=_labelled_block(spec_id, donors))
@@ -16372,7 +16370,7 @@ def test_a_pooled_share_counts_the_members_its_whole_resolves_its_group_to(
             "resolved": {"entities": entities, "entity_groups": {"origin": {"label": label}}},
         }
 
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             _PART_PIN: PinSource(block=block(_PART_PIN, "G7")),
@@ -17060,7 +17058,7 @@ def test_a_breakdown_decline_is_refused_on_a_copied_pin_an_amendment_carries(
     breakdowns = ctx.state.pop(ASK_BREAKDOWNS_STATE_KEY)
     recorded = _propose_for_creditors(ctx, decision, across=["recipient"], pin=_DEBT_2030_2031_SPEC)
     assert recorded["outcome"] == Outcome.OK.value, recorded
-    assert {copy.windowed_from for copy in windowed_pins(ctx.state).values()} == {
+    assert {copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(ctx.state).values()} == {
         _DEBT_2030_2031_SPEC
     }
     ctx.state[ASK_BREAKDOWNS_STATE_KEY] = breakdowns
@@ -17275,7 +17273,7 @@ def test_a_period_rolling_at_its_end_is_pinned_from_its_own_start_with_no_end_ye
     assert (pinned.source_spec_id, pinned.period) == (opened, Period(start=2015, end=2024))
     assert isinstance(growth, GrowthRequirement)
     assert growth.rolling == RollingWindow(window_end=RelativePeriod(offset=0))
-    assert windowed_pins(ctx.state) == {
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {
         opened: WindowedPin(spec_id=opened, identity=identity, windowed_from=_AID_SPEC)
     }
 
@@ -17329,7 +17327,7 @@ def test_a_period_rolling_from_its_start_is_pinned_from_the_first_year_the_datas
     assert plan is not None
     assert plan.evidence_requirements[0].source_spec_id == opened  # type: ignore[union-attr]
     held = WindowedPin(spec_id=opened, identity=identity, windowed_from=pin)
-    assert windowed_pins(ctx.state) == {opened: held}
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {opened: held}
     assert "end_year" not in ctx.state[WINDOWED_PINS_STATE_KEY][0]["identity"]["requested_window"]
 
 
@@ -17388,7 +17386,7 @@ def test_a_start_that_follows_the_newest_data_is_refused_without_a_whole_history
 
     assert _rolling_issue(result) == (issue, fault, [dataset.id])
     assert load_plan(ctx.state) is None
-    assert windowed_pins(ctx.state) == {}
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
 
 
 @pytest.mark.parametrize(
@@ -17463,7 +17461,9 @@ def test_a_period_rolling_open_over_a_pin_with_no_identity_on_record(
         identity = block["definition"]["identity"]
         identity["padding"] = "x" * MAX_IDENTITY_BYTES
         pin = block["spec_id"] = spec_id_for(canonicalize(identity))
-    save_pin_sources(ctx.state, {pin: PinSource(block=block, settled=True, warnings=warnings)})
+    PIN_SOURCES_SLOT.write(
+        ctx.state, {pin: PinSource(block=block, settled=True, warnings=warnings)}
+    )
     dataset = requirement(source_spec_id=pin, period_end_open=True)
 
     result = call_planner_tool(
@@ -17493,7 +17493,7 @@ def test_a_period_rolling_open_over_a_pin_with_no_identity_on_record(
         return
     assert result["outcome"] == Outcome.OK.value, result
     assert _source_pin(load_plan(ctx.state)) == pin
-    assert windowed_pins(ctx.state) == {}
+    assert WINDOWED_PINS_SLOT.read(ctx.state) == {}
 
 
 def test_an_unpinned_period_rolling_at_its_end_is_recorded_for_the_translator_to_search(
@@ -17553,7 +17553,7 @@ def test_an_open_pin_and_a_closed_period_of_it_are_pinned_apart(
         for item in plan.evidence_requirements
         if isinstance(item, DatasetRequirement)
     ]
-    copies = windowed_pins(ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(ctx.state)
     assert len(set(pins)) == 2
     assert {copies[copy].windowed_from for copy in pins if copy is not None} == {pin}
 
@@ -17654,7 +17654,7 @@ def _propose_split(
 
 def _windows(ctx: _FakeToolContext, plan: Plan) -> dict[str, object]:
     """The `requested_window` each dataset requirement of `plan` is retrieved over."""
-    copies = windowed_pins(ctx.state)
+    copies = WINDOWED_PINS_SLOT.read(ctx.state)
     return {
         requirement.id: copies[requirement.source_spec_id].identity["requested_window"]
         for requirement in plan.evidence_requirements
@@ -18123,7 +18123,7 @@ def test_a_pin_a_source_choice_offered_is_judged_as_the_model_wrote_it(
         assert plan is not None
         read = plan.requirement(whole)
         assert isinstance(read, DatasetRequirement) and read.source_spec_id is not None
-        assert windowed_pins(ctx.state)[read.source_spec_id].windowed_from == _SINCE_2015
+        assert WINDOWED_PINS_SLOT.read(ctx.state)[read.source_spec_id].windowed_from == _SINCE_2015
         if whole != "aid":
             assert plan.requirement("aid").source_spec_id == _SINCE_2015  # type: ignore[union-attr]
 
@@ -18215,7 +18215,7 @@ def test_a_pin_offered_for_a_copy_s_whole_history_reads_the_origin_s_stated_year
     assert repinned["outcome"] == Outcome.OK.value, repinned
     plan = load_plan(ctx.state)
     assert plan is not None
-    held = windowed_pins(ctx.state)
+    held = WINDOWED_PINS_SLOT.read(ctx.state)
     windows = {}
     for step_id in ("aid", "aid_history"):
         read = plan.requirement(step_id)
@@ -18414,7 +18414,7 @@ async def test_first_year_reads_name_each_read_propose_plan_can_still_make(
     if aid_held == "discovered":
         _discover_aid(ctx)
     stated = _every_year_block(_GDP_ALL["identity"], first_year=1960, rows=65)
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {
             _AID_2020_2024_SPEC: PinSource(settled=True),
@@ -18572,7 +18572,7 @@ def test_amendment_keeps_measure_choice_from_the_compiled_family(
     plan = load_plan(ctx.state)
     pinned = plan.requirement(dataset.id).source_spec_id
     assert pinned != sibling
-    assert windowed_pins(ctx.state)[pinned].windowed_from == sibling
+    assert WINDOWED_PINS_SLOT.read(ctx.state)[pinned].windowed_from == sibling
     measure = next(d for d in plan.decisions if d.fixes and d.fixes.source_spec_id == pinned)
     assert measure.options == ("gross disbursements", "net disbursements")
     assert measure.chosen == "net disbursements"
@@ -18607,7 +18607,7 @@ def test_prior_translator_provider_sources_remain_summable(decision, pinning_dec
             "provenance_account": PROVIDER_ACCOUNT,
         },
     ]
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         _pin_sources(
             [SearchReading.model_validate(r) for r in readings],

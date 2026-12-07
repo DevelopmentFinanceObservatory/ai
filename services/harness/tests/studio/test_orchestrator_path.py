@@ -42,8 +42,8 @@ from harness.plan.model.requirements import AskAnswer, Decline, UnsupportedOpera
 from harness.plan.state.plan_slots import (
     ASK_BREAKDOWNS_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
+    ASKS_SLOT,
     ASKS_STATE_KEY,
-    load_asks,
 )
 from harness.studio.translate.recording import RecordingSurface
 from harness.tools.call import HANDED_OFF
@@ -758,7 +758,7 @@ class _AmendedPlanner(ScriptedPlannerModel):
 
     async def __call__(self, **kwargs: Any) -> dict[str, Any]:
         plan = Plan.model_validate((await super().__call__(**kwargs))["plan"])
-        asks = load_asks(kwargs["ctx"].state)
+        asks = ASKS_SLOT.read(kwargs["ctx"].state)
         final = plan.evidence_requirements[-1].id
         plan = plan.model_copy(
             update={
@@ -1297,7 +1297,7 @@ class TwoAsksPlanner(ScriptedPlannerModel):
         terminal = tuple(step.id for step in plan.workflow.steps)
         plan = plan.model_copy(
             update={
-                "asks": load_asks(kwargs["ctx"].state),
+                "asks": ASKS_SLOT.read(kwargs["ctx"].state),
                 "answered": (
                     AskAnswer(ask=0, outputs=(series,)),
                     AskAnswer(ask=1, outputs=(mean,)),

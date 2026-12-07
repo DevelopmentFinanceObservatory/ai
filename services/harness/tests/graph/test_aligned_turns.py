@@ -44,11 +44,10 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import planner_axes
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
     current_earlier_blocks,
     current_recorded_identity,
-    pin_sources,
-    save_pin_sources,
 )
 from harness.plan.terms.records import Period
 from harness.turn.conversation.state import ConversationState
@@ -357,7 +356,7 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
     ctx = _FakeToolContext()
     ctx.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = prior
     # The planner is shown both pins as the entry opens.
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         reading_pins.pin_sources(
             ctx.state, reading_pins.HeldReadings.from_state(ctx.state), [_MULTILATERAL, _TOTAL]
@@ -389,7 +388,7 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
         SearchReading.model_validate(r) for r in prior["readings"] if r["spec_id"] == _MULTILATERAL
     ]
     assert reading.planner_axes == ()
-    direct = pin_sources(state)[_MULTILATERAL]
+    direct = PIN_SOURCES_SLOT.read(state)[_MULTILATERAL]
     assert direct.spec_block(_MULTILATERAL) is None
     assert planner_axes(direct.spec_block(_MULTILATERAL)) == frozenset()
 

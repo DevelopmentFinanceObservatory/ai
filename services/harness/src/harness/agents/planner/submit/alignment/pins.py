@@ -19,8 +19,8 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.search.scope_choices import PROVIDER_AXIS, ProviderMoney
 from harness.plan.state.plan_slots import (
-    ALIGNED_PIN_WARNINGS_STATE_KEY,
-    ALIGNED_PINS_STATE_KEY,
+    ALIGNED_PIN_WARNINGS_SLOT,
+    ALIGNED_PINS_SLOT,
     AlignedPin,
     CompileWarnings,
     aligned_pins,
@@ -73,14 +73,17 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
     with `warnings`, its origin's codes when it was compiled
     (`compile_warnings`), empty included."""
     kept = [held for held in aligned_pins(state) if held.key != pin.key]
-    state[ALIGNED_PINS_STATE_KEY] = [held.model_dump(mode="json") for held in (*kept, pin)]
+    ALIGNED_PINS_SLOT.write(state, (*kept, pin))
     recorded = {**compile_warnings(state), pin.key: warnings}
-    state[ALIGNED_PIN_WARNINGS_STATE_KEY] = [
-        CompileWarnings(
-            origin=origin, option_ids=option_ids, whole_axis=whole_axis, warnings=codes
-        ).model_dump(mode="json")
-        for (origin, option_ids, whole_axis), codes in recorded.items()
-    ]
+    ALIGNED_PIN_WARNINGS_SLOT.write(
+        state,
+        [
+            CompileWarnings(
+                origin=origin, option_ids=option_ids, whole_axis=whole_axis, warnings=codes
+            ).model_dump(mode="json")
+            for (origin, option_ids, whole_axis), codes in recorded.items()
+        ],
+    )
 
 
 # The session slot holding each search code made for a calculation's input

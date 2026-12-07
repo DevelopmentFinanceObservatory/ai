@@ -167,14 +167,13 @@ from harness.plan.search.scope_choices import (
     switch_entries,
 )
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    PIN_SOURCES_SLOT,
+    WINDOWED_PINS_SLOT,
     PinSource,
-    alignments,
     compiled_pin,
     earlier_block,
     earlier_blocks,
-    pin_sources,
-    save_pin_sources,
-    windowed_pins,
 )
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import held_sources
@@ -498,10 +497,12 @@ async def _switched_plan(
         raise _choice_gone()
     axis = clicked.scope.axis
     state = cast(SessionState, ctx.state)
-    to_origin = {copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()}
-    held = alignments(state)
+    to_origin = {
+        copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+    }
+    held = ALIGNMENTS_SLOT.read(state)
     readings = _readings(ctx)
-    sources = pin_sources(state)
+    sources = PIN_SOURCES_SLOT.read(state)
     on_record = held_sources(state)
     stated = statement_of(plan, state)
     targets = [
@@ -536,7 +537,7 @@ async def _switched_plan(
         for target in targets
     )
     digests = [_reading_digest(item, axis=axis) for item in switched]
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         state,
         {
             **sources,
@@ -643,7 +644,9 @@ async def _switched_count(
             requirement states a pin, or the revision is refused.
     """
     state = cast(SessionState, ctx.state)
-    to_origin = {copy.spec_id: copy.windowed_from for copy in windowed_pins(state).values()}
+    to_origin = {
+        copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(state).values()
+    }
     label = next(
         (o for o in count_options(plan, decision) if decision_option_id(o) == option_id), None
     )
@@ -950,14 +953,14 @@ def _count_reading(reading: SearchReading | None, block: Mapping[str, Any]) -> S
 
 def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmitted]) -> None:
     """Hold each series Search read a unit row's pin as (`reads`, by the pin)
-    as a pin source (`harness.plan.state.plan_slots.pin_sources`), the pin's source replaced
+    as a pin source (`harness.plan.state.plan_slots.PIN_SOURCES_SLOT`), the pin's source replaced
     by it (`_pin_source`), as a scope switch holds what it compiles.
     Admission and the revision's discovery read the re-pinned requirement's
     dataset from that block (`harness.pipeline.translation.discovery`), so a series Search
     answered for scope entries, which a search for its identity alone does
     not find again, is found."""
     state = cast(SessionState, ctx.state)
-    sources = pin_sources(state)
+    sources = PIN_SOURCES_SLOT.read(state)
     readings = _readings(ctx)
     held: dict[str, PinSource] = {}
     for pin, result in reads.items():
@@ -967,7 +970,7 @@ def _hold_read_sources(ctx: NodeCtx[GraphEvent], reads: Mapping[str, UnitResubmi
         digest = resolver_digest({"parts": [dict(result.part)]})
         held[result.spec_id] = _pin_source(sources.get(pin), digest, reading)
     if held:
-        save_pin_sources(state, {**sources, **held})
+        PIN_SOURCES_SLOT.write(state, {**sources, **held})
 
 
 def _picked_unit(offer: UnitOffer, *, option_id: str, unit: object) -> UnitChoice:
@@ -1185,7 +1188,7 @@ def _target(
             reading, choice = newest
             assert reading.scope is not None
             origin = ORCHESTRATOR_SPECS_SLOT.read(state).get(pin) or _source_block(
-                pin_sources(state).get(pin), pin
+                PIN_SOURCES_SLOT.read(state).get(pin), pin
             )
             return _Target(
                 pin=pin, reading=reading, scope=reading.scope, choice=choice, origin=origin

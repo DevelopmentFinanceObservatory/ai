@@ -88,13 +88,13 @@ from harness.plan.search.scope_choices import ProviderScope
 from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ALIGNED_PINS_STATE_KEY,
+    OPTIONAL_DECLINES_SLOT,
+    PIN_SOURCES_SLOT,
     PLAN_STATE_KEY,
+    WINDOWED_PINS_SLOT,
     AlignedPin,
     PinSource,
     aligned_pins,
-    load_optional_declines,
-    save_pin_sources,
-    windowed_pins,
 )
 from harness.plan.terms.licence import Licence
 from harness.studio.routes import approvals as approvals_module
@@ -325,7 +325,7 @@ class _Search:
 
 def _show(ctx: _Context, *blocks: Mapping[str, Any]) -> None:
     """Record `blocks` as the settled answers the planner was shown this entry."""
-    save_pin_sources(
+    PIN_SOURCES_SLOT.write(
         ctx.state,
         {block["spec_id"]: PinSource(block=dict(block), settled=True) for block in blocks},
     )
@@ -409,7 +409,9 @@ def _pins(ctx: _Context) -> dict[str, str | None]:
     put on the requirement's own years read as the one it was copied from."""
     plan = load_plan(ctx.state)
     assert plan is not None
-    origins = {copy.spec_id: copy.windowed_from for copy in windowed_pins(ctx.state).values()}
+    origins = {
+        copy.spec_id: copy.windowed_from for copy in WINDOWED_PINS_SLOT.read(ctx.state).values()
+    }
     return {
         requirement.id: origins.get(pin, pin)
         for requirement in plan.evidence_requirements
@@ -1863,7 +1865,7 @@ async def test_an_option_the_pin_does_not_count_is_refused_naming_what_it_offers
     assert f"{_BILATERAL}, {_INCLUSIVE}" in result["message"]
     assert surface.calls == []
     # The planner may remove the figure and decline the part asking for it.
-    assert UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)
+    assert UnsupportedOperation.UNSUPPORTED_ASK in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
 
 async def test_a_line_holds_through_an_amendment_whose_words_name_nothing() -> None:
@@ -2955,7 +2957,7 @@ async def test_a_whole_request_search_never_refused_is_whole_refused_and_earns_n
     assert result["code"] == ProblemCode.SHARE_WHOLE_UNDERIVABLE.value, result
     assert result["detail"]["whole"]["cause"] == "whole_refused"
     assert "Search does not derive" not in result["message"]
-    assert UnsupportedOperation.UNSUPPORTED_ASK not in load_optional_declines(ctx.state)
+    assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
 
 def _without_derived(derived: dict[str, Any]) -> None:
@@ -3008,7 +3010,7 @@ async def test_a_whole_search_answers_for_no_whole_of_the_pinned_part_is_refused
     assert result["detail"]["whole"]["cause"] == cause
     assert not [pin for pin in aligned_pins(ctx.state) if pin.whole_axis == "provider"]
     # The harness's reading of Search's answer, not Search's refusal: no decline.
-    assert UnsupportedOperation.UNSUPPORTED_ASK not in load_optional_declines(ctx.state)
+    assert UnsupportedOperation.UNSUPPORTED_ASK not in OPTIONAL_DECLINES_SLOT.read(ctx.state)
 
 
 # --- a stated choice Search drops -------------------------------------------------
@@ -3131,7 +3133,7 @@ async def test_a_share_whose_searched_input_dropped_the_stated_scope_is_refused_
         "constant prices. Use bilateral aid only instead?",
     }
     assert load_plan(ctx.state) is None
-    assert UnsupportedOperation.UNSUPPORTED_ASK in load_optional_declines(ctx.state)
+    assert UnsupportedOperation.UNSUPPORTED_ASK in OPTIONAL_DECLINES_SLOT.read(ctx.state)
     (held,) = searched_pins(ctx.state)
     assert (held.status, held.spec_id) == (_STATED_DROP, developing["spec_id"])
 

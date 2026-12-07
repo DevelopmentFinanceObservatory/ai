@@ -42,7 +42,7 @@ def decision_pick(
     (`harness.agents.planner.submit.pins.statement`), with `to_origin` mapping
     each windowed copy's spec_id to the pin it copies and `alignments` each
     requirement pinned to a compile
-    (`harness.plan.state.plan_slots.alignments`), what the replan for it may
+    (`harness.plan.state.plan_slots.ALIGNMENTS_SLOT`), what the replan for it may
     change and what it must keep (`DecisionPick.on_card`): the origin every
     proposal of the replan is held against, in the view
     `harness.agents.planner.submit.chain.admit` reads each proposal in. `None`

@@ -59,10 +59,10 @@ from harness.plan.model.requirements import DatasetRequirement, UnsupportedOpera
 from harness.plan.search.envelope import readable_source
 from harness.plan.search.scope_choices import PROVIDER_AXIS, part_scope
 from harness.plan.state.plan_slots import (
+    ALIGNMENTS_SLOT,
+    ASKS_ACROSS_YEARS_SLOT,
+    ASKS_SLOT,
     PLAN_STATE_KEY,
-    alignments,
-    load_asks,
-    load_asks_across_years,
     windowed_origins,
 )
 from harness.plan.terms.workflow import SelectedSource
@@ -433,7 +433,9 @@ def user_units(state: Mapping[str, Any], plan: Plan | None = None) -> dict[str, 
     session = cast(Any, state)
     view = CallSession(cast(PlannerCall, _SessionCall(session_steps(state), state)))
     previous = (
-        statement(plan, to_origin=windowed_origins(session), alignments=alignments(session))
+        statement(
+            plan, to_origin=windowed_origins(session), alignments=ALIGNMENTS_SLOT.read(session)
+        )
         if plan is not None
         else None
     )
@@ -513,10 +515,10 @@ class Readings:
         (`harness.agents.planner.reads.reading_pins.HeldReadings`), read from `state` when not
         given."""
         session = dict(state)
-        marked = set(load_asks_across_years(session))
+        marked = set(ASKS_ACROSS_YEARS_SLOT.read(session))
         asks = tuple(
             Ask(text=text, across_years=number in marked)
-            for number, text in enumerate(load_asks(session))
+            for number, text in enumerate(ASKS_SLOT.read(session))
         )
         held = held if held is not None else HeldReadings.from_state(session)
         parsed = held.readings

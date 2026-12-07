@@ -82,7 +82,7 @@ from harness.graph.nodes.orchestrate import HAND_OFF_EDGES
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.plan.model.plan import Plan as PlannerPlan
-from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from harness.plan.state.plan_slots import PLAN_SLOT
 from harness.studio.translate.closing import closing_frames
 from harness.studio.translate.details import (
     CHART_TYPES,
@@ -497,9 +497,7 @@ class Translator:
                 for place, answer in enumerate(answers):
                     if answer.name == PROPOSE_PLAN:
                         frames.extend(
-                            self._proposal_answered(
-                                answer.response or {}, state.get(PLAN_STATE_KEY)
-                            )
+                            self._proposal_answered(answer.response or {}, PLAN_SLOT.read(state))
                         )
                     elif answer.name == PLAN_NAME and place == runs:
                         response = answer.response or {}
@@ -511,7 +509,7 @@ class Translator:
                             if response.get("outcome") == NOT_RUN
                             or (ended and response.get("outcome") != Outcome.OK.value)
                             else self._proposal_answered(
-                                _minimal_plan_answer(response), state.get(PLAN_STATE_KEY)
+                                _minimal_plan_answer(response), PLAN_SLOT.read(state)
                             )
                         )
                 if any(answer.name in _SKILL_READS for answer in answers):
