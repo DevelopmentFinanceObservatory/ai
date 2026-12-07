@@ -18,6 +18,7 @@ import logging
 from collections.abc import Callable, Coroutine, Mapping
 from typing import Any
 
+from common.service.lifecycle import LIFECYCLE
 from sqlalchemy import Executable
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -63,9 +64,12 @@ def _abandon(
     logger: logging.Logger,
     what: Callable[[], str],
 ) -> None:
-    """Cancel `task` and hold it in `held` until it finishes, without waiting."""
+    """Cancel `task` and hold it in `held` until it finishes, without waiting. The
+    process lifecycle keeps it too, so the shutdown waits for its cleanup before the
+    engine it reads through is disposed."""
     task.cancel()
     held.add(task)
+    LIFECYCLE.keep(task)
 
     def _done(finished: asyncio.Task[Any]) -> None:
         held.discard(finished)

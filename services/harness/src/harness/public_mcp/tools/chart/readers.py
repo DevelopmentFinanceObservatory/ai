@@ -11,6 +11,7 @@ from typing import Any
 from common.mcp.refusal import RetryMode
 from common.service.call_limit import current_call_deadline
 from common.service.flight import wait_within
+from common.service.lifecycle import LIFECYCLE
 
 from harness.cards.charts.rows import FrameUnread
 from harness.cards.rolling.cards import CardWithheld, ClosedWindow
@@ -97,13 +98,7 @@ def withheld(withheld: CardWithheld, *, stored: Mapping[str, str] | None = None)
     return OpResult(op=WRITE, content=[], child=child)
 
 
-# The reads `in_time` started, held until they end, whether the chart waited on
-# them to the end, ran out of time, or was cancelled.
-_READS_LEFT_RUNNING: set[asyncio.Task[Any]] = set()
-
-
-def _read_ended(task: asyncio.Task[Any]) -> None:
-    _READS_LEFT_RUNNING.discard(task)
+def _read_ended(task: asyncio.Future[Any]) -> None:
     if not task.cancelled():
         task.exception()
 
@@ -122,8 +117,9 @@ async def in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | None
     """
     current = current_call_deadline()
     left = None if current is None else current.reserving(WRITE_RESERVE_S).remaining()
-    task = asyncio.ensure_future(read)
-    _READS_LEFT_RUNNING.add(task)
+    # Kept by the process lifecycle until it ends, whether the chart waited on it to
+    # the end, ran out of time, or was cancelled; the shutdown ends it.
+    task = LIFECYCLE.keep(asyncio.ensure_future(read))
     task.add_done_callback(_read_ended)
     try:
         return await wait_within(task, left)
