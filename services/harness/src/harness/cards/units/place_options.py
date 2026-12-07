@@ -53,7 +53,7 @@ from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
-from common.service.flight import SingleFlight
+from common.service.flight import FlightClosedError, SingleFlight
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -161,11 +161,15 @@ class ApisPlaceOptions:
         # that gives up, at its deadline say, leaves the lookup to the reads still
         # waiting on it, and a failure no read waits on any longer is read as it ends,
         # so it is not reported as never retrieved.
-        return await self._running.join(
-            key,
-            lambda: self._read(key, identity=identity, role=role),
-            context=lambda: shared_work_context(surface=None),
-        )
+        try:
+            return await self._running.join(
+                key,
+                lambda: self._read(key, identity=identity, role=role),
+                context=lambda: shared_work_context(surface=None),
+            )
+        except FlightClosedError:
+            # `aclose` closed the reader, and its client closes next: start no lookup.
+            raise PlacesUnavailableError(role) from None
 
     async def _read(
         self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
@@ -219,7 +223,8 @@ class ApisPlaceOptions:
         return OPTIONS_DOOR in doors
 
     async def aclose(self) -> None:
-        """End every lookup still running, then close the client they read through."""
+        """End every lookup still running, and start none after, then close the
+        client they read through. A read after it raises `PlacesUnavailableError`."""
         await self._running.aclose()
         await self._client.aclose()
 
