@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 
 import pytest
-from common.service.flight import SingleFlight, wait_within
+from common.service.flight import FlightClosedError, SingleFlight, wait_within
 
 _RAN_IN: contextvars.ContextVar[str] = contextvars.ContextVar("_RAN_IN", default="")
 
@@ -212,6 +212,40 @@ async def test_a_caller_that_leaves_leaves_the_work_to_the_others() -> None:
 
     assert leaving.cancelled()
     assert await staying == "done"
+
+
+async def test_a_closed_flight_starts_no_work_until_it_reopens() -> None:
+    """`aclose` closes the flight: `start` and `join` raise `FlightClosedError` and call
+    neither `work` nor `context`, until `reopen`. `cancel_all` leaves it open."""
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    called: list[str] = []
+
+    async def run() -> str:
+        return "done"
+
+    def work() -> Coroutine[Any, Any, str]:
+        called.append("work")
+        return run()
+
+    def context() -> contextvars.Context:
+        called.append("context")
+        return contextvars.copy_context()
+
+    flight.cancel_all()
+    after_cancel_all = await flight.join("k", work)
+    called.clear()
+    await flight.aclose()
+    with pytest.raises(FlightClosedError):
+        flight.start("k", work, context=context)
+    with pytest.raises(FlightClosedError):
+        await flight.join("k", work, context=context)
+    called_while_closed = list(called)
+    flight.reopen()
+
+    assert after_cancel_all == "done"
+    assert called_while_closed == []
+    assert (len(flight), flight._waiting) == (0, {})
+    assert await flight.join("k", work) == "done"
 
 
 async def test_aclose_ends_every_work_before_it_returns() -> None:
