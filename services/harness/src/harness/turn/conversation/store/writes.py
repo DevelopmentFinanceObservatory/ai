@@ -70,14 +70,14 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_SLOT,
-    ORCHESTRATOR_PRICE_DECISIONS_KEY,
+    ORCHESTRATOR_PRICE_DECISIONS_SLOT,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SEARCHES_SLOT,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
     ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_SPECS_SLOT,
-    ORCHESTRATOR_UNIT_DEFAULTS_KEY,
+    ORCHESTRATOR_UNIT_DEFAULTS_SLOT,
 )
 from harness.turn.store import Cursor, TurnStatus
 
@@ -457,10 +457,10 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
     # A card's unit change may have added to them this turn.
     conversation.turn_price_decisions = merged_decisions(
         conversation.turn_price_decisions,
-        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+        lasting(ORCHESTRATOR_PRICE_DECISIONS_SLOT.read(state)),
     )
     conversation.turn_unit_defaults = merged_links(
-        conversation.turn_unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
+        conversation.turn_unit_defaults, ORCHESTRATOR_UNIT_DEFAULTS_SLOT.read(state)
     )
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn_applied_choice = dict(state[ORCHESTRATOR_APPLIED_KEY] or {})

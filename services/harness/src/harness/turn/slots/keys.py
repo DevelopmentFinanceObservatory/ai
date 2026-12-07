@@ -108,10 +108,16 @@ ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
 # re-read or refused the chosen unit, and each spec_id it re-read them as.
 # Their prices are closed (`unit_settled`, `settle_unit`).
 ORCHESTRATOR_UNIT_SETTLED_KEY = "orchestrator:unit_settled"
+ORCHESTRATOR_UNIT_SETTLED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
+    ORCHESTRATOR_UNIT_SETTLED_KEY, load=tuple_of
+)
 # The spec_ids the `ask` node re-read each part in, by the part a unit question
 # covered (`unit_reads`, `record_unit_read`), so the prices the user chose
 # reach the re-read series (`harness.agents.planner.call.prices_chosen`).
 ORCHESTRATOR_UNIT_READ_KEY = "orchestrator:unit_read"
+ORCHESTRATOR_UNIT_READ_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_UNIT_READ_KEY, load=view_of
+)
 # Each part a unit question covered -> the series the agent fetches for it,
 # the unit that series is served in after the answer, the question's lead
 # part and the unit it chose, as `ServedUnit` JSON (`units_served`,
@@ -121,6 +127,9 @@ ORCHESTRATOR_UNIT_READ_KEY = "orchestrator:unit_read"
 # it (`harness.agents.planner.call.prices_chosen`), and the plan holds it from then on
 # (`harness.agents.planner.submit.held._user_prices`).
 ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
+ORCHESTRATOR_UNIT_SERVED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_UNIT_SERVED_KEY, load=view_of
+)
 # Each part a unit question put on a unit row that the plan does not read
 # -> the series Search read it as in the unit a switch of the row picked,
 # and that unit, as `ServedUnit` JSON (`units_reread`, `record_units_reread`).
@@ -128,6 +137,9 @@ ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # parts alone, and read only for them (`harness.agents.planner.submit.held._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
+ORCHESTRATOR_UNIT_REREAD_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_UNIT_REREAD_KEY, load=view_of
+)
 # The decision on each part's prices this turn, part identity
 # (`harness.cards.units.price_decisions.part_identity`) -> a decision
 # (`harness.cards.units.price_decisions.decided`): the one record of the unit a part is
@@ -138,6 +150,9 @@ ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
 # decisions are kept with the turn (`harness.turn.conversation.store.writes.keep_turn_records`)
 # and reach later turns as the prior ledger's `price_decisions`.
 ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
+ORCHESTRATOR_PRICE_DECISIONS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_PRICE_DECISIONS_KEY, load=view_of
+)
 # The series a `fetch` or a card change served a part through in constant
 # prices by default this turn -> its links, `{"part", "unit", "sibling", "facets"}`
 # (`harness.cards.units.series.Served.link`, `record_unit_default`): a
@@ -146,6 +161,9 @@ ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
 # series reads its part and facets. Add-only, the earlier turns' as the
 # prior ledger's `unit_defaults`.
 ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
+ORCHESTRATOR_UNIT_DEFAULTS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
+    ORCHESTRATOR_UNIT_DEFAULTS_KEY, load=view_of
+)
 # The search readings of the conversation's earlier turns, with the warnings
 # of the spec_ids they name, the spec_ids whose block an earlier turn
 # stored, the decisions on prices those turns kept (`price_decisions`) and

@@ -19,7 +19,7 @@ import logging
 from collections.abc import Awaitable, Callable, Container, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from common.mcp.refusal import RetryMode
 from data_mcp.definitions.writes import windowed_identity
@@ -70,13 +70,13 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
     windowed_pins,
 )
-from harness.plan.state.slot import SessionState
+from harness.plan.state.slot import SessionState, Slot, view_of
 from harness.plan.state.source_saves import save_read_sources
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.budget import current_turn_budget
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
 from harness.turn.slots.units import (
     decide_price,
     keep_price_decision,
@@ -97,6 +97,7 @@ logger = logging.getLogger(__name__)
 # `{"spec_id", "link"}`, or `None` for one `get_data` refused as not held or
 # stale (`_held_series`).
 PRICE_SERIES_KEY = "orchestrator:price_series"
+PRICE_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(PRICE_SERIES_KEY, load=view_of)
 
 # `get_data` for a part: its arguments and the seconds it may take (`None`
 # for no bound); raises as the caller's executor does.
@@ -1526,7 +1527,7 @@ def _held_series(
     facets, this turn or an earlier one (`unit_defaults`); `None` for none,
     or one `get_data` refused as stale this turn (`_drop_series`)."""
     wanted = _wanted_link(part, scope, unit, sibling)
-    turn = stored_mapping(state, PRICE_SERIES_KEY).get(part) or {}
+    turn = PRICE_SERIES_SLOT.read(state).get(part) or {}
     key = _link_key(wanted)
     if key in turn:
         held = turn[key]
@@ -1546,12 +1547,15 @@ def _keep_series(state: SessionState, served: Served, block_of: BlockOf) -> None
     by its link, since a card drawn on it reads its changes from it, and its
     link with the conversation's (`record_unit_default`)."""
     part = served.link["part"]
-    series = stored_mapping(state, PRICE_SERIES_KEY)
+    series = PRICE_SERIES_SLOT.read(state)
     kept = {"spec_id": served.spec_id, "link": dict(served.link)}
-    state[PRICE_SERIES_KEY] = {
-        **series,
-        part: {**(series.get(part) or {}), _link_key(served.link): kept},
-    }
+    PRICE_SERIES_SLOT.write(
+        state,
+        {
+            **series,
+            part: {**(series.get(part) or {}), _link_key(served.link): kept},
+        },
+    )
     block = served.block if served.block is not None else block_of(served.spec_id)
     if block is not None:
         ORCHESTRATOR_SPECS_SLOT.write(
@@ -1565,11 +1569,14 @@ def _drop_series(state: SessionState, served: Served) -> None:
     (`RESOLVE_AGAIN`): the next read of its part in its unit over its
     facets resolves it, an earlier turn's link to it passed over."""
     part = served.link["part"]
-    series = stored_mapping(state, PRICE_SERIES_KEY)
-    state[PRICE_SERIES_KEY] = {
-        **series,
-        part: {**(series.get(part) or {}), _link_key(served.link): None},
-    }
+    series = PRICE_SERIES_SLOT.read(state)
+    PRICE_SERIES_SLOT.write(
+        state,
+        {
+            **series,
+            part: {**(series.get(part) or {}), _link_key(served.link): None},
+        },
+    )
 
 
 async def _series_outcome(

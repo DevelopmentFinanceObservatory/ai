@@ -29,7 +29,7 @@ from harness.pipeline.prices import (
     PRICES_OPTIONS,
     PRICES_PICKS,
     PRICES_SLOT_PREFIX,
-    UNIT_ROWS_STATE_KEY,
+    UNIT_ROWS_SLOT,
     USER_PRICES_SLOT_PREFIXES,
     PricesAnswers,
     PricesChoice,
@@ -834,7 +834,7 @@ class CallSession:
         save_pin_verdicts(state, admission.pin_verdicts)
         # Each admission replaces the record; a state that never held one
         # gains none until a row absorbs a part.
-        if admission.unit_rows or state.get(UNIT_ROWS_STATE_KEY) is not None:
+        if admission.unit_rows or UNIT_ROWS_SLOT.read(state) is not None:
             save_absorbed_rows(state, admission.unit_rows)
         save_plan(state, admission.plan)
         keep_found_sources(
