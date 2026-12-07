@@ -8,7 +8,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
-from harness.cards.records.prices import PricesForm, open_prices, prices_form
 from harness.cards.records.text import SearchReading
 from harness.cards.units.offer import offered_unit_refusal, served_unit, unit_offer
 from harness.cards.units.price_decisions import (
@@ -23,6 +22,7 @@ from harness.cards.units.price_decisions import (
     read_decision,
     user_priced_parts,
 )
+from harness.cards.units.prices import PricesForm, open_prices, prices_form
 from harness.pipeline.prices import UNIT_SLOT_PREFIX, USER_PRICES_SLOT_PREFIXES, plan_unit
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement, Unit
