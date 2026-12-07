@@ -6233,7 +6233,7 @@ async def test_both_surfaces_read_kinds_with_the_same_arguments(
     )
 
     studio_frame = {"ref": frame, "view": {}, "store_ref": frame}
-    studio_kinds = await budgets._read_kinds(studio_frame, studio)
+    studio_kinds = await budgets.read_kinds(studio_frame, studio)
     mcp_kinds = await mcp_reader.kinds()
 
     assert studio.sent == mcp.sent
@@ -6261,10 +6261,10 @@ async def test_studio_reads_kinds_within_the_turns_time(
     studio_frame = {"ref": frame, "view": {}, "store_ref": frame}
 
     if sent:
-        assert await budgets._read_kinds(studio_frame, studio) is not None
+        assert await budgets.read_kinds(studio_frame, studio) is not None
     else:
         with pytest.raises(budgets._TurnTimeSpent):
-            await budgets._read_kinds(studio_frame, studio)
+            await budgets.read_kinds(studio_frame, studio)
 
     assert len(studio.sent) == sent
 

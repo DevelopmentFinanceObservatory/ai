@@ -29,12 +29,12 @@ from harness.plan.state.plan_slots import earlier_block, recorded_identity, scop
 from harness.plan.state.standing import with_blocks
 from harness.plan.terms.parties import open_party, party_role
 from harness.tools.budgets import (
-    _held_entry,
-    _licensed_window,
-    _period_note_entry,
-    _spend,
-    _stated_frames,
-    _within,
+    held_entry,
+    licensed_window,
+    period_note_entry,
+    spend,
+    stated_frames,
+    within,
 )
 from harness.tools.call import OrchestratorCall
 from harness.turn.price_gate import serve_part
@@ -270,7 +270,7 @@ def _attach_fetch(
     ]
 
 
-def _open_roles(part: SearchPart) -> list[str]:
+def open_roles(part: SearchPart) -> list[str]:
     """The flow parties `part` asks to hold open, each as `planner.parties.open_party` reads its word.
 
     A word for one kind of flow gives its `PARTY_ROLES` word, and a word
@@ -280,7 +280,7 @@ def _open_roles(part: SearchPart) -> list[str]:
     return list(dict.fromkeys(role for word in part.open_roles or () if (role := open_party(word))))
 
 
-def _share_sides(part: SearchPart) -> list[str]:
+def share_sides(part: SearchPart) -> list[str]:
     """The role column of each side of the flow a `share_of` operation of `part` runs over.
 
     A share over `origin` divides by a whole spanning every giving party:
@@ -339,7 +339,7 @@ def _elected_count(readings: Sequence[SearchReading], offering: SearchReading) -
     return current.spec_id
 
 
-def _asked_roles(part: SearchPart) -> list[str]:
+def asked_roles(part: SearchPart) -> list[str]:
     """The flow parties `part` asks for, as `planner.parties.PARTY_ROLES` words.
 
     Each entity's `role` and each of `open_roles` that names one party
@@ -408,7 +408,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 },
                 attach=False,
             )
-        spent = _spend(call, "fetch")
+        spent = spend(call, "fetch")
         if spent:
             return _Fetched(spent, attach=False)
         # The arguments that shape the frame, kept on the reading so a chip
@@ -459,7 +459,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         )
         window_note: dict[str, str] = {}
         if isinstance(window, Mapping):
-            licensed, note = await _licensed_window(call, window, block, stated_scope)
+            licensed, note = await licensed_window(call, window, block, stated_scope)
             if licensed != window:
                 args["scope"] = {**args.get("scope", {}), "window": licensed}
                 shaped["scope"] = args["scope"]
@@ -490,7 +490,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 else {
                     "spec_id": spec_id,
                     "summary": earlier["summary"],
-                    **_period_note_entry(earlier),
+                    **period_note_entry(earlier),
                     **({"held": earlier["held"]} if earlier.get("held") else {}),
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
@@ -509,7 +509,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             return answered_earlier(_fetch_key(sent, key_block))
 
         async def get_data(sent: dict[str, Any], seconds: float | None) -> dict[str, Any]:
-            return await _within(executor(tool="get_data", args=sent), seconds)
+            return await within(executor(tool="get_data", args=sent), seconds)
 
         gated = await serve_part(
             call.state,
@@ -599,7 +599,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             return _Fetched(refused, series=named)
         described: list[DescribedFrame] = []
         unavailable: list[str] = []
-        for ref, store_ref in _stated_frames(data):
+        for ref, store_ref in stated_frames(data):
             view = await executor(tool="describe_frame", args={"frame_ref": ref})
             if view.get("outcome") == "ok":
                 # The view the turn keeps names the part the model fetched,
@@ -613,8 +613,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         found: dict[str, Any] = {
             "spec_id": spec_id,
             "summary": data.get("summary"),
-            **_period_note_entry(data),
-            **_held_entry(surface, data),
+            **period_note_entry(data),
+            **held_entry(surface, data),
             "frames": register_frames(call.state, described, fetch_args=args),
             **window_note,
             **served_entry,
@@ -626,7 +626,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             fetches[key] = {
                 "spec_id": spec_id,
                 "summary": found["summary"],
-                **_period_note_entry(found),
+                **period_note_entry(found),
                 **({"held": found["held"]} if found.get("held") else {}),
                 "frames": [entry["frame"] for entry in found["frames"]],
                 **({"served": data["served"]} if data.get("served") else {}),

@@ -50,8 +50,8 @@ from typing import Any
 from harness.pipeline.stated_scope import StatedScopeReader
 from harness.pipeline.surface.tool_surface import ToolSurface
 from harness.tools.arguments import (
-    _SEARCH_ARGUMENT_HINTS,
-    _validated_arguments,
+    SEARCH_ARGUMENT_HINTS,
+    validated_arguments,
 )
 from harness.tools.asks import build_ask_user
 from harness.tools.call import OrchestratorCall
@@ -179,9 +179,9 @@ def build_orchestrator_tools(
     recall = build_recall(ctx)
 
     return [
-        _validated_arguments(search, hints=_SEARCH_ARGUMENT_HINTS),
+        validated_arguments(search, hints=SEARCH_ARGUMENT_HINTS),
         *(
-            _validated_arguments(tool)
+            validated_arguments(tool)
             for tool in (
                 fetch,
                 make_charts,

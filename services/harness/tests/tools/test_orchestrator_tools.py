@@ -1871,7 +1871,7 @@ async def test_fetch_answers_a_surface_failure_by_whether_a_retry_can_help(surfa
     ids=["server-down", "server-not-covered"],
 )
 async def test_the_kind_read_of_a_frame_names_nothing_when_the_surface_fails(surface: Any):
-    served = await budgets._served_pairs(
+    served = await budgets.served_pairs(
         SurfaceExecutor(surface), {"spec_id": SPEC_LIFE, "place_types": True}
     )
 

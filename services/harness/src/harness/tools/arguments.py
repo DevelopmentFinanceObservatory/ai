@@ -15,12 +15,12 @@ from pydantic import TypeAdapter, ValidationError
 
 from harness.pipeline.contracts import HarnessCode
 from harness.plan.state.plan_slots import SessionState
-from harness.tools.budgets import _budgets, _failed, _used
+from harness.tools.budgets import budgets, failed, used
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import (
-    _ANSWER_NOW,
-    _NEXT_STEPS,
+    ANSWER_NOW,
     NEXT_STEP_YEAR_UNAVAILABLE,
+    NEXT_STEPS,
     RETRY_WITH_TEXT,
 )
 from harness.turn.slots.budgets import count_call
@@ -37,7 +37,7 @@ def _adapter(annotation: Any) -> TypeAdapter[Any]:
 # the pydantic error type and the location with list indices as `*`.
 type ArgumentHints = Mapping[tuple[str, str], str]
 
-_SEARCH_ARGUMENT_HINTS: ArgumentHints = {
+SEARCH_ARGUMENT_HINTS: ArgumentHints = {
     ("extra_forbidden", "parts.*.role"): (
         'role goes on each entity in entities, e.g. {"text": "Kenya", "role": "to"}'
     ),
@@ -67,25 +67,25 @@ def raised_answer(tool: str, error: Exception) -> dict[str, Any]:
     tool result and the turn goes on. The exception's message stays out of the
     answer, since it can carry internal URLs or data."""
     failure = type(error).__name__
-    return _failed(
+    return failed(
         HarnessCode.RAISED,
-        f"{tool} failed inside DFO ({failure}). Do not repeat this call. {_ANSWER_NOW}",
+        f"{tool} failed inside DFO ({failure}). Do not repeat this call. {ANSWER_NOW}",
     )
 
 
-def _invalid_arguments(
+def invalid_arguments(
     call: OrchestratorCall, name: str, problems: Sequence[tuple[dict[str, str], str]]
 ) -> dict[str, Any]:
     """Return argument problems, bounded by the turn's invalid-call budget."""
-    used = _used(call, "invalid_arguments")
-    if used >= _budgets(call)["invalid_arguments"]:
-        return _failed(
+    spent = used(call, "invalid_arguments")
+    if spent >= budgets(call)["invalid_arguments"]:
+        return failed(
             HarnessCode.TOOL_BUDGET_SPENT,
-            f"{name}: {used} call(s) this turn had invalid arguments, the limit. {_ANSWER_NOW}",
+            f"{name}: {spent} call(s) this turn had invalid arguments, the limit. {ANSWER_NOW}",
         )
     count_call(call.state, "invalid_arguments")
     return {
-        **_failed(
+        **failed(
             HarnessCode.TOOL_ARGUMENTS_INVALID,
             f"{name}: {'; '.join(line for _, line in problems)}. "
             "Correct these arguments and call again.",
@@ -100,8 +100,8 @@ _TEXT_SEARCHED_KEY = "orchestrator:text_searched"
 _TEXT_SEARCH_RAN = "*"
 # The parts this turn offered a `text` search (`retry_with_text`), each as
 # `_part_key` reads it: a `text` search with one of these parts goes through
-# Search's raw-text door (`_text_offered`), written only by
-# `_offer_text_retries`.
+# Search's raw-text door (`text_offered`), written only by
+# `offer_text_retries`.
 _TEXT_OFFERED_KEY = "orchestrator:text_offered"
 _RETRY_STATUSES = frozenset({"no_data", "unsupported"})
 # The reason the instruction repairs with another parsed search first: `role`
@@ -124,10 +124,10 @@ def _next_step(reading: Mapping[str, Any]) -> str | None:
         for departure in departures
     ):
         return NEXT_STEP_YEAR_UNAVAILABLE
-    return _NEXT_STEPS.get(str(reading.get("reason")))
+    return NEXT_STEPS.get(str(reading.get("reason")))
 
 
-def _add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
+def add_next_steps(readings: Sequence[dict[str, Any]]) -> None:
     """Add `next_step` to each of `readings` `_next_step` names one for."""
     for reading in readings:
         if step := _next_step(reading):
@@ -168,7 +168,7 @@ def _part_key(part: SearchPart) -> str:
     return json.dumps(dumped, sort_keys=True)
 
 
-def _record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> None:
+def record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> None:
     """Record in the turn's `_TEXT_SEARCHED_KEY` that a `text` search ran, and
     for `parts`, the one part it was sent with or none."""
     searched = list(state.get(_TEXT_SEARCHED_KEY) or [])
@@ -178,12 +178,12 @@ def _record_text_searched(state: SessionState, parts: Sequence[SearchPart]) -> N
     state[_TEXT_SEARCHED_KEY] = [*searched, *added]
 
 
-def _text_offered(state: SessionState, part: SearchPart) -> bool:
+def text_offered(state: SessionState, part: SearchPart) -> bool:
     """Whether this turn offered `part` a `text` search (`_TEXT_OFFERED_KEY`)."""
     return _part_key(part) in (state.get(_TEXT_OFFERED_KEY) or ())
 
 
-def _offer_text_retries(
+def offer_text_retries(
     state: SessionState,
     parts: Sequence[SearchPart],
     readings: Sequence[dict[str, Any]],
@@ -230,7 +230,7 @@ def _offer_text_retries(
         ]
 
 
-def _validated_arguments(
+def validated_arguments(
     tool: FunctionType, *, hints: ArgumentHints | None = None
 ) -> Callable[..., Any]:
     """`tool` wrapped to validate every argument but `call` before it runs.
@@ -267,7 +267,7 @@ def _validated_arguments(
         bound = signature.bind_partial(*args, **kwargs)
         if missing := [name for name in required if name not in bound.arguments]:
             logger.warning("orchestrator %s: missing %s", tool.__name__, ", ".join(missing))
-            return _invalid_arguments(
+            return invalid_arguments(
                 bound.arguments["call"],
                 tool.__name__,
                 [({"loc": name, "type": "missing"}, f"{name}: Field required") for name in missing],
@@ -283,7 +283,7 @@ def _validated_arguments(
                 problems += _argument_problems(name, exc, hints or {})
         if not problems:
             return bound
-        return _invalid_arguments(bound.arguments["call"], tool.__name__, problems)
+        return invalid_arguments(bound.arguments["call"], tool.__name__, problems)
 
     if inspect.iscoroutinefunction(tool):
 

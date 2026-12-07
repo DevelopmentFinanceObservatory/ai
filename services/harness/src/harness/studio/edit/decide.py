@@ -64,7 +64,7 @@ from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError, t
 from harness.studio.edit.reads import CHART_TYPES, NO_DATA
 from harness.studio.translate.details import cut_sentence
 from harness.studio.translate.recording import RecordingExecutor
-from harness.tools.budgets import _served_pairs
+from harness.tools.budgets import served_pairs
 from harness.turn.conversation.digest import _digest_entry, _turn_component_entry, drawn_series_ids
 from harness.turn.conversation.state import ConversationState, _next_manifest
 from harness.turn.price_gate import turn_time_left
@@ -444,7 +444,7 @@ class _EditReader:
         return None
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
-        read = functools.partial(_served_pairs, self.recorder)
+        read = functools.partial(served_pairs, self.recorder)
         return await self._shielded(member_kinds(self.pair, read), "the members' kinds")
 
     async def rolls(self) -> bool:

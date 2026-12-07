@@ -23,10 +23,10 @@ from harness.plan.terms.parties import (
     party_role,
     words_for_one_party,
 )
-from harness.tools.arguments import _invalid_arguments
-from harness.tools.budgets import _failed, _spend
+from harness.tools.arguments import invalid_arguments
+from harness.tools.budgets import failed, spend
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.tools.recall import _REMOVAL_KEYS, _quoted_list
+from harness.tools.recall import REMOVAL_KEYS, quoted_list
 from harness.turn.slots.asks import (
     AskQuestion,
     PendingAsk,
@@ -127,7 +127,7 @@ class AskedOutput(BaseModel):
         return self
 
 
-def _asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
+def asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
     """The refusal of a `plan` call whose `asks` list none or break the
     planner's limits (`planner.plan.MAX_PLAN_ASKS`, `MAX_ASK_CHARS`), or None.
 
@@ -161,7 +161,7 @@ def _asks_refusal(asks: Sequence[str]) -> dict[str, Any] | None:
     }
 
 
-def _breakdowns_missing(
+def breakdowns_missing(
     call: OrchestratorCall, asks: Sequence[AskedOutput]
 ) -> dict[str, Any] | None:
     """The refusal of a `plan` call whose asks leave out a party this turn's search held open, or None.
@@ -216,7 +216,7 @@ def _breakdowns_missing(
         for column, text in shared.items()
         if not party_among(column, totalled)
     ]
-    return _invalid_arguments(call, "plan", problems) if problems else None
+    return invalid_arguments(call, "plan", problems) if problems else None
 
 
 def _share_repair(column: str) -> str:
@@ -250,7 +250,7 @@ def _held_party_repair(role: str) -> str:
     )
 
 
-def _ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
+def ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
     """The parties each ask lists in `by` and totals across in `over`, by number, for the asks that name any."""
     return [
         AskBreakdown(
@@ -261,7 +261,7 @@ def _ask_breakdowns(asks: Sequence[AskedOutput]) -> list[AskBreakdown]:
     ]
 
 
-def _asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
+def asks_across_years(asks: Sequence[AskedOutput]) -> list[int]:
     """The numbers of the asks that set `across_years`."""
     return [number for number, ask in enumerate(asks) if ask.across_years]
 
@@ -375,7 +375,7 @@ def _questions_refusal(
     }
 
 
-def _pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, Any]:
+def pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str, Any]:
     """Record `action` as the turn's pending action, unless one is pending.
 
     A recorded action ends the agent's run on the call, which waits deferred
@@ -385,7 +385,7 @@ def _pend(call: OrchestratorCall, action: PendingAsk | PendingPlan) -> dict[str,
     """
     pending = pending_action(call.state)
     if pending is not None:
-        return _failed(
+        return failed(
             HarnessCode.HAND_OFF_PENDING,
             f"This turn is already waiting on {pending.kind}; one hand-off per turn. "
             "End your turn now.",
@@ -403,7 +403,7 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
     title, and how the user unpins a kept one. None for an answer that holds
     anything else (a refusal, `already_off`, `not_in_conversation`) or names
     no card, which the model answers instead."""
-    if not answer.keys() <= _REMOVAL_KEYS:
+    if not answer.keys() <= REMOVAL_KEYS:
         return None
     removed = answer.get("removed") or []
     kept = answer.get("kept_pinned") or []
@@ -412,7 +412,7 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
         return None
     sentences: list[str] = []
     if removed:
-        sentences.append(f"I took {_quoted_list([titles[cid] for cid in removed])} off the canvas.")
+        sentences.append(f"I took {quoted_list([titles[cid] for cid in removed])} off the canvas.")
     if len(kept) == 1:
         sentences.append(
             f'"{titles[kept[0]]}" is pinned, so it stays. To remove it, choose Unpin from '
@@ -420,7 +420,7 @@ def removal_reply(answer: Mapping[str, Any]) -> str | None:
         )
     elif kept:
         sentences.append(
-            f"{_quoted_list([titles[cid] for cid in kept])} are pinned, so they stay. To remove "
+            f"{quoted_list([titles[cid] for cid in kept])} are pinned, so they stay. To remove "
             "one, choose Unpin from Canvas in its menu, then ask again."
         )
     return " ".join(sentences)
@@ -458,9 +458,9 @@ def build_ask_user(ctx: ToolContext) -> FunctionType:
         )
         if refused:
             return refused
-        spent = _spend(call, "ask_user")
+        spent = spend(call, "ask_user")
         if spent:
             return spent
-        return _pend(call, PendingAsk(questions=list(questions)))
+        return pend(call, PendingAsk(questions=list(questions)))
 
     return ask_user

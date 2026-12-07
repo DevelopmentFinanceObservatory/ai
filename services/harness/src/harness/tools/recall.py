@@ -10,7 +10,7 @@ from common.reading.lists import joined
 from data_mcp.refusals.codes import ToolErrorCode
 
 from harness.pipeline.contracts import HarnessCode
-from harness.tools.budgets import _failed, _spend
+from harness.tools.budgets import failed, spend
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import RecallPart, RecallRefusedError
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from harness.tools.build import ToolContext
 
 
-def _nothing_removed_note(
+def nothing_removed_note(
     component_ids: Sequence[str],
     *,
     kept_pinned: Collection[str],
@@ -49,10 +49,10 @@ def _nothing_removed_note(
     return " ".join(sentences)
 
 
-_REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
+REMOVAL_KEYS = frozenset({"removed", "kept_pinned", "titles", "note"})
 
 
-def _quoted_list(titles: Sequence[str]) -> str:
+def quoted_list(titles: Sequence[str]) -> str:
     """`titles` quoted and joined: "A", "A" and "B", or "A", "B", and "C"."""
     return joined([f'"{title}"' for title in titles])
 
@@ -93,13 +93,11 @@ def build_recall(ctx: ToolContext) -> FunctionType:
         values that do.
         """
         listing = part == "canvas" and component_id is None
-        spent = _spend(call, "recall_canvas" if listing else "recall")
+        spent = spend(call, "recall_canvas" if listing else "recall")
         if spent:
             return spent
         if recall_part is None:
-            return _failed(
-                HarnessCode.TOOL_NOT_CONFIGURED, "recall is not available on this server"
-            )
+            return failed(HarnessCode.TOOL_NOT_CONFIGURED, "recall is not available on this server")
         try:
             return await recall_part(part=part, turn=turn, component_id=component_id)
         except RecallRefusedError as exc:

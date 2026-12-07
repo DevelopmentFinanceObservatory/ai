@@ -68,18 +68,18 @@ from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.tools.budgets import (
-    _charts_spent,
-    _failed,
-    _figures_unread,
-    _names_no_record,
-    _read_kinds,
-    _spend,
     _TurnTimeSpent,
-    _within,
+    charts_spent,
+    failed,
+    figures_unread,
+    names_no_record,
+    read_kinds,
+    spend,
+    within,
 )
 from harness.tools.call import OrchestratorCall
-from harness.tools.recall import _nothing_removed_note
-from harness.tools.texts import _ANSWER_NOW
+from harness.tools.recall import nothing_removed_note
+from harness.tools.texts import ANSWER_NOW
 from harness.turn.executor import Executor
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.budgets import count_call
@@ -278,10 +278,10 @@ async def _reads_kinds(frame: Mapping[str, Any]) -> bool:
     Raises:
         _TurnTimeSpent: The frame's mint record read ran out of the turn's time.
     """
-    if _names_no_record(frame):
+    if names_no_record(frame):
         return True
     try:
-        return await _within(reads_kinds(frame_store_ref(frame), frame["view"]), turn_time_left())
+        return await within(reads_kinds(frame_store_ref(frame), frame["view"]), turn_time_left())
     except TimeoutError:
         raise _TurnTimeSpent from None
 
@@ -302,7 +302,7 @@ async def _member_cells(
     frame = frames[frame_id]
     if _MEMBER_CELLS in frame:
         return frame[_MEMBER_CELLS]
-    cells = await _read_kinds(frame, executor)
+    cells = await read_kinds(frame, executor)
     if cells is None:
         return None
     frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
@@ -411,7 +411,7 @@ def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     rolls, and whether its members' kinds can be read where no mint record says
     (`harness.frame_rows.kinds_known`); else `decide` asks for that when a rule needs
     it (`_FrameReader.reads_kinds`)."""
-    reads = True if _names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
+    reads = True if names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
     return ChartFacts(rolls=bool(frame["view"].get("rolling")), reads_kinds=reads)
 
 
@@ -469,7 +469,7 @@ def _turn_time_spent() -> ChartRefusal:
     refusal = harness_refusal(
         code=HarnessCode.DEADLINE_EXCEEDED,
         message=f"make_charts could not read this frame's members to draw the largest of "
-        f"them, because {reason}. {_ANSWER_NOW}",
+        f"them, because {reason}. {ANSWER_NOW}",
     )
     return ChartRefusal(refusal=refusal, rule="turn_time_spent")
 
@@ -579,7 +579,7 @@ def _not_drawn(
     it crossed. It states those of `code` when no refusal stopped the chart
     or the refusal names no code."""
     if refusal is None or not refusal.get("code"):
-        return {"title": chart.title, **_failed(code, error)}
+        return {"title": chart.title, **failed(code, error)}
     entry = {"title": chart.title, "error": error, "code": str(refusal["code"])}
     if refusal.get("retry_mode"):
         entry["retry_mode"] = str(refusal["retry_mode"])
@@ -724,7 +724,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             # The card is on the canvas, so only what a reply may state of
             # it is lost, and the charts after it are still drawn.
             logger.exception("make_charts: reading the figures of %r failed", title)
-            held = _figures_unread()
+            held = figures_unread()
         entry = {"title": title, **held}
         notes = [
             *([] if whole is None else [_whole_note(whole)]),
@@ -1074,12 +1074,12 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         back says so under the code `figures_unread`.
         """
         async with _canvas_lock(call):
-            spent = _charts_spent(call)
+            spent = charts_spent(call)
             if spent:
                 return spent
             if not charts:
                 count_call(call.state, "make_charts_failed")
-                return _failed(
+                return failed(
                     HarnessCode.TOOL_ARGUMENTS_INVALID,
                     "make_charts needs at least one chart. It only adds charts; it "
                     "cannot remove or clear cards on the canvas. Nothing changed.",
@@ -1128,15 +1128,15 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         conversation never held is named back as `not_in_conversation`. When
         nothing came off, `note` says what each named id met.
         """
-        spent = _spend(call, "remove_cards")
+        spent = spend(call, "remove_cards")
         if spent:
             return spent
         if remove_cards is None:
-            return _failed(
+            return failed(
                 HarnessCode.TOOL_NOT_CONFIGURED, "removing cards is not available on this server"
             )
         if not component_ids and not all_cards:
-            return _failed(
+            return failed(
                 HarnessCode.TOOL_ARGUMENTS_INVALID,
                 "Name the cards to take off, or set all_cards. Nothing changed.",
             )
@@ -1148,7 +1148,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
             _forget_drawn(call, removed)
         named = component_ids or []
         if not all_cards and missing and len(missing) == len(dict.fromkeys(named)):
-            return _failed(
+            return failed(
                 HarnessCode.CARD_NOT_FOUND,
                 "No card of this conversation has those ids. Nothing changed.",
             )
@@ -1167,7 +1167,7 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
         if removed or kept_pinned:
             answer["titles"] = {cid: titles[cid] for cid in [*removed, *kept_pinned]}
         if not removed:
-            answer["note"] = _nothing_removed_note(
+            answer["note"] = nothing_removed_note(
                 named,
                 kept_pinned=kept_pinned,
                 already_off=already_off,
