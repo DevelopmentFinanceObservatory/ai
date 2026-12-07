@@ -223,11 +223,7 @@ def _elicitation_reply(
     for position, question in enumerate(pause["questions"]):
         offer = question.get("unit")
         default: dict[str, Any] = {"unit": {}} if offer else {"option": 1}
-        entry: dict[str, Any] = scripted[position] if position < len(scripted) else default
-        if question.get("input") == "multi_select" and "option" in entry:
-            # A multi-select question takes ticks, never a single `option`
-            # (docs/studio-contract-v1.md); a pick is one tick.
-            entry = {"options": [entry["option"]]}
+        entry = scripted[position] if position < len(scripted) else default
         options = question.get("options") or []
         if "text" in entry:
             reply[question["id"]] = {"kind": "text", "text": entry["text"]}
@@ -245,10 +241,14 @@ def _elicitation_reply(
                 "option_ids": [options[n - 1]["id"] for n in entry["options"]],
             }
         elif 0 < entry.get("option", 0) <= len(options):
-            reply[question["id"]] = {
-                "kind": "option",
-                "option_id": options[entry["option"] - 1]["id"],
-            }
+            picked = options[entry["option"] - 1]["id"]
+            # A multi-select question takes ticks (docs/studio-contract-v1.md),
+            # so a pick is sent as one tick.
+            reply[question["id"]] = (
+                {"kind": "options", "option_ids": [picked]}
+                if question.get("input") == "multi_select"
+                else {"kind": "option", "option_id": picked}
+            )
         else:
             return reply, (
                 f"elicitation.request question {position + 1} offers {len(options)} option(s) "

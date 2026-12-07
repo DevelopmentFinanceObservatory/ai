@@ -1245,8 +1245,20 @@ _MULTI_SELECT_QUESTION = {
             [{"options": [1, 2]}],
             {"kind": "options", "option_ids": ["o1", "o2"]},
         ),
+        (
+            _MULTI_SELECT_QUESTION,
+            [{"options": [1, 2], "option": 2}],
+            {"kind": "options", "option_ids": ["o1", "o2"]},
+        ),
     ],
-    ids=["start", "changed", "multi-default", "multi-one-pick", "multi-ticks"],
+    ids=[
+        "start",
+        "changed",
+        "multi-default",
+        "multi-one-pick",
+        "multi-ticks",
+        "multi-ticks-and-pick",
+    ],
 )
 def test_each_question_form_is_answered_in_the_kind_it_takes(
     question: dict[str, Any], scripted: list[dict[str, Any]], sent: dict[str, Any]
