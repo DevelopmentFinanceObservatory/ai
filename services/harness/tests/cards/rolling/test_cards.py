@@ -2061,14 +2061,12 @@ async def test_a_busy_card_of_a_frame_with_no_replay_running_reads_no_columns(
 
     cards = RollingCards(replay=Replays(scene), max_replays=1)
     cards._read_columns = column_read  # type: ignore[method-assign]
-    busy = asyncio.create_task(asyncio.Event().wait())
-    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
     try:
         with pytest.raises(CardWithheld) as withheld:
             await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
     finally:
-        cards._running.clear()
-        busy.cancel()
+        cards._running.cancel_all()
 
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert withheld.value.held_for_s == rolling_cards.REPLAYS_BUSY_RETRY_S
@@ -2381,14 +2379,12 @@ async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
 
     cards._read_columns = column_read  # type: ignore[method-assign]
     cards._root_columns[(ref.spec_id, ref.content_version)] = (-1.0, [])
-    busy = asyncio.create_task(asyncio.Event().wait())
-    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
     try:
         with pytest.raises(CardWithheld) as withheld:
             await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
     finally:
-        cards._running.clear()
-        busy.cancel()
+        cards._running.cancel_all()
 
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert read == []
@@ -2403,8 +2399,7 @@ async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_caller
     cards = RollingCards(replay=Replays(scene), max_replays=1)
     refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message="held")
     cards._unread[(ref.spec_id, ref.content_version)] = (1e12, refusal)
-    busy = asyncio.create_task(asyncio.Event().wait())
-    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    cards._running.start(("spec_other", "ocv_other", b""), asyncio.Event().wait)
     try:
         with pytest.raises(CardWithheld) as withheld:
             await cards.admit(
@@ -2414,8 +2409,7 @@ async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_caller
                 deadline=CallDeadline.after(0.0),
             )
     finally:
-        cards._running.clear()
-        busy.cancel()
+        cards._running.cancel_all()
 
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
 

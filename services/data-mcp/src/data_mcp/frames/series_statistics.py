@@ -67,6 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_surface, shared_work_context
+from common.service.flight import SingleFlight
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -174,6 +175,18 @@ class _FlightKey(NamedTuple):
     surface: str | None
 
 
+def _log_failed_fetch(key: _FlightKey, exc: BaseException) -> None:
+    """Log the failure of the fetch of `key` as it ends, since every caller may have
+    given up on it by then."""
+    logger.warning(
+        "series statistics: the fetch of %s through %s/%s failed: %r",
+        key.table.artifact_digest,
+        key.subject_id,
+        key.content_version,
+        exc,
+    )
+
+
 class _VerifiedTables:
     """Verified tables, least recently used first, within `max_bytes` of Arrow buffers.
 
@@ -189,7 +202,9 @@ class _VerifiedTables:
         self.max_bytes = max_bytes
         self._tables: OrderedDict[_TableKey, tuple[pa.Table, int]] = OrderedDict()
         self._held = 0
-        self._flights: dict[_FlightKey, asyncio.Task[pa.Table]] = {}
+        self._flights: SingleFlight[_FlightKey, pa.Table] = SingleFlight(
+            on_failure=_log_failed_fetch
+        )
 
     def get(self, key: _TableKey) -> pa.Table | None:
         """The table kept under `key`, marked most recently used, or `None`."""
@@ -231,36 +246,17 @@ class _VerifiedTables:
         fetches again. A failure is logged as it ends, since every caller
         may have given up on it by then.
         """
-        if (task := self._flights.get(key)) is None:
-            task = asyncio.create_task(
-                asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S),
-                context=shared_work_context(surface=key.surface),
-            )
-            self._flights[key] = task
-
-            def forget(done: asyncio.Task[pa.Table]) -> None:
-                # A fetch `clear` cancelled ends after the next one under `key` began.
-                if self._flights.get(key) is done:
-                    del self._flights[key]
-                if not done.cancelled() and (exc := done.exception()) is not None:
-                    logger.warning(
-                        "series statistics: the fetch of %s through %s/%s failed: %r",
-                        key.table.artifact_digest,
-                        key.subject_id,
-                        key.content_version,
-                        exc,
-                    )
-
-            task.add_done_callback(forget)
-        return task
+        return self._flights.start(
+            key,
+            lambda: asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S),
+            context=shared_work_context(surface=key.surface),
+        )
 
     def clear(self) -> None:
         """Forget every table, and cancel and forget every fetch in flight."""
         self._tables.clear()
         self._held = 0
-        for task in self._flights.values():
-            task.cancel()
-        self._flights.clear()
+        self._flights.cancel_all()
 
 
 _TABLES = _VerifiedTables(_TABLES_MAX_BYTES)

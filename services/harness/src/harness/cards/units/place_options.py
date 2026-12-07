@@ -53,6 +53,7 @@ from common.apis.auth import apis_auth_provider
 from common.apis.client import LiveApisClient
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
+from common.service.flight import SingleFlight
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -139,10 +140,12 @@ class ApisPlaceOptions:
         self._kept: dict[
             tuple[str, str], tuple[float, tuple[tuple[tuple[str, str], ...], bool]]
         ] = {}
-        # The lookup running for each key, which every read of the key awaits.
-        self._running: dict[
-            tuple[str, str], asyncio.Task[tuple[tuple[tuple[str, str], ...], bool]]
-        ] = {}
+        # The lookup running for each key, which every read of the key awaits. A lookup
+        # leaves it in the step that ends it, before any callback runs, so a read
+        # arriving after it ends, however it ended, starts a lookup of its own.
+        self._running: SingleFlight[tuple[str, str], tuple[tuple[tuple[str, str], ...], bool]] = (
+            SingleFlight(on_failure=None)
+        )
 
     async def __call__(
         self, *, identity: Mapping[str, Any], role: str
@@ -153,43 +156,22 @@ class ApisPlaceOptions:
             return kept[1]
         if not self.offering():
             raise PlacesNotServedError(role)
-        running = self._running.get(key)
-        if running is None:
-            # Reads of every conversation join the lookup, so it holds nothing of the
-            # read that started it (`common.service.caller.shared_work_context`).
-            running = asyncio.create_task(
-                self._lookup(key, identity=identity, role=role),
-                context=shared_work_context(surface=None),
-            )
-            self._running[key] = running
-            running.add_done_callback(self._landed)
-        # A read that gives up, at its deadline say, leaves the lookup to the
-        # reads still waiting on it.
-        return await asyncio.shield(running)
-
-    @staticmethod
-    def _landed(done: asyncio.Task[tuple[tuple[tuple[str, str], ...], bool]]) -> None:
-        """Read the failure of `done`, a lookup that ended, so one no read
-        waits on any longer is not reported as never retrieved."""
-        if not done.cancelled():
-            done.exception()
-
-    async def _lookup(
-        self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
-    ) -> tuple[tuple[tuple[str, str], ...], bool]:
-        """Read `role`'s places of `identity` from apis and keep them under
-        `key`. The lookup leaves `_running` in the step that ends it, before
-        any callback runs, so a read arriving after it ends, however it
-        ended, starts a lookup of its own."""
-        try:
-            return await self._read(key, identity=identity, role=role)
-        finally:
-            if self._running.get(key) is asyncio.current_task():
-                del self._running[key]
+        # Reads of every conversation join the lookup, so it holds nothing of the
+        # read that started it (`common.service.caller.shared_work_context`). A read
+        # that gives up, at its deadline say, leaves the lookup to the reads still
+        # waiting on it, and a failure no read waits on any longer is read as it ends,
+        # so it is not reported as never retrieved.
+        return await self._running.join(
+            key,
+            lambda: self._read(key, identity=identity, role=role),
+            context=shared_work_context(surface=None),
+        )
 
     async def _read(
         self, key: tuple[str, str], *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """Read `role`'s places of `identity` from apis and keep them under
+        `key`."""
         now = self._clock()
         try:
             answer = await self._client.read_entity_options(identity=identity, role=role)
