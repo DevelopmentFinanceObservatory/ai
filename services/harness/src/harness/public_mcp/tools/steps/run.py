@@ -181,7 +181,7 @@ _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
 # The move facts over the frame a pair names, `None` when unknown, or the verdict of a
 # `spec_` frame's record read that refuses before any facts are read. The macros and
-# `chart` both read them through `harness.public_mcp.ops.macros.stated_facts`.
+# `chart` both read them through `harness.public_mcp.tools.steps.macros.stated_facts`.
 type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | RecordVerdict | None]]
 
 # The move facts each step of the plan running now stated over the frame it produced,
@@ -252,7 +252,7 @@ type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 # The `Next:` line of one returned step's frame: its result's `_meta`, the plan's
 # `goal` as sent and its digest, to the line or `None`
-# (`harness.public_mcp.ops.next_projection.step_line`).
+# (`harness.public_mcp.tools.steps.next_projection.step_line`).
 type StepLine = Callable[[Mapping[str, Any] | None, object, str], Coroutine[Any, Any, str | None]]
 
 

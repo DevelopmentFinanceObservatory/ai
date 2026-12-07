@@ -12,7 +12,7 @@ from pydantic_settings import NoDecode
 # Where `harness.server.create_app` serves presentation-mcp's theme stylesheet,
 # which a view's iframe loads (`PRESENTATION_PUBLIC_URL` names it).
 PRESENTATION_MCP_MOUNT_PATH = "/mcp/presentation"
-# The combined server (`harness.public_mcp.server.combined`) that outside MCP
+# The combined server (`harness.public_mcp.combined`) that outside MCP
 # clients call.
 # Its MCP endpoint is the prefix itself, `/mcp/`, and it is mounted after the
 # stylesheet mount above so the longer prefix matches first.

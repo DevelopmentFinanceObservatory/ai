@@ -14,7 +14,7 @@ from harness.public_mcp.catalogue import (
     first_sentence,
     read_catalogue,
 )
-from harness.public_mcp.server.combined import CHILDREN
+from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.server.middleware import public_tool
 
 

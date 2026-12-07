@@ -252,6 +252,20 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "public mcp interior"
+type = "layers"
+containers = ["harness.public_mcp"]
+layers = [
+    "combined",
+    "skill",
+    "tools",
+    "ops",
+    "server",
+    "catalogue",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "cards interior"
 type = "layers"
 containers = ["harness.cards"]

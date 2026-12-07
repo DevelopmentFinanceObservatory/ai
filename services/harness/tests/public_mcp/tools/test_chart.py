@@ -91,6 +91,7 @@ from harness.cards.frames.derived import DerivedFile
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal
+from harness.public_mcp import combined as combined_mcp
 from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE_SCHEMA,
@@ -98,13 +99,12 @@ from harness.public_mcp.catalogue import (
     read_catalogue,
     recipe_caps,
 )
+from harness.public_mcp.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.ops import answers as answers_
 from harness.public_mcp.ops.answers import public_refusal, refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
 from harness.public_mcp.ops.refusals import UNMAPPED, ChildRefusal
-from harness.public_mcp.server import combined as combined_mcp
 from harness.public_mcp.server.admission import ExternalCallBudget, external_deadline_s
-from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool, shape_result
 from harness.public_mcp.tools.chart import readers, words
 from harness.public_mcp.tools.chart import revise as revise_

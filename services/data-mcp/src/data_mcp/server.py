@@ -142,7 +142,7 @@ def _add_declared(fn: Callable[..., object], *, title: str) -> None:
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
 # schema on every call is a risk left untaken here. `resolve_definition` is the
-# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.server.combined`).
+# harness's: the combined server outside clients reach leaves it out (`harness.public_mcp.combined`).
 _add_declared(search_tool.search, title="Search DFO data")
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")

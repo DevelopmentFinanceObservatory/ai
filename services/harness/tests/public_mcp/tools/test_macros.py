@@ -34,14 +34,14 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.ops import macros
+from harness.public_mcp.combined import CHILDREN
 from harness.public_mcp.ops.executor import OpResult, op_result, verb_handler
-from harness.public_mcp.ops.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops.refusals import public_message, stamped
 from harness.public_mcp.ops.stated import PickRefusal, resolve
-from harness.public_mcp.server.combined import CHILDREN
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.server.parent import _RecordReads
+from harness.public_mcp.tools.steps import macros
+from harness.public_mcp.tools.steps.macros import macro_handlers, stated_facts
 from harness.public_mcp.tools.steps.run import STEPS_META_KEY, run_steps
 from harness.server import create_app
 from harness.settings import Settings
