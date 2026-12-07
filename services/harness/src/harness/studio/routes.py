@@ -57,6 +57,7 @@ from contextlib import (
     suppress,
 )
 from datetime import UTC, datetime
+from types import FunctionType
 from typing import Any, ClassVar
 
 from common.mcp.refusal import RetryMode
@@ -1538,8 +1539,8 @@ class _BoundedCompositionRoute(_BoundedRoute):
     max_body_bytes = MAX_COMPOSITION_REQUEST_BYTES
 
 
-def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRouter:
-    router = APIRouter(prefix="/api/studio")
+def build_turn(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `POST /api/studio/turn` handler, bound to `studio` and `settings`."""
 
     async def turn(  # noqa: PLR0911 -- one distinct refusal per claim guard the route enforces
         body: TurnRequest,
@@ -1944,7 +1945,11 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             )
             raise
 
-    router.add_api_route("/turn", turn, methods=["POST"], route_class_override=_BoundedTurnRoute)
+    return turn
+
+
+def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `POST /api/studio/cancel` handler, bound to `studio` and `settings`."""
 
     async def cancel(
         body: CancelRequest, authorization: str | None = Header(default=None)
@@ -2109,6 +2114,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 continue
             if loop.time() >= deadline:
                 return busy
+
+    return cancel
+
+
+def build_interrupt(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `POST /api/studio/interrupt` handler, bound to `studio` and `settings`."""
 
     async def interrupt(  # noqa: PLR0911 -- one distinct refusal per claim guard the route enforces
         body: InterruptResponse,
@@ -2594,9 +2605,13 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             )
             raise
 
-    router.add_api_route(
-        "/interrupt", interrupt, methods=["POST"], route_class_override=_BoundedInterruptRoute
-    )
+    return interrupt
+
+
+def build_resume(
+    studio: StudioRunner, *, settings: Settings, interrupt: FunctionType
+) -> FunctionType:
+    """The `POST /api/studio/resume` handler, bound to `studio`, `settings` and `interrupt`."""
 
     async def resume(  # noqa: PLR0911 -- one distinct refusal per claim guard the route enforces
         body: ResumeRequest,
@@ -2868,6 +2883,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             )
             raise
 
+    return resume
+
+
+def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `POST /api/studio/composition` handler, bound to `studio` and `settings`."""
+
     async def composition(
         body: CompositionMutation, authorization: str | None = Header(default=None)
     ) -> Response:
@@ -2924,7 +2945,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 return result
             return JSONResponse(content=json.loads(result.model_dump_json(exclude_none=True)))
 
-    @router.get("/state")
+    return composition
+
+
+def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `GET /api/studio/state` handler, bound to `studio` and `settings`."""
+
     async def state(
         conversation_id: str,
         since: int | None = Query(default=None, ge=0),
@@ -2944,7 +2970,12 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
         read = _conversation_read(stored, since=since, places=places_offered(studio.place_options))
         return JSONResponse(content=json.loads(read.model_dump_json(exclude_none=True)))
 
-    @router.get("/places")
+    return state
+
+
+def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
+    """The `GET /api/studio/places` handler, bound to `studio` and `settings`."""
+
     async def places(  # noqa: PLR0911 -- one distinct refusal per documented answer
         conversation_id: str,
         component_id: str,
@@ -3018,6 +3049,23 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
         )
         return JSONResponse(content=answer.model_dump(mode="json"))
 
+    return places
+
+
+def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRouter:
+    router = APIRouter(prefix="/api/studio")
+    turn = build_turn(studio, settings=settings)
+    cancel = build_cancel(studio, settings=settings)
+    interrupt = build_interrupt(studio, settings=settings)
+    resume = build_resume(studio, settings=settings, interrupt=interrupt)
+    composition = build_composition(studio, settings=settings)
+
+    router.add_api_route("/turn", turn, methods=["POST"], route_class_override=_BoundedTurnRoute)
+    router.add_api_route(
+        "/interrupt", interrupt, methods=["POST"], route_class_override=_BoundedInterruptRoute
+    )
+    router.get("/state")(build_state(studio, settings=settings))
+    router.get("/places")(build_places(studio, settings=settings))
     # Each body is bounded before it is parsed (`_BoundedRoute`).
     router.add_api_route(
         "/cancel", cancel, methods=["POST"], route_class_override=_BoundedCancelRoute
