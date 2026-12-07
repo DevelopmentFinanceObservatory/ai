@@ -49,9 +49,7 @@ from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.context import current_conversation_id
 from harness.studio import runner as runner_
-from harness.studio.fatal_codes import wire_error
 from harness.studio.runner import SegmentWork, event_key
-from harness.studio.store.standing import SegmentClose, closed_turn_error
 from harness.studio.stream import stream as studio_stream
 from harness.studio.stream.relay import Channel, StudioStream
 from harness.studio.stream.stream import (
@@ -67,6 +65,8 @@ from harness.studio.translate.fatal import recorded_fatal
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState, land_component, remove_cards
+from harness.turn.conversation.store.standing import SegmentClose, closed_turn_error
+from harness.turn.fatal_codes import wire_error
 from harness.turn.loop import Outcome, Segment
 from harness.turn.segment import SegmentLost
 from harness.turn.store import Cursor, TurnStatus

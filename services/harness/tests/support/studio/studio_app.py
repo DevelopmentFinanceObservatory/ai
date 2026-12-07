@@ -18,7 +18,7 @@ from harness.pipeline.early_mint import EarlyMints
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolSurface
 from harness.settings import Settings
 from harness.studio.routes import create_studio_router
-from harness.studio.store.store import StudioStore
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.slots.frames import frame_id_for
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_tools import (

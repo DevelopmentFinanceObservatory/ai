@@ -97,8 +97,6 @@ from harness.studio.answers import _chip_label
 from harness.studio.clients.summaries import _held_periods
 from harness.studio.routes import _closed_turn
 from harness.studio.runner import _close_work
-from harness.studio.store import serialize
-from harness.studio.store.store import StudioStore
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
 from harness.studio.translate.details import choice_members, plan_approved
@@ -118,6 +116,8 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store import serialize
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused, TurnFailed
 from harness.turn.segment import wire_id
 from harness.turn.slots.frames import PlanStepRef

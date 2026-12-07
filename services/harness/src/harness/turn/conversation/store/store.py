@@ -112,7 +112,8 @@ from harness.db.commit import (
 from harness.db.engine import DATABASE_NOW
 from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import transient
-from harness.studio.store.serialize import (
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.serialize import (
     COMPONENT_ITEM_PREFIX,
     KEY_SEGMENT,
     KEY_TURN_INDEX,
@@ -128,7 +129,7 @@ from harness.studio.store.serialize import (
     serialize_segment,
     shallow_copy,
 )
-from harness.studio.store.standing import (
+from harness.turn.conversation.store.standing import (
     STAMP_STOP,
     STOP_TURN_ATTEMPTS,
     TURN_INDEX_SQL,
@@ -145,8 +146,12 @@ from harness.studio.store.standing import (
     recorded_close_error,
     stop_state,
 )
-from harness.studio.store.turn_lines import committed_lines, retry_delays, write_turn_lines
-from harness.studio.store.writes import (
+from harness.turn.conversation.store.turn_lines import (
+    committed_lines,
+    retry_delays,
+    write_turn_lines,
+)
+from harness.turn.conversation.store.writes import (
     CONVERSATION_COLUMNS,
     ITEM_TABLES,
     SELECT_CARD_LINEAGE,
@@ -161,7 +166,6 @@ from harness.studio.store.writes import (
     row_segment,
     write_delta,
 )
-from harness.turn.conversation.state import ConversationState
 from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,

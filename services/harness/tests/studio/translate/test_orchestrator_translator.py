@@ -29,7 +29,6 @@ from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
 from harness.plan.model.plan import plan_revision
-from harness.studio.store.store import StudioStore
 from harness.studio.translate.details import tool_call_label
 from harness.studio.translate.recording import (
     ExecutorRecord,
@@ -47,6 +46,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import NodeDone, Paused
 from harness.turn.segment import wire_id
 from harness.turn.slots.keys import (

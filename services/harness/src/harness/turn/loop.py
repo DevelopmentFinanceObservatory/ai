@@ -80,7 +80,7 @@ from harness.turn.transcript import Transcript
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection
 
-    from harness.studio.store.store import StudioStore
+    from harness.turn.conversation.store.store import StudioStore
 
 logger = logging.getLogger(__name__)
 

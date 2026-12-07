@@ -58,7 +58,6 @@ from harness.studio.edit.generative import GeminiEdit
 from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes import create_studio_router
 from harness.studio.runner import StudioRunner
-from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.state import (
@@ -68,6 +67,7 @@ from harness.turn.conversation.state import (
     make_recall_part,
     make_remove_cards,
 )
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.loop import Graph
 from harness.turn.slots.frames import frame_store_keys

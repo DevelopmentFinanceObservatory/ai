@@ -16,10 +16,10 @@ from data_mcp.refusals.codes import ToolErrorCode
 from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.plan.state.plan_slots import current_earlier_blocks, current_recorded_identity
-from harness.studio.store.writes import keep_turn_records
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.slots.frames import PlanStepRef
 from harness.turn.slots.keys import ORCHESTRATOR_PRIOR_LEDGER_KEY
 

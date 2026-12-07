@@ -12,9 +12,9 @@ from pydantic import BaseModel
 
 from harness.cards.frames.provenance import CardLineage
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store.store import StudioStore
 from harness.studio.translate.fatal import closed_on_reply, stream_fatal
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.store import StudioStore
 from harness.wire.frames import ActivityStep, ComponentCreated, CompositionUpdated
 
 

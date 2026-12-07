@@ -108,7 +108,7 @@ from harness.wire.units import UnitChoice
 
 if TYPE_CHECKING:
     from harness.cards.frames.provenance import CardLineage
-    from harness.studio.store.store import StudioStore
+    from harness.turn.conversation.store.store import StudioStore
     from harness.turn.node import TurnKey
 
 logger = logging.getLogger(__name__)
@@ -195,7 +195,7 @@ _HISTORY_ANSWER_CAPS = (_HISTORY_TEXT_CAP, _HISTORY_TEXT_CAP // 2, 0)
 CARRIED_HISTORY_TOKEN_CAP = 60_000
 # The chain reset a turn logs when the previous turn, on the `full` arm,
 # closed `done` and the write that would have stored its record and carry
-# failed (`harness.studio.store.writes.record_closed_turn`).
+# failed (`harness.turn.conversation.store.writes.record_closed_turn`).
 CHAIN_RESET_CLOSE_FAILED = "close_failed"
 type RecallPart = Literal["plan", "readings", "canvas"]
 # What `recall_part` renders of a turn's plan records, or of its readings, in
@@ -368,7 +368,7 @@ class ConversationState:
     # puts it into each turn's graph state
     # (`harness.pipeline.stated_scope.LICENCE_STATE_KEY`), the turn's read of
     # the user's words updates it there, and
-    # `harness.studio.store.writes.keep_turn_records` copies it back here. No
+    # `harness.turn.conversation.store.writes.keep_turn_records` copies it back here. No
     # model reads it.
     licence: dict[str, Any] | None = None
     # On the `full` history arm, the orchestrator's conversation as the

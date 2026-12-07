@@ -23,10 +23,10 @@ from harness.pipeline.execution.ledger import (
     new_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store.serialize import assign_changed, shallow_copy
-from harness.studio.store.standing import ConversationStale, Renewal
-from harness.studio.store.store import StudioStore
 from harness.turn.conversation.state import ConversationState, next_manifest
+from harness.turn.conversation.store.serialize import assign_changed, shallow_copy
+from harness.turn.conversation.store.standing import ConversationStale, Renewal
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import StudioRunLedger
 from harness.wire.cards import (
@@ -38,8 +38,8 @@ from harness.wire.cards import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ...support.studio.store_clock import StoreClock
-from ...support.turn.turn_ledger import (
+from ....support.studio.store_clock import StoreClock
+from ....support.turn.turn_ledger import (
     another_engine,
 )
 

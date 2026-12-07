@@ -29,10 +29,10 @@ from harness.pipeline.execution.ledger import (
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.studio.store.store import StudioStore
 from harness.turn import transcript
 from harness.turn.conversation.approval import ApprovalDecision, ApprovalRecord
 from harness.turn.conversation.pending import PendingInterrupt
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.run_tables import admit_on, store_plan_on
 from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.asks import CarriedRef, TurnInput

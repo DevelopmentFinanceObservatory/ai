@@ -32,7 +32,6 @@ from harness.pipeline.surface.context import current_conversation_id
 from harness.settings import HistorySettings, Settings
 from harness.studio.routes import create_studio_router
 from harness.studio.runner import HEARTBEAT_INTERVAL_S, StudioRunner
-from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import (
@@ -40,6 +39,7 @@ from harness.turn.conversation.state import (
     make_recall_part,
     make_remove_cards,
 )
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.slots.frames import frame_id_for, frame_store_keys
 from harness.turn.store import FrameLineage, TurnStore

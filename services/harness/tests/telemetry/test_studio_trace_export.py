@@ -38,11 +38,11 @@ from harness.settings import Settings
 from harness.studio.clients import resolver as resolver_
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.runner import StudioRunner
-from harness.studio.store.standing import ConversationStale, SegmentClose
-from harness.studio.store.store import StudioStore
 from harness.studio.stream.relay import Channel
 from harness.studio.stream.stream import Emit, LockHold, own_segment
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.standing import ConversationStale, SegmentClose
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.loop import Outcome
 from harness.wire.frames import ErrorFrame, MessageDelta
@@ -268,7 +268,7 @@ async def test_a_studio_turn_names_who_asked_it_on_its_trace_and_its_log_line(
     id, and the spec each `get_data` of the plan fetched."""
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         second = await _approve_a_planned_turn(pg_engine, headers=identity, surface=surface)
 
     spans = fake_langfuse.spans()
@@ -318,7 +318,7 @@ async def test_a_studio_turn_names_where_its_question_came_from(
     the approval's `/interrupt`, which sends none. Any other value is dropped
     and the turn still runs."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(pg_engine, headers={}, turn_members=members)
 
     (line,) = _turn_lines(caplog)
@@ -337,7 +337,7 @@ async def test_an_open_studio_names_nobody_whatever_the_headers_say(
     """With `STUDIO_API_TOKEN` unset no proxy vouches for the identity
     headers, so the turn has no account, no visitor and no Langfuse user."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(
             pg_engine, headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR}, open_auth=True
         )
@@ -361,7 +361,7 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
     monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(
             pg_engine,
             interrupt_headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR},

@@ -66,11 +66,11 @@ from harness.studio.edit.decide import _redrawn_edit, redrawn
 from harness.studio.edit.gate import redrawn_intent
 from harness.studio.edit.reads import FETCHED_KEY
 from harness.studio.edit.titles import _composed_title, changed_title
-from harness.studio.store.store import StudioStore
 from harness.studio.translate.fatal import failure_detail
 from harness.tools import charts
 from harness.turn.conversation.digest import PLAN_LINK_KEY
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.segment import DatabaseUnavailable
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.units import price_decision

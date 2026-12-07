@@ -116,7 +116,6 @@ from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.clients.summaries import presentation_refusal_outcome
 from harness.studio.edit.decide import record_revision
-from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.recording import RecordingExecutor, current_segment
 from harness.studio.translate.translator import Translator
 from harness.tools import budgets
@@ -135,6 +134,7 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.price_gate import serve_part
 from harness.turn.slots.asks import AskQuestion, PendingAsk, PendingPlan, UnitAsk, unit_asks
 from harness.turn.slots.budgets import BUDGETS, pending_action

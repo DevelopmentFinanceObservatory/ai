@@ -117,21 +117,6 @@ from harness.studio.auth import principal_for
 from harness.studio.edit.change import change_events
 from harness.studio.edit.swap import edit_events
 from harness.studio.runner import EditWork, RejectWork, SegmentWork, StudioRunner
-from harness.studio.store.standing import (
-    ConversationExists,
-    ConversationStale,
-    Standing,
-    StopPending,
-    StoredConversation,
-    TurnMoved,
-    TurnStanding,
-    pause_entry,
-    stop_names_turn,
-    turn_standing,
-)
-from harness.studio.store.store import SEQ_BLOCK, StudioStore
-from harness.studio.store.turn_lines import retry_delays, write_model_call_line
-from harness.studio.store.writes import keep_turn_records, record_closed_turn
 from harness.studio.stream.relay import StudioStream
 from harness.studio.stream.stream import LockHold, open_stream
 from harness.studio.translate.details import held_labels, plan_approved
@@ -150,6 +135,21 @@ from harness.turn.conversation.state import (
     renew_lease_now,
     tool_error_response,
 )
+from harness.turn.conversation.store.standing import (
+    ConversationExists,
+    ConversationStale,
+    Standing,
+    StopPending,
+    StoredConversation,
+    TurnMoved,
+    TurnStanding,
+    pause_entry,
+    stop_names_turn,
+    turn_standing,
+)
+from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
+from harness.turn.conversation.store.turn_lines import retry_delays, write_model_call_line
+from harness.turn.conversation.store.writes import keep_turn_records, record_closed_turn
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import ApprovedRun
 from harness.turn.loop import Answer, abandon_on, reject, stop_turn_on

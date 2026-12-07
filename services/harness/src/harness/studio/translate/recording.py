@@ -40,7 +40,6 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
 )
 from harness.studio.clients.summaries import manifest_summary
-from harness.studio.store.store import StudioStore
 from harness.studio.translate.details import (
     SEED_UNUSED,
     SEEDS_UNUSED,
@@ -50,6 +49,7 @@ from harness.studio.translate.details import (
 )
 from harness.studio.translate.fatal import failure_detail
 from harness.tools.charts import current_chart_entry
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.executor import Executor
 from harness.turn.slots.frames import PlanStepRef
 from harness.wire.base import ErrorCode

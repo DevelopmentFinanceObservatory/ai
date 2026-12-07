@@ -37,17 +37,17 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
-from harness.studio.store.standing import ConversationStale, SegmentClose, StopState
-from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.turn import segment
+from harness.turn.conversation.store.standing import ConversationStale, SegmentClose, StopState
+from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
 from harness.turn.loop import abandon_on
 from harness.turn.segment import SegmentBusy, SegmentLost
 from harness.turn.store import CLOSED, Cursor, CursorStale, TurnStatus, TurnStore, open_turn_on
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ...support.studio.store_clock import StoreClock
-from ...support.turn.turn_store import (
+from ....support.studio.store_clock import StoreClock
+from ....support.turn.turn_store import (
     ADMITTED_RUN,
 )
 
