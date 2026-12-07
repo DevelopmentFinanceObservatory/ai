@@ -134,7 +134,7 @@ union). `GET /api/studio/state` takes query parameters and no body.
   rebuilds revision/type/title from what it sent). `set_card_meta`
   writes presentation-only card fields the platform intent
   cannot hold (`meta: {subtitle, description, x_label, y_label, style}`),
-  owned by the harness manifest, rendered by the client (the Edit Card
+  owned by the harness manifest and never sent to the platform, rendered by the client (the Edit Card
   panel's manual fields). `expected_revision` is optimistic concurrency: a stale value is
   refused with an `edit_conflict` tool error and **nothing applies**;
   re-render from the current manifest and retry. Removing a block does not
@@ -152,7 +152,7 @@ pause; `plan.proposed` has a second showing a failed switch).
 
 | `event`               | What it is                                                                                                                                                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `message.delta`       | append to the streaming assistant message; text is GitHub-flavored Markdown                                                                                                                                                          |
+| `message.delta`       | append to the streaming assistant message; text is GitHub-flavored Markdown; render it                                                                                                                                               |
 | `message.complete`    | final text for the turn's message. A turn its cards answer sends the text streamed beside its calls, the notes and the basis line, and none when it has none of these.                                                               |
 | `plan.proposed`       | the plan awaiting approval; **pauses and ends the stream**                                                                                                                                                                           |
 | `plan.versioned`      | a new plan replaces the one `supersedes` names; a fresh `plan.proposed` follows. `version` can be lower than the superseded one (see below)                                                                                          |
@@ -323,7 +323,7 @@ shows.
 
 ## Plan detail
 
-`plan.proposed` carries three optional fields, and `PlanStep` one.
+Among its optional fields, `plan.proposed` carries the three below, and `PlanStep` the fourth.
 `steps` and `version` keep their original shape, so a client that reads
 only them works unchanged.
 
@@ -529,12 +529,13 @@ ignores it and a harness that predates it omits it.
   set on the plan re-offered after a switch that did not apply.
   `choice_id` and `option_id` name the option the user picked, `code` is
   the refusal's code, and `reason` says in a reader's words why it failed.
-- `plan.approved`: `{plan_version_id, version, revision?, title, summary?, steps[], choices[]}`. Each step is `{label, gives_answer?}`;
-  each choice is `{question, chosen, changed_from?}`, where `question` is
+- `plan.approved`: `{plan_version_id, version, revision?, title, summary?, steps[], choices[], caveats}`. Each step is `{id?, label, gives_answer?}`;
+  each choice is `{question, chosen, changed_from?, choice_id, step_ids?, kind?}`, where `question` is
   the choice's short name (for example "Basis"), `chosen` the option label
   and `changed_from` the label it held before the user switched it. The
-  harness sends it once, on the `approve` answer to
-  `/api/studio/interrupt`, before the first frame of the resumed run. The
+  harness sends it on the `approve` answer to
+  `/api/studio/interrupt`, before the first frame of the resumed run, and an answer
+  retry or `turn.resume` sends it again (see the frame table). The
   client attaches it to the message that stream produces and keeps it in
   the chat snapshot.
 
