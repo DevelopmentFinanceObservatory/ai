@@ -19,6 +19,7 @@ from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
 from harness.cards.frames import derived as derived_frames
+from harness.cards.frames.arguments import frame_arguments
 from harness.cards.frames.provenance import (
     CardLineage,
     ProvenanceInput,
@@ -27,7 +28,7 @@ from harness.cards.frames.provenance import (
 )
 from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
-from harness.cards.units.card import frame_arguments, unit_card
+from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
 from harness.studio.routes import _read_card_change
 from harness.studio.translate.recording import RecordingExecutor
