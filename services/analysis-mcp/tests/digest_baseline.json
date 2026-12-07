@@ -38,7 +38,7 @@
     },
     {
       "id": "filter_capped_25_rows",
-      "digest_chars": 140
+      "digest_chars": 130
     },
     {
       "id": "filter_empty_result",
@@ -46,7 +46,7 @@
     },
     {
       "id": "filter_single_row",
-      "digest_chars": 81
+      "digest_chars": 73
     },
     {
       "id": "five_groups",
@@ -98,7 +98,7 @@
     },
     {
       "id": "rank_capped_25_entities",
-      "digest_chars": 604
+      "digest_chars": 587
     },
     {
       "id": "rank_limit_10_of_25_entities",
@@ -182,7 +182,7 @@
     },
     {
       "id": "vector_filter",
-      "digest_chars": 155
+      "digest_chars": 145
     },
     {
       "id": "vector_growth",
@@ -238,7 +238,7 @@
     },
     {
       "id": "vector_rank",
-      "digest_chars": 558
+      "digest_chars": 542
     },
     {
       "id": "vector_rank_daily_window",
@@ -246,7 +246,7 @@
     },
     {
       "id": "vector_rank_limit",
-      "digest_chars": 554
+      "digest_chars": 555
     },
     {
       "id": "vector_rank_partitioned_deep",
@@ -274,7 +274,7 @@
     },
     {
       "id": "vector_rank_per_period",
-      "digest_chars": 689
+      "digest_chars": 676
     },
     {
       "id": "vector_rank_per_period_daily",
@@ -286,7 +286,7 @@
     },
     {
       "id": "vector_rank_private",
-      "digest_chars": 616
+      "digest_chars": 600
     },
     {
       "id": "vector_rank_private_partitioned",

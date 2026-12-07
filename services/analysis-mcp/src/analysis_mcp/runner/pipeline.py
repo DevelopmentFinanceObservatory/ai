@@ -6,9 +6,11 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
 (`analysis_mcp.runner.tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
-cells, and place and party cells of the frame's role columns, read as their labels
+cells, and place and party cells, read as their labels
 (`common.reading.breakdown_labels`), read from the graph nodes of the cells the digest names
-(`digest.digest_cells`). A digest with no cell labelled is rendered once.
+(`digest.digest_cells`), whether a cell sits in the result's own role columns or in a
+parameter such as a compare's sides. A digest with no cell labelled is rendered once.
+A filter's digest lists its predicates in the caller's order (`in_callers_order`).
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.mcp.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
@@ -398,6 +400,7 @@ async def _run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
+    answer = in_callers_order(answer, op_spec)
     lists = _digest_lists()
     with stating_caveats() as caveats, listing(lists):
         digest, cells = digest_cells(answer)
@@ -431,7 +434,7 @@ async def _run_on_runner(
         label_cells(
             cells,
             read_nodes=read_graph_nodes,
-            entity_columns=entity_role_columns(answer.role_keys or ()),
+            entity_columns=entity_role_columns(column for column, _ in cells),
             expected=(DerivedUnread,),
             deadline_at=_label_deadline_at(),
         ),
@@ -451,6 +454,38 @@ async def _run_on_runner(
         is_error=False,
         meta=meta,
     )
+
+
+def in_callers_order(answer: VerbSummary, op_spec: OpSpecVariant) -> VerbSummary:
+    """`answer` with a filter's predicates in the order the caller stated them, for the
+    digest alone. The runner states the canonical predicates, each `category_match`'s
+    values sorted (`analysis_mcp.opspec.identity`), which the frame's identity and every
+    cache keep; a heading listing "Germany, Gavi or IDA" in dcid order reads as a
+    reordering of what was asked. Each canonical predicate takes the place of the
+    caller's predicate on its kind and column, and a `category_match` the caller's order
+    of the same values; a predicate the caller's list does not match keeps its own."""
+    predicates = answer.parameters.get("predicates")
+    stated = getattr(op_spec, "predicates", None)
+    if not predicates or not stated:
+        return answer
+    asked = [predicate.model_dump(mode="json") for predicate in stated]
+
+    def place(predicate: Mapping[str, Any]) -> int:
+        key = (predicate.get("kind"), predicate.get("column"))
+        return next(
+            (at for at, own in enumerate(asked) if (own["kind"], own.get("column")) == key),
+            len(asked),
+        )
+
+    def values(predicate: Mapping[str, Any]) -> dict[str, Any]:
+        own = asked[at] if (at := place(predicate)) < len(asked) else None
+        held = predicate.get("values")
+        if own is None or not isinstance(held, list) or set(own.get("values", ())) != set(held):
+            return dict(predicate)
+        return {**predicate, "values": list(own["values"])}
+
+    ordered = [values(predicate) for predicate in sorted(predicates, key=place)]
+    return answer.model_copy(update={"parameters": {**answer.parameters, "predicates": ordered}})
 
 
 def _digest_lists() -> DigestLists | None:

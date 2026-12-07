@@ -9,6 +9,7 @@ from common.reading.figures import UnitReading, unit_reading
 from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
 from dfo_analysis_engine.artifact import Exclusion, Time
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from dfo_client_contract.analysis_summary import NAMED_CAP
 from dfo_frame_grammar.grammar import UnitCell
 
@@ -22,12 +23,15 @@ from analysis_mcp.digest.shared import (
     finish_sections,
     key_text,
     list_prints,
+    listed,
     printed,
     result_warnings_block,
+    separated,
 )
-from analysis_mcp.summary.models import FilterFacts, JoinFacts
+from analysis_mcp.summary.models import FilterFacts, FilterRowSummary, JoinFacts
 
 _ROWS = ("row", "rows")
+_STAT_VAR_COLUMN = "stat_var"
 _MATCHES = ("matched member", "matched members")
 _THRESHOLD_WORDS = {
     "gt": "above",
@@ -129,15 +133,40 @@ def _predicate_text(predicate: Mapping[str, Any], *, unit: UnitReading) -> str:
             return f"the {noun} is {_THRESHOLD_WORDS.get(str(predicate.get('op')), '')} {shown}"
         case "category_match":
             values = [str(value) for value in predicate.get("values") or ()]
-            listed = (
-                joined([cell_name(column, value) for value in values], conjunction="or")
+            names = (
+                listed([cell_name(column, value) for value in values], conjunction="or")
                 if len(values) <= NAMED_CAP
                 else f"one of {len(values)} values"
             )
-            return f"the {noun} is {listed}"
+            return f"the {noun} is {names}"
         case "place_level":
             return f"the place is a {predicate.get('level')}"
     return f"the {noun} passes the filter"
+
+
+def _coordinates(rows: Sequence[FilterRowSummary], *, whole: bool = True) -> list[str]:
+    """The key columns a kept row reads by: those whose cell differs between `rows`,
+    else, for rows that differ in none, every one but the measure. `rows` that are only
+    the head of the kept rows (`whole` false) cannot show which columns stay fixed, so
+    every column but a measure they share is kept. A party's kind, class and whole flag
+    and a place's types (`enrichment_role`) describe a cell another column names, so no
+    row reads by them."""
+    columns = [
+        column
+        for column in dict.fromkeys(column for row in rows for column, _ in row.row_key)
+        if enrichment_role(column, roles=TYPED_ROLES) is None
+    ]
+    cells = [dict(row.row_key) for row in rows]
+    varying = [column for column in columns if len({cell.get(column) for cell in cells}) > 1]
+    if not whole:
+        return [column for column in columns if column != _STAT_VAR_COLUMN or column in varying]
+    return varying or [column for column in columns if column != _STAT_VAR_COLUMN] or columns
+
+
+def _row_text(row: FilterRowSummary, columns: Sequence[str]) -> str:
+    """A kept row as the labels of its cells in `columns` (`_coordinates`), `separated`."""
+    cells = dict(row.row_key)
+    return separated([cell_name(column, cells[column]) for column in columns if column in cells])
 
 
 def render_filter_digest(
@@ -151,7 +180,9 @@ def render_filter_digest(
     """Render `result` (the `FilterFacts` the analysis runner's reply states) into the
     digest text a successful `filter` tool call returns: `Kept 12 of 90 rows where the
     value is at least US$100 million:`, then the rows when the list is whole, else their
-    count and what they vary by."""
+    count and what they vary by. A row reads as the labels of the cells it differs from
+    the other kept rows by (`_coordinates`), and the values a `category_match` keeps read
+    in the order the predicate lists them."""
     rows = result.kept_row_summaries
     by_unit: dict[UnitCell | None, list[float]] = {}
     for row in rows.shown:
@@ -166,13 +197,14 @@ def render_filter_digest(
     if list_prints(rows) and rows.count:
         sections.append(f"{head}:")
         values = {cell: printed(group, unit=units[cell]) for cell, group in by_unit.items()}
+        columns = _coordinates(rows.shown)
         sections.extend(
-            f"  {key_text(row.row_key)}: {values[row.unit][row.value]}" for row in rows.shown
+            f"  {_row_text(row, columns)}: {values[row.unit][row.value]}" for row in rows.shown
         )
     else:
         sections.append(f"{head}.")
         if rows.count:
-            columns = list(dict.fromkeys(column for row in rows.shown for column, _ in row.row_key))
+            columns = _coordinates(rows.shown, whole=rows.complete)
             sections.append(cut_list_sentence(rows.count, _ROWS, columns=columns))
     return finish_sections(
         sections,

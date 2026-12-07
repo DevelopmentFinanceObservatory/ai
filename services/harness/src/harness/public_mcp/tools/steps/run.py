@@ -1,9 +1,10 @@
 """`run_steps`: check a whole plan of ops, then run it in dependency order.
 
 A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
-`return`, the ids of the steps whose whole digest the answer carries (the last step by
-default), and an optional `goal`, what the user wants to find out, which orders the
-`Next:` line of each returned frame and reaches no op. A `goal` that is no string is
+`return`, the ids of the steps whose whole digest the answer carries (by default
+every step no other step reads, `answer_steps`), and an optional `goal`, what the user
+wants to find out, which orders the `Next:` line of each returned frame and reaches no
+op. A `goal` that is no string is
 advice no line can read, so it is dropped. A `goal` inside a step's `args`,
 or beside its `op`, is advice no op reads, so it is dropped before the step is checked:
 every op's schema leaves it out.
@@ -38,8 +39,13 @@ step starts after the call has ended.
 `render_plan` writes the answer: a block per returned step that ran, `[id]`, its
 digest, the frame it returned and the `Next:` line of that frame when the plan runs
 with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts reads
-behind them shared and bounded by `plan_reads`). A step that ran and is not returned
-prints one line with its digest's lead, its frame and the caveats its digest lists. A
+behind them shared and bounded by `plan_reads`). A plan that names no `return` also
+prints the whole digest of every step no other step reads (`answer_steps`), since such
+a step's result reaches the caller through this text alone: a ranking the caller asked
+for is its ranking, not its first line. Only the last step's frame gets a `Next:`
+line, so the Jev exchanges stay one per plan. A step another step reads feeds that
+step, so it prints one line with its digest's lead, its frame and the caveats its
+digest lists. A
 plan with a step that did not end `ok` is an error: one line per such step with its
 entry's whole message, and a closing line saying which steps to resend. Its envelope
 rides in `structuredContent`, which `/mcp` moves into `_meta`, out of a model's view.
@@ -509,11 +515,12 @@ def render_plan(
     *,
     catalogue: Catalogue,
     next_of: Mapping[str, str] | None = None,
+    answers: Collection[str] | None = None,
 ) -> ToolResult:
-    """The answer to a plan that ran. Each returned step that ran prints as a block,
-    `[id]`, its digest, its frame line and its `Next:` line in `next_of`, by step id. A
-    step that ran and is not returned prints one line, its digest's lead, frame and
-    caveats (`_ok_line`). A plan with a step that did not end `ok` is an error: it opens
+    """The answer to a plan that ran. Each step in `answers` that ran prints as a block,
+    `[id]`, its digest, its frame line and its `Next:` line in `next_of`, by step id;
+    `answers` defaults to the plan's returned steps. Any other step that ran prints one
+    line, its digest's lead, frame and caveats (`_ok_line`). A plan with a step that did not end `ok` is an error: it opens
     with the count of each state, prints one line per step that did not end `ok` with
     its entry's message (`_failed_line`), and closes with the line saying which steps
     to resend (`_resend_guidance`). Its envelope, with a top level derived from the
@@ -525,14 +532,13 @@ def render_plan(
     answer closes with one line saying how to show the charts its steps left not shown
     yet, and to keep write tokens out of replies where a step names one (`_closing`)."""
     next_of = next_of or {}
+    answers = plan.returns if answers is None else answers
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     ok_lines = [
-        _ok_line(result)
-        for result in results
-        if result.state == "ok" and result.id not in plan.returns
+        _ok_line(result) for result in results if result.state == "ok" and result.id not in answers
     ]
     blocks = [
-        _block(step, outcome, next_of.get(step)) for step, outcome in _returned(plan, results)
+        _block(step, outcome, next_of.get(step)) for step, outcome in _returned(answers, results)
     ]
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
     closing = _closing(results)
@@ -753,14 +759,26 @@ def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
     return outcome.component or outcome.frame_ref
 
 
-def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:
-    """The steps whose whole digest the answer carries, returned and ended `ok`, each
-    as its id and result."""
+def _returned(
+    returns: Collection[str], results: Sequence[StepResult]
+) -> list[tuple[str, OpResult]]:
+    """The steps of `returns` that ended `ok`, in plan order, each as its id and
+    result."""
     return [
         (result.id, result.result)
         for result in results
-        if result.id in plan.returns and result.state == "ok" and result.result is not None
+        if result.id in returns and result.state == "ok" and result.result is not None
     ]
+
+
+def answer_steps(plan: Plan, arguments: Mapping[str, Any]) -> list[str]:
+    """The steps whose whole digest the answer carries: those the plan's `return`
+    names, or with no `return`, every step no other step reads, in plan order. The last
+    step is always one of them, and a step another step reads feeds that step."""
+    if arguments.get("return") is not None:
+        return list(plan.returns)
+    read = set().union(*plan.deps)
+    return [step["id"] for step in plan.steps if step["id"] not in read]
 
 
 async def next_lines(
@@ -776,7 +794,7 @@ async def next_lines(
         async with asyncio.TaskGroup() as group:
             tasks = {
                 step: group.create_task(line(outcome.meta, goal, outcome.text))
-                for step, outcome in _returned(plan, results)
+                for step, outcome in _returned(plan.returns, results)
             }
     finally:
         _LINE_READS.reset(token)
@@ -996,7 +1014,9 @@ async def run_steps(
             if line is None
             else await next_lines(plan, results, line=line, goal=_goal(arguments))
         )
-    return render_plan(plan, results, catalogue=catalogue, next_of=lines)
+    return render_plan(
+        plan, results, catalogue=catalogue, next_of=lines, answers=answer_steps(plan, arguments)
+    )
 
 
 class RunStepsTool(Tool):

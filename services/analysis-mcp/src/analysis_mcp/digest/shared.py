@@ -207,14 +207,31 @@ PRIVATE_TAG = " (private)"
 def key_text(
     key: Sequence[tuple[str, str]], *, private: frozenset[tuple[str, str]] = frozenset()
 ) -> str:
-    """An entity or group key as its cells' labels (`cell_name`), joined by commas, each pair
+    """An entity or group key as its cells' labels (`cell_name`), `separated`, each pair
     in `private` followed by `PRIVATE_TAG`. An empty key reads "all rows"."""
     if not key:
         return "all rows"
-    return ", ".join(
-        f"{cell_name(column, value)}{PRIVATE_TAG if (column, value) in private else ''}"
-        for column, value in key
+    return separated(
+        [
+            f"{cell_name(column, value)}{PRIVATE_TAG if (column, value) in private else ''}"
+            for column, value in key
+        ]
     )
+
+
+def separated(texts: Sequence[str]) -> str:
+    """`texts` joined by commas, or by semicolons when one of them holds a comma, so a
+    label such as "Gavi, the Vaccine Alliance" reads as one."""
+    return ("; " if any("," in text for text in texts) else ", ").join(texts)
+
+
+def listed(items: Sequence[str], *, conjunction: Literal["and", "or"] = "and") -> str:
+    """`items` as an English list (`common.reading.lists.joined`), in their order, or,
+    when one of them holds a comma, separated by semicolons: "Gavi, the Vaccine
+    Alliance; International Development Association; or Germany"."""
+    if not any("," in item for item in items) or len(items) < 2:
+        return joined(items, conjunction=conjunction)
+    return f"{'; '.join(items[:-1])}; {conjunction} {items[-1]}"
 
 
 # The origin-axis party roles: CRS's `financingProvider` and IATI's `financingExtender`,
@@ -758,7 +775,7 @@ def _entities_text(
         if column in entities or column not in keys
     ]
     if named:
-        return ", ".join(named)
+        return separated(named)
     return ", ".join(f"each {column_nouns(column)[0]}" for column in columns)
 
 
@@ -879,7 +896,7 @@ def named[T](
     count = len(items) if total is None else total
     if count > NAMED_CAP or count > len(items):
         return None
-    return joined([text(item) for item in items])
+    return listed([text(item) for item in items])
 
 
 def periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]:
@@ -899,7 +916,7 @@ def periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]:
             lines.append(f"Only the {side} has data for {text}, so no figure is given there.")
         if pairs.count:
             text = (
-                joined([pair_text(pair) for pair in pairs.shown])
+                listed([pair_text(pair) for pair in pairs.shown])
                 if pairs.count <= NAMED_CAP and pairs.complete
                 else counted(pairs.count, words.keys)
             )

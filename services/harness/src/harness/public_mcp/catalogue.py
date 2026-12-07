@@ -624,7 +624,7 @@ class Catalogue:
                 "return": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Step ids whose full digest to return; default the last step.",
+                    "description": "Step ids whose full digest to return; default every step no other step reads.",
                 },
                 GOAL_ARGUMENT: {"type": "string", "description": GOAL_DESCRIPTION},
             },

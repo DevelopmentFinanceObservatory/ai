@@ -19,6 +19,7 @@ from analysis_mcp.digest import header
 from analysis_mcp.digest.header import render_summary_digest
 from analysis_mcp.digest.shared import DigestLists
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from analysis_mcp.opspec.identity import op_spec_hash_for
 from analysis_mcp.runner import pipeline, verbs
 from analysis_mcp.runner import tree as runner_tree
 from analysis_mcp.runner.client import refusal_for, run_tree
@@ -1744,6 +1745,132 @@ async def test_a_rank_digest_names_each_place_it_ranks(
     assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
+_SIDES = {
+    "country/KEN": {"ref": "country/KEN", "kind": "country", "label": "Kenya"},
+    "country/UGA": {"ref": "country/UGA", "kind": "country", "label": "Uganda"},
+    "country/USA": {"ref": "country/USA", "kind": "country", "label": "United States"},
+}
+
+
+def _with_sides(verb: str, parameters: dict[str, Any], **bounded: Any) -> dict[str, Any]:
+    """The recorded `verb` answer with `parameters` and `bounded` set over its own, its
+    result keyed by period alone (no role keys)."""
+    body = _recorded_ready(verb)
+    summary = body["summary"]
+    return {
+        **body,
+        "summary": {
+            **summary,
+            "parameters": {**summary["parameters"], **parameters},
+            "bounded": {**summary["bounded"], **bounded},
+            "role_keys": [],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("answer", "call", "named"),
+    [
+        pytest.param(
+            _with_sides(
+                "compare",
+                {
+                    "left_entity": {"observationAbout": "country/KEN"},
+                    "right_entity": {"observationAbout": "country/UGA"},
+                },
+                left_entities={"observationAbout": "country/KEN"},
+                right_entities={"observationAbout": "country/UGA"},
+            ),
+            lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
+            ("Kenya", "Uganda"),
+            id="compare",
+        ),
+        pytest.param(
+            _with_sides(
+                "share_of",
+                {
+                    "numerator_entity": {"financingProvider": "country/USA"},
+                    "denominator_entity": {},
+                },
+            ),
+            lambda: verbs.share_of(frame_ref=_FRAME, denominator_frame_ref=_DERIVED),
+            ("United States",),
+            id="share_of",
+        ),
+    ],
+)
+async def test_a_side_keyed_by_parameters_reads_as_its_label(
+    store: InMemoryMaterialisationStore,
+    answer: dict[str, Any],
+    call: Callable[[], Awaitable[Any]],
+    named: tuple[str, ...],
+) -> None:
+    """A compare's sides and a share's part name places their result frame, keyed by
+    period alone, holds no column of, so the labels are read for the cells the digest
+    names, not for the frame's role keys."""
+    runner = _install(httpx2.Response(200, json=answer), nodes=_SIDES)
+
+    result = await call()
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert all(name in text for name in named), text
+    assert "country/" not in text, text
+    assert runner.node_reads
+
+
+def _canonical_filter(body: dict[str, Any]) -> httpx2.Response:
+    """The recorded filter answer, stating the sent predicates as the runner does, each
+    `category_match`'s values sorted."""
+    sent = body["tree"]["arguments"]["predicates"]
+    canonical = [
+        {**predicate, "values": sorted(predicate["values"])} if "values" in predicate else predicate
+        for predicate in sent
+    ]
+    recorded = _recorded_ready("filter")
+    summary = recorded["summary"]
+    return httpx2.Response(
+        200,
+        json={
+            **recorded,
+            "summary": {
+                **summary,
+                "parameters": {**summary["parameters"], "predicates": canonical},
+            },
+        },
+    )
+
+
+async def test_a_filters_heading_keeps_the_callers_order_and_its_identity(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two filters differing only in the order of a category_match's values have one
+    op-spec identity, and each heading lists the values in its own caller's order."""
+    _install(_canonical_filter, nodes=_SIDES)
+    identities = []
+    ordered = pipeline.in_callers_order
+
+    def recording(answer: VerbSummary, op_spec: Any) -> VerbSummary:
+        identities.append(op_spec_hash_for(op_spec))
+        return ordered(answer, op_spec)
+
+    monkeypatch.setattr(pipeline, "in_callers_order", recording)
+    headings = []
+    for values in (["country/UGA", "country/KEN"], ["country/KEN", "country/UGA"]):
+        result = await verbs.filter_verb(
+            frame_ref=_FRAME,
+            predicates=(
+                {"kind": "category_match", "column": "observationAbout", "values": values},
+            ),
+        )
+        assert result.is_error is False, result.content
+        headings.append(result.content[0].text.splitlines()[0])
+
+    assert len(identities) == 2 and identities[0] == identities[1]
+    assert "the place is Uganda or Kenya" in headings[0]
+    assert "the place is Kenya or Uganda" in headings[1]
+
+
 async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
     store: InMemoryMaterialisationStore,
 ) -> None:
@@ -1788,7 +1915,7 @@ async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cu
 
     assert result.is_error is False, result.content
     text = result.content[0].text
-    assert f"  1. {_PEACE}, country/UKR: " in text
+    assert f"  1. {_PEACE}; country/UKR: " in text
 
 
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(

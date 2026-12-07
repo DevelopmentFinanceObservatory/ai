@@ -148,15 +148,31 @@ def _whole(totals: RankTotals, figures: _Totals) -> Printed | None:
     return figures.ranked if totals.shares_read else None
 
 
-def _totals_line(totals: RankTotals, figures: _Totals, *, kept: int, nouns: tuple[str, str]) -> str:
+def _totals_line(
+    totals: RankTotals,
+    figures: _Totals,
+    *,
+    kept: int,
+    nouns: tuple[str, str],
+    shown: int | None = None,
+) -> str:
     """What the kept ranks and every rank add up to: `These 10 total US$2.72 billion, 76.4%
     of the US$3.56 billion total across all 74 providers.`, or, with a negative rank,
     each total and how many are negative. The share is `share` of the printed kept total
     over the printed ranked total. With one total stated, the line states it alone;
-    empty when the block states neither."""
-    these = f"These {kept:,} total {figures.kept.text}" if figures.kept is not None else ""
+    empty when the block states neither. When `shown`, the lines printed above, are
+    fewer than the kept ranks, the kept total names them as kept (`The 25 kept`, or
+    `All 141 recipients` when every rank is kept), since "these" would read as the
+    lines above."""
+    every_kept = totals.ranked_count is None or totals.ranked_count <= kept
+    if shown is None or shown >= kept:
+        subject = f"These {kept:,}"
+    else:
+        every = totals.ranked_count is not None and totals.ranked_count <= kept
+        subject = f"All {counted(kept, nouns)}" if every else f"The {kept:,} kept"
+    these = f"{subject} total {figures.kept.text}" if figures.kept is not None else ""
     ranked = figures.ranked
-    if ranked is None or totals.ranked_count is None or totals.ranked_count <= kept:
+    if ranked is None or every_kept:
         return f"{these}." if these else ""
     every = counted(totals.ranked_count, nouns)
     if figures.kept is not None and totals.shares_read and ranked.amount:
@@ -167,14 +183,19 @@ def _totals_line(totals: RankTotals, figures: _Totals, *, kept: int, nouns: tupl
     return f"{these}. {every_line}" if these else every_line
 
 
-def _heading(result: RankFacts, *, nouns: tuple[str, str], ascending: bool) -> str:
+def _heading(
+    result: RankFacts, *, nouns: tuple[str, str], ascending: bool, shown: int | None = None
+) -> str:
     """The ranking's opening sentence: `Top 10 of 74 providers, 2024:`, or with no limit
-    `74 providers in rank order, 2024:`."""
+    `74 providers in rank order, 2024:`. It counts what prints under it: with `shown`
+    lines fewer than the kept ranks, `Top 20 of 141 recipients, 2024:`."""
     window = _window_text(result)
     tail = f", {window}" if window else ""
     ranked = result.entity_ranks.count
+    end = "Bottom" if ascending else "Top"
+    if shown is not None and shown < result.kept_rank_count:
+        return f"{end} {shown:,} of {counted(ranked, nouns)}{tail}:"
     if result.limit is not None:
-        end = "Bottom" if ascending else "Top"
         return f"{end} {result.kept_rank_count:,} of {counted(ranked, nouns)}{tail}:"
     order = "lowest first" if ascending else "in rank order"
     return f"{counted(ranked, nouns)} {order}{tail}:"
@@ -195,12 +216,18 @@ def _partitioned_heading(
     return f"{nouns[1][:1].upper()}{nouns[1][1:]} {order} {within}{tail}:"
 
 
-def _shown_sentence(shown: int, kept: int, *, nouns: tuple[str, str]) -> str:
-    """`20 of 25 providers shown, in rank order.`: the head of a ranking whose kept ranks
-    outrun the lines a digest prints; empty when every kept rank shows."""
+def _shown_sentence(shown: int, kept: int, *, ranked: int | None, nouns: tuple[str, str]) -> str:
+    """What a ranking whose kept ranks outrun the lines a digest prints leaves to the
+    data, the heading above it having counted the lines: `The data holds the other 121
+    recipients, in rank order.`, or, when a limit kept fewer than were `ranked`, `The
+    data holds the next 5 providers the limit kept, in rank order.` Empty when every
+    kept rank shows."""
     if shown >= kept:
         return ""
-    return f"{shown} of {counted(kept, nouns)} shown, in rank order. The data holds the rest."
+    rest = counted(kept - shown, nouns)
+    if ranked is not None and ranked > kept:
+        return f"The data holds the next {rest} the limit kept, in rank order."
+    return f"The data holds the other {rest}, in rank order."
 
 
 def _single_block(
@@ -215,20 +242,23 @@ def _single_block(
 ) -> list[str]:
     values, figures = _listed(ranks, block, kept=block.count, unit=unit)
     lines = _rank_lines(ranks, values, whole=_whole(block, figures), private=private)
-    sections = [_heading(result, nouns=nouns, ascending=ascending)]
     keep_lines = not counts_only() or (
         result.limit is not None
         and len(ranks) == block.count
         and whole_ranking_kept(block.count, lines)
     )
+    shown = len(ranks) if keep_lines else None
+    sections = [_heading(result, nouns=nouns, ascending=ascending, shown=shown)]
     if not keep_lines:
         sections[0] = f"{sections[0].removesuffix(':')}."
         figures = _printed_totals(block, kept=block.count, listed=None, unit=unit)
     else:
         sections.extend(lines)
-        if shown := _shown_sentence(len(ranks), block.count, nouns=nouns):
-            sections.append(f"  {shown}")
-    if totals := _totals_line(block, figures, kept=block.count, nouns=nouns):
+        if rest := _shown_sentence(
+            len(ranks), block.count, ranked=result.entity_ranks.count, nouns=nouns
+        ):
+            sections.append(f"  {rest}")
+    if totals := _totals_line(block, figures, kept=block.count, nouns=nouns, shown=shown):
         sections.append(f"  {totals}")
     return sections
 
@@ -325,7 +355,9 @@ def _per_period(
         # The latest block alone follows a heading that names its period, and a
         # partitioned block counts its ranks per partition.
         of = f" of {block.ranked_count:,}" if block.ranked_count is not None else ""
-        head = "" if partition_by else f"{end} {block.count:,}{of} {nouns[block.count != 1]}"
+        # The head counts the lines printed under it, the kept ranks when it prints none.
+        count = block.count if counts_only() else min(len(ranks), block.count)
+        head = "" if partition_by else f"{end} {count:,}{of} {nouns[count != 1]}"
         if latest_only:
             head = head[:1].upper() + head[1:]
         else:
@@ -351,9 +383,12 @@ def _per_period(
             values, figures = _listed(ranks, block, kept=block.count, unit=unit)
             # `_rank_lines` indents each line under the block's head.
             lines.extend(_rank_lines(ranks, values, whole=_whole(block, figures), private=private))
-            if shown := _shown_sentence(len(ranks), block.count, nouns=nouns):
-                lines.append(f"  {shown}")
-        if totals := _totals_line(block, figures, kept=block.count, nouns=nouns):
+            if rest := _shown_sentence(
+                len(ranks), block.count, ranked=block.ranked_count, nouns=nouns
+            ):
+                lines.append(f"  {rest}")
+        shown = None if counts_only() else len(ranks)
+        if totals := _totals_line(block, figures, kept=block.count, nouns=nouns, shown=shown):
             lines.append(f"  {totals}")
     return lines
 

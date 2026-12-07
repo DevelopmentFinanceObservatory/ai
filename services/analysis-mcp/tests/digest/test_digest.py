@@ -60,7 +60,13 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 
 from ..support import paired_frames
-from ..support.digest_corpus import VECTOR_CASES, quotient_of_result, share_of_result
+from ..support.digest_corpus import (
+    VECTOR_CASES,
+    entity_ranks,
+    quotient_of_result,
+    rank_result,
+    share_of_result,
+)
 from ..support.digest_facts import computed, computed_json, facts
 from ..support.party_frames import (
     GROUP_TOTAL,
@@ -1927,8 +1933,11 @@ def test_a_share_ofs_per_cents_are_computed_from_the_printed_part_and_whole() ->
 
 _RANK_LINE = re.compile(r"^\s+\d+\. dcid:\d+: (.+?)(?: \((.+%)\))?$")
 _KEPT_TOTAL = re.compile(
-    r"These [\d,]+ total (.+?)(?:, (.+%) of the (.+) total across all [^.]+)?\.(?: |$)"
+    r"(?:These [\d,]+|The [\d,]+ kept) total (.+?)"
+    r"(?:, (.+%) of the (.+) total across all [^.]+)?\.(?: |$)"
 )
+# The kept total of a ranking that keeps every rank and prints fewer lines than it keeps.
+_ALL_KEPT_TOTAL = re.compile(r"All [\d,]+ [^.]+? total (.+?)()()\.$")
 _EVERY_TOTAL = re.compile(r"All [\d,]+ [^.]+? total (.+?)(?: net, [\d,]+ of them negative)?\.$")
 
 
@@ -2004,8 +2013,15 @@ def _check_rank(
         assert read[0] == _alone(_exact(value)), lines
     every_listed = len(listed) == kept
     every_kept = len(values) <= kept
-    totals = next(line.strip() for line in lines if line.strip().startswith(("These", "All")))
-    kept_match = _KEPT_TOTAL.match(totals)
+    totals = next(
+        line.strip()
+        for line in lines
+        if line.strip().startswith(("These", "The ", "All"))
+        and not line.strip().startswith("The data holds")
+    )
+    kept_match = _KEPT_TOTAL.match(totals) or (
+        _ALL_KEPT_TOTAL.match(totals) if every_kept and not every_listed else None
+    )
     kept_read = None
     if kept_total is not None or (every_kept and ranked_total is not None):
         assert kept_match is not None, lines
@@ -2088,7 +2104,7 @@ _RANKED = (19_992.0, 15_311.0, 12_000.0, 8_528.0)
             25,
             25_010.0,
             30_012.0,
-            "  These 25 total US$25,010, 83.3% of the US$30,012 total across all 30 "
+            "  The 25 kept total US$25,010, 83.3% of the US$30,012 total across all 30 "
             "reporter values.",
             id="a-cut-ranking-prints-its-stated-kept-total",
         ),
@@ -2927,6 +2943,102 @@ def test_a_private_donor_only_in_a_period_left_out_is_not_disclosed(verb, render
     assert "private" not in render(result=result)
 
 
+_GAVI = "dcid:GaviTheVaccineAlliance"
+_IDA = "dcid:InternationalDevelopmentAssociation"
+_FILTER_LABELS = {
+    _GAVI: "Gavi, the Vaccine Alliance",
+    _IDA: "International Development Association",
+    "country/DEU": "Germany",
+    "country/KEN": "Kenya",
+}
+
+
+def _party_row(provider: str, value: float, *, provider_type: str) -> FilterRowSummary:
+    """A Kenya net ODA row of 2024 keyed as a party frame keys it: the StatVar, each
+    party role with its class, kind, whole flag and type, then the period."""
+    return FilterRowSummary(
+        row_key=(
+            ("stat_var", "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"),
+            ("financingProvider", provider),
+            ("financingProvider_party_class", "official"),
+            ("financingProvider_party_kind", "party"),
+            ("financingProvider_party_whole", "false"),
+            ("financingProvider_type", provider_type),
+            ("financingRecipient", "country/KEN"),
+            ("financingRecipient_party_class", "official"),
+            ("financingRecipient_party_kind", "party"),
+            ("financingRecipient_party_whole", "false"),
+            ("financingRecipient_type", "Country"),
+            ("time_period", "2024"),
+        ),
+        value=value,
+        unit="dcid:USDollar",
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "lines"),
+    [
+        pytest.param(
+            (
+                _party_row(_GAVI, 78.0e6, provider_type="Organization"),
+                _party_row(_IDA, 210.0e6, provider_type="Organization"),
+                _party_row("country/DEU", 95.0e6, provider_type="Country"),
+            ),
+            [
+                "  Gavi, the Vaccine Alliance: US$78.0 million",
+                "  International Development Association: US$210.0 million",
+                "  Germany: US$95.0 million",
+            ],
+            id="one-coordinate-varies",
+        ),
+        pytest.param(
+            (_party_row(_GAVI, 78.0e6, provider_type="Organization"),),
+            ["  Gavi, the Vaccine Alliance; Kenya; 2024: US$78.0 million"],
+            id="one-row",
+        ),
+    ],
+)
+def test_a_filter_row_reads_as_the_labels_it_varies_by(
+    rows: tuple[FilterRowSummary, ...], lines: list[str]
+) -> None:
+    """A kept row reads as the labels of the cells it differs from the other kept rows
+    by, never a party's class, kind or whole flag, a place's type or the StatVar; a
+    label holding a comma is set off by semicolons, in the rows and in the heading, and
+    the heading lists the predicate's values in the order it states them."""
+    result = facts(
+        FilterFacts,
+        frame=None,
+        kept_row_summaries=rows,
+        total_row_count=88,
+        kept_row_count=len(rows),
+        dropped_row_count=88 - len(rows),
+    )
+    token = shared.cell_label.set(lambda column, value: _FILTER_LABELS.get(value))
+    try:
+        digest = render_filter_digest(
+            predicates=[
+                {
+                    "kind": "category_match",
+                    "column": "financingProvider",
+                    "values": [_GAVI, _IDA, "country/DEU"],
+                }
+            ],
+            result=result,
+        )
+    finally:
+        shared.cell_label.reset(token)
+
+    head, *rest = digest.splitlines()
+    assert head == (
+        f"Kept {len(rows)} of 88 rows where the provider is Gavi, the Vaccine Alliance; "
+        "International Development Association; or Germany:"
+    )
+    assert rest[: len(lines)] == lines
+    for leaked in ("dcid:", "official", "party", "false", "Organization", "Country"):
+        assert leaked not in digest
+
+
 def test_a_filter_prints_each_kept_row_in_its_own_unit() -> None:
     """A filter pins no unit, so the rows it keeps from a frame of two measures read
     each in its own unit, and a threshold names no unit the rows do not share."""
@@ -2955,20 +3067,54 @@ def test_a_filter_prints_each_kept_row_in_its_own_unit() -> None:
 
 
 @pytest.mark.parametrize(
-    ("vector", "shown"),
+    ("vector", "head", "rest"),
     [
-        ("vector_rank_limit", "  20 of 25 reporter values shown, in rank order."),
-        ("vector_rank_per_period", "  20 of 26 reporter values shown, in rank order."),
+        (
+            "vector_rank_limit",
+            "Top 20 of 32 reporter values:",
+            "  The data holds the next 5 reporter values the limit kept, in rank order.",
+        ),
+        (
+            "vector_rank_per_period",
+            "Top 20 reporter values:",
+            "  The data holds the other 6 reporter values, in rank order.",
+        ),
     ],
 )
-def test_a_ranking_longer_than_the_lines_shown_counts_the_rest(vector: str, shown: str) -> None:
+def test_a_ranking_longer_than_the_lines_shown_counts_the_rest(
+    vector: str, head: str, rest: str
+) -> None:
     """A limit past the lines a digest prints keeps more ranks than it shows, so the
-    block states how many it shows of how many it keeps."""
+    heading counts the lines under it and the block says how many more the data holds."""
     [case] = [case for case in VECTOR_CASES if case.id == vector]
 
     lines = case.render(**case.kwargs).splitlines()
 
-    assert any(line.startswith(shown) for line in lines)
+    assert head in lines
+    assert rest in lines
+    ranked = [line for line in lines if re.match(r"\s+\d+\. ", line)]
+    assert len(ranked) == int(head.split()[1])
+
+
+def test_a_limit_past_every_rank_heads_the_lines_it_prints() -> None:
+    """A limit of 200 over 141 ranks keeps all 141, of which the digest prints 20: the
+    heading counts the 20, the next line says the data holds the other 121, and the
+    totals line names all 141 by count, since "these" would read as the 20."""
+    result = rank_result(entity_ranks(141), limit=200)
+    [block] = result.rank_blocks.shown
+    totalled = block.model_copy(
+        update={"ranked_total": 10_011.0, "kept_total": 10_011.0, "ranked_count": 141}
+    )
+    result = result.model_copy(
+        update={"rank_blocks": dataclasses.replace(result.rank_blocks, shown=(totalled,))}
+    )
+
+    lines = render_rank_digest(rank_by=("reporter",), result=result).splitlines()
+
+    assert lines[0] == "Top 20 of 141 reporter values, summed over 2021 to 2023:"
+    assert sum(bool(re.match(r"\s+\d+\. ", line)) for line in lines) == 20
+    assert "  The data holds the other 121 reporter values, in rank order." in lines
+    assert "  All 141 reporter values total US$10,011." in lines
 
 
 @pytest.mark.parametrize(
@@ -2996,14 +3142,14 @@ def test_an_answer_warning_follows_a_rankings_whole_list(vector: str) -> None:
     after = lines[at + 2 :]
     assert any(re.match(r"\s+\d+\. ", line) for line in lines[:at])
     assert not any(re.match(r"\s+\d+\. ", line) for line in after)
-    assert not any(" shown, in rank order." in line for line in after)
+    assert not any("The data holds the " in line for line in after)
 
 
 @pytest.mark.parametrize(
     ("rank_by", "lists", "head"),
     [
         pytest.param("reporter", "counts", "Top 26 reporter values.", id="counts"),
-        pytest.param("aidType", "all", "Top 26 aidType values:", id="camel-case-column"),
+        pytest.param("aidType", "all", "Top 20 aidType values:", id="camel-case-column"),
         pytest.param("aidType", "counts", "Top 26 aidType values.", id="camel-case-counts"),
     ],
 )

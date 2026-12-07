@@ -1240,6 +1240,55 @@ async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
     assert "Caveats:" not in "\n".join(rest)
 
 
+async def _ranking(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    step = arguments["note"]
+    digest = f"Top 2 of 141 recipients, 2022 ({step}):\n  1. India: US$3.0 billion\n  2. Kenya: US$2.0 billion"
+    return op_result(
+        "filter",
+        ToolResult(
+            content=[TextContent(type="text", text=digest)],
+            structured_content=_frame_of(step),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("plan", "whole", "lead"),
+    [
+        pytest.param({"steps": [_step("a", PAIR), _step("b", PAIR)]}, "ab", "", id="two-leaves"),
+        pytest.param({"steps": [_step("a", PAIR), _step("b", "a")]}, "b", "a", id="a-feeds-b"),
+        pytest.param(
+            {"steps": [_step("a", PAIR), _step("b", PAIR)], "return": ["b"]},
+            "b",
+            "a",
+            id="return-named",
+        ),
+    ],
+)
+async def test_a_step_no_step_reads_prints_its_whole_digest(
+    plan: dict[str, Any], whole: str, lead: str, catalogue: Catalogue
+) -> None:
+    """With no `return`, every step no other step reads is an answer the caller asked
+    for, so its ranking prints whole whatever its position; a step another step reads
+    prints its lead, and a named `return` is followed as named."""
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": _ranking},
+        executor=_NoExecutor(),
+    )
+
+    text = _text(result)
+    for step in whole:
+        assert f"[{step}]\nTop 2 of 141 recipients, 2022 ({step}):\n  1. India" in text
+    for step in lead:
+        assert text.startswith(
+            f"- {step} (filter): Top 2 of 141 recipients, 2022 ({step}). {_frame_line(step)}"
+        )
+        assert f"[{step}]" not in text
+    assert all(text.count(_frame_line(step)) == 1 for step in "ab")
+
+
 @pytest.mark.parametrize("ended_by", ["client-disconnect", "outer-timeout"])
 async def test_a_cancelled_plan_starts_no_step_after_it_ends(
     ended_by: str, catalogue: Catalogue

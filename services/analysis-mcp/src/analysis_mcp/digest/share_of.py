@@ -27,6 +27,7 @@ from analysis_mcp.digest.shared import (
     printed,
     printed_values,
     result_warnings_block,
+    separated,
     shown_warnings,
     sources_clause,
     span_text,
@@ -48,7 +49,7 @@ def _part_name(numerator_entity: Mapping[str, str] | None, result: ShareOfFacts)
     """The part a share is of, by its cells' labels; else by its measure when the whole
     measures something else; else "The part"."""
     if numerator_entity:
-        return ", ".join(cell_name(column, value) for column, value in numerator_entity.items())
+        return separated([cell_name(column, value) for column, value in numerator_entity.items()])
     if _measures_differ(result):
         return _measure(result.numerator_stat_var)
     return "The part"

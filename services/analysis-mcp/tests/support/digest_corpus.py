@@ -543,7 +543,7 @@ def _entity_rank(key: str, value: float, rank: int) -> EntityRank:
     )
 
 
-def _rank_result(entity_ranks: tuple[EntityRank, ...], **overrides: object) -> RankFacts:
+def rank_result(entity_ranks: tuple[EntityRank, ...], **overrides: object) -> RankFacts:
     defaults: dict[str, object] = {
         "frame": None,
         "resolved_unit": "dcid:USDollar",
@@ -569,25 +569,25 @@ def _rank_digest_kwargs(result: RankFacts) -> dict:
     }
 
 
-def _entity_ranks(count: int) -> tuple[EntityRank, ...]:
+def entity_ranks(count: int) -> tuple[EntityRank, ...]:
     return tuple(_entity_rank(f"dcid:{i:03d}", float(count - i), i + 1) for i in range(count))
 
 
 RANK_CASES: tuple[CorpusCase, ...] = (
     CorpusCase(
         id="rank_single_entity",
-        kwargs=_rank_digest_kwargs(_rank_result(_entity_ranks(1))),
+        kwargs=_rank_digest_kwargs(rank_result(entity_ranks(1))),
         render=render_rank_digest,
     ),
     CorpusCase(
         id="rank_capped_25_entities",
-        kwargs=_rank_digest_kwargs(_rank_result(_entity_ranks(25))),
+        kwargs=_rank_digest_kwargs(rank_result(entity_ranks(25))),
         render=render_rank_digest,
     ),
     CorpusCase(
         id="rank_limit_10_of_25_entities",
         kwargs={
-            **_rank_digest_kwargs(_rank_result(_entity_ranks(25), limit=10)),
+            **_rank_digest_kwargs(rank_result(entity_ranks(25), limit=10)),
             "exclusions": [
                 Exclusion(
                     reason="beyond_limit",

@@ -410,10 +410,13 @@ async def test_a_text_only_client_reads_a_charts_lead_summary_and_source_from_te
     assert charted.structured_content is None
     lead, *summary, source = drawn.splitlines()
     assert _COMPONENT_IN_TEXT.findall(lead) == [component]
-    # One summary line per drawn series, each with its endpoints and extremes.
-    assert summary, drawn
+    # One summary line per drawn series, each with its endpoints and extremes, then at
+    # most one line naming the unit the figures leave out ("Values are in ...").
+    series = [line for line in summary if not line.startswith("Values are in ")]
+    assert series, drawn
+    assert len(summary) - len(series) <= 1, summary
     assert all(
-        all(word in line for word in ("first", "latest", "lowest", "highest")) for line in summary
+        all(word in line for word in ("first", "latest", "lowest", "highest")) for line in series
     ), summary
     assert source.startswith("Source: "), source
     assert described.is_error is False, read
