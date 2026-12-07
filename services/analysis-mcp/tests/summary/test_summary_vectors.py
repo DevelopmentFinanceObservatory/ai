@@ -250,22 +250,22 @@ def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
     assert f": {label}\n" in digest
 
 
-def test_a_digest_past_the_total_budget_renders_its_header_and_logs_an_error(
+def test_a_digest_past_the_total_budget_renders_its_header_and_logs_a_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A verb digest longer than `DIGEST_MAX_CHARS` falls back to the header digest:
     whole lines, the frame reference and identity kept, only the header's own cells
-    named, an error logged."""
+    named, a warning logged."""
     summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
     full = render_full_summary_digest(summary)
     full_cells = digest_cells(summary)[1]
     monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) - 1)
 
-    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
     logged = [(record.levelno, getattr(record, "digest_chars", None)) for record in caplog.records]
 
-    assert logged == [(logging.ERROR, len(full))]
+    assert logged == [(logging.WARNING, len(full))]
     assert text == render_header_digest(summary) == render_summary_digest(summary)
     assert f"{FRAME_REFERENCE_PREFIX}{summary.spec_id}," in text
     # The header names only the cells of its exclusions, none of the shares.
@@ -277,18 +277,18 @@ def test_a_digest_that_fits_unlabelled_but_not_labelled_renders_its_header_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The fallback is decided once, on the unlabelled digest widened to every named
-    cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one error logged."""
+    cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one warning logged."""
     summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
     full = render_full_summary_digest(summary)
     monkeypatch.setattr(digest_header, "DIGEST_MAX_CHARS", len(full) + 1)
 
-    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest.header"):
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.digest.header"):
         text, cells = digest_cells(summary)
 
     assert len(full) <= digest_header.DIGEST_MAX_CHARS
     assert text == render_header_digest(summary)
     assert all(value in text for _, value in cells)
-    assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
 
 
 def test_a_rank_digest_header_states_the_pooled_parties_as_a_maximum() -> None:

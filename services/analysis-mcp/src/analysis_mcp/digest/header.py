@@ -269,7 +269,7 @@ def _render_summary_digest(
 ) -> str:
     """`summary`'s verb digest, or past `DIGEST_MAX_CHARS` its header digest
     (`render_header_digest`), which keeps the counts, the line pointing to the frame
-    and the identity, logged as one error. While `digest_cells` collects the cells
+    and the identity, logged as one warning. While `digest_cells` collects the cells
     (`_named_cells`), the size counted is the digest with each named cell at the most
     `_cell` writes under any label (`widest_cell_text`), so the call's one decision holds
     for the labelled render (`decided`). The labelled render is checked again, and a
@@ -282,7 +282,7 @@ def _render_summary_digest(
     )
     if worst <= DIGEST_MAX_CHARS:
         return digest
-    logger.error(
+    logger.warning(
         "%s digest of %d characters (%d with its cells labelled) exceeds "
         "DIGEST_MAX_CHARS (%d); rendered its header",
         summary.verb,
