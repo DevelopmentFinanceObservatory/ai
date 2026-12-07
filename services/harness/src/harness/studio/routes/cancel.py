@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 
 from harness.settings import Settings
 from harness.studio.auth import principal_for
-from harness.studio.routes.claim import _ClaimLost, _stop_open_turn
+from harness.studio.routes.claim import ClaimLost, _stop_open_turn
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import renew_lease_now, tool_error_response
 from harness.turn.conversation.store.standing import TurnMoved
@@ -266,7 +266,7 @@ def build_cancel(studio: StudioRunner, *, settings: Settings) -> FunctionType:
                     return await _stop_under_lock(
                         studio, principal, body.conversation_id, turn_index=body.turn_index
                     )
-                except _ClaimLost:
+                except ClaimLost:
                     logger.info(
                         "studio cancel: conversation %s was claimed since its load; deciding again",
                         body.conversation_id,

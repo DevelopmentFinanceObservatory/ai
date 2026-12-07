@@ -36,7 +36,7 @@ from harness.pipeline.execution.ledger import (
 logger = logging.getLogger(__name__)
 
 
-def _unreadable(raw: Any, reason: str) -> dict[str, Any]:
+def unreadable(raw: Any, reason: str) -> dict[str, Any]:
     """Stored run record `raw`, which this release cannot read, recorded failed."""
     return {
         **raw,
@@ -45,13 +45,13 @@ def _unreadable(raw: Any, reason: str) -> dict[str, Any]:
     }
 
 
-def _status_of(raw: Any) -> str | None:
+def status_of(raw: Any) -> str | None:
     """The status a stored run record names, read without validating the rest."""
     status = raw.get("status") if isinstance(raw, dict) else None
     return status if isinstance(status, str) else None
 
 
-async def _put_record(conn: AsyncConnection, pk: int, run_id: str, record: Any) -> None:
+async def put_record(conn: AsyncConnection, pk: int, run_id: str, record: Any) -> None:
     await conn.execute(
         text(
             "UPDATE runs SET record = CAST(:record AS jsonb) "
@@ -86,14 +86,14 @@ async def end_unfinished(conn: AsyncConnection, conversation: int, *, now: datet
             run = stored_run(raw)
         except ValidationError as exc:
             logger.error("run ledger: stored run %s is unreadable: %s", run_id, exc)
-            await _put_record(
-                conn, conversation, run_id, _unreadable(raw, f"the stored run is unreadable: {exc}")
+            await put_record(
+                conn, conversation, run_id, unreadable(raw, f"the stored run is unreadable: {exc}")
             )
             continue
         ended = advance(
             run, Fail(ExecutorCode.CANCELLED, "the turn running it was stopped"), now=now
         )
-        await _put_record(conn, conversation, run_id, ended.model_dump(mode="json"))
+        await put_record(conn, conversation, run_id, ended.model_dump(mode="json"))
 
 
 async def admit_on(
@@ -150,13 +150,13 @@ async def admit_on(
         ).scalar_one()
         # A failed run binds nothing (`admit_against`), readable or not,
         # and one this release cannot read is recorded failed here.
-        if isinstance(raw, dict) and _status_of(raw) != RunStatus.FAILED:
+        if isinstance(raw, dict) and status_of(raw) != RunStatus.FAILED:
             try:
                 existing = stored_run(raw)
             except ValidationError as exc:
                 logger.error("run ledger: stored run %s is unreadable: %s", held_id, exc)
                 reason = f"the stored run is unreadable: {exc}"
-                await _put_record(conn, pk, held_id, _unreadable(raw, reason))
+                await put_record(conn, pk, held_id, unreadable(raw, reason))
     admission = admit_against(existing, candidate, now=now)
     if admission.resumed:
         return admission

@@ -70,11 +70,11 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.turn.conversation.state import renew_lease_now
 from harness.turn.conversation.store.store import StudioStore
 from harness.turn.run_tables import (
-    _put_record,
-    _status_of,
-    _unreadable,
     admit_on,
+    put_record,
+    status_of,
     store_plan_on,
+    unreadable,
 )
 from harness.turn.segment import SegmentLost
 
@@ -229,7 +229,7 @@ class StudioRunLedger:
         for run_id, record in rows:
             raw = record
             # `carried_on`, read off the stored record before validating it.
-            status = _status_of(raw)
+            status = status_of(raw)
             if status == RunStatus.FAILED:
                 continue
             if status == RunStatus.COMPLETED and raw.get("delivered") is True:
@@ -256,8 +256,8 @@ class StudioRunLedger:
                         {"pk": pk, "run_id": run_id},
                     )
                 ).scalar_one()
-                if isinstance(raw, dict) and _status_of(raw) not in _TERMINAL:
-                    await _put_record(conn, pk, run_id, _unreadable(raw, reason))
+                if isinstance(raw, dict) and status_of(raw) not in _TERMINAL:
+                    await put_record(conn, pk, run_id, unreadable(raw, reason))
 
     async def record(self, run_id: str, change: RunChange) -> RunRecord:
         async with self._fenced() as (conn, pk):
@@ -276,7 +276,7 @@ class StudioRunLedger:
             advanced = advance(run, change, now=self._now())
             if advanced == run:
                 return advanced
-            await _put_record(conn, pk, run_id, advanced.model_dump(mode="json"))
+            await put_record(conn, pk, run_id, advanced.model_dump(mode="json"))
             if isinstance(change, Seal) and advanced.manifest != run.manifest:
                 await conn.execute(
                     text(

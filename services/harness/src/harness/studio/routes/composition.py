@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from harness.settings import Settings
 from harness.studio.answers import composition_refusal
 from harness.studio.auth import principal_for
-from harness.studio.routes.reads import _unknown_conversation_response
+from harness.studio.routes.reads import unknown_conversation_response
 from harness.studio.runner import StudioRunner
 from harness.turn.conversation.state import apply_operations, next_manifest
 from harness.wire.cards import CompositionActor, CompositionManifest
@@ -73,7 +73,7 @@ def build_composition(studio: StudioRunner, *, settings: Settings) -> FunctionTy
                 component_ids={op.component_id for op in body.operations if isinstance(op, AddOp)},
             )
             if result is None:
-                return _unknown_conversation_response(body.conversation_id)
+                return unknown_conversation_response(body.conversation_id)
             if isinstance(result, JSONResponse):
                 return result
             return JSONResponse(content=json.loads(result.model_dump_json(exclude_none=True)))

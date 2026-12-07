@@ -184,7 +184,7 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
     )
 
 
-def _offering(studio: StudioRunner) -> PlaceOptionsReader | None:
+def offering(studio: StudioRunner) -> PlaceOptionsReader | None:
     """The places reader while cards offer places (`places_offered`), else `None`."""
     reader = studio.place_options
     return reader if places_offered(reader) else None
@@ -291,7 +291,7 @@ def _conversation_read(
     )
 
 
-def _unknown_conversation_response(conversation_id: str) -> JSONResponse:
+def unknown_conversation_response(conversation_id: str) -> JSONResponse:
     """The 404 every route answers with for a conversation id its store
     does not hold. The wire has no "new conversation" signal, so this is
     what tells a lost or mistyped id apart from a fresh one (`/turn` is the
@@ -325,7 +325,7 @@ def build_state(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         principal = principal_for(authorization, settings=settings)
         stored = await studio.store.peek(principal, conversation_id)
         if stored is None:
-            return _unknown_conversation_response(conversation_id)
+            return unknown_conversation_response(conversation_id)
         read = _conversation_read(stored, since=since, places=places_offered(studio.place_options))
         return JSONResponse(content=json.loads(read.model_dump_json(exclude_none=True)))
 
@@ -360,8 +360,8 @@ def build_places(studio: StudioRunner, *, settings: Settings) -> FunctionType:
         principal = principal_for(authorization, settings=settings)
         stored = await studio.store.peek(principal, conversation_id)
         if stored is None:
-            return _unknown_conversation_response(conversation_id)
-        reader = _offering(studio)
+            return unknown_conversation_response(conversation_id)
+        reader = offering(studio)
         if reader is None:
             return places_not_served_response()
         state = stored.state

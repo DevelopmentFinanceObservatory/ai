@@ -131,7 +131,7 @@ from harness.studio.routes import claim as claim_module
 from harness.studio.routes import interrupt as interrupt_module
 from harness.studio.routes import segment as segment_module
 from harness.studio.routes import turn as turn_module
-from harness.studio.routes.claim import _acquire_or_conflict
+from harness.studio.routes.claim import acquire_or_conflict
 from harness.studio.routes.router import create_studio_router
 from harness.studio.routes.segment import _spec_use_sink
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
@@ -9756,7 +9756,7 @@ async def test_a_cancel_whose_claim_keeps_losing_backs_off_until_its_deadline(
 
     async def loses(*_args: Any, **_kwargs: Any) -> Any:
         attempts.append(time.monotonic())
-        raise claim_module._ClaimLost
+        raise claim_module.ClaimLost
 
     monkeypatch.setattr(cancel_module, "_stop_under_lock", loses)
     async with app_client(build_app()) as client:
@@ -11781,21 +11781,21 @@ async def test_the_lock_is_held_from_the_route_not_from_the_first_frame() -> Non
     conversation that holds the lock."""
     store = StudioStore(shared_engine())
 
-    first = await _acquire_or_conflict(store, "u_a", CONVERSATION)
+    first = await acquire_or_conflict(store, "u_a", CONVERSATION)
     assert isinstance(first, LockHold)
     assert first.lock.locked()
 
-    second = await _acquire_or_conflict(store, "u_a", CONVERSATION)
+    second = await acquire_or_conflict(store, "u_a", CONVERSATION)
     assert isinstance(second, JSONResponse)
     assert second.status_code == 409
     assert json.loads(second.body)["error"] == "transient_unavailable"
 
-    other = await _acquire_or_conflict(store, "u_a", "conv_01test0009")
+    other = await acquire_or_conflict(store, "u_a", "conv_01test0009")
     assert isinstance(other, LockHold)
     assert other.lock is not first.lock
 
     first.release()
-    third = await _acquire_or_conflict(store, "u_a", CONVERSATION)
+    third = await acquire_or_conflict(store, "u_a", CONVERSATION)
     assert isinstance(third, LockHold) and third.lock is first.lock
 
 

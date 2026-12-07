@@ -125,11 +125,11 @@ from harness.studio.translate.recording import (
     settled_detail,
 )
 from harness.studio.translate.retries import (
+    CorrectionKey,
+    FailedStep,
     RetryLedger,
-    _correction_key,
-    _CorrectionKey,
-    _FailedStep,
-    _retry_key,
+    correction_key,
+    retry_key,
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
@@ -481,7 +481,7 @@ class Translator:
             case Paused():
                 frames.extend(self._close_status())
                 if event.kind == APPROVE_PAUSE:
-                    frames.extend(self._recover(_retry_key("plan", {}), _PLAN_MADE))
+                    frames.extend(self._recover(retry_key("plan", {}), _PLAN_MADE))
                 frames.extend(self._interrupt_frames(event))
             case PlannerResponse(parts=parts):
                 calls = [part.function_call for part in parts if part.function_call is not None]
@@ -555,7 +555,7 @@ class Translator:
                 self._conversation.record_approved(approved)
                 frames.append(approved)
                 self._approving = None
-            frames.extend(self._recover(_retry_key("plan", {}), _PLAN_MADE))
+            frames.extend(self._recover(retry_key("plan", {}), _PLAN_MADE))
             frames.extend(self._open_status(_STARTING_PLAN))
         elif node == "planner":
             if label == "ok":
@@ -1265,7 +1265,7 @@ class Translator:
         key: tuple[str, str],
         frame: ActivityStep,
         *,
-        correction: _CorrectionKey | None = None,
+        correction: CorrectionKey | None = None,
     ) -> ActivityStep:
         """`frame`, a failed step, kept under `key` for a later try to
         recover, or under `correction` for any later call under the same
@@ -1279,7 +1279,7 @@ class Translator:
         return frame
 
     def _recover(
-        self, *keys: tuple[str, str], corrected: Sequence[_FailedStep] = ()
+        self, *keys: tuple[str, str], corrected: Sequence[FailedStep] = ()
     ) -> list[ActivityStep]:
         """A `complete` frame on each failed step kept under `keys`, and on
         each in `corrected`, which a later try just made good. Studio keeps a
@@ -1491,13 +1491,13 @@ class Translator:
                 if name == "plan" and not failed:
                     planned = asks_detail(args)
                 if failed and asks_correction(answer):
-                    self._retries.held.setdefault(_correction_key(name, args), []).append(
+                    self._retries.held.setdefault(correction_key(name, args), []).append(
                         (self._calls, answer_failure(answer))
                     )
                 elif failed:
                     frames.append(
                         self._failed_step(
-                            _retry_key(name, args),
+                            retry_key(name, args),
                             self._step(
                                 None,
                                 tool_call_label(name, {}),
@@ -1508,8 +1508,8 @@ class Translator:
                         )
                     )
                 else:
-                    corrected = self._retries.corrected(_correction_key(name, args), order)
-                    frames.extend(self._recover(_retry_key(name, args), corrected=corrected))
+                    corrected = self._retries.corrected(correction_key(name, args), order)
+                    frames.extend(self._recover(retry_key(name, args), corrected=corrected))
                 continue
             opened = self._open_calls.get(response.id or "")
             if opened is None:
@@ -1534,7 +1534,7 @@ class Translator:
                 else {}
             )
             frame = self._step(step_id, label, status, tool=response.name, detail=detail, **timed)
-            key = _retry_key(response.name or "", args)
+            key = retry_key(response.name or "", args)
             charted = response.name == "make_charts"
             to_correct = charts_to_correct(args, answer) if charted else frozenset()
             if status is StepStatus.FAILED and to_correct:
@@ -1543,7 +1543,7 @@ class Translator:
                 )
                 frames.append(frame)
             elif status is StepStatus.FAILED:
-                correction = _correction_key(response.name or "", args)
+                correction = correction_key(response.name or "", args)
                 frames.append(
                     self._failed_step(
                         key, frame, correction=correction if asks_correction(answer) else None
@@ -1553,7 +1553,7 @@ class Translator:
                 frames.append(frame)
                 if status is StepStatus.COMPLETE:
                     corrected = self._retries.corrected(
-                        _correction_key(response.name or "", args), order
+                        correction_key(response.name or "", args), order
                     )
                     if charted:
                         corrected += self._retries.redrawn(args, order)
