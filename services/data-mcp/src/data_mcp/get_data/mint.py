@@ -159,11 +159,11 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 
 @dataclass(eq=False)
 class _OpenPost:
-    """One mint POST still open (`_post_mint`): the task that sends it, the future set
-    when it ends, to its outcome, to `None` when it was never written out, or cancelled
-    when it was written out and ended without one, whether its body was written out,
-    its ledger slot, when it started, whether its sender's budget waits out apis'
-    synchronous mint, and how many calls wait on it.
+    """One mint POST still open (`_post_mint`): the task that sends it, whether its
+    body was written out, its ledger slot, when it started, whether its sender's budget
+    waits out apis' synchronous mint, and how many calls wait on it. Every call that
+    waits on it reads how it ended from `task` itself, which is done before its done
+    callback (`_post_ended`) runs.
 
     The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
     that sent it and the calls that joined it wait on it alike, each until its own
@@ -175,7 +175,6 @@ class _OpenPost:
     """
 
     task: asyncio.Task[_MintOutcome]
-    ended: asyncio.Future[_MintOutcome | None]
     written: _WrittenOut
     held: HeldMint | None
     started_at: float
@@ -187,7 +186,7 @@ class _OpenPost:
         other call waits on it."""
         self.waiting += 1
         try:
-            await asyncio.wait({self.ended}, timeout=max(timeout_s, 0.0))
+            await asyncio.wait({self.task}, timeout=max(timeout_s, 0.0))
         finally:
             self.waiting -= 1
             if self.waiting == 0 and not self.task.done():
@@ -1049,14 +1048,13 @@ async def _post_mint(
     budget = current_call_budget()
     post = _OpenPost(
         task=asyncio.create_task(send(), context=contextvars.copy_context()),
-        ended=asyncio.get_running_loop().create_future(),
         written=written,
         held=held,
         started_at=deadline.clock(),
         waits_out_sync_mint=budget.waits_out_sync_mint,
     )
     post.task.add_done_callback(
-        functools.partial(_post_ended, post_key=post_key, post=post, written=written, held=held)
+        functools.partial(_post_ended, post_key=post_key, written=written, held=held)
     )
     _open_mint_posts[post_key] = post
     _mint_ledger.wake_waiters()
@@ -1076,25 +1074,18 @@ def _post_ended(
     task: asyncio.Task[_MintOutcome],
     *,
     post_key: tuple[bool, str],
-    post: _OpenPost,
     written: _WrittenOut,
     held: HeldMint | None,
 ) -> None:
-    """Remove the ended POST `post` from `_open_mint_posts` and settle its `ended`.
+    """Remove the ended POST `task` sends from `_open_mint_posts`.
 
     `held` is freed again when nothing was sent: `_send_mint` frees it on every such
     path, but a POST closed before its task first ran never reached `_send_mint`, and
     `MintLedger.release` leaves a freed slot alone.
     """
     del _open_mint_posts[post_key]
-    if not written.sent:
-        if held is not None:
-            _mint_ledger.release(held)
-        post.ended.set_result(None)
-    elif task.cancelled() or task.exception() is not None:
-        post.ended.cancel()
-    else:
-        post.ended.set_result(task.result())
+    if not written.sent and held is not None:
+        _mint_ledger.release(held)
 
 
 async def _joined_outcome(
@@ -1116,9 +1107,11 @@ async def _joined_outcome(
     budget = current_call_budget()
     joined_at = deadline.clock()
     await open_post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
-    ended = open_post.ended
-    if ended.done() and not ended.cancelled():
-        outcome = ended.result()
+    task = open_post.task
+    if task.done() and not open_post.written.sent:
+        return None
+    if task.done() and not task.cancelled() and task.exception() is None:
+        outcome = task.result()
         if (
             isinstance(outcome, UpstreamError)
             and outcome.extensions.get(CONSTRAINT_ID_KEY) == BACKGROUND_DECLINED

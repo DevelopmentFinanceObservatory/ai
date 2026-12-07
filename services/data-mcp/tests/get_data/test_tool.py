@@ -1090,6 +1090,57 @@ async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window
     assert apis.closed == 1
 
 
+class _ApisAnswersOnRelease(httpx2.AsyncBaseTransport):
+    """apis answering 200 to the mint POST once `release` is set, after its body is
+    written out."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.posts = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        await self.release.wait()
+        return httpx2.Response(200, json={})
+
+
+async def test_a_joiner_takes_the_answer_of_a_post_that_ended_before_its_done_callback_ran(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A joiner that stops waiting once the POST's task has ended, before the task's
+    done callback (`_post_ended`) has run, takes apis' answer, as the sender does. The
+    test holds the callback until both calls have returned, so the joiner always meets
+    that order."""
+    held_callbacks: list[Callable[[], None]] = []
+    post_ended = get_data_mint._post_ended
+
+    def hold(task: asyncio.Task[Any], **kwargs: Any) -> None:
+        held_callbacks.append(functools.partial(post_ended, task, **kwargs))
+
+    monkeypatch.setattr(get_data_mint, "_post_ended", hold)
+    apis = _ApisAnswersOnRelease()
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.6)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.6)
+            while not any(post.waiting == 2 for post in get_data_mint._open_mint_posts.values()):
+                await asyncio.sleep(0.01)
+            apis.release.set()
+            results = await asyncio.gather(sender, joined)
+            assert len(held_callbacks) == 1
+            held_callbacks[0]()
+
+    for result in results:
+        assert isinstance(result, httpx2.Response), result
+        assert result.status_code == 200
+    assert apis.posts == 1
+    assert not get_data_mint._open_mint_posts
+
+
 class _ApisCutAfterTheWrite(httpx2.AsyncBaseTransport):
     """apis whose connection breaks once the mint POST's body is written out."""
 
@@ -1116,7 +1167,6 @@ async def test_an_unanswered_post_past_its_ledger_window_is_told_the_short_wait(
         await asyncio.wait({closed})
         post = get_data_mint._OpenPost(
             task=closed,
-            ended=asyncio.get_running_loop().create_future(),
             written=written,
             held=held,
             started_at=0.0,
