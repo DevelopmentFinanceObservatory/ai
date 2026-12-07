@@ -512,9 +512,9 @@ async def _gathered[T](calls: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
 
 
 def _log_failed_run(key: tuple[str, int], exc: BaseException) -> None:
-    """Log a run that failed with no caller left waiting on it, as it ends: `_run` turns
-    every expected failure into an answer, so this is a fault, and nothing else reports
-    it. A caller still waiting raises it instead (`SingleFlight.join`)."""
+    """Log a run that failed, once, as it ends: `_run` turns every expected failure
+    into an answer, so this is a fault. Every request still waiting on the run also
+    raises it to its route, which logs its own request."""
     logger.error("refresh run of %s %s failed", *key, exc_info=exc)
 
 

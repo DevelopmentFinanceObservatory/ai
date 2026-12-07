@@ -266,11 +266,11 @@ class _VerifiedTables:
             return await asyncio.wait_for(fetch(), _FLIGHT_TIMEOUT_S)
 
         try:
-            return await self._flights.start_and_wait(
+            return await self._flights.join(
                 key,
                 bounded,
-                seconds=seconds,
                 context=lambda: shared_work_context(surface=key.surface),
+                seconds=seconds,
             )
         except FlightClosedError as exc:
             if exc.cancelled_work:

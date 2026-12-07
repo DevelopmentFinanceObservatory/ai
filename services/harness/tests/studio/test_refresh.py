@@ -1405,13 +1405,13 @@ async def test_a_request_whose_run_closes_under_it_answers_pending(
 
 
 @pytest.mark.parametrize("caller_left", [True, False])
-async def test_a_failed_run_logs_one_error_only_when_no_caller_is_left(
+async def test_a_failed_run_logs_one_error_as_it_ends(
     apis: RecordedApis, caplog: pytest.LogCaptureFixture, caller_left: bool
 ) -> None:
     """A run that fails outside the failures it turns into answers is logged once as it
-    ends, on this module's logger, with its exception, when every caller has gone. A
-    caller still waiting raises the failure to its own handler, and the run logs
-    nothing."""
+    ends, on this module's logger, with its exception, whether every caller has gone
+    or one still waits; a caller still waiting also raises the failure to its own
+    handler."""
     replayer = Replayer(apis, RuntimeError("replayer fault"))
     replayer.gate = asyncio.Event()
     service = service_over(apis, replayer)
@@ -1438,7 +1438,7 @@ async def test_a_failed_run_logs_one_error_only_when_no_caller_is_left(
         for record in caplog.records
         if record.name == "harness.studio.refresh" and record.levelno == logging.ERROR
     ]
-    assert len(errors) == (1 if caller_left else 0)
+    assert len(errors) == 1
     for error in errors:
         assert isinstance(error.exc_info, tuple)
         assert isinstance(error.exc_info[1], RuntimeError)
