@@ -168,8 +168,8 @@ class _OpenPost:
     The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
     that sent it and the calls that joined it wait on it alike, each until its own
     deadline. It runs while any of them waits, and the last to stop waiting closes it,
-    so a POST no call waits on ends when its sender stops waiting, as it did when it
-    ran inside that call. apis runs on a mint whose client went away (`_send_mint`).
+    so a POST no call waits on ends when its sender stops waiting. apis runs on a
+    mint whose client went away (`_send_mint`).
     A call that stops waiting before the POST answers, sender or joiner alike, refuses
     by the POST's state at that moment (`left_unanswered`).
     """
@@ -959,12 +959,11 @@ async def _post_mint(
 
     The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
     sees the caller that sent it, and this call waits on it like any call that joins
-    it: until what `deadline` leaves before `post_mint_reserve_s`, the end its POST
-    had when it ran inside the call. A POST that has not answered by then refuses by
-    its state as the call leaves (`_OpenPost.left_unanswered`): `mint_rejoinable` while
-    another call waits on it and it runs on, else `mint_unanswered`, or `mint_not_sent`
-    when its body's write had not begun, as a POST cut at that moment did
-    (`_send_mint`).
+    it: until what `deadline` leaves before `post_mint_reserve_s`. A POST that has
+    not answered by then refuses by its state as the call leaves
+    (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call waits on it
+    and it runs on, else `mint_unanswered`, or `mint_not_sent` when its body's write
+    had not begun, the refusal `_send_mint` gives a POST cut before its write.
 
     A call that began before `aclose_mints` closed the open POSTs sends none after
     it, and neither does a call that starts after it before data-mcp's lifespan

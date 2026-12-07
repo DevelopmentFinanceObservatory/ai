@@ -1100,7 +1100,7 @@ async def test_an_unanswered_post_past_its_ledger_window_is_told_the_short_wait(
 ) -> None:
     """A call that leaves a written POST (`left`), or whose written POST broke (`cut`),
     after its ledger slot's window ended is told `DEADLINE_RETRY_AFTER_S`, the least
-    wait any unanswered mint names, since the ledger no longer holds the request."""
+    wait any unanswered mint names, since the ledger's window for the request has ended."""
     clock = FakeClock()
     deadline = CallDeadline(expires_at=60.0, clock=clock)
     held = HeldMint(request_key="k", started_at=0.0, answer_by=50.0, expires_at=-30.0)
