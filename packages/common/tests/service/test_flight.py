@@ -92,28 +92,42 @@ async def test_work_cancel_all_dropped_leaves_the_next_work_under_its_key(droppe
     assert "k" not in flight
 
 
-@pytest.mark.parametrize("given", [False, True])
-async def test_a_failure_no_caller_waits_for_is_read_as_it_ends(
-    given: bool, unretrieved: list[dict[str, Any]]
+@pytest.mark.parametrize(
+    ("given", "caller", "reported"),
+    [(False, "none", False), (True, "none", True), (True, "left", True), (True, "waiting", False)],
+)
+async def test_a_failure_is_read_as_it_ends_and_reported_when_no_caller_waits(
+    given: bool, caller: str, reported: bool, unretrieved: list[dict[str, Any]]
 ) -> None:
-    """A work that fails with nobody waiting is read as it ends, so the loop reports
-    no exception left unretrieved, and its failure reaches `on_failure` when one is
-    given, once."""
+    """A work that fails is read as it ends, so the loop reports no exception left
+    unretrieved. Its failure reaches `on_failure`, once, only when no caller waits on
+    it through `join`: one still waiting raises it instead."""
     failures: list[tuple[str, BaseException]] = []
     flight: SingleFlight[str, str] = SingleFlight(
         on_failure=(lambda key, exc: failures.append((key, exc))) if given else None
     )
+    release = asyncio.Event()
 
     async def work() -> str:
+        await release.wait()
         raise RuntimeError("failed")
 
     task = flight.start("k", work)
+    joined = [asyncio.ensure_future(flight.join("k", work)) for _ in range(caller != "none")]
+    await asyncio.sleep(0)
+    if caller == "left":
+        joined[0].cancel()
+        await asyncio.gather(*joined, return_exceptions=True)
+    release.set()
     await _ended(task)
-    del task
+    if caller == "waiting":
+        with pytest.raises(RuntimeError):
+            await joined[0]
+    del task, joined
     gc.collect()
 
     assert unretrieved == []
-    assert [(key, str(exc)) for key, exc in failures] == ([("k", "failed")] if given else [])
+    assert [(key, str(exc)) for key, exc in failures] == ([("k", "failed")] if reported else [])
 
 
 async def test_callers_of_one_key_share_one_run_of_the_work() -> None:
