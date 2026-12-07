@@ -1,5 +1,4 @@
-"""`common.reading.figures`: unit readings, the printing and derivation layers, and
-the legacy wrappers over them."""
+"""`common.reading.figures`: unit readings, and the printing and derivation layers."""
 
 from __future__ import annotations
 
@@ -16,19 +15,12 @@ from common.reading.figures import (
     Printed,
     SeriesPoint,
     UnitReading,
-    change_figures,
     difference,
-    figure,
-    figures,
-    percent,
-    percent_change,
     printed,
     printed_operands,
     relative_change,
     series_summary,
     share,
-    share_figures,
-    sum_figures,
     total,
     unit_reading,
 )
@@ -40,6 +32,16 @@ PERCENT = unit_reading("Percent")
 COUNT = unit_reading("Count_Person", label="people")
 COUNTED = UnitReading(kind="count", label="people")
 RATE = UnitReading(kind="rate", label="")
+FRACTION = unit_reading("RelativeChange")
+
+
+def _figure(value: float, *, unit: UnitReading, signed: bool = False) -> str:
+    shown = printed(value, unit=unit)
+    return shown.signed if signed else shown.text
+
+
+def _figures(values: list[float], *, unit: UnitReading) -> tuple[str, ...]:
+    return tuple(printed(value, unit=unit).text for value in values)
 
 
 @pytest.mark.parametrize(
@@ -126,7 +128,7 @@ def test_unit_reading_of_other_units() -> None:
     ],
 )
 def test_figure(value: float, unit: UnitReading, expected: str) -> None:
-    assert figure(value, unit=unit) == expected
+    assert _figure(value, unit=unit) == expected
 
 
 @pytest.mark.parametrize(
@@ -134,15 +136,15 @@ def test_figure(value: float, unit: UnitReading, expected: str) -> None:
     [(5.714, "+US$5.71"), (-5.714, "-US$5.71"), (0, "US$0"), (4e-12, "US$0")],
 )
 def test_signed_figure_signs_only_a_non_zero_figure(value: float, expected: str) -> None:
-    assert figure(value, unit=USD, signed=True) == expected
+    assert _figure(value, unit=USD, signed=True) == expected
 
 
 @pytest.mark.parametrize(
     ("value", "expected"),
     [(0.5, "50.0%"), (0.0412, "4.12%"), (0.00005, "0.00500%"), (2.5, "250%")],
 )
-def test_percent(value: float, expected: str) -> None:
-    assert percent(value) == expected
+def test_a_fraction_prints_as_per_cent(value: float, expected: str) -> None:
+    assert _figure(value, unit=FRACTION) == expected
 
 
 @pytest.mark.parametrize(
@@ -157,53 +159,35 @@ def test_percent(value: float, expected: str) -> None:
     ],
 )
 def test_figure_keeps_zeros_inside_three_significant_figures(value: float, expected: str) -> None:
-    assert figure(value, unit=USD) == expected
-
-
-@pytest.mark.parametrize(
-    ("fraction", "expected"), [(0.78, "+78.0%"), (561.81, "+56,200%"), (-0.0412, "-4.12%")]
-)
-def test_percent_change_prints_as_a_change_per_cent(fraction: float, expected: str) -> None:
-    """As `change_figures` prints its per cent, so a stated rate and a series line read
-    one number alike."""
-    assert percent_change(fraction) == expected
-    assert change_figures(first=1, latest=1 + fraction, unit=COUNTED).percent == expected
+    assert _figure(value, unit=USD) == expected
 
 
 def test_the_percent_is_computed_from_the_printed_endpoints() -> None:
     """The per cent is the printed change over the printed first, so it may differ
     from the exact change by a unit in its last place: +77.9% where it is 77.97%."""
-    change = change_figures(first=1091.5187310119, latest=1942.5880275619, unit=USD)
+    start, end = printed_operands(
+        [1091.5187310119, 1942.5880275619], unit=USD, toward="difference"
+    ).operands
+    change = difference(start, end)
 
-    assert (change.first, change.latest) == ("US$1,092", "US$1,943")
-    assert (change.absolute, change.percent) == ("+US$851", "+77.9%")
-    assert percent(1942.5880275619 / 1091.5187310119 - 1) == "78.0%"
-    assert (change.first_value, change.latest_value, change.absolute_value) == (
-        Decimal(1092),
-        Decimal(1943),
-        Decimal(851),
-    )
+    assert (start.text, end.text) == ("US$1,092", "US$1,943")
+    assert (change.signed, relative_change(start, end).signed) == ("+US$851", "+77.9%")
+    assert _figure(1942.5880275619 / 1091.5187310119 - 1, unit=FRACTION) == "78.0%"
+    assert (start.amount, end.amount, change.amount) == (Decimal(1092), Decimal(1943), Decimal(851))
 
 
 def test_half_rounds_away_from_zero() -> None:
-    assert figure(0.125, unit=PERCENT) == "0.125%"
-    assert figure(2.675, unit=PERCENT) == "2.68%"
-    assert figure(-2.675, unit=PERCENT) == "-2.68%"
+    assert _figure(0.125, unit=PERCENT) == "0.125%"
+    assert _figure(2.675, unit=PERCENT) == "2.68%"
+    assert _figure(-2.675, unit=PERCENT) == "-2.68%"
 
 
 def test_near_ties_print_alike_and_a_value_prints_one_way() -> None:
     """A list adds no decimals to tell values apart: a value reads as it does alone."""
-    texts = figures([845_510_430, 845_510_431, 1_000_000], unit=USD)
+    texts = _figures([845_510_430, 845_510_431, 1_000_000], unit=USD)
 
     assert texts == ("US$845.5 million", "US$845.5 million", "US$1.00 million")
-    assert texts[0] == figure(845_510_430, unit=USD)
-
-
-def test_share_figures_round_each_share_alone() -> None:
-    assert share_figures([845.5, 816.4, 393.2], total=3190) == ("26.5%", "25.6%", "12.3%")
-    assert share_figures([50.01, 50.02], total=100) == ("50.0%", "50.0%")
-    with pytest.raises(ValueError, match="non-zero total"):
-        share_figures([1.0], total=0)
+    assert texts[0] == _figure(845_510_430, unit=USD)
 
 
 def test_a_share_is_computed_from_the_printed_figures() -> None:
@@ -212,7 +196,7 @@ def test_a_share_is_computed_from_the_printed_figures() -> None:
 
     assert (part.text, whole.text) == ("US$1.00 million", "US$3.00 million")
     assert share(part, whole).text == "33.3%"
-    assert share_figures([1_004_000], total=3_000_000) == ("33.5%",)
+    assert _figure(1_004_000 / 3_000_000, unit=FRACTION) == "33.5%"
     assert share(part, printed(0, unit=USD)).text == NO_VALUE
 
 
@@ -226,7 +210,7 @@ def test_figures_of_different_precision_give_a_figure_rounded_once() -> None:
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
 def test_a_non_finite_value_prints_as_no_value_beside_the_others(value: float) -> None:
-    assert figures([1.5, value], unit=USD) == ("US$1.50", "no value")
+    assert _figures([1.5, value], unit=USD) == ("US$1.50", "no value")
 
 
 def test_a_series_with_a_non_finite_endpoint_states_no_change() -> None:
@@ -246,7 +230,7 @@ def test_a_series_with_a_non_finite_endpoint_states_no_change() -> None:
 
 
 def test_an_int_past_float_range_prints() -> None:
-    assert figure(10**400, unit=unit_reading(None)).endswith("trillion")
+    assert _figure(10**400, unit=unit_reading(None)).endswith("trillion")
 
 
 @pytest.mark.parametrize(
@@ -263,29 +247,31 @@ def test_values_that_round_to_one_number_print_one_spelling(
 ) -> None:
     """Two values either side of a power of ten that round to it print alike, not as two
     spellings of one number ("10.00%" and "10.0%")."""
-    texts = figures(values, unit=unit)
+    texts = _figures(values, unit=unit)
 
     assert len(set(texts)) == 1, texts
 
 
 def test_a_zero_takes_no_scale_word() -> None:
-    assert change_figures(first=0, latest=5e8, unit=USD).first == "US$0"
+    assert printed_operands([0, 5e8], unit=USD, toward="difference").operands[0].text == "US$0"
 
 
 def test_kenya_change_agrees_with_its_endpoints() -> None:
-    change = change_figures(first=845_510_430, latest=816_432_677, unit=USD)
+    start, end = printed_operands(
+        [845_510_430, 816_432_677], unit=USD, toward="difference"
+    ).operands
 
-    assert (change.first, change.latest) == ("US$845.5 million", "US$816.4 million")
-    assert change.absolute == "-US$29.1 million"
-    assert change.percent == "-3.44%"
-    assert figure(845_510_430, unit=USD) == "US$845.5 million"
+    assert (start.text, end.text) == ("US$845.5 million", "US$816.4 million")
+    assert difference(start, end).signed == "-US$29.1 million"
+    assert relative_change(start, end).signed == "-3.44%"
+    assert _figure(845_510_430, unit=USD) == "US$845.5 million"
 
 
 def test_change_widens_when_the_difference_loses_figures() -> None:
-    change = change_figures(first=5.0634, latest=4.8521, unit=COUNTED)
+    start, end = printed_operands([5.0634, 4.8521], unit=COUNTED, toward="difference").operands
 
-    assert (change.first, change.latest, change.absolute) == ("5.063", "4.852", "-0.211")
-    assert change.percent == "-4.17%"
+    assert (start.text, end.text, difference(start, end).signed) == ("5.063", "4.852", "-0.211")
+    assert relative_change(start, end).signed == "-4.17%"
 
 
 @pytest.mark.parametrize(
@@ -322,9 +308,9 @@ def test_a_change_widens_its_sides_for_its_third_figure(
 ) -> None:
     """The sides widen until the change shows three figures, by at most six digits,
     and the change reads at its own scale word."""
-    change = change_figures(first=first, latest=latest, unit=USD, relative=False)
+    start, end = printed_operands([first, latest], unit=USD, toward="difference").operands
 
-    assert (change.first, change.latest, change.absolute, change.percent) == (*expected, None)
+    assert (start.text, end.text, difference(start, end).signed) == expected
 
 
 @pytest.mark.parametrize(
@@ -347,22 +333,23 @@ def test_change_prints_at_the_decimals_its_endpoints_show(
     first: float, latest: float, unit: UnitReading, expected: tuple[str, str, str]
 ) -> None:
     """A per cent and a fraction read their change in percentage points."""
-    change = change_figures(first=first, latest=latest, unit=unit)
+    start, end = printed_operands([first, latest], unit=unit, toward="difference").operands
 
-    assert (change.first, change.latest, change.absolute) == expected
+    assert (start.text, end.text, difference(start, end).signed) == expected
 
 
 def test_change_from_zero_states_no_percent() -> None:
-    change = change_figures(first=0, latest=125_000, unit=COUNT)
+    start, end = printed_operands([0, 125_000], unit=COUNT, toward="difference").operands
 
-    assert (change.first, change.latest, change.percent) == ("0", "125,000", None)
-    assert change.absolute == "+125,000"
+    assert (start.text, end.text) == ("0", "125,000")
+    assert difference(start, end).signed == "+125,000"
+    assert relative_change(start, end).text == NO_VALUE
 
 
 def test_unchanged_endpoints() -> None:
-    change = change_figures(first=7.5, latest=7.5, unit=COUNTED)
+    start, end = printed_operands([7.5, 7.5], unit=COUNTED, toward="difference").operands
 
-    assert (change.absolute, change.percent) == ("0", "0%")
+    assert (difference(start, end).signed, relative_change(start, end).signed) == ("0", "0%")
 
 
 @pytest.mark.parametrize(
@@ -415,15 +402,28 @@ def test_unchanged_endpoints() -> None:
         ),
     ],
 )
-def test_sum_figures(parts: tuple[float, ...], expected: tuple[tuple[str, ...], str]) -> None:
-    summed = sum_figures(parts, unit=USD)
+def test_total_of_printed_parts(
+    parts: tuple[float, ...], expected: tuple[tuple[str, ...], str]
+) -> None:
+    shown = printed_operands(parts, unit=USD, toward="sum").operands
 
-    assert (summed.parts, summed.total) == expected
+    assert (tuple(part.text for part in shown), total(shown).text) == expected
 
 
-def test_sum_figures_needs_a_part() -> None:
+def test_a_total_needs_a_part() -> None:
     with pytest.raises(ValueError, match="at least one part"):
-        sum_figures([], unit=USD)
+        total([])
+
+
+def _line(first: float, latest: float, unit: UnitReading) -> str:
+    low, high = sorted((first, latest))
+    return series_summary(
+        first=SeriesPoint("2000", first),
+        latest=SeriesPoint("2001", latest),
+        lowest=SeriesPoint("2000", low),
+        highest=SeriesPoint("2001", high),
+        unit=unit,
+    )
 
 
 @pytest.mark.parametrize(
@@ -431,19 +431,19 @@ def test_sum_figures_needs_a_part() -> None:
     [unit_reading(None), unit_reading("NoSuchUnit", label="widgets"), PERCENT],
     ids=["none", "other", "percent"],
 )
-def test_change_states_no_percent_for_these_unit_kinds(unit: UnitReading) -> None:
-    assert change_figures(first=4, latest=6, unit=unit).percent is None
+def test_a_series_states_no_percent_for_these_unit_kinds(unit: UnitReading) -> None:
+    assert "(+" not in _line(4, 6, unit).split("change")[1]
 
 
 @pytest.mark.parametrize("first", [0, -2.5])
-def test_change_states_no_percent_from_a_non_positive_first(first: float) -> None:
-    assert change_figures(first=first, latest=3, unit=USD).percent is None
+def test_a_series_states_no_percent_from_a_non_positive_first(first: float) -> None:
+    assert "(+" not in _line(first, 3, USD).split("change")[1]
 
 
-def test_change_of_a_rate_states_a_percent() -> None:
+def test_a_series_of_a_rate_states_a_percent() -> None:
     rate = unit_reading("Per100000Persons")
     assert rate.kind == "rate"
-    assert change_figures(first=2, latest=3, unit=rate).percent == "+50.0%"
+    assert _line(2, 3, rate).endswith("change +1.00 (+50.0%)")
 
 
 def test_series_summary_of_a_per_cent_series() -> None:
@@ -490,7 +490,9 @@ def test_series_summary_of_money_with_an_extreme_at_an_endpoint() -> None:
 def test_a_small_first_value_never_prints_as_zero(
     first: float, unit: UnitReading, printed: str
 ) -> None:
-    assert change_figures(first=first, latest=12.5, unit=unit).first == printed
+    assert (
+        printed_operands([first, 12.5], unit=unit, toward="difference").operands[0].text == printed
+    )
 
 
 @pytest.mark.parametrize(
@@ -614,7 +616,7 @@ def test_a_unit_mapping_with_no_currency_reads_as_no_money(
     reading = unit_reading(unit)
 
     assert (reading.kind, reading.scale) == expected
-    assert "current prices" not in figure(5e6, unit=reading)
+    assert "current prices" not in _figure(5e6, unit=reading)
 
 
 def test_a_series_of_one_period_reads_as_its_value() -> None:
@@ -640,21 +642,23 @@ def test_series_summary_leaves_out_an_absent_label() -> None:
 
 
 def test_a_spike_beside_the_endpoints_takes_its_own_scale_word() -> None:
-    change = change_figures(first=3.41e6, latest=2.43e6, unit=USD, others=(2.43e6, 2.5e9))
+    (start, end), beside = printed_operands(
+        [3.41e6, 2.43e6], unit=USD, toward="difference", beside=(2.43e6, 2.5e9)
+    )
 
-    assert (change.first, change.latest, change.absolute) == (
+    assert (start.text, end.text, difference(start, end).signed) == (
         "US$3.41 million",
         "US$2.43 million",
         "-US$980,000",
     )
-    assert change.others == ("US$2.43 million", "US$2.50 billion")
+    assert tuple(figure.text for figure in beside) == ("US$2.43 million", "US$2.50 billion")
 
 
 @pytest.mark.parametrize("extreme", [float("nan"), float("inf")])
 def test_a_non_finite_extreme_prints_as_no_value(extreme: float) -> None:
-    change = change_figures(first=1.0, latest=2.0, unit=USD, others=(extreme,))
+    beside = printed_operands([1.0, 2.0], unit=USD, toward="difference", beside=(extreme,)).beside
 
-    assert change.others == ("no value",)
+    assert tuple(figure.text for figure in beside) == ("no value",)
 
 
 def test_an_unlabelled_unit_is_noted_at_info_on_every_reading(
@@ -1046,12 +1050,11 @@ def test_the_printing_layer_refuses_a_decimal_and_printed_cannot_be_built() -> N
     with pytest.raises(TypeError):
         printed_operands([1.0, Decimal("1.5")], unit=USD)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
-        Printed(amount=Decimal(1), unit=USD, exponent=0, word=0)  # ty: ignore[unknown-argument, missing-argument]
+        Printed(amount=Decimal(1), unit=USD, exponent=0, word=0)
     with pytest.raises(TypeError):
-        Printed(Decimal(1), USD, 0, 0)  # ty: ignore[too-many-positional-arguments, invalid-argument-type]
-    legacy = Printed("US$1.50", Decimal("1.5"))
+        Printed(Decimal(1), USD, 0, 0)
     with pytest.raises(TypeError):
-        difference(legacy, printed(1.5, unit=USD))
+        Printed("US$1.50", Decimal("1.5"))
 
 
 def test_derived_figures_need_one_unit() -> None:

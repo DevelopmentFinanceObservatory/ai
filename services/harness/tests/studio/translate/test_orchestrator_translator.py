@@ -15,6 +15,7 @@ from analysis_mcp.summary.result import VerbResult
 from common.reading.period_note import period_note
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from dfo_analysis_engine.artifact import Observation
+from evals.studio import checks
 from google.genai import types
 from harness.agents.host.events import AgentStatus, PlannerStarted, StepProgress, StepSettled
 from harness.agents.orchestrator.run import ModelResponded, TextDelta, ToolsAnswered
@@ -58,8 +59,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted_plan import scripted_plan
 from testkit.harness.translating import translated
 from testkit.harness.turn_driver import unconnected_store
-
-from evals.studio import checks
 
 from ...support.studio.failure_text import classed_sentence, is_user_sentence
 

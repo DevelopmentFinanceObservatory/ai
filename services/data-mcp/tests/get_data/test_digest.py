@@ -874,8 +874,8 @@ def test_a_lone_series_reads_as_one_line_with_no_header() -> None:
     )
 
     assert digest.split("\n\n")[1] == (
-        "First US$12.4 million (2015), latest US$9.8 million (2024), lowest US$7.1 million"
-        " (2020), highest US$14.2 million (2017); change -US$2.6 million (-21.0%)"
+        "First US$12.40 million (2015), latest US$9.80 million (2024), lowest US$7.10 million"
+        " (2020), highest US$14.20 million (2017); change -US$2.60 million (-21.0%)"
     )
     assert digest.splitlines()[0].endswith(", in US dollars.")
     assert "dcid:" not in digest
@@ -1023,7 +1023,7 @@ def test_up_to_eight_series_each_get_a_line_headed_by_what_tells_them_apart() ->
 
     lines = digest.split("\n\n")[1].splitlines()
     assert len(lines) == 8
-    assert lines[0].startswith("Malaria grants, Chad: first US$12.4 million (2015), ")
+    assert lines[0].startswith("Malaria grants, Chad: first US$12.40 million (2015), ")
     assert lines[1].startswith("Var1, country/C1: first ")
 
 
@@ -1111,7 +1111,7 @@ def test_statistics_block_never_renders_a_field_outside_the_named_five() -> None
 
     assert "999999.99" not in digest
     assert "raw_frame_total" not in digest
-    assert "First US$12.4 million (2015)" in digest
+    assert "First US$12.40 million (2015)" in digest
 
 
 def test_statistics_block_never_renders_a_facet_value_besides_unit() -> None:
@@ -1394,7 +1394,7 @@ def test_a_summed_family_is_named_in_the_lead_with_what_it_summed() -> None:
         "The OECD DAC2a family for Kenya, 2015 to 2024, in US dollars, summed over its"
         " measures into one total per recipient."
     )
-    assert sections[1].startswith("First US$12.4 million (2015), ")
+    assert sections[1].startswith("First US$12.40 million (2015), ")
     # A stored version's warning still renders its message.
     assert sections[-1] == _STAT_VARS_SUMMED_WARNING["message"]
 

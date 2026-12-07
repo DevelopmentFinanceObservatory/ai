@@ -27,23 +27,6 @@ from typing import Any, get_args
 
 import pytest
 from common.mcp.meta_keys import SEARCH_ENVELOPE_META_KEY
-from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
-from google.genai import Client, types
-from harness.agents.models.settings import agent_thinking_config
-from harness.agents.planner import carried
-from harness.agents.planner import run as minimal_agent
-from harness.agents.planner.draft.model import Readings
-from harness.agents.planner.draft.project import project
-from harness.agents.planner.submit.chain import Proposal
-from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
-from harness.pipeline.surface.skills import GET_SKILL
-from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.plan.model.requirements import EvidenceRequirement
-from harness.settings import ThinkingLevelName
-from langfuse.api import DatasetItem, NotFoundError
-from mcp.types import TextContent
-from pydantic import ValidationError
-
 from evals.planner_entry import (
     decide,
     entry,
@@ -60,6 +43,22 @@ from evals.planner_entry import (
 )
 from evals.planner_entry import record as recorder
 from evals.planner_entry import recordings as recordings_
+from evals.planner_entry.recordings import CASES_DIR, EVAL_DIR
+from google.genai import Client, types
+from harness.agents.models.settings import agent_thinking_config
+from harness.agents.planner import carried
+from harness.agents.planner import run as minimal_agent
+from harness.agents.planner.draft.model import Readings
+from harness.agents.planner.draft.project import project
+from harness.agents.planner.submit.chain import Proposal
+from harness.agents.planner.submit.pins import COMBINATION_OPTIONS
+from harness.pipeline.surface.skills import GET_SKILL
+from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.plan.model.requirements import EvidenceRequirement
+from harness.settings import ThinkingLevelName
+from langfuse.api import DatasetItem, NotFoundError
+from mcp.types import TextContent
+from pydantic import ValidationError
 
 
 async def test_every_task_validates_and_the_set_covers_every_kind() -> None:

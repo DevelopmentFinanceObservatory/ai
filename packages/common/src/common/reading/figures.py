@@ -122,7 +122,6 @@ class SeriesPoint(NamedTuple):
 
 
 _PERCENT = UnitReading(kind="percent", label="per cent")
-_FRACTION = UnitReading(kind="relative_change", label="relative change")
 # What a change of a per-cent unit reads in: unworded, with the noun after the number.
 _POINTS = UnitReading(kind="rate", label="percentage points")
 
@@ -280,8 +279,8 @@ def unit_reading(unit: UnitInput, *, label: str | None = None) -> UnitReading:
     raise TypeError(f"not a unit: {unit!r}")
 
 
-# A value the legacy wrappers print: a float or int from a frame, or a Decimal one of
-# them printed. The printing layer refuses a Decimal.
+# A value the layers read: a float or int from a frame. The printing layer refuses a
+# Decimal, which is a printed figure's amount.
 type Number = float | Decimal
 
 
@@ -295,63 +294,33 @@ class Printed:
     indexes the scale word. The text is rendered from these four, so it and `amount`
     cannot drift.
 
-    Only this module builds one, through the printing and derivation layers. The
-    positional `Printed(text, value)` form is a legacy figure for callers that have not
-    moved to the layers; the derivation layer refuses it.
+    Only this module builds one, through the printing and derivation layers.
     """
 
     amount: Decimal | None
     unit: UnitReading
     exponent: int
     word: int
-    _legacy: tuple[str, Decimal | None] | None
 
-    def __init__(self, text: str, value: Decimal | None, /) -> None:
-        if not isinstance(text, str):
-            raise TypeError("Printed is built by common.reading.figures")
-        for name, held in (
-            ("amount", None),
-            ("unit", _LEGACY_UNIT),
-            ("exponent", 0),
-            ("word", 0),
-            ("_legacy", (text, value)),
-        ):
-            object.__setattr__(self, name, held)
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        raise TypeError("Printed is built by common.reading.figures")
 
     @property
     def text(self) -> str:
         """The figure, unsigned: `US$5.1 million`, `4.97%`, `no value`."""
-        if self._legacy is not None:
-            return self._legacy[0]
         return _render(self, signed=False)
 
     @property
     def signed(self) -> str:
         """The figure with its sign: `+US$5.1 million`; a zero takes none."""
-        if self._legacy is not None:
-            return self._legacy[0]
         return _render(self, signed=True)
 
     @property
     def sign(self) -> int | None:
         """-1, 0 or 1 as the figure reads; None for no value."""
-        amount = self.amount if self._legacy is None else self._legacy[1]
-        if amount is None:
-            return None
-        return (amount > 0) - (amount < 0)
-
-    @property
-    def value(self) -> Decimal | None:
-        """`amount` in the units the caller passed, for callers not yet on the
-        derivation layer; None for no value."""
-        if self._legacy is not None:
-            return self._legacy[1]
         if self.amount is None:
             return None
-        return _CONTEXT.divide(self.amount, _factor(self.unit))
-
-
-_LEGACY_UNIT = UnitReading(kind="none", label="")
+        return (self.amount > 0) - (self.amount < 0)
 
 
 def _sealed(amount: Decimal | None, *, unit: UnitReading, exponent: int, word: int) -> Printed:
@@ -362,7 +331,6 @@ def _sealed(amount: Decimal | None, *, unit: UnitReading, exponent: int, word: i
         ("unit", unit),
         ("exponent", exponent),
         ("word", word),
-        ("_legacy", None),
     ):
         object.__setattr__(figure, name, held)
     return figure
@@ -615,7 +583,7 @@ def printed_operands(
 
 def _checked(*figures: object) -> None:
     for figure in figures:
-        if not isinstance(figure, Printed) or figure._legacy is not None:
+        if not isinstance(figure, Printed):
             raise TypeError(f"the derivation layer takes Printed figures: {figure!r}")
 
 
@@ -723,150 +691,6 @@ def _render(figure: Printed, *, signed: bool) -> str:
             return f"{sign}{body}"
 
 
-def figure(value: Number, *, unit: UnitReading, signed: bool = False) -> str:
-    """One value as text at its own three figures; `NO_VALUE` for a value that is no
-    finite number."""
-    shown = _lone(value, unit)
-    return shown.signed if signed else shown.text
-
-
-def figures(
-    values: Sequence[Number], *, unit: UnitReading, signed: bool = False
-) -> tuple[str, ...]:
-    """Each of `values` as `figure` prints it. A value prints one way everywhere, so
-    two values that differ past their third figure print alike."""
-    return tuple(figure(value, unit=unit, signed=signed) for value in values)
-
-
-def percent(fraction: float) -> str:
-    """A fraction as per cent: 0.0412 reads "4.12%"."""
-    return figure(fraction, unit=_FRACTION)
-
-
-# Legacy wrappers over the two layers, for callers that have not moved to them.
-
-
-@dataclass(frozen=True, kw_only=True)
-class ChangeFigures:
-    """`change_figures`' texts and the numbers they read, in the caller's units.
-
-    `absolute` is `difference` of the printed endpoints; `percent` is their
-    `relative_change`, or None where `change_figures` states none. `others` are the
-    values printed beside the endpoints, in order. The `*_value` fields are None where
-    the text is `NO_VALUE`.
-    """
-
-    first: str
-    latest: str
-    absolute: str
-    percent: str | None
-    others: tuple[str, ...] = ()
-    first_value: Decimal | None = None
-    latest_value: Decimal | None = None
-    absolute_value: Decimal | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class SumFigures:
-    """`sum_figures`' texts: `total` is `total` of the printed `parts`. `part_values` and
-    `total_value` are the numbers they read, in the caller's units; None where the
-    text is `NO_VALUE`."""
-
-    parts: tuple[str, ...]
-    total: str
-    part_values: tuple[Decimal | None, ...] = ()
-    total_value: Decimal | None = None
-
-
-def _in_units(amount: Decimal | None, unit: UnitReading) -> Decimal | None:
-    return None if amount is None else _CONTEXT.divide(amount, _factor(unit))
-
-
-def printed_figures(values: Sequence[Number], *, unit: UnitReading) -> tuple[Printed, ...]:
-    """Each of `values` as `printed` prints it; a Decimal is accepted until every caller
-    derives through the layers."""
-    return tuple(_lone(value, unit) for value in values)
-
-
-def percent_change(fraction: Number) -> str:
-    """A relative change stored as a fraction, signed and rounded once to three figures
-    as `relative_change` is: 0.78 reads "+78.0%", and 561.81 reads "+56,200%"."""
-    return _ratio(_CONTEXT.multiply(_decimal(fraction), Decimal(100))).signed
-
-
-def share_figures(values: Sequence[Number], *, total: Number) -> tuple[str, ...]:
-    """Each of `values` as a per cent of `total`, rounded once to three figures as
-    `share` is."""
-    whole = _decimal(total)
-    if whole == 0:
-        raise ValueError("a share needs a non-zero total")
-    return tuple(_ratio(_CONTEXT.divide(_decimal(value) * 100, whole)).text for value in values)
-
-
-def change_figures(
-    *,
-    first: Number,
-    latest: Number,
-    unit: UnitReading,
-    others: Sequence[Number] = (),
-    relative: bool = True,
-) -> ChangeFigures:
-    """`printed_operands([first, latest], toward="difference", beside=others)`, their
-    `difference`, and their `relative_change` for a money, count or rate unit with a
-    positive `first` when `relative` is set."""
-    (start, end), beside = _operands([first, latest], unit=unit, toward="difference", beside=others)
-    change = difference(start, end)
-    stated = (
-        relative
-        and unit.kind in _PERCENT_KINDS
-        and _finite(first)
-        and _decimal(first) > 0
-        and bool(start.amount)
-        and change.amount is not None
-    )
-    return ChangeFigures(
-        first=start.text,
-        latest=end.text,
-        absolute=change.signed,
-        percent=relative_change(start, end).signed if stated else None,
-        others=tuple(figure.text for figure in beside),
-        first_value=start.value,
-        latest_value=end.value,
-        absolute_value=_in_units(change.amount, unit),
-    )
-
-
-def sum_figures(parts: Sequence[Number], *, unit: UnitReading) -> SumFigures:
-    """`printed_operands(parts, toward="sum")` and their `total`."""
-    if not parts:
-        raise ValueError("a sum needs at least one part")
-    printed_parts, _ = _operands(parts, unit=unit, toward="sum", beside=())
-    summed = total(printed_parts)
-    return SumFigures(
-        parts=tuple(part.text for part in printed_parts),
-        total=summed.text,
-        part_values=tuple(part.value for part in printed_parts),
-        total_value=summed.value,
-    )
-
-
-def _from_value(value: Decimal, unit: UnitReading) -> Printed:
-    """A figure a caller printed, from the number it reads in `unit`, at its own three
-    figures or the finest digit it holds, whichever is finer."""
-    amount = _effective(value, unit)
-    if not amount:
-        return _sealed(amount, unit=unit, exponent=0, word=0)
-    exponent = min(_last_digit(amount), _own(amount, unit.kind)[1])
-    return _sealed(amount, unit=unit, exponent=exponent, word=_word_of(abs(amount), unit.kind))
-
-
-def printed_change(first: Decimal, latest: Decimal, *, unit: UnitReading) -> Printed:
-    """`difference` of two figures a caller printed, given as the numbers they read in
-    `unit`; its `text` is signed, as the change line prints it."""
-    change = difference(_from_value(first, unit), _from_value(latest, unit))
-    return Printed(change.signed, _in_units(change.amount, unit))
-
-
 def series_summary(
     *,
     first: SeriesPoint,
@@ -888,7 +712,7 @@ def series_summary(
     """
     head = f"{label}: " if label else ""
     if first.period == latest.period:
-        return f"{head}{figure(first.value, unit=unit)} ({first.period})"
+        return f"{head}{printed(first.value, unit=unit).text} ({first.period})"
     (start, end), (low, high) = _operands(
         [first.value, latest.value],
         unit=unit,

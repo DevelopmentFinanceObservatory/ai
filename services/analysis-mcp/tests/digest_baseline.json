@@ -26,7 +26,7 @@
     },
     {
       "id": "compare_on_one_member_three_left_out",
-      "digest_chars": 511
+      "digest_chars": 513
     },
     {
       "id": "compare_single_period",
@@ -178,7 +178,7 @@
     },
     {
       "id": "vector_compare_stat_var_changes",
-      "digest_chars": 574
+      "digest_chars": 590
     },
     {
       "id": "vector_filter",
@@ -190,7 +190,7 @@
     },
     {
       "id": "vector_growth_annual",
-      "digest_chars": 228
+      "digest_chars": 234
     },
     {
       "id": "vector_join",
@@ -302,7 +302,7 @@
     },
     {
       "id": "vector_share_of_keyed_review",
-      "digest_chars": 1919
+      "digest_chars": 1940
     },
     {
       "id": "vector_share_of_keyed_ties",
