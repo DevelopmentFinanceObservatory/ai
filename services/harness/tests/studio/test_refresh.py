@@ -1334,7 +1334,41 @@ async def test_a_run_holds_its_in_flight_slot_until_it_ends(apis: RecordedApis) 
     assert run.result().answer.outcome == "redrawn"
     assert after.outcome == "redrawn"
     assert replayer.entered == 2
-    assert (service._in_flight, service._runs) == (0, {})
+    assert service._runs == {}
+
+
+async def test_a_run_that_fails_after_its_callers_left_logs_one_error(
+    apis: RecordedApis, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run whose every caller has gone and that then fails outside the failures it
+    turns into answers is logged once as it ends, on this module's logger, with its
+    exception."""
+    replayer = Replayer(apis, RuntimeError("replayer fault"))
+    replayer.gate = asyncio.Event()
+    service = service_over(apis, replayer)
+
+    caller = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    run = service._runs[(CARD, 1)]
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    with caplog.at_level(logging.ERROR, logger="harness.studio.refresh"):
+        replayer.gate.set()
+        with pytest.raises(RuntimeError):
+            await run
+        await asyncio.sleep(0)
+
+    errors = [
+        record
+        for record in caplog.records
+        if record.name == "harness.studio.refresh" and record.levelno == logging.ERROR
+    ]
+    assert len(errors) == 1
+    exc_info = errors[0].exc_info
+    assert isinstance(exc_info, tuple)
+    assert isinstance(exc_info[1], RuntimeError)
 
 
 async def test_concurrent_requests_for_one_card_share_one_replay(apis: RecordedApis) -> None:

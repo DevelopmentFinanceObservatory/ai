@@ -82,6 +82,7 @@ from common.materialisation.records.mint_record import MintRecord, read_mint_rec
 from common.materialisation.stores.holder import get_store
 from common.service.call_limit import CallDeadline
 from common.service.caller import WEBSITE_SURFACE, shared_work_context
+from common.service.flight import SingleFlight
 from common.telemetry.tracing import (
     EventLevel,
     current_trace_id,
@@ -510,6 +511,12 @@ async def _gathered[T](calls: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     return [task.result() for task in tasks]
 
 
+def _log_failed_run(key: tuple[str, int], exc: BaseException) -> None:
+    """Log a run that failed, as it ends: `_run` turns every expected failure into an
+    answer, so this is a fault, and every caller may have gone by then."""
+    logger.error("refresh run of %s %s failed", *key, exc_info=exc)
+
+
 class LiveRefresh:
     """The refresh of one card, and the limits every refresh in this process shares."""
 
@@ -545,12 +552,12 @@ class LiveRefresh:
         self._grace_s = grace_s
         self._bucket = TokenBucketRateLimiter(capacity=burst, refill_rate=requests_per_s)
         self._max_in_flight = max_in_flight
-        self._in_flight = 0
         self._replay_recipe = replay
         self._closers = closers
         # The run of each card being refreshed now, so concurrent requests for one
-        # card replay it once.
-        self._runs: dict[tuple[str, int], asyncio.Task[_Ran]] = {}
+        # card replay it once. Its size is the count the in-flight cap checks: a run
+        # stays in it until it ends.
+        self._runs: SingleFlight[tuple[str, int], _Ran] = SingleFlight(on_failure=_log_failed_run)
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
         """Call the analysis op `name` as the replayer does, refusal included."""
@@ -569,36 +576,29 @@ class LiveRefresh:
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
         key = (component_id, revision)
-        # The map's read, the cap's check and the count's update have no await
+        # The map's read, the cap's check and the run's start have no await
         # between them, so concurrent requests on the event loop need no lock.
         run = self._runs.get(key)
         if run is None:
-            if self._in_flight >= self._max_in_flight:
+            if len(self._runs) >= self._max_in_flight:
                 return _pending(IN_FLIGHT_RETRY_AFTER_S, reason="in_flight")
-            self._in_flight += 1
             # Every request for the card joins the run, so it names no caller
             # and serves the website, where the share is viewed: its root mints,
             # reads and replay name `x-dfo-surface: website` to dfo-apis.
-            run = asyncio.create_task(
-                self._run(
+            run = self._runs.start(
+                key,
+                lambda: self._run(
                     component_id=component_id,
                     revision=revision,
                     started_by=current_trace_id(),
                 ),
                 context=shared_work_context(surface=WEBSITE_SURFACE),
             )
-            self._runs[key] = run
-            run.add_done_callback(lambda _: self._release(key))
         # Shielded, so a caller that goes away leaves the run to the others
         # waiting on it. The run ends itself at its hard stop.
         ran = await asyncio.shield(run)
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
-
-    def _release(self, key: tuple[str, int]) -> None:
-        """Free the slot and the map entry of the run for `key`, once it has ended."""
-        del self._runs[key]
-        self._in_flight -= 1
 
     async def _run(self, *, component_id: str, revision: int, started_by: str) -> _Ran:
         """One refresh under its deadline and hard stop, with every expected
