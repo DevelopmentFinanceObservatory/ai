@@ -13,6 +13,7 @@ import asyncpg
 import httpx2
 import pytest
 from common.apis.client import LiveApisClient
+from common.service.lifecycle import LIFECYCLE
 from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -64,14 +65,17 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
     finishes before `_lifespan` closes the database it writes to
     (`harness.studio.stream.stream.LiveOwners`). The early mints are cancelled
     first, which ends an owner's wait for its stream's mints, so the wait
-    for the owners is spent on closing writes."""
+    for the owners is spent on closing writes. The process's gate has shut before
+    the mints are cancelled."""
     app = create_app(settings=Settings(database_url=pg_database_url))
     order: list[str] = []
+    admitting: list[bool] = []
     close_database = app.state.database_aclose
     cancelled = asyncio.Event()
 
     class Mints:
         async def aclose(self) -> None:
+            admitting.append(LIFECYCLE.admitting)
             order.append("mints cancelled")
             cancelled.set()
 
@@ -92,6 +96,7 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         app.state.studio.owners.start(settling())
 
     assert order == ["mints cancelled", "owner finished", "database closed"]
+    assert admitting == [False]
 
 
 @pytest.mark.parametrize("surface", ["studio", "mcp"])

@@ -45,6 +45,7 @@ from common.mcp.refusal import log_unexpected_error
 from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
 from common.moves.jev import aclose_jev_client
 from common.service.auth import BearerTokenVerifier
+from common.service.lifecycle import LIFECYCLE
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -146,7 +147,12 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
     released on shutdown, which closes it once no service of the process holds
     it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
     Jev client (`common.moves.jev`) close on shutdown too.
+
+    It opens the process lifecycle (`common.service.lifecycle.LIFECYCLE`) as it starts
+    and closes it first as it shuts down, so every kept task ends before a store or
+    client closes.
     """
+    LIFECYCLE.open()
     config = settings()
     if not store_is_set():
         set_store(await _build_store(config))
@@ -160,6 +166,9 @@ async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
         closers.push_async_callback(runner_holder.aclose)
+        # Pushed last, so it runs first: the process's gate shuts and its kept work
+        # ends before any store or client closes.
+        closers.push_async_callback(LIFECYCLE.close)
         yield
 
 

@@ -15,6 +15,7 @@ import uvicorn
 from analysis_mcp.server import mcp as analysis_mcp
 from common.service.auth import apply_gate
 from common.service.caller import MCP_SURFACE, STUDIO_SURFACE
+from common.service.lifecycle import LIFECYCLE
 from common.service.logging import configure_logging
 from common.telemetry.tracing import backend as telemetry_backend
 from common.telemetry.tracing import init_telemetry
@@ -59,6 +60,7 @@ from harness.studio.edit.generative import GeminiEdit
 from harness.studio.refresh import build_live_refresh, create_live_refresh_router
 from harness.studio.routes.router import create_studio_router
 from harness.studio.runner import StudioRunner
+from harness.studio.stream.stream import SHUTDOWN_WAIT_S
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.store.live import (
@@ -298,6 +300,7 @@ def log_place_options() -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     configure_logging()
+    LIFECYCLE.open()
     # Runs at startup, so an instance that can't reach its database, or whose
     # tables are behind this release's migrations, fails its startup probe.
     # Every studio route needs the conversation tables. `create_app` refuses
@@ -308,7 +311,10 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     )
     log_place_options()
     yield
-    # Early mints still running are cancelled first, while the child servers
+    # The process's gate shuts first: from here no entry starts or joins shared work,
+    # and every wait below ends by the shutdown's deadline (`LIFECYCLE.deadline`).
+    LIFECYCLE.shut()
+    # Early mints still running are cancelled next, while the child servers
     # they call in process are still up. apis finishes any mint already posted. No closing
     # write reads a mint, and cancelling them ends at once every owner's wait
     # for its stream's mints (`harness.pipeline.early_mint.EarlyMints.settle`), so the
@@ -322,9 +328,16 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # server stops waiting for their responses, and the event loop's teardown
     # would cancel an owner mid-write (`harness.studio.stream.stream.LiveOwners`).
     try:
-        await app.state.studio.owners.wait()
+        left_s = LIFECYCLE.deadline() - asyncio.get_running_loop().time()
+        await app.state.studio.owners.wait(timeout=max(min(SHUTDOWN_WAIT_S, left_s), 0))
     except Exception:
         logger.exception("failed to wait for the studio stream owners during shutdown")
+    # Every task kept past its caller ends before anything it calls through closes:
+    # the harness's, and the child servers' mint POSTs and statistics fetches.
+    try:
+        await LIFECYCLE.close()
+    except Exception:
+        logger.exception("failed to end the kept work during shutdown")
     try:
         await app.state.live_refresh.aclose()
     except Exception:
@@ -667,14 +680,12 @@ def create_app(
 # Seconds `uvicorn` waits for open responses after SIGTERM before it cancels
 # them, which makes each stream's owner cut its turn and write its close.
 # Cloud Run sends SIGKILL 10 s after SIGTERM, and the lifespan shutdown starts
-# only once the drain ends: 1 s drain + up to `SHUTDOWN_WAIT_S` (7 s) for the
-# owners' closing writes + about 0.5 s to close the engines = 8.5 s, which
-# leaves 1.5 s of margin. The same margin covers the drains the lifespans run
-# before they close their clients: rolling-card reads and replays, refresh runs
-# (`LiveRefresh.aclose`), place lookups (`ApisPlaceOptions.aclose`), and
-# data-mcp's mint POSTs and background mints (`aclose_mints`) and statistics
-# fetches (`aclose_statistics_fetches`). Each cancels its work and waits for it to
-# end with no time limit of its own; cancelled work unwinds in a few loop steps.
+# only once the drain ends: 1 s drain, then `SHUTDOWN_BUDGET_S` (8 s,
+# `common.service.lifecycle`) from the gate shutting to the end of the last wait
+# (the owners' closing writes, at most `SHUTDOWN_WAIT_S` (7 s) of it; the kept work
+# `LIFECYCLE.close` ends; each GCS store's wait for its worker threads), then about
+# 0.5 s that every client, store and engine close shares = 9.5 s, which leaves
+# 0.5 s of margin.
 GRACEFUL_SHUTDOWN_S = 1
 
 
