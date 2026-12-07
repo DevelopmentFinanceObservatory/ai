@@ -399,7 +399,8 @@ class Translator:
         self._line_labels: dict[str, str] = {}
         self._final_text = ""
         # The text each response of the agent's run streamed beside its calls,
-        # which stands as the reply of a turn whose cards answer it (`finish`).
+        # which stands as the reply of a turn whose cards answer it
+        # (`closing_frames`).
         self._narration: list[str] = []
         self.paused = False
         # Whether the planner's latest entry replans for a pick on the plan
@@ -1389,7 +1390,7 @@ class Translator:
     def _narration_break(self) -> list[MessageDelta]:
         """The paragraph break a response's first text streams after the text an
         earlier response streamed beside its calls, so the deltas add up to the
-        narration `finish` joins."""
+        narration `closing_frames` joins."""
         if self._streamed_text or self._final_text or not self._narration:
             return []
         return [MessageDelta(event="message.delta", seq=self._conversation.next_seq(), text="\n\n")]
@@ -1667,64 +1668,6 @@ class Translator:
             label, detail = READING_LABELS[stage], None
         return self._open_status(label, detail=detail[:STEP_DETAIL_CAP] if detail else None)
 
-    def _block_of(self, spec_id: str) -> dict[str, Any] | None:
-        """The spec block of `spec_id`: this turn's, else an earlier turn's."""
-        return self._conversation.turn_specs.get(spec_id) or self._conversation.earlier_block(
-            spec_id
-        )
-
-    def _record_chips(self, chips: list[ApplyChoiceSuggestion]) -> None:
-        """Record the turn's chip events in telemetry, each a `scope_choice.*` event.
-
-        `applied` or `not_applied` for a turn asked to apply a chip
-        (`ConversationState.turn_applied_choice`), by whether the `seed` node
-        applied it; `kept` or `reversed` when the turn before applied one, by
-        whether this turn moved its choice back
-        (`harness.cards.records.chips.chip_kept`); and `chips_shown` when the answer
-        offers `chips`.
-        """
-        asked = self._conversation.turn_applied_choice
-        if asked:
-            outcome = "applied" if asked.get("spec_id") else "not_applied"
-            logger.info("scope choice %s: choice_id=%s", outcome, asked.get("choice_id"))
-            record_event(
-                f"scope_choice.{outcome}",
-                level="DEFAULT",
-                metadata={key: str(value) for key, value in asked.items()},
-            )
-        self._record_chip_kept()
-        if chips:
-            logger.info("scope chips shown: %d", len(chips))
-            record_event(
-                "scope_choice.chips_shown",
-                level="DEFAULT",
-                metadata={
-                    "count": len(chips),
-                    "choice_ids": ",".join(dict.fromkeys(chip.choice_id for chip in chips)),
-                    "option_ids": ",".join(chip.option_id for chip in chips),
-                },
-            )
-
-    def _record_chip_kept(self) -> None:
-        """Record whether this turn kept the chip the turn before it applied
-        (`harness.cards.records.chips.chip_kept`), as `scope_choice.kept` or
-        `scope_choice.reversed`. Nothing when that turn applied none."""
-        turns = self._conversation.turns
-        applied = turns[-1].get("applied_choice") if turns else None
-        if not applied or not applied.get("spec_id"):
-            return
-        kept = chip_kept(applied, self._conversation.turn_readings)
-        outcome = "kept" if kept else "reversed"
-        logger.info("scope choice %s: choice_id=%s", outcome, applied.get("choice_id"))
-        record_event(
-            f"scope_choice.{outcome}",
-            level="DEFAULT",
-            metadata={
-                "choice_id": str(applied.get("choice_id")),
-                "option_id": str(applied.get("option_id")),
-            },
-        )
-
     async def finish(self, *, new_question: str | None = None) -> list[Any]:
         """Frames that close a segment that ran to the end of its events. A
         segment that did not pause closes the turn on the agent's answer,
@@ -1768,127 +1711,13 @@ class Translator:
         self._retries.held.clear()
         if self.paused:
             return frames
-        set_aside = bool(new_question)
-        if new_question:
-            # The planner ended the turn before the agent answered: the reply
-            # says the plan was set aside, for a client that does not read
-            # `done.new_question`.
-            self._final_text = SET_ASIDE_REPLY
-        if not self._final_text.strip():
-            self._final_text = ""
-        # A turn whose cards answer it, the agent closing with no text, shows the
-        # user what it streamed beside its calls, and closes with the same notes,
-        # line and chips as one with text. Its record keeps the cards as its answer
-        # (`cards_answer`), for a later turn's model, and the narration as what a
-        # reload shows (`shown_answer`).
-        shown_cards = bool(self._conversation.turn_cards_shown()) and not set_aside
-        answer, shown = self._final_text, None
-        if not self._final_text and shown_cards:
-            shown = self._final_text = "\n\n".join(self._narration)
-            answer = self._conversation.cards_answer()
-        notes, basis, held = None, None, None
-        # A set-aside turn's reply is the code's own, with no figures to note.
-        answered = (bool(self._final_text) or shown_cards) and not set_aside
-        if answered or self._final_text:
-            notes = (
-                None
-                if not answered
-                else " ".join(
-                    loose_match_notes(
-                        self._conversation.turn_readings,
-                        specs=self._conversation.turn_specs,
-                        plans=self._conversation.turn_plans,
-                    )
-                )
-                or None
-            )
-            basis = (
-                basis_line(
-                    self._conversation.turn_readings,
-                    specs=self._conversation.turn_specs,
-                    plans=self._conversation.turn_plans,
-                )
-                if answered
-                else None
-            )
-            held = (
-                held_back_line(
-                    self._conversation.turn_cards_shown(),
-                    projection_asked=self._conversation.turn_projection_asked,
-                )
-                if answered
-                else None
-            )
-            blocks = [block for block in (notes, basis, held) if block]
-            closing = (
-                "".join(f"\n\n{block}" for block in blocks)
-                if self._final_text
-                else "\n\n".join(blocks)
-            )
-            if closing:
-                self._final_text += closing
-                frames.append(
-                    MessageDelta(
-                        event="message.delta", seq=self._conversation.next_seq(), text=closing
-                    )
-                )
-        if self._final_text:
-            self._conversation.turn_final_text = self._final_text
-            frames.append(
-                MessageComplete(
-                    event="message.complete",
-                    seq=self._conversation.next_seq(),
-                    text=self._final_text,
-                )
-            )
-        # `close_turn` below appends this turn's record, so its number is the
-        # count of records before it, plus one.
-        turn = len(self._conversation.turns) + 1
-        chips = (
-            [
-                ApplyChoiceSuggestion(kind="apply_choice", turn=turn, **chip._asdict())
-                for chip in scope_chips(
-                    self._conversation.turn_readings, specs=self._conversation.turn_specs
-                )
-            ]
-            if answered
-            else []
-        )
-        self._record_chips(chips)
-        projection = (
-            projection_chip(
-                self._conversation.turn_cards_shown(),
-                block_of=self._block_of,
-                projection_asked=self._conversation.turn_projection_asked,
-            )
-            if answered
-            else None
-        )
-        self._conversation.close_turn(
-            final_text=answer,
-            match_notes=notes,
-            basis_line=basis,
-            held_line=held,
+        closing, self._final_text = closing_frames(
+            self._conversation,
+            final_text=self._final_text,
+            narration=self._narration,
             new_question=new_question,
-            shown_answer=shown,
         )
-        frames.append(
-            Suggestions(
-                event="suggestions",
-                seq=self._conversation.next_seq(),
-                items=[*([projection] if projection is not None else []), *chips],
-            )
-        )
-        frames.append(
-            Done(
-                event="done",
-                seq=self._conversation.next_seq(),
-                trace_id=self._conversation.trace_id,
-                composition=self._conversation.composition,
-                new_question=new_question or None,
-            )
-        )
-        return frames
+        return [*frames, *closing]
 
 
 # The step a plan hand-back with no plan shows, detailed by the sentence the
@@ -2416,3 +2245,188 @@ def pause_frames(
         frames=(frame,),
     )
     return [frame]
+
+
+def closing_frames(
+    conversation: ConversationState,
+    *,
+    final_text: str,
+    narration: list[str],
+    new_question: str | None,
+) -> tuple[list[Any], str]:
+    """The frames that close a segment that did not pause: its reply, the
+    turn's chips and the turn closed on `conversation`; with the final text
+    as the reply leaves it."""
+    frames: list[Any] = []
+    set_aside = bool(new_question)
+    if new_question:
+        # The planner ended the turn before the agent answered: the reply
+        # says the plan was set aside, for a client that does not read
+        # `done.new_question`.
+        final_text = SET_ASIDE_REPLY
+    if not final_text.strip():
+        final_text = ""
+    # A turn whose cards answer it, the agent closing with no text, shows the
+    # user what it streamed beside its calls, and closes with the same notes,
+    # line and chips as one with text. Its record keeps the cards as its answer
+    # (`cards_answer`), for a later turn's model, and the narration as what a
+    # reload shows (`shown_answer`).
+    shown_cards = bool(conversation.turn_cards_shown()) and not set_aside
+    answer, shown = final_text, None
+    if not final_text and shown_cards:
+        shown = final_text = "\n\n".join(narration)
+        answer = conversation.cards_answer()
+    notes, basis, held = None, None, None
+    # A set-aside turn's reply is the code's own, with no figures to note.
+    answered = (bool(final_text) or shown_cards) and not set_aside
+    if answered or final_text:
+        notes = (
+            None
+            if not answered
+            else " ".join(
+                loose_match_notes(
+                    conversation.turn_readings,
+                    specs=conversation.turn_specs,
+                    plans=conversation.turn_plans,
+                )
+            )
+            or None
+        )
+        basis = (
+            basis_line(
+                conversation.turn_readings,
+                specs=conversation.turn_specs,
+                plans=conversation.turn_plans,
+            )
+            if answered
+            else None
+        )
+        held = (
+            held_back_line(
+                conversation.turn_cards_shown(),
+                projection_asked=conversation.turn_projection_asked,
+            )
+            if answered
+            else None
+        )
+        blocks = [block for block in (notes, basis, held) if block]
+        closing = "".join(f"\n\n{block}" for block in blocks) if final_text else "\n\n".join(blocks)
+        if closing:
+            final_text += closing
+            frames.append(
+                MessageDelta(event="message.delta", seq=conversation.next_seq(), text=closing)
+            )
+    if final_text:
+        conversation.turn_final_text = final_text
+        frames.append(
+            MessageComplete(
+                event="message.complete",
+                seq=conversation.next_seq(),
+                text=final_text,
+            )
+        )
+    # `close_turn` below appends this turn's record, so its number is the
+    # count of records before it, plus one.
+    turn = len(conversation.turns) + 1
+    chips = (
+        [
+            ApplyChoiceSuggestion(kind="apply_choice", turn=turn, **chip._asdict())
+            for chip in scope_chips(conversation.turn_readings, specs=conversation.turn_specs)
+        ]
+        if answered
+        else []
+    )
+    _record_chips(conversation, chips)
+    projection = (
+        projection_chip(
+            conversation.turn_cards_shown(),
+            block_of=functools.partial(_block_of, conversation),
+            projection_asked=conversation.turn_projection_asked,
+        )
+        if answered
+        else None
+    )
+    conversation.close_turn(
+        final_text=answer,
+        match_notes=notes,
+        basis_line=basis,
+        held_line=held,
+        new_question=new_question,
+        shown_answer=shown,
+    )
+    frames.append(
+        Suggestions(
+            event="suggestions",
+            seq=conversation.next_seq(),
+            items=[*([projection] if projection is not None else []), *chips],
+        )
+    )
+    frames.append(
+        Done(
+            event="done",
+            seq=conversation.next_seq(),
+            trace_id=conversation.trace_id,
+            composition=conversation.composition,
+            new_question=new_question or None,
+        )
+    )
+    return frames, final_text
+
+
+def _record_chips(conversation: ConversationState, chips: list[ApplyChoiceSuggestion]) -> None:
+    """Record the turn's chip events in telemetry, each a `scope_choice.*` event.
+
+    `applied` or `not_applied` for a turn asked to apply a chip
+    (`ConversationState.turn_applied_choice`), by whether the `seed` node
+    applied it; `kept` or `reversed` when the turn before applied one, by
+    whether this turn moved its choice back
+    (`harness.cards.records.chips.chip_kept`); and `chips_shown` when the answer
+    offers `chips`.
+    """
+    asked = conversation.turn_applied_choice
+    if asked:
+        outcome = "applied" if asked.get("spec_id") else "not_applied"
+        logger.info("scope choice %s: choice_id=%s", outcome, asked.get("choice_id"))
+        record_event(
+            f"scope_choice.{outcome}",
+            level="DEFAULT",
+            metadata={key: str(value) for key, value in asked.items()},
+        )
+    _record_chip_kept(conversation)
+    if chips:
+        logger.info("scope chips shown: %d", len(chips))
+        record_event(
+            "scope_choice.chips_shown",
+            level="DEFAULT",
+            metadata={
+                "count": len(chips),
+                "choice_ids": ",".join(dict.fromkeys(chip.choice_id for chip in chips)),
+                "option_ids": ",".join(chip.option_id for chip in chips),
+            },
+        )
+
+
+def _record_chip_kept(conversation: ConversationState) -> None:
+    """Record whether this turn kept the chip the turn before it applied
+    (`harness.cards.records.chips.chip_kept`), as `scope_choice.kept` or
+    `scope_choice.reversed`. Nothing when that turn applied none."""
+    turns = conversation.turns
+    applied = turns[-1].get("applied_choice") if turns else None
+    if not applied or not applied.get("spec_id"):
+        return
+    kept = chip_kept(applied, conversation.turn_readings)
+    outcome = "kept" if kept else "reversed"
+    logger.info("scope choice %s: choice_id=%s", outcome, applied.get("choice_id"))
+    record_event(
+        f"scope_choice.{outcome}",
+        level="DEFAULT",
+        metadata={
+            "choice_id": str(applied.get("choice_id")),
+            "option_id": str(applied.get("option_id")),
+        },
+    )
+
+
+def _block_of(conversation: ConversationState, spec_id: str) -> dict[str, Any] | None:
+    """The spec block of `spec_id`: this turn's, else an earlier turn's."""
+    return conversation.turn_specs.get(spec_id) or conversation.earlier_block(spec_id)
