@@ -33,6 +33,7 @@ from typing import Any
 
 from google.genai import types
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.entry_ends import PlannerAdapterError
 from harness.agents.planner.prompt.declaration import PLAN_NAME
 from harness.agents.planner.session import ANSWERS, RESPONSE
@@ -222,6 +223,7 @@ def served_planner(
     surface = surface if surface is not None else FixtureSurface(schemas=[])
     return PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=surface,
         translate=translate if translate is not None else build_translate(surface=surface),
         stated_scope=stated_scope,

@@ -388,11 +388,13 @@ def create_app(
     # and every turn begins under this one reading (`StudioRunner.history`).
     history = HistorySettings()
     model_name = resolved_model_name(resolved_settings.model_name)
+    # Read once, for the model check here and the planner `build_planner` builds.
+    agent_settings = AgentSettings()
     # Every agent's texts were written for one model (`harness.agents.models.surface`), so
     # another refuses startup.
     check_studio_models(
         model_name=resolved_settings.model_name,
-        planner_model_name=AgentSettings().planner_model_name,
+        planner_model_name=agent_settings.planner_model_name,
     )
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
@@ -565,6 +567,7 @@ def create_app(
             planner=handing_back_planner_failures(
                 build_planner(
                     settings=resolved_settings,
+                    agent_settings=agent_settings,
                     surface=tool_surface,
                     stated_scope=stated_scope,
                 )

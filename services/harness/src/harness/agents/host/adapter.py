@@ -241,7 +241,7 @@ class PlannerAdapter:
         self,
         *,
         settings: Settings,
-        agent_settings: AgentSettings | None = None,
+        agent_settings: AgentSettings,
         surface: ToolSurface | None = None,
         translate: Translate | None = None,
         client: Client | None = None,
@@ -265,9 +265,8 @@ class PlannerAdapter:
         self._client = client
         self._stated_scope = stated_scope
         self._records = records
-        agent = agent_settings if agent_settings is not None else AgentSettings()
-        self._thinking_level = agent.planner_thinking_level
-        model_name = agent.planner_model_name
+        self._thinking_level = agent_settings.planner_thinking_level
+        model_name = agent_settings.planner_model_name
         # The planner runs only the Gemini model the name resolves to, under
         # the name the orchestrator resolves it to
         # (`harness.agents.models.surface.resolved_model_name`), and both checks run before

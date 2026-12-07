@@ -26,6 +26,7 @@ from evals.planner_entry import entry, recordings, validate
 from harness.agents.host import answers
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.draft.program import load_program
 from harness.agents.planner.tools import load_pending_ask
 from harness.agents.planner.translate.tool import build_translate
@@ -95,6 +96,7 @@ class _Stored:
         self.model = validate.ScriptedModel(script)
         self.adapter = PlannerAdapter(
             settings=Settings(),
+            agent_settings=AgentSettings(),
             surface=surface.tools,
             translate=build_translate(
                 surface=translation,

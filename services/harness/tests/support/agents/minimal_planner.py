@@ -10,6 +10,7 @@ from typing import Any
 from evals.planner_entry import recordings
 from harness.agents.host.adapter import PlannerAdapter
 from harness.agents.host.decision_pick import decision_pick
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.translate.tool import build_translate
 from harness.cards.plan_card.display import decision_option_id
 from harness.graph.nodes.planning import plan_start, planner_node
@@ -71,6 +72,7 @@ class _Turn:
         self.model = validate.ScriptedModel(script)
         self.adapter = adapter(
             settings=Settings(),
+            agent_settings=AgentSettings(),
             surface=surface.tools,
             translate=build_translate(
                 surface=translation,

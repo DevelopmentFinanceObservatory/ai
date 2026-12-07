@@ -78,6 +78,7 @@ from typing import Any, cast
 import tiktoken
 from common.apis.errors import LiveApisError
 from harness.agents.host.adapter import PlannerAdapter
+from harness.agents.models.settings import AgentSettings
 from harness.agents.planner.call import PlannerCall
 from harness.agents.planner.prompt.declaration import declarations
 from harness.agents.planner.prompt.instruction import INSTRUCTION
@@ -455,6 +456,7 @@ async def served_run(
     runs: list[MinimalRun] = []
     adapter = PlannerAdapter(
         settings=Settings(),
+        agent_settings=AgentSettings(),
         surface=log,
         translate=translation,
         client=client,
