@@ -81,7 +81,7 @@ from harness.turn.conversation.digest import (
     validated,
 )
 from harness.turn.conversation.pending import CanvasRank, PendingInterrupt
-from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, history_arm, loads_as_history
+from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, history_arm
 from harness.turn.segment import Segment, wire_id
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
@@ -685,7 +685,9 @@ class ConversationState:
             window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
 
-    def carried_opening(self, *, model_name: str) -> tuple[str, dict[str, Any]] | None:
+    def carried_opening(
+        self, *, model_name: str, loads: Callable[[object], bool]
+    ) -> tuple[str, dict[str, Any]] | None:
         """For the open turn of the `full` arm, called on a conversation
         whose earlier turns are all recorded, what its orchestrator, which
         runs `model_name`, opens from: the previous turn's conversation as
@@ -703,9 +705,10 @@ class ConversationState:
         `model_changed` when another model wrote it, since its thought
         signatures are that model's, `no_usage` when no call in it reported
         usage, `token_cap` when its largest call reported more than
-        `CARRIED_HISTORY_TOKEN_CAP` tokens, and `unloadable` when it no longer
-        loads as a `StoredHistory`, as after a deploy that changed the
-        message schema. The outcome is kept on the turn's usage as
+        `CARRIED_HISTORY_TOKEN_CAP` tokens, and `unloadable` when `loads`
+        (`harness.agents.orchestrator.run.loads_as_history`) says it no longer
+        loads as a `StoredHistory`, as after a deploy that changed the message
+        schema. The outcome is kept on the turn's usage as
         `history_chain`, and the carried tokens as `carried_tokens`. The
         `orchestrate` node checks the conversation again as it opens, on the
         model it runs, which differs from `model_name` when another instance
@@ -730,7 +733,7 @@ class ConversationState:
             reason = "no_usage"
         elif tokens > CARRIED_HISTORY_TOKEN_CAP:
             reason = "token_cap"
-        elif not loads_as_history(carried.get("history")):
+        elif not loads(carried.get("history")):
             reason = "unloadable"
         if reason is not None:
             logger.info(
