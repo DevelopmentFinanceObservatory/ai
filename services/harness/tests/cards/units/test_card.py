@@ -647,6 +647,22 @@ async def test_closing_the_place_reader_ends_its_lookups_before_its_client_close
     assert client.reading_at_close == [0]
 
 
+async def test_a_read_after_the_place_reader_closed_asks_nothing() -> None:
+    """`aclose` closes the reader at shutdown, before its client closes. A read after it
+    starts no lookup and raises `PlacesUnavailableError`, which every reader of places
+    answers as places not read; it is not `PlacesNotServedError`, since apis may still
+    serve the door."""
+    client = _Client()
+    reader = _reader(client, [0.0])
+    await reader.aclose()
+
+    with pytest.raises(place_options.PlacesUnavailableError) as raised:
+        await _read(reader)
+
+    assert type(raised.value) is place_options.PlacesUnavailableError
+    assert client.asked == 0
+
+
 async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:
     """The first 404 reads the capabilities document. With no door listed the
     offers stop and reads are refused without a call, until the TTL runs out
