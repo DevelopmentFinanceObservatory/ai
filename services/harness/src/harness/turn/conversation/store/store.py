@@ -130,6 +130,7 @@ from harness.turn.conversation.store.serialize import (
     serialize_durable,
     serialize_segment,
     shallow_copy,
+    stored_fields,
 )
 from harness.turn.conversation.store.standing import (
     STAMP_STOP,
@@ -198,6 +199,25 @@ _OWNER_ID = uuid.uuid4().hex[:12]
 # Identity and the process-local runtime objects, which `serialize_durable`
 # and `apply_delta` skip. The open turn's own are `PROCESS_LOCAL`.
 _PROCESS_LOCAL_FIELDS = frozenset({"conversation_id", "lock", "renew_now"})
+
+
+def _undeclared_fields() -> list[str]:
+    """The fields of `ConversationState` and of its `TurnDraft` (`turn.<field>`)
+    that are neither stored (`stored_fields`) nor process-local, which a reload
+    would reset to their defaults; those declared as both; and the names
+    declared that are no such field."""
+    fields = {f.name for f in dataclasses.fields(ConversationState) if f.name != "turn"} | {
+        f"turn.{f.name}" for f in dataclasses.fields(TurnDraft)
+    }
+    stored = stored_fields()
+    local = _PROCESS_LOCAL_FIELDS | {f"turn.{name}" for name in PROCESS_LOCAL}
+    return sorted((fields ^ (stored | local)) | (stored & local))
+
+
+# Checked at import, so a field added to either class without a place in one
+# of the lists stops every start and every test.
+if _undeclared := _undeclared_fields():
+    raise RuntimeError(f"fields not declared once as stored or process-local: {_undeclared}")
 
 # Frame numbers a segment's claim reserves (`StudioStore.claim_segment`),
 # more than any segment sends, so a stream numbers its frames with no write
