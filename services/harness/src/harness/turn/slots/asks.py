@@ -8,8 +8,8 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator, Field
 
-from harness.cards.records.prices import PricesForm
 from harness.cards.units.offer import unit_offer
+from harness.cards.units.prices import PricesForm
 from harness.pipeline.prices import measure_key
 from harness.plan.model.asks import AskBreakdown
 from harness.plan.state.plan_slots import SessionState

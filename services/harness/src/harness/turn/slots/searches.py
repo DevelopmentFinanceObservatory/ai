@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from harness.cards.records.prices import open_prices
 from harness.cards.records.text import Origin, SearchReading
+from harness.cards.units.prices import open_prices
 from harness.pipeline.contracts import (
     reading_facts,
 )
