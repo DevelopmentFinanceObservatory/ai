@@ -105,7 +105,7 @@ class OperationChecks(BuildBase):
 
         A dataset retrieved over fixed years never holds a later one, so a
         period that follows the newest data would stop at the plan's own end
-        year. `planner.plan` refuses such a plan. This check covers a translation
+        year. `harness.plan.model.plan` refuses such a plan. This check covers a translation
         whose operation rolls where its requirement does not, and an
         approved source whose identity's `requested_window` states an end
         year, as Search may answer "since 2015" with one. A window of kind
@@ -132,7 +132,7 @@ class OperationChecks(BuildBase):
 
         The input's shape holds them. A retrieval's years start at its
         dataset's first year on record for a whole-history read, as the plan's
-        shape rule reads it (`planner.shapes.window_outside`).
+        shape rule reads it (`harness.plan.shapes.roles.window_outside`).
         """
         requirement = self._requirement_upstream(operation.input)
         upstream = self.shapes.get(operation.input)
@@ -171,7 +171,7 @@ class OperationChecks(BuildBase):
         entities they bind do not keep their rows apart: the sum would add
         some values to themselves. `SUM_OVERLAP_UNDECIDED` when a side
         lists no members and the two identities cannot show the families
-        apart (`compiler.sources.family_overlap`). Whether two
+        apart (`harness.plan.search.families.family_overlap`). Whether two
         distinct sources are additive is a methodological fact the plan's
         decisions state, not one code can check. `SUM_UNITS_DIFFER` when the
         dataset requirements behind the sum do not all state the same unit,
@@ -227,11 +227,11 @@ class OperationChecks(BuildBase):
         """What the sources two requirements' retrievals selected read in common, if anything.
 
         Nothing when the entities they bind keep their rows apart
-        (`compiler.sources.entity_scopes_disjoint`), whatever StatVars they share.
+        (`harness.plan.search.families.entity_scopes_disjoint`), whatever StatVars they share.
 
         `SUM_SIDES_OVERLAP` with what both read when they share a definition
         or a member digest, or one family holds the other, decided from the
-        two identities (`compiler.sources.family_overlap`):
+        two identities (`harness.plan.search.families.family_overlap`):
         `SUM_OVERLAP_UNDECIDED`, with the two definitions, when they cannot
         show the families apart.
         """
@@ -305,7 +305,7 @@ class OperationChecks(BuildBase):
         publishes its values in per cent is an amount here, as analysis-mcp reads it.
 
         A side whose value kind is `ValueKind.RATIO`, a share or a relative growth,
-        is refused by its shape already (`planner.shapes.rejects`), so this reports
+        is refused by its shape already (`harness.plan.shapes.rules.rejects`), so this reports
         the sides the shape does not show to hold a ratio: an absolute change of a
         share or of a growth rate, or a sum with such a side (`_ratio_held`).
         """
@@ -340,13 +340,13 @@ class OperationChecks(BuildBase):
         two unit-less sources has neither, and analysis-mcp refuses it
         (`quotient_of_side_unit_unsupported`). The sum is found through any
         single-input chain the side reads it by, and is unit-less when every
-        source behind it declares no unit (`_frame_unit`). A sum whose
+        source behind it declares no unit (`frame_unit`). A sum whose
         sources declare a unit, or whose unit cannot be known ahead, is left
         to analysis-mcp.
 
         The other sides with no part, a share, a relative growth, a quotient
         and a rank position, are refused by their value kind
-        (`planner.shapes.rejects`).
+        (`harness.plan.shapes.rules.rejects`).
         """
         sides = (("numerator", operation.numerator), ("denominator", operation.denominator))
         for name, side in sides:
@@ -473,7 +473,7 @@ class OperationChecks(BuildBase):
     ) -> None:
         """Check the two sides of `op_id` against each other.
 
-        `keyed` is the role phrase each side is keyed by (`_keyed_axes`),
+        `keyed` is the role phrase each side is keyed by (`keyed_axes`),
         `None` for a side read whole. `any_units` is for a verb that pairs
         sides in any two units, which skips `_check_frame_units`.
 
@@ -482,7 +482,7 @@ class OperationChecks(BuildBase):
         (`_key_members`, empty for an open column): the keyed side then
         keeps each member apart and the other pools them. One side read both
         ways is each member's share of their total
-        (`planner.plan.ShareOfRequirement.pools_its_own_axis`), whose pooled
+        (`harness.plan.model.requirements.ShareOfRequirement.pools_its_own_axis`), whose pooled
         reading sums exactly the members the keyed reading keeps, so that
         side is checked once, as the keyed side.
         """

@@ -60,7 +60,7 @@ class Ratio(Enum):
 
 
 class _PerRowUnit(Enum):
-    """A frame whose unit `_frame_unit` cannot know ahead: one per row or per series."""
+    """A frame whose unit `frame_unit` cannot know ahead: one per row or per series."""
 
     PER_ROW = "per_row"
 
@@ -161,12 +161,12 @@ def canonical_key(operation: Operation) -> tuple[str, str]:
 def axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedRole | None:
     """The literal column `axis` names among `columns`, or the lone one when `axis` is `None`.
 
-    A column-for-column mirror of `planner.shapes._select_role` over the
-    compiler's own `ResolvedRole`s, by the same `planner.shapes.role_named`:
+    A column-for-column mirror of `harness.plan.shapes.rules.select_role` over the
+    compiler's own `ResolvedRole`s, by the same `harness.plan.shapes.rules.role_named`:
     `None` when `axis` does not resolve,
     which every caller reads as "already reported" -- `_check_rank`'s
     `RANK_AXIS_REQUIRED` when several columns and none named, or
-    `planner.shapes.rejects`'s own `INPUT_SHAPE_UNSUPPORTED` when `axis`
+    `harness.plan.shapes.rules.rejects`'s own `INPUT_SHAPE_UNSUPPORTED` when `axis`
     names nothing the input carries.
     """
     if axis is None:

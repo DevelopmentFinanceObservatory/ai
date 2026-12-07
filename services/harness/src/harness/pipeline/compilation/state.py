@@ -1,4 +1,4 @@
-"""`_BuildBase`: one compilation's working state and the queries every check and builder reads."""
+"""`BuildBase`: one compilation's working state and the queries every check and builder reads."""
 
 from __future__ import annotations
 
@@ -53,7 +53,8 @@ def wholes_on_their_sources(
     summed: Collection[str],
 ) -> dict[str, DatasetRequirement]:
     """Each whole of `requirements_by_id` whose part it holds, read on the source
-    `discovered` holds for it, by requirement id (`planner.plan.whole_on_source`).
+    `discovered` holds for it, by requirement id
+    (`harness.plan.model.requirements.whole_on_source`).
 
     A whole with no source yet reads the side it opens open where `summed`
     names it, as the plan reads it.
@@ -75,7 +76,7 @@ def sources_named_by_parts(
     sources: Mapping[str, SelectedSource],
 ) -> dict[str, SelectedSource]:
     """`sources`, by requirement id, with each whole's source viewed with its part's
-    name facts (`compiler.sources.named_by_part`), so the whole reads the names it
+    name facts (`harness.plan.search.groups.named_by_part`), so the whole reads the names it
     keeps from its part as the part's search bound them. A whole or part with no
     source stays as it is, and its names read on the whole's own source."""
     named = dict(sources)
@@ -161,7 +162,7 @@ class BuildBase:
         """The one dataset requirement `op_id`'s shape ultimately rests on, or `None` if it rests on more than one.
 
         Reads `self.shapes[op_id].shape.roots`, which every transform in
-        `planner.shapes` carries or merges forward, so this resolves for a
+        `harness.plan.shapes.rules` carries or merges forward, so this resolves for a
         single-input chain and for a two-sided operation whose sides happen
         to rest on the one retrieval.
         """
@@ -351,7 +352,8 @@ type SideNames = tuple[tuple[str, tuple[str, ...]], ...]
 
 
 def _entity_columns(entity: Entity, source: SelectedSource | None) -> tuple[str, ...]:
-    """The columns `entity` resolves on in `source`, as `compiler.shapes` reads a requirement's columns.
+    """The columns `entity` resolves on in `source`, as `harness.pipeline.compilation.shapes` reads
+    a requirement's columns.
 
     A name resolving on nothing, or a source not yet selected, keeps its
     role phrase, so it narrows only names stated under that phrase; the

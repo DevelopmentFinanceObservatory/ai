@@ -13,14 +13,14 @@ newest period and exists only once the retrievals it is taken over have run.
 
 A newest period belongs to a group of rolling steps (`anchor_groups`). Two
 rolling steps are in one group when some step reads both, directly or through
-other steps, and the relation is transitive (`planner.plan.rolling_groups`
+other steps, and the relation is transitive (`harness.plan.model.requirements.rolling_groups`
 holds a plan's rolling years to one newest year per group). A frame computed
 from two rolling steps states one period. A group's `roots` are the retrievals
 its rolling steps rest on, and its `population` the series of those
 retrievals that count. A retrieval no rolling step of the group reads is in
 neither, so a dataset of fixed years joined above a rolling step, and a
 dataset only another card reads, do not move the group's period
-(`planner.plan.anchored_over` backs the plan's refusal to pair an open dataset
+(`harness.plan.model.text.anchored_over` backs the plan's refusal to pair an open dataset
 with a rolling step's period that is not resolved over it). At run time the
 caller resolves each group's period over its population and the frames of its
 roots, after those retrievals and before the group's steps, and sends each
@@ -35,7 +35,7 @@ narrowed by the filters and entity bindings on the way and by the entities the
 retrieval's requirement names. Every rolling step of one group carries the same
 value. Its columns are spelled the way the approved source spells its roles,
 like every other column the compiler writes.
-`compiler.frame_columns.bound_populations` spells them the way the retrieved
+`harness.pipeline.surface.frame_columns.bound_populations` spells them the way the retrieved
 frames do.
 """
 
@@ -199,9 +199,9 @@ def _op_spec(
     `operation` and turns a difference's `on`, and every other parameter as
     written. `operation` is no op-spec parameter, so it is left out.
 
-    The op-spec is built with `compiler.arguments.BOUND_FRAME` in each slot of
+    The op-spec is built with `harness.pipeline.surface.arguments.BOUND_FRAME` in each slot of
     `frame_slots` that `parameters` leaves `None`, and with
-    `compiler.arguments.BOUND_POPULATION` on a `rolling` that states none yet, since
+    `harness.pipeline.surface.arguments.BOUND_POPULATION` on a `rolling` that states none yet, since
     the populations are what the walk computes.
 
     Raises:
@@ -257,7 +257,7 @@ class GroupPopulation:
 
 def step_groups(written: Written) -> list[list[str]]:
     """The rolling steps of `written` in the groups that stand on one newest period
-    each (`planner.plan.rolling_groups`), in step order."""
+    each (`harness.plan.model.requirements.rolling_groups`), in step order."""
     rolling = [
         step_id for step_id, (arguments, _) in written.items() if ROLLING_PARAMETER in arguments
     ]

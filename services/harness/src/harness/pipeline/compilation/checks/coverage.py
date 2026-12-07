@@ -37,7 +37,7 @@ class CoverageChecks(BuildBase):
         `requirement_unsatisfied`; one named by several is
         `duplicate_satisfaction`. `self.satisfied_by` then maps each
         requirement carried out exactly once to that operation, and
-        `planner.proof.mismatches` checks the two agree: a kind that does not
+        `harness.plan.model.proof.mismatches` checks the two agree: a kind that does not
         correspond is `kind_mismatch`, any other disagreement is
         `operation_mismatch`, naming the differing fields.
         """
@@ -189,7 +189,7 @@ class CoverageChecks(BuildBase):
             self._check_whole_sum(operation, requirement, source)
             findings = check_evidence(requirement, evidence_from_source(source))
             stated = self.plan_requirements.get(requirement.id)
-            # A whole's entities are its part's (`harness.plan.model.plan.whole_read`), so
+            # A whole's entities are its part's (`harness.plan.model.requirements.whole_read`), so
             # the planner has no entities on it to repair.
             own_entities = not (isinstance(stated, DatasetRequirement) and stated.whole_of)
             for code, detail in unusable_findings(errors(findings)):
@@ -221,8 +221,8 @@ class CoverageChecks(BuildBase):
 
         `propose_plan` adds an aggregate summing the side a whole opens exactly
         where Search's compile of the whole leaves that side open
-        (`planner.plan.WholeSum`), and the source states the same in its open
-        entity axes (`compiler.sources.open_side_column`), which every answer for
+        (`harness.plan.checks.references.WholeSum`), and the source states the same in its open
+        entity axes (`harness.plan.search.groups.open_side_column`), which every answer for
         the whole's spec_id carries. A source leaving the side open with no sum
         would hand every reader one row per party there, and a sum over a source
         binding the side would read a plan admitted against another source. A
@@ -310,7 +310,7 @@ class CoverageChecks(BuildBase):
         `get_data` sums the family within each code of the breakdown's code
         system, so a source whose members state no value on it has no codes
         to break its total down by. The level read is set by the codes the
-        source names (`compiler.shapes.breakdown_level`), so a named code
+        source names (`harness.pipeline.compilation.shapes.breakdown_level`), so a named code
         the graph holds no path to leaves no level to retrieve at. A read
         of the hierarchy that failed never reaches compile:
         `propose_operations` answers it `surface_unavailable`.
@@ -343,7 +343,7 @@ class CoverageChecks(BuildBase):
     def _build_shapes(self) -> None:
         """Resolve one `ResolvedShape` per operation, reporting `INPUT_SHAPE_UNSUPPORTED` on a refusal.
 
-        Drives `compiler.shapes.shapes_for` over `self.operations` in
+        Drives `harness.pipeline.compilation.shapes.shapes_for` over `self.operations` in
         `self.order`, with `self.sources` for the source behind each
         retrieval. Also indexes `self._retrieve_by_requirement`, which every
         `_upstream`-family lookup below uses to walk from a shape's own

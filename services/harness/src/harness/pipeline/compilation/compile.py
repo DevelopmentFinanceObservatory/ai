@@ -2,7 +2,7 @@
 
 `compile_plan` is code, not judgement. It proves that every requirement the
 plan states is carried out, exactly once, by an operation that repeats its
-calculation fields (`planner.proof.mismatches`); checks each retrieval names
+calculation fields (`harness.plan.model.proof.mismatches`); checks each retrieval names
 the source discovery selected for its own requirement; maps each operation to
 a tool through the capability table; writes every tool argument itself -- a
 column name from the frame grammar, an entity binding from the source's own
@@ -13,7 +13,7 @@ pass, so a failed attempt comes back with all of them, and it returns a
 
 A retrieval is a legal terminal when its frame answers a question that asks
 to see a level or a trend for named entities, carrying one series per entity
-for a chart to draw: under `planner.plan.AnswerMode.SERIES` whether or not a
+for a chart to draw: under `harness.plan.checks.references.AnswerMode.SERIES` whether or not a
 calculation reads it, and under `AnswerMode.COMPUTED` only when one does and
 an ask names it in `Plan.answered`. Any terminal may also be read by another
 operation. Those gates are the plan's own. `Plan._references_resolve`
