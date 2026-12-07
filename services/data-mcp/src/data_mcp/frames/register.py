@@ -90,7 +90,7 @@ ENRICHMENT = "enrichment"
 DEFAULT_ENRICHMENT = "default"
 
 # Seconds of a caller's deadline the fetch leaves unspent, for the digest check,
-# parse and store write in `_verify_parse_and_register` after it.
+# parse and store write in `verify_parse_and_register` after it.
 _STORE_WRITE_RESERVE_S = 10.0
 
 # The least fetch budget worth starting a fetch with. The store read must end with
@@ -427,7 +427,7 @@ async def _register(
             status="degraded", attempts=progress.attempts, degraded_reason=fetch_failure_reason
         )
 
-    return await _verify_parse_and_register(
+    return await verify_parse_and_register(
         fetched=fetched,
         artifact_digest=artifact_digest,
         canonical=canonical,
@@ -617,7 +617,7 @@ def _seconds_left(deadline: CallDeadline | None) -> float | None:
     return max(deadline.remaining(), 0.0) if deadline is not None else None
 
 
-async def _verify_parse_and_register(
+async def verify_parse_and_register(
     *,
     fetched: bytes,
     artifact_digest: str,
@@ -812,7 +812,7 @@ async def _parse_and_register(
         )
         return _read_outcome(frame, ref=ref, attempts=1, degraded_reason="store_write")
     except FrameTooLarge as exc:
-        # `_verify_parse_and_register`'s row_count check bounds against this
+        # `verify_parse_and_register`'s row_count check bounds against this
         # service's own `settings.max_frame_rows`; the store's own `_max_frame_rows`
         # is a second, independently-owned constant (see `common.materialisation.stores.gcs`'s own
         # module docstring for why the two are never coupled), so a frame
