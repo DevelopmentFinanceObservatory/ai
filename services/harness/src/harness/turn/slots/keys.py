@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, Required, TypedDict
 
-from harness.plan.state.slot import Slot, tuple_of, view_of
+from harness.plan.state.slot import Slot, tuple_of, view_of, view_of_dict
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY
 
 # The kind of the pause the `approve` node puts the plan card to the user
@@ -61,7 +61,9 @@ ORCHESTRATOR_SPECS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(ORCHESTRATOR_SPEC
 ORCHESTRATOR_PENDING_KEY = "orchestrator:pending"
 ORCHESTRATOR_PENDING_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(ORCHESTRATOR_PENDING_KEY)
 ORCHESTRATOR_CALLS_KEY = "orchestrator:calls"  # tool name -> calls this turn
-ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(ORCHESTRATOR_CALLS_KEY, load=view_of)
+ORCHESTRATOR_CALLS_SLOT: Final[Slot[Mapping[str, int]]] = Slot(
+    ORCHESTRATOR_CALLS_KEY, load=view_of_dict
+)
 ORCHESTRATOR_BRIEF_KEY = "orchestrator:brief"  # the question the planner drafts for
 ORCHESTRATOR_BRIEF_SLOT: Final[Slot[str | None, str]] = Slot(ORCHESTRATOR_BRIEF_KEY)
 ORCHESTRATOR_READINGS_KEY = "orchestrator:readings"  # spec_id -> a plan step's stat_vars reading
@@ -88,13 +90,13 @@ ORCHESTRATOR_PLAN_RECORDS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Sl
 # (`record_plan`) into the plan record's `PlanSource.aligned_basis`.
 ORCHESTRATOR_ALIGNED_SERVED_KEY = "orchestrator:aligned_served"
 ORCHESTRATOR_ALIGNED_SERVED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_ALIGNED_SERVED_KEY, load=view_of
+    ORCHESTRATOR_ALIGNED_SERVED_KEY, load=view_of_dict
 )
 # spec_id -> the warnings of the search part that returned it, as `search`
 # stores its block under `ORCHESTRATOR_SPECS_KEY`.
 ORCHESTRATOR_SPEC_WARNINGS_KEY = "orchestrator:spec_warnings"
 ORCHESTRATOR_SPEC_WARNINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_SPEC_WARNINGS_KEY, load=view_of
+    ORCHESTRATOR_SPEC_WARNINGS_KEY, load=view_of_dict
 )
 # skill id -> its description, as the search envelope that named it states it,
 # for each skill a search this turn named (`store_search`). The planner's brief
@@ -102,7 +104,7 @@ ORCHESTRATOR_SPEC_WARNINGS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
 # (`harness.agents.planner.prompt.brief`).
 ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY = "orchestrator:skill_descriptions"
 ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
-    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY, load=view_of
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY, load=view_of_dict
 )
 # The spec_ids whose unit the user settled this turn: each part a unit
 # question covered and the count picked beside it, whether Search served,
@@ -203,7 +205,7 @@ ORCHESTRATOR_CARRIES_SLOT: Final[Slot[bool | None, bool]] = Slot(ORCHESTRATOR_CA
 # without a call.
 ORCHESTRATOR_UNAVAILABLE_KEY = "orchestrator:unavailable"
 ORCHESTRATOR_UNAVAILABLE_SLOT: Final[Slot[Mapping[str, str]]] = Slot(
-    ORCHESTRATOR_UNAVAILABLE_KEY, load=view_of
+    ORCHESTRATOR_UNAVAILABLE_KEY, load=view_of_dict
 )
 # The chip a turn applies, `{"choice_id", "option_id", "spec_id"}`
 # (`harness.wire.units.ApplyChoice`), in the opening state of a turn requested
@@ -220,7 +222,7 @@ APPLY_CHOICE_SLOT: Final[Slot[Mapping[str, Any] | None]] = Slot(APPLY_CHOICE_STA
 # the user kept it.
 ORCHESTRATOR_APPLIED_KEY = "orchestrator:applied_choice"
 ORCHESTRATOR_APPLIED_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(
-    ORCHESTRATOR_APPLIED_KEY, load=view_of
+    ORCHESTRATOR_APPLIED_KEY, load=view_of_dict
 )
 # Ask number -> the terminal frames of the latest run of this plan call that
 # computed that ask (`_kept_asks`), written by `execute` when a run stops and
@@ -246,9 +248,8 @@ APPROVED_RUN_SLOT: Final[Slot[str | None]] = Slot(APPROVED_RUN_KEY)
 # Written by the `planner` node, cleared by `plan_start`, and handed to the
 # agent by `plan_done`, since the amendment reaches the planner alone.
 ORCHESTRATOR_AMENDMENTS_KEY = "orchestrator:amendments"
-ORCHESTRATOR_AMENDMENTS_SLOT: Final[Slot[tuple[str, ...], Sequence[str] | None]] = Slot(
-    ORCHESTRATOR_AMENDMENTS_KEY, load=tuple_of
-)
+# Loaded as stored: `plan_done` tells an unset key from an empty list.
+ORCHESTRATOR_AMENDMENTS_SLOT: Final[Slot[Sequence[str] | None]] = Slot(ORCHESTRATOR_AMENDMENTS_KEY)
 # Why the turn's next plan card is a new attempt. It names the step the
 # approved plan stopped at and what happened there, with no advice, since the
 # new plan is the way past it. `plan_done` writes it when it gives the plan call

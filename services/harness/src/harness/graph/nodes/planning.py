@@ -35,6 +35,7 @@ from harness.turn.slots.asks import resume_answers
 from harness.turn.slots.keys import (
     NEW_QUESTION_SLOT,
     ORCHESTRATOR_AMENDMENTS_SLOT,
+    ORCHESTRATOR_BRIEF_KEY,
     ORCHESTRATOR_BRIEF_SLOT,
     ORCHESTRATOR_KEPT_ASKS_SLOT,
     ORCHESTRATOR_REPLANNED_STOP_SLOT,
@@ -157,7 +158,9 @@ async def _draft(
     copies the context it starts in.
     """
     raw = ctx.state.get("plan")
-    question = ORCHESTRATOR_BRIEF_SLOT.read(ctx.state) or ""
+    # The key itself, since an unset brief reads "" here and a stored one as it
+    # is, which `ORCHESTRATOR_BRIEF_SLOT`'s read (None when unset) cannot tell apart.
+    question = ctx.state.get(ORCHESTRATOR_BRIEF_KEY, "")
     payload = node_input if isinstance(node_input, dict) else {}
     refusal = payload.get("refusal")
     amendment_answer = payload.get("answer")
@@ -285,7 +288,7 @@ async def _draft(
         ORCHESTRATOR_AMENDMENTS_SLOT.write(
             ctx.state,
             [
-                *ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state),
+                *(ORCHESTRATOR_AMENDMENTS_SLOT.read(ctx.state) or ()),
                 cut_user_text(str(amendment), MAX_QUESTION_CHARS),
             ],
         )

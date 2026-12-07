@@ -67,7 +67,7 @@ from harness.cards.charts.rows import (
 from harness.cards.plan_card.sentence_tables import STOP_REASONS, StopCode
 from harness.cards.rolling.cards import named_year
 from harness.pipeline.contracts import HarnessCode, harness_refusal
-from harness.plan.state.slot import Slot, view_of
+from harness.plan.state.slot import Slot, view_of_dict
 from harness.tools.budgets import (
     _TurnTimeSpent,
     charts_spent,
@@ -103,7 +103,7 @@ current_chart_entry: ContextVar[tuple[str, int] | None] = ContextVar(
 # The ids of the series the canvas drew as a turn began, with the turn's
 # id (`OrchestratorCall.turn_id`): {"turn", "ids"}.
 _CANVAS_SERIES_KEY = "orchestrator:canvas_series"
-_CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, load=view_of)
+_CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, load=view_of_dict)
 # The cards `make_charts` drew this turn that are still on the canvas:
 # {"turn", "drawn"}, `drawn` mapping `_card_identity` to the card's
 # {"component_id", "revision"}, the revision it was drawn as; a card cut to
@@ -111,7 +111,7 @@ _CANVAS_SERIES_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_CANVAS_SERIES_KEY, l
 # could not read back holds "unreadable": True and is not on the canvas.
 # `remove_cards` drops the cards it takes off.
 _DRAWN_CARDS_KEY = "orchestrator:drawn_cards"
-_DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of)
+_DRAWN_CARDS_SLOT: Final[Slot[Mapping[str, Any]]] = Slot(_DRAWN_CARDS_KEY, load=view_of_dict)
 
 
 def drawn_cards(state: Mapping[str, Any], turn_id: str) -> frozenset[tuple[str, int]]:

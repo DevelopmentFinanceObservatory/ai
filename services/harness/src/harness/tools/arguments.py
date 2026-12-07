@@ -14,7 +14,7 @@ from data_mcp.search.tool import SearchPart
 from pydantic import TypeAdapter, ValidationError
 
 from harness.pipeline.contracts import HarnessCode
-from harness.plan.state.slot import SessionState, Slot, tuple_of
+from harness.plan.state.slot import SessionState, Slot, tuple_of, tuple_of_list
 from harness.tools.budgets import budgets, failed, used
 from harness.tools.call import OrchestratorCall
 from harness.tools.texts import (
@@ -98,7 +98,7 @@ def invalid_arguments(
 # and `_TEXT_SEARCH_RAN` once any `text` search has run.
 _TEXT_SEARCHED_KEY = "orchestrator:text_searched"
 _TEXT_SEARCHED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    _TEXT_SEARCHED_KEY, load=tuple_of
+    _TEXT_SEARCHED_KEY, load=tuple_of_list
 )
 _TEXT_SEARCH_RAN = "*"
 # The parts this turn offered a `text` search (`retry_with_text`), each as
@@ -107,7 +107,7 @@ _TEXT_SEARCH_RAN = "*"
 # `offer_text_retries`.
 _TEXT_OFFERED_KEY = "orchestrator:text_offered"
 _TEXT_OFFERED_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    _TEXT_OFFERED_KEY, load=tuple_of
+    _TEXT_OFFERED_KEY, load=tuple_of_list
 )
 _RETRY_STATUSES = frozenset({"no_data", "unsupported"})
 # The reason the instruction repairs with another parsed search first: `role`

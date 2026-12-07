@@ -25,7 +25,7 @@ from harness.plan.state.plan_slots import (
     CompileWarnings,
     aligned_pins,
 )
-from harness.plan.state.slot import SessionState, Slot, tuple_of
+from harness.plan.state.slot import SessionState, Slot, tuple_of_list
 from harness.plan.state.standing import compile_warnings
 from harness.plan.terms.records import StrictModel
 
@@ -91,7 +91,7 @@ def save_aligned_pin(state: SessionState, pin: AlignedPin, *, warnings: tuple[st
 # reads and `harness.agents.planner.reads.source_reads.with_source_reads` writes.
 SEARCHED_PINS_STATE_KEY = "planner:searched_pins"
 SEARCHED_PINS_SLOT: Final[Slot[tuple[Any, ...], Sequence[Any]]] = Slot(
-    SEARCHED_PINS_STATE_KEY, load=tuple_of
+    SEARCHED_PINS_STATE_KEY, load=tuple_of_list
 )
 
 
