@@ -33,14 +33,14 @@ from harness.graph.nodes.orchestrate import _carried_opening, carried_record
 from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
 from harness.studio.edit.generative import GeminiEdit
-from harness.studio.store.standing import Renewal, SegmentClose
-from harness.studio.store.store import StudioStore
-from harness.studio.store.writes import record_closed_turn
 from harness.turn.conversation.state import (
     CARRIED_HISTORY_TOKEN_CAP,
     ConversationState,
     make_carried_history,
 )
+from harness.turn.conversation.store.standing import Renewal, SegmentClose
+from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.store.writes import record_closed_turn
 from harness.turn.conversation.usage import TurnUsage, history_arm
 from harness.turn.node import TurnKey
 from harness.turn.segment import SEGMENT_TTL_S
@@ -380,7 +380,7 @@ async def test_a_follow_up_whose_carried_conversation_changed_since_its_claim_op
     monkeypatch.setattr("harness.studio.answers.CarriedRef", _Changed)
     # Only this turn's lines: an earlier test can leave the logger at INFO.
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "And Uganda?")
 
     request = model.requests[-1]
@@ -415,7 +415,7 @@ async def test_a_follow_up_that_pauses_as_it_opens_logs_the_chain_reset_its_orch
     monkeypatch.setattr("harness.studio.answers.CarriedRef", _Changed)
     # Only this turn's lines: an earlier test can leave the logger at INFO.
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         async with studio_client(app) as client:
             paused = await stream(client, "/api/studio/turn", turn_body("And Uganda?"))
 
@@ -473,7 +473,7 @@ async def test_a_turn_cut_after_its_done_write_committed_still_carries_its_conve
         return finished
 
     turns.finish = finish_then_cut
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Life expectancy in Kenya?", "And Uganda?")
 
     assert cuts == [cut]
@@ -522,7 +522,7 @@ async def test_a_follow_up_to_a_turn_whose_closing_write_failed_resets_as_close_
     store.close_segment = closing  # type: ignore[method-assign]
     await clock.advance(SEGMENT_TTL_S + 1)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "And Uganda?")
 
     request = model.requests[-1]
@@ -706,7 +706,7 @@ async def test_a_turn_begins_under_the_setting_the_app_read_at_startup(
     app, _ = orchestrator_app(engine=pg_engine)
     monkeypatch.setenv("STUDIO_HISTORY", "digest")
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Life expectancy in Kenya?", conversation_id=_DIGEST_ID)
 
     assert [_history_fields(line) for line in _turn_lines(caplog)] == [
@@ -740,7 +740,7 @@ async def test_a_split_conversation_on_the_full_arm_extends_its_previous_turn(
         resolver=CannedSearch(definite_envelope()),
         engine=pg_engine,
     )
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Life expectancy in Kenya?", conversation_id=_FULL_ID)
         last = model.requests[-1]
         if between is not None:
@@ -774,7 +774,7 @@ async def test_a_forced_digest_opens_a_full_arm_conversation_from_the_digest_and
     restored, restored_model = orchestrator_app(
         text_part("Both rose."), engine=pg_engine, history=_split()
     )
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Life expectancy in Kenya?", conversation_id=_FULL_ID)
         await _turns(rolled_back, "And Uganda?", conversation_id=_FULL_ID)
         assert await _stored(pg_engine, _FULL_ID, "history_assignment") == {
@@ -898,7 +898,7 @@ async def test_a_question_after_a_card_change_or_an_edit_card_on_the_full_arm_op
     the ledger the next turn's planner pins from offers the retrieval the
     changed card drew, over its new `place`."""
     app, model, middle, changer = build(pg_engine)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Aid to Kenya", conversation_id=_FULL_ID)
         assert (await _stored(pg_engine, _FULL_ID, "carried_history"))["tokens"] == 9_040
         if changer is not None:
@@ -956,7 +956,7 @@ async def test_each_turn_s_spans_and_line_name_its_own_conversation_s_arm(
         engine=pg_engine,
     )
     seen: list[tuple[str, int, set[tuple[Any, Any]]]] = []
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         for conversation_id, message in [
             (_FULL_ID, "Life expectancy in Kenya?"),
             (_DIGEST_ID, "Life expectancy in Ghana?"),
@@ -1031,7 +1031,7 @@ async def test_a_paused_full_turn_resumed_after_a_rollback_keeps_its_arm(
     app, model = orchestrator_app(
         *_TURN_1, asking, resolver=CannedSearch(definite_envelope()), engine=pg_engine
     )
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(app, "Life expectancy in Kenya?", conversation_id=_FULL_ID)
         async with studio_client(app) as client:
             paused = await stream(
@@ -1186,7 +1186,7 @@ async def test_a_carried_conversation_the_turn_cannot_extend_opens_from_the_dige
 
     # Only this turn's lines: an earlier test can leave the logger at INFO.
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         async with studio_client(reloaded) as client:
             frames = await stream(client, "/api/studio/turn", turn_body("And Uganda?"))
 
@@ -1221,7 +1221,7 @@ async def test_a_turn_resumed_on_an_instance_that_carried_an_earlier_turn_carrie
     second, _ = orchestrator_app(
         asking, engine=pg_engine, history=HistorySettings(studio_history="digest")
     )
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(first, "Life expectancy in Kenya?", conversation_id=_FULL_ID)
         async with studio_client(second) as client:
             paused = await stream(
@@ -1265,7 +1265,7 @@ async def test_the_turn_after_a_full_turn_resumed_on_another_instance_extends_it
         history=full,
     )
     second, second_model = orchestrator_app(_UGANDA, engine=pg_engine, history=full)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _turns(first, "Life expectancy in Kenya?", conversation_id=_FULL_ID)
         async with studio_client(first) as client:
             paused = await stream(
@@ -1421,7 +1421,7 @@ async def test_a_follow_up_resumed_on_an_instance_with_another_model_opens_from_
     await _turns(first, "Life expectancy in Kenya?")
     await leave_once(first, "/api/studio/turn", turn_body("And Uganda?"), entered)
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         async with studio_client(second) as client:
             frames = await stream(client, "/api/studio/resume", resume_body(2))
 

@@ -94,13 +94,13 @@ from harness.plan.state.plan_slots import (
     save_plan_rounds,
     windowed_origins,
 )
-from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.questions import planner_question
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.turn import transcript
 from harness.turn.budget import TurnBudget, current_turn_budget
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.events import NodeDone
 from harness.turn.node import Next, Pause
 from harness.turn.slots.keys import (

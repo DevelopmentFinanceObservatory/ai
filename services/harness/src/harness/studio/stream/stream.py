@@ -95,11 +95,11 @@ from common.telemetry.tracing import (
 from pydantic import BaseModel
 
 from harness.cards.plan_card.sentences import failure_sentence
-from harness.studio.store.standing import SegmentClose
 from harness.studio.stream.relay import Channel, StudioStream
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S
 from harness.studio.translate.recording import SEGMENT_LOST_DETAIL
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.standing import SegmentClose
 from harness.turn.loop import Outcome, pending_owed_work
 from harness.turn.segment import DatabaseUnavailable, SegmentLost
 from harness.wire.base import ErrorCode, ToolError
@@ -121,7 +121,7 @@ logger = logging.getLogger(__name__)
 # bounded at 5 s up to its COMMIT. The COMMIT runs to its end, bounded by the
 # connection's `command_timeout` (`harness.db.engine.COMMAND_TIMEOUT_S`,
 # 90 s), and a COMMIT that raises is then read back for up to 5 s more
-# (`harness.studio.store.store.COMMIT_READ_BACK_LIMIT_S`). A close that needs its
+# (`harness.turn.conversation.store.store.COMMIT_READ_BACK_LIMIT_S`). A close that needs its
 # read back can therefore outlast this wait. An owner still committing or
 # reading back when the wait ends is cut by SIGKILL: a close that lands then
 # writes no line, and the lease lapses by its TTL.
@@ -628,7 +628,7 @@ class _Owner[E, R]:
         except (SegmentLost, DatabaseUnavailable) as lost:
             # A card write fenced out by another instance's takeover, or one
             # that could not reach the database before the lease's deadline
-            # (`harness.studio.store.store.StudioStore.change_canvas`).
+            # (`harness.turn.conversation.store.store.StudioStore.change_canvas`).
             logger.warning(
                 "studio stream: a card write ended conversation %s segment %s (trace_id=%s): %s",
                 self._conversation_id,

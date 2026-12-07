@@ -65,7 +65,7 @@ from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Translation
 from harness.plan.terms.workflow import SelectedSource
-from harness.studio.store.standing import ConversationStale
+from harness.turn.conversation.store.standing import ConversationStale
 from harness.turn.segment import SegmentLost
 from harness.turn.slots.frames import frame_id_for
 from harness.turn.slots.keys import ORCHESTRATOR_FRAMES_KEY

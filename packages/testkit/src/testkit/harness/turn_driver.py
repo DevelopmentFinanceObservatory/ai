@@ -32,9 +32,9 @@ from unittest import mock
 
 from harness.agents.models import gemini_wire
 from harness.agents.models.gemini_model import gemini_model
-from harness.studio.store.store import StudioStore
 from harness.turn import transcript as entries
 from harness.turn.budget import TurnBudget
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import Paused, TurnEvent
 from harness.turn.loop import Answer, Graph, Outcome, run_segment
 from harness.turn.store import AgentRecord, Cursor, TurnStore

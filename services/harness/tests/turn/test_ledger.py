@@ -31,9 +31,9 @@ from harness.pipeline.execution.ledger import (
     new_run,
 )
 from harness.pipeline.surface.context import current_conversation_key
-from harness.studio.store import writes
-from harness.studio.store.store import StudioStore
 from harness.turn import segment
+from harness.turn.conversation.store import writes
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.segment import SegmentLost
 from sqlalchemy import text

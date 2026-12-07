@@ -11,10 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness.pipeline.contracts import HarnessCode
-from harness.studio.fatal_codes import recorded_code
-from harness.studio.store.serialize import KEY_TURN_INDEX
 from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.serialize import KEY_TURN_INDEX
+from harness.turn.fatal_codes import recorded_code
 from harness.turn.store import Cursor, TurnStatus
 from harness.wire.base import ErrorCode
 

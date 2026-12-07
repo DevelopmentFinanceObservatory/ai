@@ -41,9 +41,9 @@ import harness.graph.nodes.execute as execute_module
 import harness.graph.nodes.switch as switch_module
 import harness.pipeline.surface.tool_surface as surface_module
 import harness.studio.routes as studio_module
-import harness.studio.store.store as studio_store_module
 import harness.studio.stream.stream as studio_stream_module
 import harness.turn.conversation.state as studio_state_module
+import harness.turn.conversation.store.store as studio_store_module
 import harness.turn.loop as turn_loop_module
 import harness.turn.store as turn_store_module
 import httpx2
@@ -128,10 +128,6 @@ from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide, swap
 from harness.studio.edit.swap import _canvas_is_behind
 from harness.studio.routes import _acquire_or_conflict, _spec_use_sink, create_studio_router
-from harness.studio.store import turn_lines
-from harness.studio.store.standing import ConversationStale, Renewal, SegmentClose
-from harness.studio.store.store import SEQ_BLOCK, StudioStore
-from harness.studio.store.writes import keep_turn_records
 from harness.studio.stream.stream import Finish, LockHold, WorkEnd, ending
 from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail, stream_fatal
 from harness.studio.translate.recording import RecordingExecutor
@@ -144,6 +140,10 @@ from harness.turn.conversation.pending import (
     PendingQuestion,
 )
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store import turn_lines
+from harness.turn.conversation.store.standing import ConversationStale, Renewal, SegmentClose
+from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
+from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import DatabaseUnavailable, SegmentLost
 from harness.turn.slots.frames import frame_id_for
@@ -4890,7 +4890,7 @@ async def test_a_turn_claimed_over_a_lapsed_segment_records_its_last_write(
     turn left running abandoned on A's last cursor and record. Each turn
     writes one closing `studio.turn` line, A's on B's claim save (the
     finished turn's through `/turn`'s record of a closed cursor)."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     _, record = top_donors_plan()
     plan = record.model_dump(mode="json")
     used = record.sources[0].spec_id
@@ -12181,7 +12181,7 @@ async def test_a_superseded_pause_is_recorded_as_abandoned(
         shared_engine(),
     )
     app = build_app(*_plan(), store=store)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         async with app_client(app) as client:
             paused = await stream_frames(
                 client, "/api/studio/turn", studio_turn_body("q with forks")
@@ -14473,7 +14473,7 @@ async def test_a_stop_whose_close_raises_still_releases_the_segment_and_the_lock
     the segment and the conversation's lock, so the next `/turn` is not
     refused, and records the turn `cancelled` with its one `studio.turn`
     line."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     real_close_turn = studio_state_module.ConversationState.close_turn
     raised: list[str] = []
 
@@ -14538,7 +14538,7 @@ async def test_a_stop_whose_segment_was_taken_over_writes_no_cancelled_line(
     resolver = _TakenOverOnUnwindResolver()
     app = build_app(*card_parts(), resolver=resolver)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         async with app_client(app) as client:
             stream_task = asyncio.ensure_future(
                 stream_frames(client, "/api/studio/turn", studio_turn_body())
@@ -14602,7 +14602,7 @@ async def test_a_rejection_whose_client_drops_before_the_first_frame_closes_once
     assert live is not None
     trace_id = live.trace_id
     sent: list[str] = []
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _asgi(
             app,
             "/api/studio/interrupt",
@@ -14637,7 +14637,7 @@ async def test_a_rejected_turn_that_recorded_no_caller_logs_the_conversations_ca
         # `/turn` left its conversation set here. A request reaching another
         # instance starts without one.
         current_conversation_id.set(NO_CONVERSATION)
-        with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+        with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
             resumed = await stream_frames(
                 client, "/api/studio/interrupt", interrupt_body(plan["interrupt_id"], "reject")
             )
@@ -14678,7 +14678,7 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
         await other.save(PRINCIPAL, CONVERSATION)
 
     async with app_client(app) as client:
-        with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+        with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
             paused = await stream_frames(
                 client, "/api/studio/turn", studio_turn_body("q with forks")
             )
@@ -14704,7 +14704,7 @@ async def test_a_turn_refused_because_another_instance_holds_the_conversation_wr
 
             store.save = failing_save  # type: ignore[method-assign]
         monkeypatch.setattr(studio_module, "flush_telemetry", flush)
-        with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+        with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
             if refusal == "failed-claim-save":
                 with pytest.raises(RuntimeError, match="store unavailable"):
                     await client.post(
@@ -14776,7 +14776,7 @@ async def test_a_claim_save_that_raises_writes_the_abandoned_close_only_if_it_co
 
         store.save = save_then_fail  # type: ignore[method-assign]
         with (
-            caplog.at_level(logging.INFO, logger="harness.studio.store"),
+            caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"),
             pytest.raises(asyncio.CancelledError if committed else RuntimeError),
         ):
             await client.post(
@@ -15092,7 +15092,7 @@ async def test_a_stopped_turn_logs_the_specs_its_unwind_noted(
     `cancelled` line lists a spec noted during the unwind, and the store
     already holds the record the line names: the next turn finds nothing
     open to abandon."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     resolver = _SpecNotingResolver()
     app = build_app(*card_parts(), resolver=resolver)
     async with app_client(app) as client:
@@ -15123,7 +15123,7 @@ async def test_a_pause_logs_one_paused_line_and_the_close_logs_its_own(
     second one. The rejection that closes the turn later writes its own
     `closed` line under the same trace id."""
     outcomes = _spy_outcomes(monkeypatch, paused=True)
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     app = build_app(*_plan())
     async with app_client(app) as client:
         first = await stream_frames(client, "/api/studio/turn", studio_turn_body("q with forks"))

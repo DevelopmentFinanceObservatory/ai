@@ -10,8 +10,8 @@ from common.mcp.refusal import RetryMode
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.pipeline.surface.tool_surface import transient
-from harness.studio.fatal_codes import stated_refusal, wire_error
 from harness.turn.conversation.state import ConversationState
+from harness.turn.fatal_codes import stated_refusal, wire_error
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.frames import Done, ErrorFrame, MessageComplete, Suggestions
 

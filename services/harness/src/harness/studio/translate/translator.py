@@ -92,7 +92,6 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.context import current_conversation_id, current_conversation_key
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.studio.store.writes import keep_turn_records
 from harness.studio.translate.details import (
     CHART_TYPES,
     LINE_DETAIL_CAP,
@@ -162,6 +161,7 @@ from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
 )
+from harness.turn.conversation.store.writes import keep_turn_records
 from harness.turn.conversation.usage import SET_ASIDE_REPLY
 from harness.turn.events import NodeDone, Paused, TurnEvent, TurnFailed
 from harness.turn.segment import wire_id

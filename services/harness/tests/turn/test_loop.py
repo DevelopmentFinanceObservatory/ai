@@ -19,8 +19,8 @@ import harness.turn.store as turn_store_module
 import pytest
 from harness.cards.frames.provenance import ProvenanceStore
 from harness.pipeline.surface.context import ledger_conversation_id
-from harness.studio.store.store import StudioStore
 from harness.turn import transcript as entries
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.events import (
     APPROVE_UNIT_OFFERS_KEY,
     NodeDone,

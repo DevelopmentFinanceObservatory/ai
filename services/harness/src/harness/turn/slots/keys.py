@@ -93,7 +93,7 @@ ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
 # (`harness.turn.price_gate.serve_part`). A part's first read writes `default` or
 # `default_refused` once (`decide_price`); a user's pick of prices writes
 # `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
-# decisions are kept with the turn (`harness.studio.store.writes.keep_turn_records`)
+# decisions are kept with the turn (`harness.turn.conversation.store.writes.keep_turn_records`)
 # and reach later turns as the prior ledger's `price_decisions`.
 ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
 # The series a `fetch` or a card change served a part through in constant
@@ -123,13 +123,13 @@ ORCHESTRATOR_HISTORY_KEY = WAITING_HISTORY_KEY
 # conversation (`harness.graph.nodes.orchestrate._carried_opening`). The node also
 # records it on the turn before any model call (`CarriedSource.reset`); this
 # key carries it to a pause's line and to a segment resumed on another
-# instance, and `harness.studio.store.writes.keep_turn_records` records it as the
+# instance, and `harness.turn.conversation.store.writes.keep_turn_records` records it as the
 # turn's `history_chain`.
 ORCHESTRATOR_CHAIN_RESET_KEY = "orchestrator:chain_reset"
 # True on a `full` turn whose orchestrator answered with a conversation to
 # carry (the `answered` edge's output), so a turn whose closing write failed
 # is told apart from one that had nothing to carry
-# (`harness.studio.store.writes.record_closed_turn`).
+# (`harness.turn.conversation.store.writes.record_closed_turn`).
 ORCHESTRATOR_CARRIES_KEY = "orchestrator:carries"
 # spec_id -> the refusal message of a fetch or a plan step that read it and
 # was refused `capability_unavailable` this turn; `fetch` refuses it again

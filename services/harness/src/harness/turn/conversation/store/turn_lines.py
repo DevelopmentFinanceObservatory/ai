@@ -12,8 +12,8 @@ from common.telemetry.tracing import deploy_release, record_turn_outcome, start_
 
 from harness.pipeline.surface.context import ModelCall
 from harness.settings import StudioHistory
-from harness.studio.store.serialize import TURN_ITEM_PREFIX, turn_usage
 from harness.turn.conversation.state import ConversationState, recorded_reply
+from harness.turn.conversation.store.serialize import TURN_ITEM_PREFIX, turn_usage
 from harness.turn.conversation.usage import MODEL_CALL_LOG_EVENT, TURN_LOG_EVENT, TurnUsage
 
 logger = logging.getLogger(__name__)

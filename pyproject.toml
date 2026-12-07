@@ -223,9 +223,9 @@ layers = [
     "runner",
     "edit | stream",
     "translate",
-    "store | clients",
+    "clients",
     "refresh",
-    "fatal_codes | auth | answers",
+    "auth | answers",
 ]
 
 [[tool.importlinter.contracts]]

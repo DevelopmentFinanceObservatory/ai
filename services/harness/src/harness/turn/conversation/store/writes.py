@@ -20,7 +20,8 @@ from harness.pipeline.stated_scope import (
     STATED_SCOPE_STATE_KEY,
     StatedScopeRecord,
 )
-from harness.studio.store.serialize import (
+from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
+from harness.turn.conversation.store.serialize import (
     ADDED_MEMBERS,
     APPROVAL_ITEM_PREFIX,
     COMPONENT_ITEM_PREFIX,
@@ -60,8 +61,7 @@ from harness.studio.store.serialize import (
     deserialize_segment,
     serialize_segment,
 )
-from harness.studio.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
-from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
+from harness.turn.conversation.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
 from harness.turn.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.slots.keys import (
     NEW_QUESTION_KEY,

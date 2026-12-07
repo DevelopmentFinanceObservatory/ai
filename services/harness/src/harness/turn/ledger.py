@@ -78,7 +78,7 @@ from harness.turn.run_tables import (
 from harness.turn.segment import SegmentLost
 
 if TYPE_CHECKING:
-    from harness.studio.store.store import StudioStore
+    from harness.turn.conversation.store.store import StudioStore
 
 logger = logging.getLogger(__name__)
 

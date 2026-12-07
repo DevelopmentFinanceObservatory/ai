@@ -32,8 +32,8 @@ from harness.plan.model.plan import Plan
 from harness.settings import Settings
 from harness.studio.clients import executor as mcp_client
 from harness.studio.clients.executor import McpExecutor
-from harness.studio.store.standing import ConversationStale
 from harness.studio.translate.recording import RecordingSurface
+from harness.turn.conversation.store.standing import ConversationStale
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testkit.harness.scripted import ScriptedSurface
 from testkit.harness.scripted_genai import Step, reply, text_part

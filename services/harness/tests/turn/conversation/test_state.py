@@ -57,16 +57,6 @@ from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.terms.workflow import SelectedSource
 from harness.studio.answers import _answers_refusal, resume_answer
 from harness.studio.edit.decide import record_revision, refresh_block
-from harness.studio.store import serialize, turn_lines, writes
-from harness.studio.store import store as studio_store
-from harness.studio.store.standing import (
-    ConversationStale,
-    Renewal,
-    SegmentClose,
-    StopPending,
-    TurnMoved,
-)
-from harness.studio.store.store import SEQ_BLOCK, StudioStore
 from harness.turn import segment
 from harness.turn.conversation import digest as digest_
 from harness.turn.conversation import state as studio_state
@@ -82,6 +72,16 @@ from harness.turn.conversation.state import (
     next_manifest,
     remove_cards,
 )
+from harness.turn.conversation.store import serialize, turn_lines, writes
+from harness.turn.conversation.store import store as studio_store
+from harness.turn.conversation.store.standing import (
+    ConversationStale,
+    Renewal,
+    SegmentClose,
+    StopPending,
+    TurnMoved,
+)
+from harness.turn.conversation.store.store import SEQ_BLOCK, StudioStore
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.segment import DatabaseUnavailable, Segment, SegmentBusy, SegmentLost
 from harness.turn.slots.budgets import BUDGETS
@@ -2185,7 +2185,7 @@ def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -
 
 # The members each model of a stored pause or approved plan has on two releases
 # this one can be rolled back to, each of which refuses any other, with the layers
-# of `harness.studio.store.serialize.ADDED_MEMBERS` whose keys that release reads back. The base,
+# of `harness.turn.conversation.store.serialize.ADDED_MEMBERS` whose keys that release reads back. The base,
 # `feat/studio-prototype`, reads none; `3b2996ad` reads `added`, and puts back
 # every member stored under its keys. Each set is the model's `model_fields` in
 # `git show <release>:services/harness/src/harness/wire/frames.py`.
@@ -3433,7 +3433,7 @@ async def test_a_turn_closed_under_a_failed_closing_write_is_recorded_as_its_str
     and opens with no second line. While the lease is live its holder
     records the turn, so a load leaves the record open and writes no
     line."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
@@ -3817,7 +3817,7 @@ async def test_a_card_lands_without_a_lineage_that_cannot_be_stored(
 
     monkeypatch.setattr(studio_store, "insert_card_lineage", counted)
 
-    with caplog.at_level(logging.ERROR, logger="harness.studio.store"):
+    with caplog.at_level(logging.ERROR, logger="harness.turn.conversation.store"):
         landed = await store.change_canvas(
             "principal", CONVERSATION, _landing("cmp_two"), lineage=lineage
         )
@@ -5157,7 +5157,7 @@ async def test_a_closed_turn_logs_one_studio_turn_line_once_its_closing_write_co
     for use, spec_id in [("fetched", "spec_a"), ("fetched", "spec_a"), ("drawn", "spec_b")]:
         state.note_spec_use(use, spec_id)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         state.close_turn(final_text="done", error="cancelled")
         state.close_turn(final_text="done again")
         assert _turn_log_lines(caplog, status=None) == []
@@ -5209,7 +5209,7 @@ async def test_a_pause_line_comes_from_the_pause_alone_and_a_close_beside_it_wri
     state.turn_user_message = "aid to kenya"
     await store.save("principal", CONVERSATION)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         state.turn_final_text = "Here is a plan."
         state.pending["int_1"] = _pending()
         await store.save("principal", CONVERSATION)
@@ -5245,7 +5245,7 @@ async def test_a_save_whose_write_raises_logs_no_line(new_store, monkeypatch, ca
     store._write = unavailable
     state.close_turn(final_text="done")
     with (
-        caplog.at_level(logging.INFO, logger="harness.studio.store"),
+        caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"),
         pytest.raises(RuntimeError, match="database unavailable"),
     ):
         await store.save("principal", CONVERSATION)
@@ -5271,7 +5271,7 @@ async def test_a_write_cancelled_during_its_commit_still_logs_the_record_it_comm
     committing, proceed = _slow_commit(store)
     state.close_turn(final_text="done")
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         if cancelled_by == "caller":
             state.segment = None
             task = asyncio.ensure_future(store.save("principal", CONVERSATION))
@@ -5336,7 +5336,7 @@ async def test_a_closing_write_that_meets_a_dropped_connection_logs_its_close_on
     state.close_turn(final_text="done")
     faults = _dropping_connection(store, acknowledged=acknowledged)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
         at_close = [(line["trace_id"], line["error"]) for line in _turn_log_lines(caplog)]
         await clock.advance(segment.SEGMENT_TTL_S + 1)
@@ -5383,7 +5383,7 @@ async def test_a_closing_write_whose_bookkeeping_raises_after_it_landed_returns_
         raise RuntimeError("the bookkeeping failed")
 
     monkeypatch.setattr(studio_store, "assign_changed", assign_raising)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert closed is SegmentClose.SAVED
@@ -5454,7 +5454,7 @@ async def test_a_closing_write_is_read_back_by_its_own_transaction(
         monkeypatch.setattr(store, "_xact_status", status)
     elif between == "unreadable":
         monkeypatch.setattr(store, "_xact_status", unreadable)
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert faults == [1]
@@ -5584,7 +5584,7 @@ async def test_a_close_and_a_pause_read_a_raised_commit_back_for_their_own_limit
     state.close_turn(final_text="done")
     faults = _dropping_connection(store, acknowledged=True)
     monkeypatch.setattr(store, "_xact_status", settling(store._xact_status))
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id)
 
     assert faults == [1]
@@ -5602,7 +5602,7 @@ async def test_a_write_that_records_a_turn_and_loses_its_acknowledgement_logs_it
     it `cancelled`, and `load`'s record of a turn whose cursor closed. The
     call returns as for a COMMIT that returned, with the turn's one line,
     and a fresh instance's load finds the turn recorded and writes none."""
-    caplog.set_level(logging.INFO, logger="harness.studio.store")
+    caplog.set_level(logging.INFO, logger="harness.turn.conversation.store")
     store = new_store(clock=clock)
     state = await store.create("principal", CONVERSATION)
     segment_id = store.claim_segment("principal", CONVERSATION)
@@ -5679,7 +5679,7 @@ async def test_a_closing_write_whose_commit_raises_after_its_timeout_still_reads
         raise connection_reset("COMMIT")
 
     store._transaction = late_lost_ack
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         closed = await store.close_segment("principal", CONVERSATION, segment_id, timeout=0.1)
 
     assert closed is SegmentClose.SAVED
@@ -5785,7 +5785,7 @@ async def test_a_turn_the_store_never_saw_closed_logs_once_as_abandoned_under_it
     async def unavailable(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("database unavailable")
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         if failure == "taken-over":
             await clock.advance(segment.SEGMENT_TTL_S + 1)
             await store_b.load("principal", CONVERSATION)
@@ -5826,7 +5826,7 @@ async def test_two_claims_over_an_open_turn_log_one_abandoned_line(new_store, ca
     await store_a.load("principal", CONVERSATION)
     await store_b.load("principal", CONVERSATION)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         claim_a = store_a.draft("principal", CONVERSATION)
         claim_b = store_b.draft("principal", CONVERSATION)
         claim_a.begin_turn()
@@ -5860,7 +5860,7 @@ async def test_a_turn_loaded_from_a_row_with_no_usage_keeps_the_identity_it_take
     work.take_identity(account=_ACCOUNT, visitor=None, caller="conversation:" + "c" * 32)
     await other.save("principal", CONVERSATION, work)
 
-    with caplog.at_level(logging.INFO, logger="harness.studio.store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         state.close_turn(final_text="done")
         await other.close_segment("principal", CONVERSATION, segment_id)
 

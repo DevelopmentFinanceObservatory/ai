@@ -507,7 +507,7 @@ MAX_CANCEL_REQUEST_BYTES = 4_096
 MAX_RESUME_REQUEST_BYTES = 4_096
 
 # The largest turn index a `turn.cancel` may name: Postgres's `int`, which the
-# store compares it with (`harness.studio.store.store.StudioStore.request_cancel`).
+# store compares it with (`harness.turn.conversation.store.store.StudioStore.request_cancel`).
 MAX_TURN_INDEX = 2**31 - 1
 
 

@@ -15,7 +15,7 @@ from harness.settings import StudioHistory
 # for each turn close and each pause one of its writes commits.
 TURN_LOG_EVENT = "studio.turn"
 # The message, and the `event` field, of the log line written for each model
-# call attempt of a turn (`harness.studio.store.turn_lines.write_model_call_line`).
+# call attempt of a turn (`harness.turn.conversation.store.turn_lines.write_model_call_line`).
 MODEL_CALL_LOG_EVENT = "studio.model_call"
 
 # A turn record's `ended_by` for a turn the user ended by typing a different

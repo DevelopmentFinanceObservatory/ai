@@ -656,7 +656,7 @@ SETTLE_TIMEOUT_S = 2.0
 # The longest a pause whose COMMIT raised reads its transaction's status
 # (`TurnStore.pause`), counted from when the driver let go of the COMMIT's
 # connection. A cut waits for it, so it stays well inside the lease margin a
-# lost lease leaves (`harness.studio.store.store.LEASE_MARGIN_S`, 10 s).
+# lost lease leaves (`harness.turn.conversation.store.store.LEASE_MARGIN_S`, 10 s).
 PAUSE_READ_BACK_LIMIT_S = 2.0
 
 

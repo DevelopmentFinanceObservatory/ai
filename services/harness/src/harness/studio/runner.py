@@ -27,9 +27,6 @@ from harness.studio.edit.events import (
     EditFailed,
     edit_event_frames,
 )
-from harness.studio.store.store import StudioStore
-from harness.studio.store.turn_lines import write_pause_line
-from harness.studio.store.writes import keep_turn_records, set_aside_question
 from harness.studio.stream.stream import Emit, LiveOwners
 from harness.studio.translate.fatal import closed_on_reply, recorded_fatal, stream_fatal
 from harness.studio.translate.recording import (
@@ -44,6 +41,9 @@ from harness.studio.translate.translator import (
     Translator,
 )
 from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.store.turn_lines import write_pause_line
+from harness.turn.conversation.store.writes import keep_turn_records, set_aside_question
 from harness.turn.events import Paused, TurnEvent, TurnFailed, pause_state
 from harness.turn.executor import Executor
 from harness.turn.ledger import StudioRunLedger

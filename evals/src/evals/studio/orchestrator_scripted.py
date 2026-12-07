@@ -76,10 +76,10 @@ from harness.pipeline.surface.tool_surface import (
 from harness.settings import HistorySettings, Settings
 from harness.studio.routes import create_studio_router
 from harness.studio.runner import StudioRunner
-from harness.studio.store.store import StudioStore
 from harness.tools.build import build_orchestrator_tools
 from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.state import make_carried_history
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.loop import Graph
 from harness.turn.store import TurnStore
 from harness.wiring import handing_back_planner_failures

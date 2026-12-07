@@ -44,7 +44,7 @@ _CONNECTOR_DRIVER = "asyncpg"
 # asyncpg's `command_timeout`, in seconds, on every connection of the runtime
 # engine (`DatabaseHandle.engine`): the longest any statement may wait for the
 # server, a COMMIT included, before the call raises `TimeoutError`. A COMMIT that a write runs
-# to the end under cancellation (`harness.studio.store.store`) would otherwise wait
+# to the end under cancellation (`harness.turn.conversation.store.store`) would otherwise wait
 # on a stalled connection until TCP gives up. A call that passes its own
 # `timeout` replaces it: `harness.db.migrate.apply_pending` passes
 # `MIGRATION_CALL_TIMEOUT_S` on every call, so a migration file, sent as one

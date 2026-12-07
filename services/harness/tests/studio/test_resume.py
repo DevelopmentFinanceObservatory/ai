@@ -31,7 +31,9 @@ from harness.studio.routes import (
     _read_status,
     _resume_refusal,
 )
-from harness.studio.store.standing import (
+from harness.turn.conversation.pending import PendingInterrupt
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.standing import (
     SegmentClose,
     Standing,
     StoredConversation,
@@ -40,9 +42,7 @@ from harness.studio.store.standing import (
     record_status,
     turn_standing,
 )
-from harness.studio.store.store import StudioStore
-from harness.turn.conversation.pending import PendingInterrupt
-from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.store import StudioStore
 from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.store import TurnStatus, TurnStore
 from harness.wire.cards import CompositionManifest
