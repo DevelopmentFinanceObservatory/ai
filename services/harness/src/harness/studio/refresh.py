@@ -561,29 +561,21 @@ class LiveRefresh:
         # card replay it once. Its size is the count the in-flight cap checks: a run
         # stays in it until it ends.
         self._runs: SingleFlight[tuple[str, int], _Ran] = SingleFlight(on_failure=_log_failed_run)
-        # The rolling cards that replay through this refresh, which `aclose` closes.
-        self._rolling_cards: list[RollingCards] = []
 
     def rolling_cards(self, *, surface: str, max_replays: int | None = None) -> RollingCards:
         """Rolling-card rules for `surface` that replay through this refresh
         (`harness.cards.rolling.cards.RollingCards`), with at most `max_replays` replays
-        running at once (`None` for no bound). `aclose` ends their work before it
-        closes the clients the replays call through."""
-        cards = RollingCards(replay=self.replay, surface=surface, max_replays=max_replays)
-        self._rolling_cards.append(cards)
-        return cards
+        running at once (`None` for no bound). The process lifecycle's shutdown ends
+        their work before `aclose` closes the clients the replays call through."""
+        return RollingCards(replay=self.replay, surface=surface, max_replays=max_replays)
 
     def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
         """Call the analysis op `name` as the replayer does, refusal included."""
         return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
-        """End the work of the rolling cards built here (`rolling_cards`) and every run
-        still going, all of which call through the dependencies, and start none after,
-        then release the dependencies' connections."""
-        for cards in self._rolling_cards:
-            await cards.aclose()
-        await self._runs.aclose()
+        """Release the dependencies' connections. The process lifecycle's shutdown has
+        ended every run, and the rolling cards' work, that calls through them."""
         for close in self._closers:
             await close()
 
@@ -591,10 +583,10 @@ class LiveRefresh:
         """The answer to one admitted request, drawing on the route's rate bucket
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
-        anybody still waits on it. A run the shutdown or `aclose` cancels under a
+        anybody still waits on it. A run the process's shutdown cancels under a
         waiting request answers it pending (`pending:run_cancelled`). A request once
-        the process lifecycle's gate has shut, or after `aclose`, starts no run and
-        answers pending (`pending:closed`), before it takes a rate token."""
+        the process lifecycle's gate has shut starts no run and answers pending
+        (`pending:closed`), before it takes a rate token."""
         if not LIFECYCLE.admitting:
             return _pending(RESUME_RETRY_AFTER_S, reason="closed")
         if not await self._bucket.consume():
@@ -620,8 +612,8 @@ class LiveRefresh:
                 context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
         except FlightClosedError as exc:
-            # The gate shut, or `aclose` closed the refresh, and its clients close next:
-            # no run starts, and one cancelled under this request ends. dfo-apis holds the steps
+            # The gate shut, and the refresh's clients close next: no run starts, and
+            # one the shutdown cancelled under this request ends. dfo-apis holds the steps
             # a run finished, so a retry, on another instance, resumes at once.
             reason = "run_cancelled" if exc.cancelled_work else "closed"
             return _pending(RESUME_RETRY_AFTER_S, reason=reason)

@@ -15,6 +15,7 @@ import pytest
 from common.apis.errors import LiveApisError
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.service.caller import in_shared_work
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.get_data.mint import _SUM_STAT_VARS_GROUPBY
 from data_mcp.get_data.models import Breakdown
 from harness.cards.charts import binding as chart_binding
@@ -630,9 +631,10 @@ async def _read(reader: place_options.ApisPlaceOptions, role: str = "destination
     return await place_options.read_role_places(reader, identity=_BASE_IDENTITY, role=role)
 
 
-async def test_closing_the_place_reader_ends_its_lookups_before_its_client_closes() -> None:
-    """A lookup no read waits on any longer still runs at shutdown. `aclose` ends it
-    before it closes the client the lookup reads through."""
+async def test_the_shutdown_ends_the_place_lookups_before_the_client_closes() -> None:
+    """A lookup no read waits on any longer still runs at shutdown. The process
+    lifecycle's close ends it before the reader's `aclose` closes the client the lookup
+    reads through."""
     client = _Client()
     client.held = asyncio.Event()
     reader = _reader(client, [0.0])
@@ -642,6 +644,7 @@ async def test_closing_the_place_reader_ends_its_lookups_before_its_client_close
     read.cancel()
     await asyncio.gather(read, return_exceptions=True)
 
+    await LIFECYCLE.close()
     await reader.aclose()
 
     assert client.reading_at_close == [0]
@@ -651,8 +654,8 @@ async def test_closing_the_place_reader_ends_its_lookups_before_its_client_close
 async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
     caplog: pytest.LogCaptureFixture, read: str, asked: int
 ) -> None:
-    """`aclose` closes the reader at shutdown, before its client closes, and ends the
-    lookup a read still waits on. A read after it starts no lookup. Either read raises
+    """The process lifecycle closes at shutdown, before the reader's client closes, and
+    ends the lookup a read still waits on. A read after it starts no lookup. Either read raises
     `PlacesUnavailableError`, logged as places not read, which every reader of places
     answers as places not read; it is not `PlacesNotServedError`, since apis may still
     serve the door."""
@@ -664,7 +667,7 @@ async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
         await asyncio.sleep(0)
 
     with caplog.at_level(logging.WARNING, logger=place_options.__name__):
-        await reader.aclose()
+        await LIFECYCLE.close()
         with pytest.raises(place_options.PlacesUnavailableError) as raised:
             await (waiting if waiting is not None else _read(reader))
 
