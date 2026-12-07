@@ -18,13 +18,11 @@ from harness.plan.state.plan_slots import scope_unread
 from harness.plan.state.slot import SessionState
 from harness.plan.state.standing import with_blocks
 from harness.turn.slots.keys import (
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT,
+    ORCHESTRATOR_SPEC_WARNINGS_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.units import unit_settled
 
@@ -68,9 +66,9 @@ def store_search(
     reads both for the pin). Between blocks no search settled, or two
     searches that each settled it, `with_blocks` decides.
     """
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
-    spec_warnings = dict(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {})
-    searches = list(stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY))
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
+    spec_warnings = dict(ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state))
+    searches = list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
     own = {stored["spec_id"] for stored in searches if stored.get("spec_id")}
     skill_ids = [skill["id"] for skill in digest.get("skills") or []]
     observed_at = datetime.now(UTC)
@@ -118,18 +116,21 @@ def store_search(
         )
         searches.append(stored.model_dump(mode="json"))
         readings.append(reading)
-    state[ORCHESTRATOR_SPECS_KEY] = with_blocks(specs, found)
-    state[ORCHESTRATOR_SPEC_WARNINGS_KEY] = spec_warnings
-    state[ORCHESTRATOR_SEARCHES_KEY] = searches
+    ORCHESTRATOR_SPECS_SLOT.write(state, with_blocks(specs, found))
+    ORCHESTRATOR_SPEC_WARNINGS_SLOT.write(state, spec_warnings)
+    ORCHESTRATOR_SEARCHES_SLOT.write(state, searches)
     if described := {
         skill["id"]: skill["description"]
         for skill in digest.get("skills") or []
         if skill.get("description")
     }:
-        state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] = {
-            **dict(state.get(ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY) or {}),
-            **described,
-        }
+        ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.write(
+            state,
+            {
+                **dict(ORCHESTRATOR_SKILL_DESCRIPTIONS_SLOT.read(state)),
+                **described,
+            },
+        )
     return readings
 
 
@@ -138,8 +139,8 @@ def conversation_readings(state: SessionState) -> list[dict[str, Any]]:
     earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), then this turn's
     (`ORCHESTRATOR_SEARCHES_KEY`)."""
     return [
-        *stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", []),
-        *stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY),
+        *ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings", []),
+        *ORCHESTRATOR_SEARCHES_SLOT.read(state),
     ]
 
 

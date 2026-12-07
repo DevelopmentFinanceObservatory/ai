@@ -64,10 +64,8 @@ from harness.turn.slots.keys import (
     ORCHESTRATOR_GIVEN_BACK_ASKS_KEY,
     ORCHESTRATOR_HISTORY_KEY,
     ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
 )
 from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
 from harness.turn.slots.units import (
@@ -436,7 +434,7 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
             paired := measure_pair_reply(
                 questions,
                 answers,
-                stored_mapping(state, ORCHESTRATOR_SPECS_KEY),
+                ORCHESTRATOR_SPECS_SLOT.read(state),
                 settled={part for ask in units if ask is not None for part in ask.parts},
             )
         ):
@@ -485,7 +483,7 @@ async def _unit_reply(
         if answer.get("kind") == "unit"
         else f"The user left this to you: go on in {words}."
     )
-    offered = offers(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    offered = offers(ORCHESTRATOR_SPECS_SLOT.read(state))
     sentences = [lead]
     for part in ask.parts:
         count = next(
@@ -521,7 +519,7 @@ async def _unit_reply(
 
 def _latest_reading(state: Any, spec_id: str) -> SearchReading | None:
     """The turn's newest reading of `spec_id`."""
-    for stored in reversed(stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)):
+    for stored in reversed(ORCHESTRATOR_SEARCHES_SLOT.read(state)):
         if stored.get("spec_id") == spec_id:
             return SearchReading.model_validate(stored)
     return None
@@ -562,7 +560,7 @@ async def read_part_in_unit(
     with the unit it is served in, `group` and `unit` as the unit chosen
     (`record_unit_served`): served in `unit`, unless Search refuses it, when
     the series keeps the unit it is served in."""
-    block = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(part) or {}
+    block = ORCHESTRATOR_SPECS_SLOT.read(state).get(part) or {}
     reading = _latest_reading(state, part)
     label = (reading.text if reading is not None else None) or part
     target, target_block, posted = part, block, reading
@@ -739,7 +737,7 @@ def _prices_picked(
     is another (`AskOption.spec_id`), and the unit the option names
     (`harness.cards.units.offer.priced_unit`). A pick whose unit cannot be read is
     left out, so it decides nothing."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     picked: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)
@@ -770,7 +768,7 @@ def _prices_left(
     (`answer_replies`). A question answered in words decides nothing, since
     the agent acts on the user's words; nor does one whose first option is
     not a prices option or whose unit cannot be read."""
-    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(state)
     left: list[tuple[list[str], UnitChoice]] = []
     for index, (question, priced) in enumerate(
         zip(questions, priced_options(questions, state), strict=True)

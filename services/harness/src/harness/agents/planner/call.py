@@ -57,7 +57,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.state.slot import SessionState
 from harness.plan.texts import PLANNER_ASK
 from harness.turn.slots.asks import resume_answers
-from harness.turn.slots.keys import ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.keys import ORCHESTRATOR_SPECS_SLOT
 from harness.turn.slots.searches import counts_chosen
 from harness.turn.slots.units import ServedUnit, unit_reads, units_served
 
@@ -523,7 +523,7 @@ def elected_spec_ids(call: PlannerCall) -> frozenset[str]:
     how it holds them). The transcript is read whole, since the ask pauses the
     turn and the answer resumes it in a later segment.
     """
-    specs = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY)
+    specs = ORCHESTRATOR_SPECS_SLOT.read(call.state)
     elected: set[str] = set()
     for args, result in _answered_calls(call):
         elected |= counts_chosen(_picks(result, _offered_candidates(args)), specs)

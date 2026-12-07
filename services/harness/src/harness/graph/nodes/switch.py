@@ -181,7 +181,10 @@ from harness.plan.state.standing import held_sources
 from harness.plan.terms.workflow import ResolvedGroup
 from harness.tools.call import OrchestratorCall
 from harness.turn.node import Next, Node, NodeCtx
-from harness.turn.slots.keys import ORCHESTRATOR_APPLIED_KEY, ORCHESTRATOR_SPECS_KEY, stored_mapping
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_APPLIED_KEY,
+    ORCHESTRATOR_SPECS_SLOT,
+)
 from harness.turn.slots.searches import conversation_readings, readable_plan, store_search
 from harness.turn.slots.units import (
     counted_from,
@@ -660,7 +663,7 @@ async def _switched_count(
             )
         moves[pin] = new
     stated = statement_of(plan, state)
-    blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in stated.evidence_requirements:
@@ -805,7 +808,7 @@ async def _switched_unit(
     }
     moves = {pin: read.spec_id for pin, read in read_as.items() if pin in pins}
     _hold_read_sources(ctx, read_as)
-    blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
+    blocks = ORCHESTRATOR_SPECS_SLOT.read(ctx.state)
     earlier = earlier_blocks()
     requirements: list[dict[str, Any]] = []
     for requirement in covered:
@@ -1041,7 +1044,7 @@ def _count_spec_ids(ctx: NodeCtx[GraphEvent], pin: str) -> dict[str, str]:
         for spec_id, source in held_sources(state).items()
         if (block := source.spec_block(spec_id, earlier)) is not None
     }
-    for spec_id, block in stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).items():
+    for spec_id, block in ORCHESTRATOR_SPECS_SLOT.read(ctx.state).items():
         blocks.setdefault(spec_id, block)
     if pin not in blocks and (own := earlier(pin)) is not None:
         blocks[pin] = own
@@ -1181,7 +1184,7 @@ def _target(
         if newest is not None:
             reading, choice = newest
             assert reading.scope is not None
-            origin = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(pin) or _source_block(
+            origin = ORCHESTRATOR_SPECS_SLOT.read(state).get(pin) or _source_block(
                 pin_sources(state).get(pin), pin
             )
             return _Target(
@@ -1559,7 +1562,7 @@ async def apply_stored_choice(
             )
         assert reading.scope is not None and reading.spec_id is not None
         pin = reading.spec_id
-        origin = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY).get(pin) or earlier_block(pin)
+        origin = ORCHESTRATOR_SPECS_SLOT.read(ctx.state).get(pin) or earlier_block(pin)
         switched = await _resubmit(
             surface,
             target=_Target(

@@ -54,7 +54,7 @@ from harness.turn.conversation.digest import (
     turn_component_entry,
 )
 from harness.turn.conversation.state import ConversationState, block_index, replace_block
-from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY
+from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_SLOT
 from harness.turn.slots.searches import store_search
 from harness.wire.frames import ActivityStep, StepProduced, StepStatus, component_created
 from harness.wire.units import UnitChoice, WindowChange
@@ -443,7 +443,7 @@ def _part_readings(
         held_open=[reading.open_roles] if reading is not None else (),
         share_sides=[reading.share_over] if reading is not None else (),
     )
-    return list(state.get(ORCHESTRATOR_SEARCHES_KEY) or ())
+    return list(ORCHESTRATOR_SEARCHES_SLOT.read(state))
 
 
 def swapped(

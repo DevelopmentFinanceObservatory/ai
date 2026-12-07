@@ -41,14 +41,12 @@ from harness.turn.price_gate import serve_part
 from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
 from harness.turn.slots.keys import (
     ORCHESTRATOR_FRAMES_SLOT,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_READINGS_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    ORCHESTRATOR_SPEC_WARNINGS_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    ORCHESTRATOR_UNAVAILABLE_KEY,
-    stored_mapping,
-    stored_sequence,
+    ORCHESTRATOR_PRIOR_LEDGER_SLOT,
+    ORCHESTRATOR_READINGS_SLOT,
+    ORCHESTRATOR_SEARCHES_SLOT,
+    ORCHESTRATOR_SPEC_WARNINGS_SLOT,
+    ORCHESTRATOR_SPECS_SLOT,
+    ORCHESTRATOR_UNAVAILABLE_SLOT,
 )
 
 if TYPE_CHECKING:
@@ -76,7 +74,7 @@ def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | Non
     """The spec block this turn's search returned for `spec_id`, else the one
     an earlier turn of the conversation stored (`earlier_block`); `None`
     when neither did."""
-    block = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY).get(spec_id)
+    block = ORCHESTRATOR_SPECS_SLOT.read(call.state).get(spec_id)
     return block if block is not None else earlier_block(spec_id)
 
 
@@ -224,15 +222,14 @@ def _attach_fetch(
     spec_id = result["spec_id"]
     state = call.state
     searches = [
-        SearchReading.model_validate(stored)
-        for stored in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+        SearchReading.model_validate(stored) for stored in ORCHESTRATOR_SEARCHES_SLOT.read(state)
     ]
     earlier = [
         SearchReading.model_validate(stored)
-        for stored in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings") or ()
+        for stored in ORCHESTRATOR_PRIOR_LEDGER_SLOT.read(state).get("readings") or ()
     ]
     newest_first = [*reversed(searches), *reversed(earlier)]
-    block = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(spec_id)
+    block = ORCHESTRATOR_SPECS_SLOT.read(state).get(spec_id)
     found = _offering(newest_first, spec_id)
     if block and found is not None and all(r.spec_id != spec_id for r in searches):
         offered, link = found
@@ -242,7 +239,7 @@ def _attach_fetch(
                 r.spec_id == spec_id and r.other_count_of is None for r in newest_first
             )
             link = None if elected else link.model_copy(update={"spec_id": root})
-        warnings = (state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}).get(spec_id)
+        warnings = ORCHESTRATOR_SPEC_WARNINGS_SLOT.read(state).get(spec_id)
         if warnings is None:
             warnings = [w.model_dump() for w in offered.warnings]
         chosen = SearchReading.from_part(
@@ -261,14 +258,17 @@ def _attach_fetch(
             counted_as = link.label if link.axis == "what" else offered.counted_as
             update |= {"sibling_of": link, "counted_as": counted_as}
         searches.append(chosen.model_copy(update=update))
-    state[ORCHESTRATOR_SEARCHES_KEY] = [
-        (
-            reading.with_fetch(result, served=served, args=args)
-            if reading.spec_id == spec_id
-            else reading
-        ).model_dump(mode="json")
-        for reading in searches
-    ]
+    ORCHESTRATOR_SEARCHES_SLOT.write(
+        state,
+        [
+            (
+                reading.with_fetch(result, served=served, args=args)
+                if reading.spec_id == spec_id
+                else reading
+            ).model_dump(mode="json")
+            for reading in searches
+        ],
+    )
 
 
 def open_roles(part: SearchPart) -> list[str]:
@@ -397,7 +397,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
     ) -> _Fetched:
         """`fetch`, with the result naming the series `get_data` was called
         with where a price default served one (`_Fetched.series`)."""
-        unavailable = (call.state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {}).get(spec_id)
+        unavailable = ORCHESTRATOR_UNAVAILABLE_SLOT.read(call.state).get(spec_id)
         if unavailable is not None:
             return _Fetched(
                 {
@@ -432,7 +432,7 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         reading = stat_vars or (
             "separate"
             if breakdown is not None
-            else stored_mapping(call.state, ORCHESTRATOR_READINGS_KEY).get(spec_id)
+            else ORCHESTRATOR_READINGS_SLOT.read(call.state).get(spec_id)
         )
         block = _spec_block(call, spec_id)
         if block is None:
@@ -442,8 +442,9 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
                 logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
                 return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
             if block is not None:
-                call.state[ORCHESTRATOR_SPECS_KEY] = with_blocks(
-                    stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY), {spec_id: block}
+                ORCHESTRATOR_SPECS_SLOT.write(
+                    call.state,
+                    with_blocks(ORCHESTRATOR_SPECS_SLOT.read(call.state), {spec_id: block}),
                 )
         source = None
         if block:
@@ -586,10 +587,13 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
             # The part's own refusal: a series that refused was not returned.
             refused.update(served_entry)
             if refused["code"] == ToolErrorCode.CAPABILITY_UNAVAILABLE.value:
-                call.state[ORCHESTRATOR_UNAVAILABLE_KEY] = {
-                    **(call.state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {}),
-                    spec_id: refused["refusal"],
-                }
+                ORCHESTRATOR_UNAVAILABLE_SLOT.write(
+                    call.state,
+                    {
+                        **ORCHESTRATOR_UNAVAILABLE_SLOT.read(call.state),
+                        spec_id: refused["refusal"],
+                    },
+                )
             elif refused["code"] == HarnessCode.EMPTY_RESULT:
                 # Kept for the turn, so the same fetch again answers from here.
                 call.state[_FETCHES_KEY] = {

@@ -10,7 +10,7 @@ move a key's stored JSON by name use it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -41,10 +41,10 @@ class Slot[R, W = R]:
     load: Callable[[Any], R]
     dump: Callable[[W], Any] = _same
 
-    def read(self, state: SessionState) -> R:
+    def read(self, state: SessionState | Mapping[str, Any]) -> R:
         return self.load(state.get(self.key))
 
-    def write(self, state: SessionState, value: W) -> None:
+    def write(self, state: SessionState | MutableMapping[str, Any], value: W) -> None:
         state[self.key] = self.dump(value)
 
 
@@ -61,3 +61,10 @@ def view_of(raw: Any) -> Mapping[str, Any]:
     `copy.deepcopy` and a pydantic `dict` field refuse the view, so a value
     bound for one of them is copied first (`dict(view)`)."""
     return MappingProxyType(raw or {})
+
+
+def tuple_of(raw: Any) -> tuple[Any, ...]:
+    """The list stored as `raw` as a tuple, empty when the key is unset. A
+    tuple has no method that changes it in place, as `view_of`'s view has
+    none."""
+    return tuple(raw or ())
