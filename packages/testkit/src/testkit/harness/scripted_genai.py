@@ -245,7 +245,7 @@ class ScriptedGenai:
         step = await _resolved(self.replies[len(self.requests) - 1], request)
         if step.open_error is not None:
             raise step.open_error
-        return _stream(step)
+        return reply_stream(step)
 
 
 async def _resolved(step: Step, request: Request) -> Reply:
@@ -268,7 +268,7 @@ def _refusing(call: str) -> Callable[..., Any]:
     return refuse
 
 
-async def _stream(step: Reply) -> AsyncIterator[types.GenerateContentResponse]:
+async def reply_stream(step: Reply) -> AsyncIterator[types.GenerateContentResponse]:
     if step.stall_s:
         await asyncio.sleep(step.stall_s)
     last = len(step.chunks) - 1
