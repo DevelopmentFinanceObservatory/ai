@@ -3,8 +3,8 @@
 A unit is a currency, a price basis and, for constant prices, a base year.
 `resubmit_unit` states it on the part's identity (`data_mcp.definitions.writes.unit_identity`)
 and posts the edited identity through data-mcp's `resolve_definition`
-(`translator.discovery.resolve_definition`), as a scope switch posts
-(`harness.graph.switch`). Search answers with the part in that unit under its
+(`harness.pipeline.translation.discovery.resolution.resolve_definition`), as a scope switch posts
+(`harness.graph.nodes.switch`). Search answers with the part in that unit under its
 own spec_id.
 
 The identity edited is the reading's stored scope base, posted with the
@@ -88,7 +88,7 @@ async def resubmit_unit(
     """Resolve the part `block` and `reading` stand for in `unit`, named `label` in a refusal.
 
     `facets` are the facets the card was drawn with, by axis
-    (`harness.card_unit.UnitCard.facets`). Each but the unit is bound on the
+    (`harness.cards.units.card.UnitCard.facets`). Each but the unit is bound on the
     identity posted, so the part in the new unit counts what the card counted.
 
     `unit` is `{"currency": "EUR", "prices": "constant", "base_year": 2024}`
@@ -97,8 +97,8 @@ async def resubmit_unit(
     answer compiled from scope entries is minted under its own. Its spec
     states the rows and source constraints of the search that served `block`
     where they still name its parties
-    (`translator.discovery.resolve_definition_at`); an empty `block` gives
-    none, which is logged.
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`); an empty `block`
+    gives none, which is logged.
 
     Returns:
         `UnitResubmitted` for a definite part, else `UnitRefused`.
@@ -169,9 +169,9 @@ async def scope_years(
 ) -> tuple[int, int, tuple[int, ...]] | None:
     """The first and last year Search holds data for `identity`, a card's
     spec over the places, facets and window its scope reads
-    (`harness.card_unit.years_identity`), and the years between with none,
+    (`harness.cards.units.changes.years_identity`), and the years between with none,
     as Search states them (`resolve_definition`, read as
-    `harness.card_unit.years_held` reads a block): one Search read. `None`
+    `harness.cards.units.changes.years_held` reads a block): one Search read. `None`
     when Search refuses, or states no years."""
     scoped = dict(identity)
     try:

@@ -61,7 +61,7 @@ type PriceDefaultOff = Literal[
 
 
 def single_period(window: Mapping[str, Any] | None) -> bool:
-    """Whether `window`, a settled window (`harness.tool_contracts.settled_window`),
+    """Whether `window`, a settled window (`harness.pipeline.contracts.settled_window`),
     covers one period or none: figures over it take no price default."""
     return not isinstance(window, Mapping) or window.get("start") == window.get("end")
 
@@ -102,13 +102,13 @@ def prices_form(
 ) -> PricesForm:
     """How a `definite` part's prices question is asked: "unit", "options" or "closed".
 
-    Prices are open when the part's `window` (`harness.tool_contracts.settled_window`)
+    Prices are open when the part's `window` (`harness.pipeline.contracts.settled_window`)
     spans more than one year, its spec block's unit is money in current
     prices, and the request did not bind the prices. The unit's prices are
     the request's (`definition.identity.facets.unit.request.prices`) when
     search bound the unit through the request form, and otherwise the
     native unit's own: a currency unit id with no constant base year
-    (`compiler.evidence.read_unit_dcid` on `resolved.facets.unit.ref`). The
+    (`harness.pipeline.evidence.units.read_unit_dcid` on `resolved.facets.unit.ref`). The
     request bound the prices when `resolved.facets.unit.request_basis.prices`
     is `bound`.
 
@@ -117,7 +117,7 @@ def prices_form(
     route; an absent list is closed. Then:
 
     - "unit": `resolved.unit_conversion` has a currency serving both bases.
-    - "options": otherwise, an `other_prices` offer (`harness.tool_contracts.measure_choice`)
+    - "options": otherwise, an `other_prices` offer (`harness.pipeline.contracts.measure_choice`)
       carries the spec_id of the constant reading.
     - "closed": otherwise.
     """
@@ -137,7 +137,7 @@ class PriceDefault(NamedTuple):
     """The unit figures read over several years default to (`price_default`):
     `unit`, constant prices at a base year, and `route`, how its series is
     read: `unit_request`, the part re-read in `unit` through Search's request
-    form (`harness.unit_series.resolve_series`), or `sibling`, the
+    form (`harness.cards.units.series.resolve_series`), or `sibling`, the
     constant reading Search offered beside the part, `spec_id`."""
 
     unit: UnitChoice
@@ -168,11 +168,11 @@ def price_default(
     out, since a choice the user made replaces the default.
 
     - "unit" form: constant prices in the currency the parts are served in
-      (`harness.unit_offer.served_unit`), at the first part's
+      (`harness.cards.units.offer.served_unit`), at the first part's
       `unit_conversion.default_base_year` clamped into the base years every
-      part serves (`harness.unit_offer.constant_unit`), read by `unit_request`.
+      part serves (`harness.cards.units.offer.constant_unit`), read by `unit_request`.
     - "options" form, for one part: the first reading of `other_prices` whose
-      unit id (`compiler.evidence.read_unit_dcid` on its identity's unit
+      unit id (`harness.pipeline.evidence.units.read_unit_dcid` on its identity's unit
       facet) names constant prices, at that base year, read as that `sibling`.
 
     The parts move together or not at all: one part closed, a part on the

@@ -44,7 +44,7 @@ def basis_line(
     """One line on how the turn's figures were counted, from its stored readings.
 
     `None` when the turn used no part with scope choices or an elected
-    count. A part is used as `_used_readings` reads it; its newest reading
+    count. A part is used as `used_readings` reads it; its newest reading
     speaks for it. A compile
     alignment moved inputs onto speaks through its plan source's
     `PlanSource.aligned_basis`, the newest plan's, unless a reading of its
@@ -260,7 +260,7 @@ def scope_chips(
     ]
 
 
-# What a chip that no longer applies to its answer says: the studio's refusal of
+# What a chip that does not apply to its answer says: the studio's refusal of
 # it (`harness.studio.routes`) and the turn that finds it stale (`harness.graph.nodes.switch`).
 CHIP_STALE_NOTE = "This answer has changed since that suggestion was offered, so nothing changed."
 
@@ -343,7 +343,7 @@ def chip_kept(applied: Mapping[str, Any], readings: Sequence[Mapping[str, Any]])
     """Whether the turn after one that applied a chip kept it.
 
     `applied` is the earlier turn's `applied_choice` record
-    (`harness.graph.state.ORCHESTRATOR_APPLIED_KEY`). The turn reversed it
+    (`harness.turn.slots.keys.ORCHESTRATOR_APPLIED_KEY`). The turn reversed it
     when its newest reading holding the chip's choice is back on the option
     the chip moved from, by a chip or a plan card's switch; it kept it
     otherwise, a turn that read no part with that choice included. A count
@@ -375,7 +375,7 @@ def _scope_clauses(
     (`ServedScope.composite_clause`) in place of the choice on that clause's
     axis, or after the choices when the part has none on it. An entry the
     user stated reads as what a filter keeps (`narrowed`) on the role its
-    axis names (`planner.parties.party_role`), where one does; otherwise as
+    axis names (`harness.plan.terms.parties.party_role`), where one does; otherwise as
     why it was dropped (`REASON_COPY`). A carried entry that changed nothing
     (`dropped_changed_nothing`) reads as none when it was carried from a choice
     of one of the turn's own searches (`own_choices`, the choice ids of the turn's

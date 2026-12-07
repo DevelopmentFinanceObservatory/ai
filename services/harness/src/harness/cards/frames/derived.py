@@ -1,4 +1,4 @@
-"""The frames dfo-apis' analysis runner stored for the verbs, as the harness reads them.
+"""The frames dfo-apis' analysis runner stores for the verbs, as the harness reads them.
 
 Every analysis verb computes on the runner, which stores the frame it returns
 with its recipe, so the materialisation store holds no `ops_` frame. Each
@@ -6,16 +6,18 @@ harness reader of a verb's result reads it from dfo-apis
 (`analysis_mcp.runner.client`):
 
 - `derived_recipe` is the frame's recipe as the runner stored it, from the
-  frame's manifest. `harness.rolling_cards` replays it, and
-  `harness.mcp_client.McpExecutor.publish_result` takes its replay key.
+  frame's manifest. `harness.cards.rolling.cards` replays it, and
+  `harness.studio.clients.executor.McpExecutor.publish_result` takes its replay
+  key.
 - `derived_file` is the frame's rows as its Parquet file, with whether its
   values are rank positions (`holds_rank_positions`). `make_charts` ranks it
-  and checks a select against it (`harness.frame_rows`).
+  and checks a select against it (`harness.cards.frames.rows`).
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
-  which `harness.mcp_client.McpExecutor` adds to a card drawn from the frame.
+  which `harness.studio.clients.executor.McpExecutor` adds to a card drawn from
+  the frame.
 
-All three raise `analysis_mcp.runner.client.DerivedUnread` for a frame dfo-apis does
-not serve.
+All three raise `analysis_mcp.runner.derived.DerivedUnread` for a frame dfo-apis
+does not serve.
 """
 
 from __future__ import annotations

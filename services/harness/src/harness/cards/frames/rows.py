@@ -3,7 +3,7 @@ process's row budget, and the facts a chart's placement takes from them.
 
 `frame_work` and `read_frame` run a pass over one frame's rows: a stored frame
 from the frame store, a derived (`ops_`) frame from the file dfo-apis'
-analysis runner stored (`harness.derived_frames`). Each read runs inside a
+analysis runner stored (`harness.cards.frames.derived`). Each read runs inside a
 `frame.read` span stating the frame's kind, the rows read and how the read
 ended (`_read_span`). Inside `frame_reads_once` a derived file is asked of
 dfo-apis once and a frame that fails for good is not read again.
@@ -12,7 +12,7 @@ dfo-apis once and a frame that fails for good is not read again.
 of its rows (`PlacementFacts`): the select that names every series, the cut to
 the largest members of the one dimension that multiplies, and the latest
 period every series of each select the chart may write holds. Studio's
-`make_charts` places each chart through it (`harness.orchestrator_tools`).
+`make_charts` places each chart through it (`harness.tools.charts`).
 
 A cut of a typed role (a provider, recipient or place column) ranks by the kind or
 type cells of the charted frame's own rows. A dataset frame fetched without them has
@@ -216,7 +216,7 @@ async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) 
     """What `work` makes of the rows of the frame `ref` names, or why they
     cannot be read. The store holds a frame `get_data` fetched. A derived
     (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.derived_frames`), once inside `frame_reads_once`
+    (`harness.cards.frames.derived`), once inside `frame_reads_once`
     (`_derived_files`). dfo-apis is the authority for a derived frame, so the
     store is not read for one: a bucket copy that dfo-apis revoked or never
     published charts no rows, and a card on such a pair shows its select as
@@ -638,8 +638,8 @@ class PlacementQuery:
     `select` is the chart's own select. `candidates`, given for an empty
     select, are the selects that may name every series (`every_series_selects`),
     tried in order. `cuts` is False when the chart's period moves with the data
-    (`harness.chart_intent._moves`), so no cut lists members. `kinds` holds each typed
-    role's member cells from a kind read, for a cut of a role whose rows carry
+    (`harness.cards.charts.intent._moves`), so no cut lists members. `kinds` holds
+    each typed role's member cells from a kind read, for a cut of a role whose rows carry
     none. `periods` asks for the period a card states of each select it may
     write uncut and draws at one period (`drawn_at_one`): the select placed and
     the select of a cut that lists every member (`PlacementFacts.periods`).
@@ -692,14 +692,13 @@ class PlacementFacts:
     multiplies its series, with how many members it counts
     (`cut_dimension_of`). `counts` holds, when the query gives `limits`, the
     series of `select` and of the select of its cut (`count_series`), and a
-    table's rows over its window. `cut` is `select`
-    cut to the members of that dimension the chart draws (`plan_cut`),
-    planned when a cut may list members and the count of `select` passes the
-    limits (`over_limits`), and None otherwise; a cut states the period it
-    ranked at. `observed` holds the frame's periods when the query asks for a
-    `recount`, and is empty otherwise. `periods` holds, for each select the
-    query's `periods` names,
-    the latest period every series of it holds (`drawn_period`), and
+    table's rows over its window. `cut` is `select` cut to the members of that
+    dimension the chart draws (`plan_cut`), planned when a cut may list members
+    and the count of `select` passes the limits (`over_limits`), and None
+    otherwise; a cut states the period it ranked at. `observed` holds the
+    frame's periods when the query asks for a `recount`, and is empty otherwise.
+    `periods` holds, for each select the query's `periods` names, the latest
+    period every series of it holds (`drawn_period`), and
     `values`, when the query asks, the value of its one series at each period
     (`series_values`), and `units` the unit the valued rows of a stat card's
     select hold (`series_unit_ref`), read with any rows.
@@ -910,7 +909,7 @@ def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
 def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
     """The `get_data` arguments that mint the frame `record` describes again with its
     members' kinds: its dataset's spec, the scope and the frame-shaping arguments it
-    was minted with (`harness.card_unit.frame_arguments` of its options), and
+    was minted with (`harness.cards.units.card.frame_arguments` of its options), and
     `place_types`. None for options no `get_data` call sends.
 
     `get_data` takes no content version, so the read is served the dataset's current
@@ -972,7 +971,7 @@ async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
     `view` describes, can rank by kinds: its view lists the role's kind or type
     column, or a kinds read can be sent (`kind_read_arguments`), or its record could
     not be read just now and a repeat may send one. A derived frame whose view lists
-    none reads none. `harness.chart_intent` offers a cut only where this holds
+    none reads none. `harness.cards.charts.intent` offers a cut only where this holds
     (`ChartFacts.reads_kinds`)."""
     if (known := kinds_known(ref, view)) is not None:
         return known

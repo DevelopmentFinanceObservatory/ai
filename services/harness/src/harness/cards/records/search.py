@@ -19,7 +19,7 @@ def newest_per_spec_id(readings: Sequence[SearchReading]) -> list[SearchReading]
     """`readings`, oldest first, with each spec_id held only by its last reading.
 
     A reading with no spec_id of its own (a `no_data` or `candidates` part)
-    is kept wherever it stands.
+    stays wherever it stands.
     """
     last = {reading.spec_id: index for index, reading in enumerate(readings) if reading.spec_id}
     return [
@@ -36,9 +36,9 @@ def refusals_in_force(
 
     `settled` holds a spec_id Search settled on and when the search was made,
     `None` when no time is known (`settled_by_readings`,
-    `submission.service.refused_in_force`). It is read only when a refusal
+    `harness.agents.planner.submit.chain.refused_in_force`). It is read only when a refusal
     could be lifted. A refusal whose code
-    `executor.classify.RECOVERABLE_SPEC_CODES` names is lifted by a search
+    `harness.pipeline.execution.classify.RECOVERABLE_SPEC_CODES` names is lifted by a search
     settling on its spec_id made after it: Search answered the refreshed or
     re-registered definition. Any other refusal holds until the next first
     draft, as does one stored with no code or time.

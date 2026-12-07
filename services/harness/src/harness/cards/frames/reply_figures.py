@@ -1,6 +1,6 @@
 """What a drawn card holds, and the values of it a reply may state.
 
-`make_charts` (`harness.orchestrator_tools`) returns two things for each
+`make_charts` (`harness.tools.charts`) returns two things for each
 card it draws, both built here from the drawn payload of the platform's
 write reply, which holds every series the card draws with every point:
 `holds`, what the card covers with no value in it, and `reply_figures`, the

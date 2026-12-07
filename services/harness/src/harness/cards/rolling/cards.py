@@ -1,17 +1,17 @@
 """The rules for a card on a frame whose period follows the latest data.
 
 A rolling frame is a derived frame whose recipe states a period against the
-latest one (the runner's recipe gives it an `anchor`). The latest
-period is the newest one at least half of a population of series hold, and the
-population is hashed into the frame's rolling op-specs, so a frame stands for
-one population. A card must stand on the frame of the series it draws, and a
-card whose period moves must not name, in its title, a period it will move
-past: one that was worked out from the latest data.
+latest one (the runner's recipe gives it an `anchor`). The latest period is the
+newest one at least half of a population of series hold, and the population is
+hashed into the frame's rolling op-specs, so a frame stands for one population.
+Two rules follow. A card must stand on the frame of the series it draws, and a
+card whose period moves must not name in its title a period it will move past,
+one worked out from the latest data.
 
 `RollingCards.admit` applies both rules to one `write_component` call.
-`harness.mcp_client.McpExecutor` runs it on every write, which is the one call
-every card passes through: the orchestrator's `make_charts` and the Edit Card
-route.
+`harness.studio.clients.executor.McpExecutor` runs it on every write, the one
+call every card passes through: the orchestrator's `make_charts` and the Edit
+Card route.
 
 A create (an intent with a `frame_ref` and no `component_id`):
 
@@ -25,25 +25,25 @@ A create (an intent with a `frame_ref` and no `component_id`):
    A dimension pinned to the only value the frame holds narrows nothing.
 3. A selection that keeps nothing leaves the write as it is: the card draws the
    frame its recipe describes, whose latest period was taken over the roots the
-   recipe names, its stored `anchor_roots` included, and a refresh takes it over
-   them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations` builds the card's
-   populations from the recipe's tree, that selection, and the column names of
-   each root frame the tree reads (`common.apis.recipe.read_roots`). A root is read
-   from the store under the pair the recipe names it by, which is the pair
-   dfo-apis' analysis runner gave it. data-mcp registers a frame under a pair of
-   its own, which agrees with the runner's for the default rendering alone, so a
-   root the store holds nothing for under the runner's pair, such as a summed
-   root or one with columns, is minted again from its record
-   (`data_mcp.get_data.mint.mint_recorded_root`) and read under the pair the mint
-   names. A replay that follows takes that mint in place of its own mint of the
-   root. A card whose populations cannot be built is refused
+   recipe names (its stored `anchor_roots` included), and a refresh takes it
+   over them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations`
+   builds the card's populations from the recipe's tree, that selection, and
+   the column names of each root frame the tree reads
+   (`common.apis.recipe.read_roots`). A root is read from the store under the
+   pair the recipe names it by, the pair dfo-apis' analysis runner gave it.
+   data-mcp registers a frame under a pair of its own, which agrees with the
+   runner's for the default rendering alone, so a root the store holds nothing
+   for under the runner's pair (a summed root, or one with columns) is minted
+   again from its record (`data_mcp.get_data.mint.mint_recorded_root`) and read
+   under the pair the mint names. A replay that follows takes that mint in
+   place of its own. A card whose populations cannot be built is refused
    `rolling_replay_refused`.
-4. Populations equal to the frame's own leave the write as it is. Otherwise
-   the recipe is replayed with them, which resolves the latest period again
-   over the tree's own rolling roots, runs the rolling steps on it, and gives
-   the new frame dfo-apis' analysis runner stored with its recipe,
-   and the write is sent with that frame in place of the one it named, once
-   the title has passed the new frame's resolved periods too.
+4. Populations equal to the frame's own leave the write as it is. Otherwise the
+   recipe is replayed with them, which resolves the latest period again over
+   the tree's own rolling roots, runs the rolling steps on it, and gives the
+   new frame dfo-apis' analysis runner stored with its recipe. The write is
+   sent with that frame in place of the one it named, once the title has passed
+   the new frame's resolved periods too.
 5. An intent that itself states a relative period has its periods resolved by
    the platform as it stores the card. `written_title_refusal` reads them from
    the stored card and refuses a title naming one, after the write: the
@@ -72,35 +72,37 @@ Cards written side by side on the frame share that read. One replay costs a
 mint request to apis for each root that read did not mint, one `resolve_anchor`
 call, one call of each rolling verb and of every verb above it (a population is
 part of an op-spec's identity, so each mints a new frame) on dfo-apis'
-analysis runner, and one read of the final frame's recipe. The frame a replay
-gave is kept, for the `MAX_REPLAYS_KEPT` most recently used, under the frame it
-was replayed from, the populations, and the dataset version the replay read each
-root at (`harness.recipe_replay.Replayed.roots`), so a later card of the same
-series on that frame is written on it with no call. A card looks a replay up under
-the versions the frame's last replay read, or those of the roots it minted itself
-for their columns. Kept column names and kept replays serve cards for
-`KEPT_FOR_S`, so a dataset that moves is seen by the first card written that long
-after the read that last saw it, and a replay over the new version is kept under
-that version, never under the one it replaced.
+analysis runner, and one read of the final frame's recipe.
+
+A replay's frame is kept, for the `MAX_REPLAYS_KEPT` most recently used, under
+the frame it was replayed from, the populations, and the dataset version the
+replay read each root at (`harness.cards.rolling.recipe_replay.Replayed.roots`),
+so a later card of the same series on that frame is written on it with no call.
+A card looks a replay up under the versions the frame's last replay read, or
+those of the roots it minted itself for their columns. Kept column names and
+kept replays serve cards for `KEPT_FOR_S`, so a dataset that moves is seen by
+the first card written that long after the read that last saw it, and a replay
+over the new version is kept under that version, not under the one it replaced.
+
 A replay that gave no frame is kept, so the cards drawn beside it on the same
 series are withheld without another attempt: for the wait the replay itself
 named when it ended `Pending` (a second or two, after which the runner answers
 the next attempt's finished steps from the frames it stored), and for
 `WITHHELD_FOR_S` when it was refused, ran past its hard stop, or had no
-replayer. A card's column read
-and its replay share one deadline of `CARD_REPLAY_DEADLINE_S`, however many
-roots the recipe has, and each is cancelled `_HARD_STOP_GRACE_S` after it, when
-the card also stops waiting. A card that joins a read or a replay another card
-started waits no longer than its own hard stop. A card that stops waiting on a
-replay at its hard stop holds the replay's series as a replay that ran past its
-hard stop does. A replay keeps its own frame or refusal, so one that ends after
-its cards stopped waiting still serves the next card. A column read that was
-refused or ran past its hard stop is held the same way, for `WITHHELD_FOR_S`,
-so the cards on that frame mint no root again until the hold lapses. A root
-whose dataset moved between its mint and its read is minted once more, as a
-replay is replayed once more, and a read whose root moved on both mints is held
-for the wait a replay that ends so names. Any other read that ended pending is
-tried again by the next card.
+replayer. A card's column read and its replay share one deadline of
+`CARD_REPLAY_DEADLINE_S`, however many roots the recipe has, and each is
+cancelled `_HARD_STOP_GRACE_S` after it, when the card also stops waiting. A
+card that joins a read or a replay another card started waits no longer than
+its own hard stop. A card that stops waiting on a replay at its hard stop holds
+the replay's series as a replay that ran past its hard stop does. A replay
+keeps its own frame or refusal, so one that ends after its cards stopped
+waiting still serves the next card. A column read that was refused or ran past
+its hard stop is held the same way, for `WITHHELD_FOR_S`, so the cards on that
+frame mint no root again until the hold lapses. A root whose dataset moved
+between its mint and its read is minted once more, as a replay is replayed once
+more, and a read whose root moved on both mints is held for the wait a replay
+that ends so names. Any other read that ended pending is tried again by the
+next card.
 
 Whether a frame rolls is read from its recipe alone (`RollingCards.frame`). The
 recipe is the one dfo-apis' analysis runner stored with the frame. A recipe at
@@ -509,8 +511,8 @@ def card_selection(
 
 class CardReplay(Protocol):
     """Replays a rolling recipe over other populations for `surface`, as
-    `harness.recipe_replay.replay_recipe` does with `populations` and `minted`
-    given. `harness.live_refresh.LiveRefresh.replay` is one."""
+    `harness.cards.rolling.recipe_replay.replay_recipe` does with `populations` and `minted`
+    given. `harness.studio.refresh.LiveRefresh.replay` is one."""
 
     async def __call__(
         self,
@@ -536,7 +538,7 @@ class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a
 
 class _StillMoving(CardWithheld):
     """A root's dataset moved on every mint of it the retry allowed
-    (`harness.recipe_replay.retried_on_upstream_change`). Its frame is held for
+    (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`). Its frame is held for
     `held_for_s`, as a replay that ends the same way holds its series."""
 
 
@@ -622,7 +624,7 @@ class _Withheld:
 
 def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
     """`rolling_replay_refused` for an engine walk of a stored recipe that raised
-    `exc` (`harness.recipe_replay.refusing_walk`)."""
+    `exc` (`harness.cards.rolling.recipe_replay.refusing_walk`)."""
     return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
 
 
@@ -746,7 +748,7 @@ def _replay_key(
 
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
     """The recipe dfo-apis' analysis runner stored with the derived frame `frame`
-    (`harness.derived_frames.derived_recipe`).
+    (`harness.cards.frames.derived.derived_recipe`).
 
     Raises:
         DerivedUnread: dfo-apis does not serve the frame, or stored it without a
@@ -1339,8 +1341,8 @@ class RollingCards:
         log: logging.Logger = logger,
     ) -> T:
         """Write the card of `args` under the rules, and return what `send` answered:
-        the one sequence every card passes, for Studio (`harness.mcp_client.McpExecutor`)
-        and for `/mcp`'s `chart` alike.
+        the one sequence every card passes, for Studio
+        (`harness.studio.clients.executor.McpExecutor`) and for `/mcp`'s `chart` alike.
 
         The write is admitted (`admit`), `send` carries out what was admitted, and a
         card that states a relative period has its title held to the periods the
@@ -1799,7 +1801,7 @@ class RollingCards:
         time (`data_mcp.get_data.ledger`). A root that ends pending leaves the read
         going, so one read sends the mint of every root it lacks, and the read is
         pending once all are sent. A recipe the replay refuses before any mint
-        (`harness.recipe_replay.recipe_refusal`) mints no root: the first root the
+        (`harness.cards.rolling.recipe_replay.recipe_refusal`) mints no root: the first root the
         store lacks withholds the card as its replay would.
         """
         roots = frame.recipe["roots"]
@@ -1897,11 +1899,11 @@ class RollingCards:
     async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootMint:
         """The root `record` describes, minted again inside `deadline`. A mint
         refused for a dataset that moved since is sent again as a replay's is
-        (`harness.recipe_replay.retried_on_upstream_change`).
+        (`harness.cards.rolling.recipe_replay.retried_on_upstream_change`).
 
         Raises:
             CardWithheld: The mint was queued or refused, or names another
-                dataset (`harness.recipe_replay.minted_root_refusal`).
+                dataset (`harness.cards.rolling.recipe_replay.minted_root_refusal`).
             _StillMoving: The dataset moved on every mint the retry allowed.
         """
         with use_call_budget(EXTERNAL_CALL_BUDGET):

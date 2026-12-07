@@ -19,8 +19,8 @@ from harness.plan.state.plan_slots import MAX_PLAN_ROUNDS
 
 
 class StopCode(StrEnum):
-    """Why `harness.planner_adapter` ended an entry into the planner without a plan,
-    or `harness.turn_budget` ended a request before it finished."""
+    """Why `harness.agents.host.adapter` ended an entry into the planner without a plan,
+    or `harness.turn.budget` ended a request before it finished."""
 
     # The request spent its model-time budget (`harness.turn.budget.TurnBudget`).
     TURN_MODEL_TIME_SPENT = "turn_model_time_spent"
@@ -496,7 +496,7 @@ def referral_reason(
 @dataclass(frozen=True)
 class PlanWords:
     """How the requirements of the plan a refusal is about read
-    (`harness.plan_display.plan_words`): `names`, each one's name on the plan
+    (`harness.cards.plan_card.display.plan_words`): `names`, each one's name on the plan
     card, `inputs`, the ids each one reads, and `options`, the scope axes
     ("provider", "measure_basis") whose option a retrieval's name states, by
     requirement id. A requirement with no name is left unnamed, and its id
@@ -515,7 +515,7 @@ def refusal_sentence(refused: Mapping[str, object]) -> str:
     planner and the orchestrator, naming a requirement by its id, which a
     repair cites.
 
-    `refused` is `{"code", "detail"}`, the shape `harness.planner_adapter` stamps
+    `refused` is `{"code", "detail"}`, the shape `harness.agents.host.adapter` stamps
     and `propose_plan` refuses with. A code in no table gives a plain
     sentence that claims nothing about why.
     """
@@ -590,7 +590,7 @@ def _fields(detail: Mapping[Any, object], words: PlanWords | None) -> dict[str, 
 
 def _reading_labels(readings: object) -> list[str]:
     """The label of each reading a stated choice's refusal names, given as the label
-    or as the reading with its `label` (`translator.stated_drop`)."""
+    or as the reading with its `label` (`harness.pipeline.translation.stated_drop`)."""
     labels = [
         reading.get("label") if isinstance(reading, Mapping) else reading
         for reading in (readings if isinstance(readings, list) else [])

@@ -4,16 +4,16 @@ A frame's *lineage* is the ordered tuple of `ProvenanceInput`s it rests on:
 one for a retrieval's own frame, and one per upstream retrieval for a
 derived frame (a join, a compare, a share of two datasets, and whatever is
 built on top of them). Component assembly
-(`harness.mcp_client.McpExecutor._component_from_lineage`) reads the lineage of
+(`harness.studio.clients.executor.McpExecutor`) reads the lineage of
 the frame a component was written from to build its citation, sources,
 warnings and freshness, and withholds the card when the frame has none.
 
 A retrieval's own lineage is written by the direct-fetch path
 (`McpExecutor._get_data`, called from the orchestrator's `fetch` tool) and by
 the approved-plan path (a `get_data` step run through
-`compiler.surface.ToolSurface`, observed by `harness.studio_translate.
-_RecordingSurface`). `alias` writes a terminal frame's lineage from the
-retrievals under it, with the count of distinct StatVars the frame itself
+`harness.pipeline.surface.tool_surface.ToolSurface`, observed by
+`harness.studio.translate.recording.RecordingSurface`). `alias` writes a terminal frame's lineage
+from the retrievals under it, with the count of distinct StatVars the frame itself
 carries when the step that produced it declared one. A derived frame can
 carry fewer StatVars than its retrievals resolved (a family frame filtered
 to one member), so a card counts its indicators from that figure
@@ -28,12 +28,12 @@ StatVars of the retrievals under its sides. Both writers store a manifest
 with its whole `trace.resolved_stat_vars`, read back first when the
 `get_data` result left a long one out (`manifest_with_stat_vars`).
 
-Scoped per conversation (`harness.conversation.current_conversation_id`),
+Scoped per conversation (`harness.pipeline.surface.context.current_conversation_id`),
 like `McpExecutor`'s other per-conversation state. Bounded two ways: an LRU
 cap on frame keys within one conversation, and an LRU cap on the number of
 conversation buckets held at once. The conversation-count cap does the
 bounding. Nothing in this process observes a conversation ending (the
-runtime entries `harness.studio_store.StudioStore` keeps in process have the
+runtime entries `harness.studio.store.store.StudioStore` keeps in process have the
 same gap) and the studio CLI mints a fresh conversation id per run, so each
 run opens one more bucket that nothing closes. A single conversation rarely
 holds more than a handful of frames awaiting a `write_component`, so the
@@ -42,9 +42,9 @@ per-bucket cap is headroom.
 The store is in-process, so a frame's provenance lives on the instance that
 recorded it. A card's lineage also lives with the card: each card write
 commits the `CardLineage` of the frame it was drawn from
-(`harness.studio_store.StudioStore.change_canvas`), and a write on a frame
+(`harness.studio.store.store.StudioStore.change_canvas`), and a write on a frame
 this store does not hold puts the stored one back first
-(`ProvenanceStore.restore`, called by `harness.mcp_client.McpExecutor`), so
+(`ProvenanceStore.restore`, called by `harness.studio.clients.executor.McpExecutor`), so
 an edit on another instance or after a restart finds the card's frame here.
 The lineage of each frame an open turn's state names is stored with the
 turn too (`harness.turn.store.TurnStore`), and put back when a segment on
@@ -152,7 +152,7 @@ class _Entry:
 
 # The `write_component` outcome key `harness.studio.clients.executor.McpExecutor` hands a
 # drawn card's `CardLineage` under, taken off the outcome before anything else
-# reads it (`harness.studio.translate.translator._RecordingExecutor`).
+# reads it (`harness.studio.translate.recording.RecordingExecutor`).
 CARD_LINEAGE_KEY = "card_lineage"
 
 # The `write_component` argument a caller that already read a revised card's
@@ -169,7 +169,7 @@ class CardLineage:
     `frame` is the frame the platform's resolved revision names
     (`provenance.inputs[0]`), and `requested` the frame the write named when
     that is another pair: a rolling card written on a replayed frame
-    (`harness.rolling_cards`), or a retrieval named by its `frame_ref` and
+    (`harness.cards.rolling.cards`), or a retrieval named by its `frame_ref` and
     served under another pair (`retrieval_frame_ref`). `lineage` holds every member whole, manifest
     included, and `stat_var_count` the count `ProvenanceStore.alias` stored,
     `None` when it stored none. `warnings` are those stored with it
@@ -246,7 +246,7 @@ def lineage_from_json(members: Any) -> Lineage:
 
 class CardLineages(Protocol):
     """The lineages stored with a conversation's cards
-    (`harness.studio_store.StudioStore`)."""
+    (`harness.studio.store.store.StudioStore`)."""
 
     async def card_lineage(
         self,
@@ -362,7 +362,7 @@ class ProvenanceStore:
         (`harness.graph.answer._carried_parts`), so the count takes that
         retrieval as a summed family of that size. `warnings` are the
         warnings the producing step's answer raised for the whole frame
-        (`executor.outcomes.StepRecord.warnings`, such as `reporters_summed`),
+        (`harness.pipeline.execution.outcomes.StepRecord.warnings`, such as `reporters_summed`),
         held with the lineage and read back by `warnings`.
 
         The lineage is every `sources` lineage flattened in order, with a
@@ -460,7 +460,7 @@ class ProvenanceStore:
         `_kept` holds an entry only for a segment that keeps frames, which
         `release` removes when the segment ends, and a conversation dropped
         past `_MAX_CONVERSATIONS` drops its entries. The turn's tool budgets
-        (`harness.graph.state.BUDGETS`) bound each segment's keys, so the
+        (`harness.turn.slots.budgets.BUDGETS`) bound each segment's keys, so the
         store stays bounded."""
         if keys:
             self._kept.setdefault(conversation, {})[token] = frozenset(keys)
@@ -630,7 +630,7 @@ def merged_manifest(lineage: Lineage) -> dict[str, Any]:
     A one-input lineage returns that input's manifest object itself, so a
     frame resting on one retrieval reads exactly as that retrieval's
     manifest. A longer lineage returns a new dict carrying the fields
-    `harness.mcp_client` reads, combined so the result claims only what an
+    `harness.studio.clients.executor` reads, combined so the result claims only what an
     input claims:
 
     - `citation.sources`: the inputs' sources, one per `ref` (`label` when a
@@ -845,8 +845,8 @@ def data_artifact(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
     "series"}` entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
     alongside its data artifact, in no wire-guaranteed order -- reading `artifacts[0]`
     blindly for a `created_at` would read the statistics artifact's own, unrelated to the
-    data itself, whenever it happens to sort first. `harness.mcp_client`'s single-manifest
-    freshness reading uses this too.
+    data itself, whenever it happens to sort first. `harness.studio.clients.executor`'s
+    single-manifest freshness reading uses this too.
     """
     return next((a for a in artifacts if "statistics" not in (a.get("rendering") or {})), {})
 

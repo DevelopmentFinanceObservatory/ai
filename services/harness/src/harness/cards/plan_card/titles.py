@@ -214,7 +214,7 @@ def _counted(requirement: DatasetRequirement, plan: Plan) -> _Counted:
     The basis is the one its basis decision chose, else its source's
     `measure_label`, else the planner's `measure`; the sector the one its
     sector decision governs (`_sector_concept`). The parties are those its
-    source reads (`_who`). The source is named by the tables Search says its
+    source reads (`who`). The source is named by the tables Search says its
     figures are published in (`SelectedSource.published_tables`), else by its
     provenance label.
     """
@@ -267,7 +267,7 @@ def who(
     (`SelectedSource.groups`); and on a side still empty, how many members
     the source holds on its open axis there. Entities on no side of a flow
     read "for Kenya". A plan not compiled reads its source off `sources`
-    (`_source`).
+    (`steps.source`).
     """
     region = governing(requirement, plan).get("region")
     picked = source(requirement.id, plan, sources)
@@ -315,7 +315,7 @@ def _entity_whole_concept(
     measure: str,
 ) -> str:
     """What a declared whole fetches,
-    as the plan card names it (`_concept`), by `concept_name`'s order: the concept
+    as the plan card names it (`concept`), by `concept_name`'s order: the concept
     Search states for the whole's `source`, else for its part's `part`, else
     the `sector` option the whole was counted on, else the label Search
     composed for `source`'s measure, which differs from the part's where
@@ -531,8 +531,8 @@ def _ranked(requirement: RankRequirement, plan: Plan) -> _Ranked:
 
 def _kept_on_axis(requirement: RankRequirement, role: str | None, plan: Plan) -> tuple[str, ...]:
     """The names the filter nearest `requirement` keeps on its axis: the
-    `EntityIn` of `role`, or of no role, a `named` rank compiles only behind
-    (`planner.plan._rank_shape`). Empty when no filter upstream narrows the axis."""
+    `EntityIn` of `role`, or of no role, a `named` rank compiles only behind.
+    Empty when no filter upstream narrows the axis."""
     pending = [requirement.input_id]
     while pending:
         upstream = plan.requirement(pending.pop(0))
@@ -628,7 +628,7 @@ def _share_divides_by(
 def _by_party(plan: Plan, decision: Decision) -> str | None:
     """`GroupBy.ENTITY` in words: by each dimension every aggregate citing
     `decision` keeps when it groups by entity, its input's roles but an open
-    `across` one, which it sums away (`planner.shapes.aggregated`): each
+    `across` one, which it sums away (`harness.plan.shapes.roles.aggregated`): each
     named party, a breakdown by its dimension ("sector"), and the places
     named with no role as "each place named". `None` where the aggregates
     keep different ones, or none cites `decision`."""
@@ -669,7 +669,7 @@ def _spliced(plan: Plan, decision: Decision) -> str | None:
 
 def _by_breakdown(plan: Plan, decision: Decision) -> str | None:
     """`GroupBy.BREAKDOWN` in words: by the dimension every aggregate citing
-    `decision` reads a breakdown of (`_breakdown_of`), as the step sentence
+    `decision` reads a breakdown of (`steps.breakdown_of`), as the step sentence
     names it; `None` where they read different ones or none."""
     breakdown = _agreed(
         [breakdown_of(r, plan) for r in _citing(plan, decision, AggregateRequirement)]
@@ -799,15 +799,14 @@ def concept_name(
     measure_label: str | None,
 ) -> str:
     """What a retrieval fetches, in the reader's words: the one naming rule the
-    plan card (`_concept`) and the caveats `propose_plan` writes
-    (`submission.service._card_names`) share.
+    plan card (`concept`) and the caveats `propose_plan` writes
+    (`harness.agents.planner.submit.chain._card_names`) share.
 
     Search's `concept_label` for the source ("health", "official development
     assistance"), which states no basis, codes, provider scope or dataset.
-    A source stating none, as from a Search that predates the field or one
-    recorded before it, is named by the labels Search composed, as Search
-    wrote them: the `sector` option its sector choice holds, else its
-    `measure_label`. Otherwise the planner's `measure`.
+    A source stating none, as in a recorded Search without the field, is
+    named by the labels Search composed, as Search wrote them: the `sector` option its sector choice
+    holds, else its `measure_label`. Otherwise the planner's `measure`.
     """
     return concept_label or sector or measure_label or measure
 
@@ -825,12 +824,12 @@ def concept(
     axis widened, and ignores the planner's `measure`. It is named off its
     own source, Search's answer for the whole, and its part's
     (`_entity_whole_concept`), on the sector option the whole cites, else
-    its part's, else by its part's `measure`; the parties it reads (`_who`,
-    `_parties`) name the population its source holds there. A whole whose
+    its part's, else by its part's `measure`; the parties it reads (`who`,
+    `steps.parties`) name the population its source holds there. A whole whose
     part is no dataset requirement, which admission refuses
-    (`planner.plan.whole_of_fault`), is named as any requirement is, off its
+    (`harness.plan.model.requirements.whole_of_fault`), is named as any requirement is, off its
     own source, else by its own `measure`. A plan not compiled reads its
-    source off `sources` (`_source`)."""
+    source off `sources` (`steps.source`)."""
     part = plan.requirement(requirement.whole_of.part) if requirement.whole_of is not None else None
     if isinstance(part, DatasetRequirement):
         sector = governing(requirement, plan).get("sector") or governing(part, plan).get("sector")

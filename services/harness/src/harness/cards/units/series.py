@@ -1,7 +1,7 @@
 """The series that serves a part in another unit, resolved through Search in one call.
 
 A `fetch` of a part whose prices default to constant prices
-(`harness.turn_records.price_default`) calls `get_data` with another series:
+(`harness.cards.records.prices.price_default`) calls `get_data` with another series:
 the part in that unit. `resolve_series` resolves that series and hands back
 its spec_id, its block, the `get_data` scope that fetches it and the link
 that ties it to its part, together. A series already linked is fetched by
@@ -89,7 +89,7 @@ class Served:
     window alone since the identity binds the facets, `None` when the fetch
     states none; and `link`, the
     series' entry in the conversation's `unit_defaults`
-    (`harness.graph.state.ORCHESTRATOR_UNIT_DEFAULTS_KEY`): `{"part",
+    (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`): `{"part",
     "unit", "sibling", "facets"}`, the part it stands for, the unit, the
     constant reading it was read as on the `sibling` route (`None` on the
     `unit_request` route) and the scope's facets it was resolved with."""
@@ -190,7 +190,7 @@ async def resolve_series(
     `scope_unread` as any block a resolve posting no entries is, with the
     rows and source constraints of the search that served `part_block`
     where they still name its parties
-    (`translator.discovery.resolve_definition_at`).
+    (`harness.pipeline.translation.discovery.resolution.resolve_definition_at`).
 
     Returns:
         `Served` when Search answers that identity under the spec_id it

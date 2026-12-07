@@ -28,10 +28,10 @@ again on the data apis holds now:
    refuses `root_rendering_ambiguous` before any mint, and never replays. Such a
    root was copied from a store mint record whose pair a summed and an unsummed read
    shared while one StatVar contributed, so the record cannot say which of the two
-   its frame was (`common.materialisation.records.mint_record`). A replay could only restate
-   the recorded options, and the runner would store its roots without the mark, so
-   the card keeps its last frame. Every other root states its rendering in `options`
-   and replays.
+   its frame was (`common.materialisation.records.mint_record`). A replay could only
+   restate the recorded options, and the runner would store its roots without the
+   mark, so the card keeps its last frame. Every other root states its rendering in
+   `options` and replays.
 3. A tree with a rolling op-spec has its latest period resolved once, over the
    new frames of the roots a path through a rolling op-spec reads
    (`dfo_analysis_engine.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
@@ -50,11 +50,10 @@ again on the data apis holds now:
    stored one, without replacement populations, refuses
    `recipe_normal_form_changed`: no render draws this card on it.
 
-The module calls no model and holds no state between calls. It imports nothing
-from `planner`, `compiler`, `executor`, `translator`, `orchestrator` or the
-conversation and session modules of `harness`, so it runs in a request with no
-conversation. Its dependencies arrive as arguments: the verbs through a callable
-over the tool surface the executor uses, the store, and the apis client.
+The module calls no model and holds no state between calls. It imports none of
+the conversation and session modules of `harness`, so it runs in a request with
+no conversation. Its dependencies arrive as arguments: the verbs through a
+callable over the tool surface, the store, and the apis client.
 
 Two things reach the process-wide holders instead of the arguments, because
 data-mcp reads them there: the mint posts through `data_mcp.upstream.holder`, and
@@ -155,7 +154,7 @@ Stage = Literal["recipe", "mint", "anchor", "verb"]
 
 
 class ToolAnswer(Protocol):
-    """What a tool call answered. `compiler.surface.ToolCallResult` is one. A
+    """What a tool call answered. `harness.pipeline.surface.tool_surface.ToolCallResult` is one. A
     refusal has `is_error` set and its envelope (`code`, `retry_mode`, `message`,
     `retry_after_s`) in `structured_content`."""
 
@@ -168,7 +167,7 @@ class ToolAnswer(Protocol):
 
 class CallTool(Protocol):
     """Calls the analysis op `name` with `arguments` and returns its answer,
-    refusal included. Over the executor's surface this is
+    refusal included. Over the harness tool surface this is
     `surface.call_tool(op=name, arguments=arguments)`, which reaches the server
     that lists `name`."""
 
@@ -948,7 +947,7 @@ async def retried_on_upstream_change[T](attempt: Callable[[int], Awaitable[T]]) 
     refuse `upstream_version_changed`, a dataset that moved between a mint and
     its read. After `UPSTREAM_CHANGE_ATTEMPTS` such refusals the dataset is still
     moving, and the answer is a wait of `BUSY_RETRY_AFTER_S`. A replay and a
-    root mint sent on their own (`harness.rolling_cards`) share this policy."""
+    root mint sent on their own (`harness.cards.rolling.cards`) share this policy."""
     for n in range(UPSTREAM_CHANGE_ATTEMPTS):
         answer = await attempt(n)
         if not _upstream_changed(answer):
