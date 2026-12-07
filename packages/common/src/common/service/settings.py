@@ -90,7 +90,12 @@ _ACCESSORS: list[SettingsAccessor[Any]] = []
 class SettingsAccessor[S: BaseSettings]:
     """This process's one `S`, read from the environment on the first call and kept.
     `set(value)` holds `value` in its place, for a test; `set(None)` drops it, so the
-    next call reads the environment again."""
+    next call reads the environment again.
+
+    An object that keeps what it read and is built and dropped on its own schedule, such
+    as a lazily built client in a `common.service.holder.Holder`, reads `S()` when it is
+    built, so the object and its settings share one lifecycle
+    (`data_mcp.upstream.holder`, `analysis_mcp.runner.derived`)."""
 
     def __init__(self, read: Callable[[], S]) -> None:
         self._read = read

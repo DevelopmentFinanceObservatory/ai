@@ -17,7 +17,7 @@ from common.service.holder import Holder
 
 from analysis_mcp.errors.codes import ToolErrorCode
 from analysis_mcp.errors.refusal import ToolRefusal
-from analysis_mcp.settings import settings
+from analysis_mcp.settings import Settings
 
 logger = logging.getLogger(__name__)
 DERIVED_PATH = "/api/datasets/derived/{spec_id}/{content_version}"
@@ -83,14 +83,17 @@ class RunnerClient:
 
 
 def _default_client() -> RunnerClient:
-    config = settings()
-    principal = config.dfo_caller_principal
+    # Read when the client is built, so the client and the settings it holds share one
+    # lifecycle: after `runner_holder.set(None)`, the next build sees the environment in
+    # force then, whatever `analysis_mcp.settings.settings` has cached.
+    settings = Settings()
+    principal = settings.dfo_caller_principal
     return RunnerClient(
-        base_url=config.dfo_apis_url,
-        timeout_s=config.analysis_runner_timeout_s,
-        read_timeout_s=config.derived_read_timeout_s,
+        base_url=settings.dfo_apis_url,
+        timeout_s=settings.analysis_runner_timeout_s,
+        read_timeout_s=settings.derived_read_timeout_s,
         caller_principal=None if principal is None else principal.get_secret_value(),
-        auth=apis_auth_provider(base_url=config.dfo_apis_url),
+        auth=apis_auth_provider(base_url=settings.dfo_apis_url),
     )
 
 
