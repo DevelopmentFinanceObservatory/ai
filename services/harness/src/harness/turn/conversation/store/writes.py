@@ -26,6 +26,7 @@ from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, Conversati
 from harness.turn.conversation.store.serialize import (
     APPROVAL_ITEM_PREFIX,
     COMPONENT_ITEM_PREFIX,
+    ITEM_PREFIXES,
     KEY_COMPOSITION,
     KEY_SEGMENT,
     KEY_SEQ,
@@ -170,6 +171,18 @@ ITEM_TABLES = {
         "conversation_approvals", "position", "record", "position", positional=True
     ),
 }
+
+
+def _unmatched_item_prefixes() -> list[str]:
+    """The per-item prefixes (`ITEM_PREFIXES`) with no `ITEM_TABLES` row, and
+    the `ITEM_TABLES` rows whose prefix is none of them."""
+    return sorted(set(ITEM_PREFIXES) ^ set(ITEM_TABLES))
+
+
+# Checked at import, so a per-item field with no table stops every start and
+# every test.
+if _unmatched := _unmatched_item_prefixes():
+    raise RuntimeError(f"per-item prefixes without a table, or tables without one: {_unmatched}")
 
 
 @dataclass(frozen=True)
