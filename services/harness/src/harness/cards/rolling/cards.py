@@ -1081,10 +1081,12 @@ class RollingCards:
 
     async def aclose(self) -> None:
         """End every window read, column read and replay running, wait for each to end,
-        and start none after, so none uses what the owner closes next. A card waiting on
-        one, or written after, is withheld pending for `CALLER_WAIT_RETRY_S` with nothing
-        held against its series; a window read answers `WindowUnread`
-        (`service_unavailable`)."""
+        and start none after, so none uses what the owner closes next. A card that waits
+        on one it ends, or that would start or join one after it, is withheld pending for
+        `CALLER_WAIT_RETRY_S` with nothing held against its series; a window read not
+        kept answers `WindowUnread` (`service_unavailable`). A card whose frame needs no
+        read or replay (its populations match, or its replay or column names are kept)
+        is still written, and a kept window is still served."""
         await asyncio.gather(
             self._window_flights.aclose(), self._reading.aclose(), self._running.aclose()
         )

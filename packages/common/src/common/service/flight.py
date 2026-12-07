@@ -46,9 +46,11 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     failure is read as it ends and passed to `on_failure`, when one is given, once,
     whether or not a caller still waits on it.
 
-    Read as a mapping from key to the task running the work. Only `start`, `join`,
-    `cancel_all` and `aclose` change it. From `aclose` until `reopen`, `start` and
-    `join` raise `FlightClosedError`; `cancel_all` leaves the flight open.
+    Read as a mapping from key to the task running the work. The work leaves it as it
+    ends; otherwise only `start`, `join`, `cancel_all` and `aclose` change it. From
+    `aclose` until `reopen`, `start` and `join` raise `FlightClosedError`; `cancel_all`
+    leaves the flight open. A task `cancel_all` cancelled leaves the map at once and
+    is held apart until it ends, so every `aclose` waits for it.
     """
 
     def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:

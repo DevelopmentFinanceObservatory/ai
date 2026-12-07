@@ -669,7 +669,12 @@ def create_app(
 # Cloud Run sends SIGKILL 10 s after SIGTERM, and the lifespan shutdown starts
 # only once the drain ends: 1 s drain + up to `SHUTDOWN_WAIT_S` (7 s) for the
 # owners' closing writes + about 0.5 s to close the engines = 8.5 s, which
-# leaves 1.5 s of margin.
+# leaves 1.5 s of margin. The same margin covers the drains the lifespans run
+# before they close their clients: rolling-card reads and replays, refresh runs
+# (`LiveRefresh.aclose`), place lookups (`ApisPlaceOptions.aclose`), and
+# data-mcp's mint POSTs and background mints (`aclose_mints`) and statistics
+# fetches (`aclose_statistics_fetches`). Each cancels its work and waits for it to
+# end with no time limit of its own; cancelled work unwinds in a few loop steps.
 GRACEFUL_SHUTDOWN_S = 1
 
 
