@@ -55,6 +55,7 @@ from harness.pipeline.surface.frame_columns import (
 )
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, split_of
@@ -119,7 +120,6 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import JsonValue
 
 SPEC_DEBT = "spec_" + "a" * 32

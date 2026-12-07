@@ -50,6 +50,7 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.surface.context import current_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, ToolSurface
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import (
     Decision,
@@ -113,7 +114,6 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio.translate.recording import RecordingSurface
 
 from ..support.plan.split_plan import FIRST_YEAR, SPEC_DEBT_HISTORY, stored_split_plan

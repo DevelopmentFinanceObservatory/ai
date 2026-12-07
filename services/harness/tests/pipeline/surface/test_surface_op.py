@@ -27,6 +27,7 @@ _NAMED_DEFINITIONS = {"harness/studio/refresh.py"}
 _NAMED_CALLS = {"harness/cards/rolling/recipe_replay.py"}
 # MCP clients and FastMCP servers, which take the tool name positionally.
 _POSITIONAL_CALLS = {
+    "harness/pipeline/surface/vouched.py",
     "harness/public_mcp/ops/ops.py",
     "planner_entry/record.py",
     "testkit/harness/data_mcp_definitions.py",

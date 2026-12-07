@@ -7,7 +7,7 @@ from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 from harness.pipeline.surface.parent import ParentSurface
-from harness.public_mcp.ops.ops import vouched_executor
+from harness.pipeline.surface.vouched import vouched_executor
 
 
 class _Refused(Middleware):

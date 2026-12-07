@@ -45,6 +45,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurfaceUnavailableError,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -79,7 +80,6 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import ResolvedEntity, SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 from mcp.types import TextContent
 
 from ...support.plan.requirement_builders import (

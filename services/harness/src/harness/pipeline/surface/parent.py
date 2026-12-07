@@ -5,7 +5,7 @@ analysis-mcp, the child servers the public parent mounts, with no MCP transport
 between: `list_tools` reads each child's tools as the child lists them, and
 `call_tool` runs one on the child whose listing serves its op, through the
 `ChildCaller` `harness.agents` passes in, a
-vouched `harness.public_mcp.ops.ops.ChildExecutor` (`vouched_executor`), which sends
+`harness.pipeline.surface.vouched.VouchedExecutor` (`vouched_executor`), which sends
 Studio's arguments as the child takes them and answers with the child's whole
 result. The schemas it lists are the ones `harness.pipeline.surface.capabilities` pins, since
 they are the child's own, unchanged.
@@ -133,9 +133,8 @@ class CallDeadlines:
 
 class ChildCaller(Protocol):
     """Runs one child server's tools as the harness's own calls, answering as the
-    child's mount answers an MCP client: `harness.public_mcp.ops.ops.ChildExecutor`
-    under `Profile.VOUCHED`, which `harness.agents` passes in, since `harness`
-    imports `compiler` and not the reverse."""
+    child's mount answers an MCP client: `harness.pipeline.surface.vouched.VouchedExecutor`,
+    which `harness.agents` passes in."""
 
     async def raw_call(
         self,

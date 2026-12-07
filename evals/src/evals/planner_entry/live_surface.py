@@ -63,8 +63,8 @@ from harness.agents.host.surface import studio_deadlines
 from harness.cards.frames.derived import derived_file
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.definitions import graph_describe, graph_resolve
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 
 from evals.planner_entry.attribution import (

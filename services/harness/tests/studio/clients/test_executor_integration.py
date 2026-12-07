@@ -53,6 +53,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import Plan
@@ -98,7 +99,6 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import OpenEntityAxis, ResolvedEntity, SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor

@@ -64,8 +64,8 @@ from harness.pipeline.execution.records import Submission
 from harness.pipeline.surface.context import ledger_conversation_id
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema, schema_matches_pin
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.plan import Plan
-from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 

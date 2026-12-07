@@ -110,6 +110,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     note_spec_use,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.stated_drop import SERVED_READING
 from harness.plan.model.decisions import Decision, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES, CURRENT_PRICES
@@ -120,7 +121,6 @@ from harness.plan.terms.operations import GrowthOperation, RetrieveOperation, Tr
 from harness.plan.terms.records import Period
 from harness.plan.terms.workflow import SelectedSource, ToolId, Workflow, WorkflowStep
 from harness.plan.texts import ASK_USER_NAME
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 from harness.studio import runner
 from harness.studio.answers import answer_turn_lines, switch_answer

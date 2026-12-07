@@ -71,6 +71,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolCallResult,
     ToolSchema,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.deadline import RESOLVED_STATE_PREFIX
 from harness.pipeline.translation.discovery.discover_source import _PinRecords, _resolve_pin_block
 from harness.plan.checks.references import AnswerMode
@@ -101,7 +102,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import Period, RankAmong, RankDirection, Reduction, StatVarReading
 from harness.plan.terms.workflow import ReadingSetBy
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.settings import Settings
 from harness.studio.clients.resolver import McpResolver
 from harness.tools.build import build_orchestrator_tools

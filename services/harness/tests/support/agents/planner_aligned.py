@@ -14,6 +14,7 @@ from data_mcp.server import mcp as data_mcp
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.plan import Plan, load_plan
 from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
@@ -23,7 +24,6 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
 )
 from harness.plan.terms.records import Period, Reduction
-from harness.public_mcp.ops.ops import vouched_executor
 
 from .basis_alignment import us_2023_block
 from .decision_drafts import drafts

@@ -11,6 +11,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
@@ -18,7 +19,6 @@ from harness.plan.model.plan import load_plan
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.state.plan_slots import pin_sources
 from harness.plan.terms.workflow import Workflow
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ...support.agents.decision_drafts import drafts
 from ...support.agents.planner_agent import (

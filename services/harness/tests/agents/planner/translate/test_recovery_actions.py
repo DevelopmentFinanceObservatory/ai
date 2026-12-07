@@ -34,6 +34,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
     DISCOVERY_CALL_BUDGET_PER_REQUIREMENT,
@@ -79,7 +80,6 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ....pipeline.translation import conftest as translation_fixtures
 from ....pipeline.translation.conftest import _envelope, _spec

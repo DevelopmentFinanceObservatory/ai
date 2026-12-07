@@ -55,7 +55,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurfaceUnavailableError,
     transient,
 )
-from harness.public_mcp.ops.ops import ChildExecutor, vouched_executor
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.server import create_app
 from harness.settings import Settings
 from mcp import MCPError
@@ -747,13 +747,6 @@ async def test_a_cancel_while_the_call_is_routed_is_recorded(
 
 def test_the_call_deadlines_are_keyed_by_op() -> None:
     assert set(CallDeadlines().call_timeouts) == {tool.name for tool in call_timeouts()}
-
-
-async def test_a_public_executor_makes_no_harness_call() -> None:
-    """`raw_call` marks its call as the harness's own (`common.service.supplied_call`), so an
-    executor built for outside callers refuses it before any child runs."""
-    with pytest.raises(ValueError):
-        await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})
 
 
 @pytest.mark.parametrize("shared", [False, True], ids=["caller", "shared-work"])

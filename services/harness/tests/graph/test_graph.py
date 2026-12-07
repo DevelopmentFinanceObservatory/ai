@@ -84,6 +84,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSchema,
     ToolSurface,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.pins import PartFault, PartNotResolvedError
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus, ResolvedBy
 from harness.plan.model.plan import (
@@ -127,7 +128,6 @@ from harness.plan.terms.workflow import (
     Workflow,
     WorkflowStep,
 )
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio.translate.fatal import failure_detail
 from harness.turn.events import NodeDone, Paused, TurnEvent
 from harness.turn.node import Next

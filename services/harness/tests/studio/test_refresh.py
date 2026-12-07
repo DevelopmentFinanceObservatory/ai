@@ -33,7 +33,7 @@ from harness import server as server_module
 from harness.cards.rolling.recipe_replay import Pending, Refused, Replayed
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
-from harness.public_mcp.ops.ops import ChildExecutor, vouched_executor
+from harness.pipeline.surface.vouched import VouchedExecutor, vouched_executor
 from harness.server import create_app
 from harness.settings import (
     LIVE_REFRESH_CALLER_TIMEOUT_S,
@@ -1386,17 +1386,17 @@ async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
 async def test_the_refresh_reaches_a_verb_through_the_vouched_executor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A verb call reaches the child through `ChildExecutor.raw_call` and opens no
+    """A verb call reaches the child through `VouchedExecutor.raw_call` and opens no
     MCP HTTP transport."""
     refuse_mcp_http(monkeypatch)
     reached: list[str] = []
-    real = ChildExecutor.raw_call
+    real = VouchedExecutor.raw_call
 
-    async def spying(self: ChildExecutor, tool: str, *args: Any, **kwargs: Any) -> Any:
+    async def spying(self: VouchedExecutor, tool: str, *args: Any, **kwargs: Any) -> Any:
         reached.append(tool)
         return await real(self, tool, *args, **kwargs)
 
-    monkeypatch.setattr(ChildExecutor, "raw_call", spying)
+    monkeypatch.setattr(VouchedExecutor, "raw_call", spying)
     service = build_live_refresh(settings=Settings(live_refresh_principal=LIVE_PRINCIPAL))
     try:
         # The schema refuses these arguments, which is an answer, not a failure.
