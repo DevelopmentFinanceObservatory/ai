@@ -277,7 +277,7 @@ unfixable = []
 "**/tests/**/*.py" = ["ANN", "PLR2004"]
 # Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
-# Every Studio wire model is a pydantic model through `harness.wire.base._WireModel`,
+# Every Studio wire model is a pydantic model through `harness.wire.base.WireModel`,
 # which ruff cannot follow across modules, so list defaults read as mutable class attributes.
 "services/harness/src/harness/wire/*.py" = ["RUF012"]
 
@@ -302,7 +302,7 @@ python-version = "3.13"
 # Single root-level pytest config so the whole workspace's tests collect and
 # run in one invocation (`uv run pytest` from repo root). Without
 # --import-mode=importlib, pytest's default "prepend" import mode collides on
-# same-named test modules across packages/services (e.g. test_settings.py
+# same-named test modules across the packages and services (e.g. test_settings.py
 # exists in packages/common, services/harness, and services/data-mcp) with
 # no __init__.py to disambiguate them, causing an "import file mismatch"
 # error at collection time.

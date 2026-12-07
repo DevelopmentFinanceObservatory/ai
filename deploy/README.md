@@ -237,7 +237,7 @@ constraint. Each workspace package (harness, data_mcp, analysis_mcp,
 presentation_mcp) stays a separate uv package with its own pyproject.toml, so pulling one back
 out into its own Cloud Run service is additive, not a rewrite:
 
-1. Add a `deploy/Dockerfile.<service>` for it, following
+1. Add a `Dockerfile.<service>` to `deploy/` for it, following
    `deploy/Dockerfile.ai`'s two-stage uv pattern: a builder stage that
    copies in the workspace manifest and the member `pyproject.toml` files
    the split-out service actually needs, runs `uv sync --frozen --no-dev --no-install-workspace --package <service>` for the dependency-only
@@ -249,7 +249,7 @@ out into its own Cloud Run service is additive, not a rewrite:
    harness calls data-mcp, analysis-mcp and presentation-mcp in process
    (`harness.pipeline.surface.parent.ParentSurface`, `harness.studio.clients.executor`), so this
    is a code change: a surface for `harness.agents.host.surface.build_studio_surface` and
-   a caller for `harness.studio.clients.executor._InProcessCalls` that reach the service
+   a caller for `harness.studio.clients.resolver.InProcessCalls` that reach the service
    over streamable HTTP.
 1. Provision `MCP_API_TOKEN` as a shared secret on both the harness and the
    split-out service, and send it only over `https`.
