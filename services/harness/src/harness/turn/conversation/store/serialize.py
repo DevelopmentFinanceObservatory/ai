@@ -98,6 +98,14 @@ TURN_ITEM_PREFIX = "turn:"
 COMPONENT_ITEM_PREFIX = "component:"
 WRITE_TOKEN_ITEM_PREFIX = "write_token:"
 APPROVAL_ITEM_PREFIX = "approval:"
+# Every per-item prefix, each of which the store keeps in a table of its own
+# (`writes.ITEM_TABLES`).
+ITEM_PREFIXES: Final = (
+    TURN_ITEM_PREFIX,
+    COMPONENT_ITEM_PREFIX,
+    WRITE_TOKEN_ITEM_PREFIX,
+    APPROVAL_ITEM_PREFIX,
+)
 
 NO_BASELINE_VALUE = object()
 
@@ -1002,14 +1010,6 @@ _DURABLE: tuple[_Durable, ...] = (
     ),
 )
 _DURABLE_BY_KEY: dict[str, _Durable] = {entry.key: entry for entry in _DURABLE}
-# The item keys' prefixes, which `serialize_durable` adds an item's position
-# or component id to.
-_ITEM_PREFIXES = (
-    TURN_ITEM_PREFIX,
-    COMPONENT_ITEM_PREFIX,
-    WRITE_TOKEN_ITEM_PREFIX,
-    APPROVAL_ITEM_PREFIX,
-)
 
 
 def stored_in() -> dict[str, StoredIn]:
@@ -1033,7 +1033,7 @@ def _clashing_keys() -> list[str]:
     apart = {KEY_TURN_APPROVED, KEY_COMPOSITION, *_APPROVED_LAYER_KEYS}
     return sorted(
         {key for key in keys if keys.count(key) > 1}
-        | {key for key in keys if key in apart or key.startswith(_ITEM_PREFIXES)}
+        | {key for key in keys if key in apart or key.startswith(ITEM_PREFIXES)}
     )
 
 

@@ -2433,6 +2433,21 @@ def test_a_durable_key_stored_for_two_fields_is_refused_at_import(
     assert serialize._clashing_keys() == [key]
 
 
+@pytest.mark.parametrize("side", ["prefix", "table"])
+def test_a_per_item_prefix_without_its_table_is_refused_at_import(
+    monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    """The check `writes` runs at import names a per-item prefix with no
+    `ITEM_TABLES` row, and a row whose prefix `serialize` does not export."""
+    assert writes._unmatched_item_prefixes() == []
+    if side == "prefix":
+        monkeypatch.setattr(writes, "ITEM_PREFIXES", (*writes.ITEM_PREFIXES, "synthetic:"))
+    else:
+        row = writes.ITEM_TABLES[serialize.APPROVAL_ITEM_PREFIX]
+        monkeypatch.setitem(writes.ITEM_TABLES, "synthetic:", row)
+    assert writes._unmatched_item_prefixes() == ["synthetic:"]
+
+
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     """A unit question marks the emitted frame with the `unit` input and its offer. An
     instance rolled back to a model without them, or to one that adds `decisions` to
