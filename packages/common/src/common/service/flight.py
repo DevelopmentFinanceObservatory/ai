@@ -9,7 +9,8 @@ after it starts afresh; a result worth keeping is kept by the work itself, in a
 cache its callers read before they join. A failure no caller is left waiting for
 goes to the owner's `on_failure`, since nothing else would report it. `aclose`
 closes the flight as well as ending its work: no work starts under any key until
-`reopen`, so none runs on what the owner closes after it.
+`reopen`, so none runs on what the owner closes after it, and a caller waiting on the
+work it ends learns the flight closed, as a caller after it does.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
 for a caller whose own time ends before the work does.
@@ -25,8 +26,14 @@ from typing import Any
 
 
 class FlightClosedError(RuntimeError):
-    """`SingleFlight.start` or `join` on a flight `aclose` closed and nothing reopened.
-    Its owner answers its own caller as the caller already expects."""
+    """`SingleFlight.start` or `join` on a flight `aclose` closed and nothing reopened,
+    or a `join` whose work `aclose` cancelled while the caller waited on it
+    (`cancelled_work`). Its owner answers its own caller as the caller already
+    expects."""
+
+    def __init__(self, *, cancelled_work: bool = False) -> None:
+        super().__init__()
+        self.cancelled_work = cancelled_work
 
 
 class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
@@ -105,7 +112,11 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         failure that reaches a waiting caller is not passed to `on_failure`.
 
         Raises:
-            FlightClosedError: As `start` raises it.
+            FlightClosedError: As `start` raises it, or with `cancelled_work` when
+                `aclose` cancelled the work while the caller waited and the caller's
+                own task is not being cancelled.
+            asyncio.CancelledError: The caller's own task is being cancelled, or the
+                work ended cancelled while the flight is open.
             BaseException: Whatever the work raised.
         """
         task = self.start(key, work, context=context)
@@ -113,6 +124,13 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         self._waiting.setdefault(task, []).append(wait)
         try:
             return await wait
+        except asyncio.CancelledError:
+            # A caller whose own task is not being cancelled meets `CancelledError`
+            # only from the work, and on a closed flight `aclose` cancelled it.
+            caller = asyncio.current_task()
+            if self._closed and task.cancelled() and caller is not None and not caller.cancelling():
+                raise FlightClosedError(cancelled_work=True) from None
+            raise
         finally:
             waits = self._waiting[task]
             waits.remove(wait)
@@ -129,7 +147,8 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     async def aclose(self) -> None:
         """Close the flight, then cancel every task running, forget it, and wait for
         each to end, so no work, running or new, uses what its owner closes next. A
-        caller waiting on the work gets `CancelledError`."""
+        caller of `join` waiting on the work gets `FlightClosedError`, or
+        `CancelledError` when its own task is being cancelled."""
         self._closed = True
         tasks = list(self._tasks.values())
         self.cancel_all()

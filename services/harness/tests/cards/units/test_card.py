@@ -647,20 +647,32 @@ async def test_closing_the_place_reader_ends_its_lookups_before_its_client_close
     assert client.reading_at_close == [0]
 
 
-async def test_a_read_after_the_place_reader_closed_asks_nothing() -> None:
-    """`aclose` closes the reader at shutdown, before its client closes. A read after it
-    starts no lookup and raises `PlacesUnavailableError`, which every reader of places
+@pytest.mark.parametrize(("read", "asked"), [("after", 0), ("waiting", 1)])
+async def test_a_read_that_meets_the_closed_place_reader_is_places_not_read(
+    caplog: pytest.LogCaptureFixture, read: str, asked: int
+) -> None:
+    """`aclose` closes the reader at shutdown, before its client closes, and ends the
+    lookup a read still waits on. A read after it starts no lookup. Either read raises
+    `PlacesUnavailableError`, logged as places not read, which every reader of places
     answers as places not read; it is not `PlacesNotServedError`, since apis may still
     serve the door."""
     client = _Client()
+    client.held = asyncio.Event()
     reader = _reader(client, [0.0])
-    await reader.aclose()
+    waiting = asyncio.create_task(_read(reader)) if read == "waiting" else None
+    while client.asked < asked:
+        await asyncio.sleep(0)
 
-    with pytest.raises(place_options.PlacesUnavailableError) as raised:
-        await _read(reader)
+    with caplog.at_level(logging.WARNING, logger=place_options.__name__):
+        await reader.aclose()
+        with pytest.raises(place_options.PlacesUnavailableError) as raised:
+            await (waiting if waiting is not None else _read(reader))
 
     assert type(raised.value) is place_options.PlacesUnavailableError
-    assert client.asked == 0
+    assert client.asked == asked
+    assert [r.getMessage() for r in caplog.records if r.name == place_options.__name__] == [
+        "places not read: role=destination: the place reader is closed"
+    ]
 
 
 async def test_an_apis_serving_no_options_door_stops_the_offers_until_the_ttl_runs_out() -> None:

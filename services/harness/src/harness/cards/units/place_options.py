@@ -169,7 +169,8 @@ class ApisPlaceOptions:
                 context=lambda: shared_work_context(surface=None),
             )
         except FlightClosedError:
-            # `aclose` closed the reader, and its client closes next: start no lookup.
+            # `aclose` closed the reader, and its client closes next: no lookup starts,
+            # and one it ended under this read gives no places.
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 
@@ -226,7 +227,8 @@ class ApisPlaceOptions:
 
     async def aclose(self) -> None:
         """End every lookup still running, and start none after, then close the
-        client they read through. A read after it raises `PlacesUnavailableError`."""
+        client they read through. A read after it, or one still waiting on a lookup it
+        ends, raises `PlacesUnavailableError`."""
         await self._running.aclose()
         await self._client.aclose()
 

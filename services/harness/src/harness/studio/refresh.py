@@ -575,7 +575,7 @@ class LiveRefresh:
         """The answer to one admitted request, drawing on the route's rate bucket
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
-        anybody still waits on it. A run cancelled under a waiting request
+        anybody still waits on it. A run `aclose` cancels under a waiting request
         answers it pending (`pending:run_cancelled`), and a request after `aclose`
         starts no run and answers pending (`pending:closed`)."""
         if not await self._bucket.consume():
@@ -600,16 +600,12 @@ class LiveRefresh:
                 ),
                 context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
             )
-        except asyncio.CancelledError:
-            # A request whose own task is not being cancelled meets `CancelledError`
-            # only from the run, which `aclose` cancelled: dfo-apis holds the steps
-            # it finished, so a retry, on another instance, resumes at once.
-            if (task := asyncio.current_task()) is not None and task.cancelling() > 0:
-                raise
-            return _pending(RESUME_RETRY_AFTER_S, reason="run_cancelled")
-        except FlightClosedError:
-            # `aclose` closed the refresh, and its clients close next: start no run.
-            return _pending(RESUME_RETRY_AFTER_S, reason="closed")
+        except FlightClosedError as exc:
+            # `aclose` closed the refresh, and its clients close next: no run starts,
+            # and one it cancelled under this request ends. dfo-apis holds the steps
+            # a run finished, so a retry, on another instance, resumes at once.
+            reason = "run_cancelled" if exc.cancelled_work else "closed"
+            return _pending(RESUME_RETRY_AFTER_S, reason=reason)
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
 
