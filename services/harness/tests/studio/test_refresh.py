@@ -1362,6 +1362,33 @@ async def test_closing_the_refresh_ends_its_runs_before_its_clients_close(
     assert run_ended_at_close == [True]
 
 
+@pytest.mark.parametrize("caller", ["waiting", "cancelled"])
+async def test_a_request_whose_run_closes_under_it_answers_pending(
+    apis: RecordedApis, caller: str
+) -> None:
+    """`aclose` cancels a run a request still waits on. The request answers pending,
+    retryable at once, since its own wait was not cancelled; a request that is itself
+    being cancelled is cancelled."""
+    replayer = Replayer(apis)
+    replayer.gate = asyncio.Event()
+    service = service_over(apis, replayer)
+    request = asyncio.create_task(service.answer(component_id=CARD, revision=1))
+    while replayer.entered == 0:
+        await asyncio.sleep(0)
+    if caller == "cancelled":
+        request.cancel()
+
+    await service.aclose()
+    ended = (await asyncio.gather(request, return_exceptions=True))[0]
+
+    if caller == "cancelled":
+        assert request.cancelled()
+        return
+    assert not isinstance(ended, BaseException), ended
+    assert ended.outcome == "pending:run_cancelled"
+    assert (ended.status, ended.body) == (200, {"status": "pending", "retry_after_s": 1.0})
+
+
 @pytest.mark.parametrize("caller_left", [True, False])
 async def test_a_failed_run_logs_one_error_only_when_no_caller_is_left(
     apis: RecordedApis, caplog: pytest.LogCaptureFixture, caller_left: bool
