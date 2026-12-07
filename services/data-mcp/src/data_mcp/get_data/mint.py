@@ -161,17 +161,25 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 class _OpenPost:
     """One mint POST still open (`_post_mint`): the task that sends it, the future set
     when it ends, to its outcome, to `None` when it was never written out, or cancelled
-    when it was written out and ended without one, and how many calls wait on it.
+    when it was written out and ended without one, whether its body was written out,
+    its ledger slot, when it started, whether its sender's budget waits out apis'
+    synchronous mint, and how many calls wait on it.
 
     The POST runs in a task of its own, under its own bound (`_send_mint`), so the call
     that sent it and the calls that joined it wait on it alike, each until its own
     deadline. It runs while any of them waits, and the last to stop waiting closes it,
     so a POST no call waits on ends when its sender stops waiting, as it did when it
     ran inside that call. apis runs on a mint whose client went away (`_send_mint`).
+    A call that stops waiting before the POST answers, sender or joiner alike, refuses
+    by the POST's state at that moment (`left_unanswered`).
     """
 
     task: asyncio.Task[_MintOutcome]
     ended: asyncio.Future[_MintOutcome | None]
+    written: _WrittenOut
+    held: HeldMint | None
+    started_at: float
+    waits_out_sync_mint: bool
     waiting: int = 0
 
     async def wait(self, timeout_s: float) -> None:
@@ -185,6 +193,31 @@ class _OpenPost:
             if self.waiting == 0 and not self.task.done():
                 self.task.cancel()
                 await asyncio.wait({self.task})
+
+    def left_unanswered(self, *, spec_id: str, waited_s: float, now: float) -> ToolRefusal:
+        """The refusal of a call that stopped waiting `waited_s` before the POST
+        answered, by the POST's state at `now`.
+
+        A POST still open, since another call waits on it, refuses `mint_rejoinable`:
+        a repeat call joins it. One closed before its body was written out refuses
+        `mint_not_sent`, since apis started nothing. One closed after refuses
+        `mint_unanswered`, since apis may still be running it, for the window its
+        ledger slot holds the request.
+        """
+        if not self.task.done():
+            return ToolRefusal.mint_rejoinable(
+                spec_id=spec_id, waited_s=waited_s, retry_after_s=DEADLINE_RETRY_AFTER_S
+            )
+        if not self.written.sent:
+            return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return ToolRefusal.mint_unanswered(
+            spec_id=spec_id,
+            elapsed_s=now - self.started_at,
+            retry_after_s=DEADLINE_RETRY_AFTER_S
+            if self.held is None
+            else self.held.expires_at - now,
+            waits_out_sync_mint=self.waits_out_sync_mint,
+        )
 
 
 # Each mint POST still open, under its caller class and request key (`_post_mint`).
@@ -897,7 +930,7 @@ async def _post_mint(
     `UpstreamError` it raised, which is raised here. An outside call that joins counts
     among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
     the combined server's in-flight slots as they do, and refuses
-    `mint_joined_unanswered` at once when `settings.external_mint_waiters` calls wait. When that POST was never
+    `mint_rejoinable` at once when `settings.external_mint_waiters` calls wait. When that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.pipeline.early_mint`), and the run
@@ -911,9 +944,11 @@ async def _post_mint(
     The POST runs in a task of its own (`_OpenPost`) with the call's context, so apis
     sees the caller that sent it, and this call waits on it like any call that joins
     it: until what `deadline` leaves before `post_mint_reserve_s`, the end its POST
-    had when it ran inside the call. A POST still open then refuses `mint_unanswered`,
-    or `mint_not_sent` when its body's write had not begun, as a POST cut at that
-    moment did (`_send_mint`), and runs on while another call waits on it.
+    had when it ran inside the call. A POST that has not answered by then refuses by
+    its state as the call leaves (`_OpenPost.left_unanswered`): `mint_rejoinable` while
+    another call waits on it and it runs on, else `mint_unanswered`, or `mint_not_sent`
+    when its body's write had not begun, as a POST cut at that moment did
+    (`_send_mint`).
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
@@ -942,7 +977,7 @@ async def _post_mint(
             with seat as seated:
                 if not seated:
                     return to_tool_result(
-                        ToolRefusal.mint_joined_unanswered(
+                        ToolRefusal.mint_rejoinable(
                             spec_id=spec_id, waited_s=0.0, retry_after_s=DEADLINE_RETRY_AFTER_S
                         )
                     )
@@ -983,31 +1018,26 @@ async def _post_mint(
         except UpstreamError as exc:
             return exc
 
-    started_at = deadline.clock()
+    budget = current_call_budget()
     post = _OpenPost(
         task=asyncio.create_task(send(), context=contextvars.copy_context()),
         ended=asyncio.get_running_loop().create_future(),
+        written=written,
+        held=held,
+        started_at=deadline.clock(),
+        waits_out_sync_mint=budget.waits_out_sync_mint,
     )
     post.task.add_done_callback(
         functools.partial(_post_ended, post_key=post_key, post=post, written=written, held=held)
     )
     _open_mint_posts[post_key] = post
     _mint_ledger.wake_waiters()
-    budget = current_call_budget()
     await post.wait(deadline.reserving(budget.post_mint_reserve_s).remaining())
     if not post.task.done() or post.task.cancelled():
         now = deadline.clock()
-        refusal = (
-            ToolRefusal.mint_unanswered(
-                spec_id=spec_id,
-                elapsed_s=now - started_at,
-                retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
-                waits_out_sync_mint=budget.waits_out_sync_mint,
-            )
-            if written.sent
-            else ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
+        return to_tool_result(
+            post.left_unanswered(spec_id=spec_id, waited_s=now - post.started_at, now=now)
         )
-        return to_tool_result(refusal)
     sent = post.task.result()
     if isinstance(sent, UpstreamError):
         raise sent
@@ -1049,9 +1079,11 @@ async def _joined_outcome(
     once it holds its ledger slot (`_post_mint`), so no ledger refusal reaches a joiner.
 
     The call waits while `deadline` leaves more than `post_mint_reserve_s`, the most
-    its own POST could have waited (`_OpenPost.wait`). A POST still open then, or one
-    that ended cancelled after it was sent, refuses `mint_joined_unanswered`: apis may
-    still be running it, and a repeat call joins it again or finds the frame it built.
+    its own POST could have waited (`_OpenPost.wait`). A POST that has not answered by
+    then, or one that ended cancelled after it was sent, refuses by its state as the
+    call leaves (`_OpenPost.left_unanswered`): `mint_rejoinable` while another call
+    waits on it, and `mint_unanswered` for the ledger's window once this call, its last
+    waiter, closed it after its write, as its sender would.
     """
     budget = current_call_budget()
     joined_at = deadline.clock()
@@ -1065,11 +1097,8 @@ async def _joined_outcome(
         ):
             return None
         return outcome
-    return ToolRefusal.mint_joined_unanswered(
-        spec_id=spec_id,
-        waited_s=deadline.clock() - joined_at,
-        retry_after_s=DEADLINE_RETRY_AFTER_S,
-    )
+    now = deadline.clock()
+    return open_post.left_unanswered(spec_id=spec_id, waited_s=now - joined_at, now=now)
 
 
 class _WrittenOut:

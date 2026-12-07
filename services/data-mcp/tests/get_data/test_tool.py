@@ -825,7 +825,7 @@ async def _open_post(
 
 async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_posting() -> None:
     """A foreground call joined to an open POST of the same request waits up to its own
-    deadline. When that runs out first it refuses `mint_unanswered`, retryable, and
+    deadline. When that runs out first it refuses `mint_rejoinable`, retryable, and
     sends nothing, so apis never runs the mint twice. The open POST answers its caller."""
     apis = _ApisFirstPostOpen(httpx2.Response(200, json={}))
 
@@ -974,15 +974,18 @@ async def test_a_foreground_mint_joined_to_a_post_whose_caller_went_away_takes_i
 
 class _ApisAnswersAfter(httpx2.AsyncBaseTransport):
     """apis answering 200 to each mint POST `answer_s` after its body is written out,
-    recording each POST closed before it answered."""
+    `write_after_s` after the POST opens, recording each POST closed before it
+    answered."""
 
-    def __init__(self, answer_s: float) -> None:
+    def __init__(self, answer_s: float, *, write_after_s: float = 0.0) -> None:
         self.answer_s = answer_s
+        self.write_after_s = write_after_s
         self.posts = 0
         self.closed = 0
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.posts += 1
+        await asyncio.sleep(self.write_after_s)
         await _body_written(request)
         try:
             await asyncio.sleep(self.answer_s)
@@ -1018,10 +1021,17 @@ def _post_mint_within(
         )
 
 
-async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline() -> None:
+@pytest.mark.parametrize("write", ["before_the_senders_deadline", "after_it"])
+async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_deadline(
+    write: str,
+) -> None:
     """The call that sent the POST refuses at its own deadline, while the call that
-    joined it, with time left, takes apis' answer that arrives after."""
-    apis = _ApisAnswersAfter(0.6)
+    joined it, with time left, takes apis' answer that arrives after. The POST is still
+    open when the sender leaves, whether or not its body was written yet, so the sender
+    is told a short wait, and a repeat it sends at once joins the POST."""
+    apis = _ApisAnswersAfter(
+        0.6, write_after_s=0.0 if write == "before_the_senders_deadline" else 0.6
+    )
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         async with asyncio.timeout(5):
@@ -1029,15 +1039,47 @@ async def test_a_joined_mint_with_time_left_takes_the_answer_after_the_senders_d
             while apis.posts == 0:
                 await asyncio.sleep(0.01)
             joined = _post_mint_within(upstream, 5.0)
-            refused, answered = await asyncio.gather(sender, joined)
+            refused = await sender
+            repeat = _post_mint_within(upstream, 5.0)
+            answered, repeated = await asyncio.gather(joined, repeat)
 
     assert isinstance(refused, ToolResult)
-    assert (refused.structured_content or {})["code"] == "service_unavailable"
-    assert isinstance(answered, httpx2.Response), answered
-    assert answered.status_code == 200
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert "waited_s" in refusal["fix"]
+    assert "elapsed_s" not in refusal["fix"]
+    for response in (answered, repeated):
+        assert isinstance(response, httpx2.Response), response
+        assert response.status_code == 200
     assert apis.posts == 1
     assert apis.closed == 0
     assert not get_data_mint._open_mint_posts
+
+
+async def test_a_joiner_that_closes_a_written_post_refuses_for_its_ledger_window() -> None:
+    """The last call waiting on a written POST closes it when it stops waiting, and the
+    ledger then holds the request for its window. That call is told the window, as a
+    sender that closes its own POST is, and a repeat sent at once is refused for it."""
+    apis = _ApisAnswersAfter(3.0)
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            sender = _post_mint_within(upstream, 0.4)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joined = _post_mint_within(upstream, 0.8)
+            await sender
+            closed = await joined
+            repeat = await _post_mint_within(upstream, 5.0)
+
+    assert isinstance(closed, ToolResult) and isinstance(repeat, ToolResult)
+    refusal = closed.structured_content or {}
+    repeated = repeat.structured_content or {}
+    assert refusal["code"] == repeated["code"] == "service_unavailable"
+    assert "elapsed_s" in refusal["fix"]
+    assert abs(refusal["retry_after_s"] - repeated["retry_after_s"]) < 1.0
+    assert apis.closed == 1
 
 
 @pytest.mark.parametrize("how", ["deadline", "cancelled"])
