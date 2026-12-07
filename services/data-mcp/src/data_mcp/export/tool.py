@@ -108,6 +108,13 @@ class ExportLicence(BaseModel):
     url: str | None
 
 
+class ExportedFrame(BaseModel):
+    """The `{spec_id, content_version}` pair dfo-apis exported."""
+
+    spec_id: str
+    content_version: str
+
+
 class ExportFacts(BaseModel):
     """The facts dfo-apis answers for a prepared export. A repeat answers the same."""
 
@@ -120,7 +127,7 @@ class ExportFacts(BaseModel):
     rows: int
     columns: int
     sha256: str
-    frame: dict[str, str]
+    frame: ExportedFrame
     citation: str
     licences: list[ExportLicence]
     pinned: bool
@@ -205,7 +212,7 @@ def _render_digest(facts: ExportFacts, *, url: str) -> str:
     lines = [
         f"File: {facts.file_name} ({shape})",
         f"Link: {url} (no key needed, no expiry)",
-        frame_line(spec_id=facts.frame["spec_id"], content_version=facts.frame["content_version"]),
+        frame_line(spec_id=facts.frame.spec_id, content_version=facts.frame.content_version),
         f"Citation: {facts.citation}",
     ]
     if len(facts.licences) == 1:
@@ -213,7 +220,7 @@ def _render_digest(facts: ExportFacts, *, url: str) -> str:
     elif facts.licences:
         lines.append("Licences:")
         lines += [f"- {licence.label}: {_licence_terms(licence)}" for licence in facts.licences]
-    if facts.frame["spec_id"].startswith(_DERIVED_PREFIX):
+    if facts.frame.spec_id.startswith(_DERIVED_PREFIX):
         lines.append("Columns: as the computed result holds them, with no _label columns.")
     else:
         lines.append("Columns: one row per observation, with a _label column beside each code.")
@@ -323,9 +330,7 @@ async def export_data(
             )
         )
     if not content_version:
-        await record_bare_read(
-            facts.frame["spec_id"], facts.frame["content_version"], logger=logger
-        )
+        await record_bare_read(facts.frame.spec_id, facts.frame.content_version, logger=logger)
     url = client.public_url(facts.url_path)
     # The caller's pair, or the one dfo-apis resolved a bare spec_id to.
     named = (

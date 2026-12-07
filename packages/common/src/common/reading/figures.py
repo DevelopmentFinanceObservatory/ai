@@ -240,13 +240,14 @@ def _read_ref(ref: str, *, label: str | None) -> UnitReading:
 def _read_mapping(unit: Mapping[str, Any]) -> UnitReading:
     """A structured unit: a ratio of two parts, money in a currency, or a bare scale
     (`{"magnitude": "millions"}`), which reads as a plain number at that scale."""
-    magnitude = unit.get("magnitude")
-    if magnitude is not None and magnitude not in _MAGNITUDE_WORD_SCALES:
+    magnitude = unit.get("magnitude") or None
+    word = magnitude.casefold() if isinstance(magnitude, str) else None
+    if magnitude is not None and word not in _MAGNITUDE_WORD_SCALES:
         # A scale this module cannot read: keep the unit's own words, so the figure
         # is never taken for a plain number.
         words = " ".join(str(part) for part in (unit.get("currency"), magnitude) if part)
         return UnitReading(kind="other", label=words)
-    scale = _MAGNITUDE_WORD_SCALES.get(magnitude, 1.0) if magnitude else 1.0
+    scale = _MAGNITUDE_WORD_SCALES[word] if word else 1.0
     if "numerator" in unit:
         numerator, denominator = unit["numerator"], unit.get("denominator")
         label = _part_label(numerator)

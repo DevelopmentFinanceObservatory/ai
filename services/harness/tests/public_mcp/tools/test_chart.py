@@ -128,9 +128,11 @@ from harness.public_mcp.tools.chart import revise as revise_
 from harness.public_mcp.tools.chart import run as chart
 from harness.public_mcp.tools.chart.reply import (
     NO_SHOW_CLAUSE,
+    ROWS_ABSENT_CLAUSE,
     ROWS_FROM_EXPORT_CLAUSE,
     STEP_NO_VIEW,
     STEP_NO_VIEW_ROWS,
+    STEP_NO_VIEW_TABLE,
     STEP_NOT_SHOWN,
     UNKNOWN_CLIENT_CLAUSE,
     VALUES_FROM_DESCRIBE_CLAUSE,
@@ -7209,6 +7211,16 @@ def test_a_cards_warnings_are_those_a_model_reads_under_their_codes() -> None:
 
 
 _STEP_ID = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+
+
+def _unframed(member: str) -> dict[str, Any]:
+    """The `member` fixture revision whose one input lacks its content_version, so its
+    provenance names no whole frame pair."""
+    envelope = resolved_revision(member)
+    envelope["provenance"]["inputs"] = [{"spec_id": envelope["provenance"]["inputs"][0]["spec_id"]}]
+    return envelope
+
+
 _STEP_TOKEN = "cmw_Su0XPAJuAnbLHSi2OA4haA"
 
 
@@ -7229,6 +7241,8 @@ _STEP_TOKEN = "cmw_Su0XPAJuAnbLHSi2OA4haA"
             STEP_NO_VIEW,
             id="no-image",
         ),
+        pytest.param(ViewSupport.UNDECLARED, False, STEP_NO_VIEW_ROWS, id="table-framed"),
+        pytest.param(ViewSupport.UNDECLARED, False, STEP_NO_VIEW_TABLE, id="table-unframed"),
     ],
 )
 @pytest.mark.parametrize(
@@ -7261,6 +7275,8 @@ def test_a_chart_step_line_keeps_its_handles_and_clause_whole(
         tail=f"It shows {shown}.",
         views=views,
         imaged=imaged,
+        table=state in (STEP_NO_VIEW_ROWS, STEP_NO_VIEW_TABLE),
+        framed=state == STEP_NO_VIEW_ROWS,
     )
 
     line = steps_run._lead(
@@ -7316,6 +7332,16 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
             ROWS_FROM_EXPORT_CLAUSE,
             id="table-retitle",
         ),
+        # A table whose provenance names no whole frame pair: neither its summary nor
+        # the lead can name a frame, so the answer names no call for its rows.
+        pytest.param(_unframed("table"), "create", (), ROWS_ABSENT_CLAUSE, id="table-unframed"),
+        pytest.param(
+            _unframed("table"),
+            "revise",
+            ({"field": "title", "prior": "Old", "new": "New"},),
+            ROWS_ABSENT_CLAUSE,
+            id="table-unframed-retitle",
+        ),
         pytest.param(None, "create", (), VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
         pytest.param(
             {"component": {"type": "line_chart"}},
@@ -7348,12 +7374,16 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
     lines = text.splitlines()
     lead, *rest = lines
     assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}".rstrip()), lead
-    assert bool(rest) is (values != VALUES_FROM_DESCRIBE_CLAUSE)
+    # A create's summary follows the lead; an unframed table's retitle has none.
+    summarised = values not in (VALUES_FROM_DESCRIBE_CLAUSE, ROWS_ABSENT_CLAUSE)
+    assert bool(rest) is (summarised or (values == ROWS_ABSENT_CLAUSE and action == "create"))
     # A table's answer points to export_data once and names each frame once, whether
-    # its summary or its lead carries them.
+    # its summary or its lead carries them, and names neither where it has no frame.
     if envelope is not None and envelope["component"]["type"] == "table":
-        assert len([line for line in lines if line.startswith("Frame: ")]) == 1
-        assert text.count("export_data") == 1
+        framed = values != ROWS_ABSENT_CLAUSE
+        assert len([line for line in lines if line.startswith("Frame: ")]) == int(framed)
+        assert text.count("export_data") == int(framed)
+        assert "describe" not in text
     assert (VALUES_HERE_CLAUSE in text) is (values == VALUES_HERE_CLAUSE)
     if values == ROWS_FROM_EXPORT_CLAUSE:
         assert envelope is not None
@@ -7361,6 +7391,34 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
         assert rest[0] == (
             f"Frame: spec_id={frame['spec_id']}, content_version={frame['content_version']}"
         )
+
+
+@pytest.mark.parametrize(
+    ("envelope", "state", "framed"),
+    [
+        pytest.param(resolved_revision("table"), STEP_NO_VIEW_ROWS, True, id="framed"),
+        pytest.param(_unframed("table"), STEP_NO_VIEW_TABLE, False, id="unframed"),
+    ],
+)
+def test_a_table_step_names_export_data_only_where_its_answer_names_a_frame(
+    envelope: dict[str, Any], state: str, framed: bool
+) -> None:
+    """A table step on a client that draws no views names export_data for its rows only
+    where its answer names a frame for it to take; else it says its rows are not there."""
+    text = reply_.reply_text(
+        envelope=envelope,
+        action="create",
+        views=ViewSupport.UNDECLARED,
+        component_id=_STEP_ID,
+        revision=1,
+        write_token=_STEP_TOKEN,
+        step=True,
+    )
+
+    assert state in text.splitlines()[0]
+    assert ("export_data" in text) is framed
+    assert ("Frame: " in text) is framed
+    assert "describe" not in text
 
 
 @pytest.mark.parametrize("views", list(ViewSupport))

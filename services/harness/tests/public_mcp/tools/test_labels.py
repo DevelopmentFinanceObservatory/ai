@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 import httpx2
@@ -21,7 +22,12 @@ from fastmcp.tools.base import ToolResult
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
 from harness.public_mcp.tools.steps import labels as labels_module
-from harness.public_mcp.tools.steps.labels import resolve_labels
+from harness.public_mcp.tools.steps.labels import (
+    BATCHES_IN_FLIGHT,
+    MAX_LABELLED_VALUES,
+    UNMATCHED,
+    resolve_labels,
+)
 from mcp.types import TextContent
 
 _FRAME = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -33,6 +39,14 @@ _LABELS = {
     # A second value under the label of another, as a source can name two parties alike.
     "country/US2": "United States",
 }
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_labels() -> Iterator[None]:
+    """Each test reads labels the process has not kept from another."""
+    labels_module._LABELS_CACHE.clear()
+    yield
+    labels_module._LABELS_CACHE.clear()
 
 
 # describe_frame's refusal of a dimension the frame does not declare.
@@ -468,3 +482,88 @@ async def test_a_label_a_digest_prints_for_a_frame_of_many_values_resolves_in_a_
     assert arguments["predicates"][0]["values"] == [values[-1]]
     assert sorted(dcid for batch in batches for dcid in batch) == sorted(values)
     assert max(len(batch) for batch in batches) <= NODE_BATCH_DCIDS
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["read", "failed"])
+async def test_a_frames_column_labels_are_read_once_for_the_process(fails: bool) -> None:
+    """A content version's values keep their labels, so a second step naming a label in
+    the same frame column reads none; a failed read is kept for no later step."""
+    labels = _Labels(fails=fails)
+    for _ in range(2):
+        await resolve_labels(
+            "compare",
+            {"frame_ref": _FRAME, "left_entity": {"donor": "United Kingdom"}},
+            _Described({_FRAME["spec_id"]: _DONORS}),
+            read_labels=labels,
+        )
+
+    assert labels.reads == ["donor"] * (2 if fails else 1)
+
+
+async def test_a_column_past_the_label_cap_refuses_with_no_read() -> None:
+    """A column of more than `MAX_LABELLED_VALUES` values is too many to match by label,
+    so the step refuses, asking for the value as the frame lists it, and reads none."""
+    labels = _Labels()
+    values = tuple(_countries(MAX_LABELLED_VALUES + 1))
+
+    refused = await resolve_labels(
+        "compare",
+        {"frame_ref": _FRAME, "left_entity": {"donor": "United Kingdom"}},
+        _Described({_FRAME["spec_id"]: values}),
+        read_labels=labels,
+    )
+
+    assert isinstance(refused, OpResult)
+    envelope = refused.refusal or {}
+    assert (refused.code, envelope["retry_mode"], envelope["fix"]) == (
+        UNMATCHED,
+        RetryMode.CORRECT_AND_RETRY.value,
+        {"column": "donor", "value": "United Kingdom"},
+    )
+    assert labels.reads == []
+
+
+async def test_the_graph_label_read_keeps_a_few_batches_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A column of many values is read in batches with at most `BATCHES_IN_FLIGHT` in
+    flight, and every value is labelled."""
+    countries = _countries(NODE_BATCH_DCIDS * BATCHES_IN_FLIGHT * 3)
+    in_flight, most = 0, 0
+
+    async def read(dcids: list[str]) -> list[dict[str, str]]:
+        nonlocal in_flight, most
+        in_flight += 1
+        most = max(most, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return [{"ref": dcid, "kind": "country", "label": countries[dcid]} for dcid in dcids]
+
+    monkeypatch.setattr(labels_module, "read_graph_nodes", read)
+
+    labels = await labels_module.graph_labels([("donor", dcid) for dcid in countries], "donor")
+
+    assert most == BATCHES_IN_FLIGHT
+    assert labels == countries
+
+
+@pytest.mark.parametrize(("failures", "read"), [(1, True), (2, False)], ids=["once", "twice"])
+async def test_a_batch_that_fails_once_is_read_again(
+    monkeypatch: pytest.MonkeyPatch, failures: int, read: bool
+) -> None:
+    """A batch read that fails is read once more; one that fails again makes the
+    column's labels unread (`None`)."""
+    calls = 0
+
+    async def flaky(dcids: list[str]) -> list[dict[str, str]]:
+        nonlocal calls
+        calls += 1
+        if calls <= failures:
+            raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+        return [_USA]
+
+    monkeypatch.setattr(labels_module, "read_graph_nodes", flaky)
+
+    labels = await labels_module.graph_labels([("donor", "country/USA")], "donor")
+
+    assert labels == ({"country/USA": "United States"} if read else None)

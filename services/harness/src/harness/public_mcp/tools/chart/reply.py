@@ -4,8 +4,10 @@ One text block. Its first line names the kind of chart, what happened to it, its
 handles and what it shows, worded for the client (`_verb`); an answer with no view and
 no image says the user does not see it (`NO_SHOW_CLAUSE`), and where its values are
 (`_values_clause`): in the answer for a chart whose summary prints them, through
-export_data for a table, whose summary prints its size and the frame export_data takes,
-and from describe otherwise.
+export_data for a table whose answer names a frame for it, and from describe for a chart
+whose summary does not print them. A table's summary prints no rows, and nor does
+describe's, so a table whose answer names no frame is told only that its rows are not in
+the answer.
 A `run_steps` step draws no view and attaches no image, so its first line says whether
 the chart can still be shown on this client (`STEP_NOT_SHOWN`, `STEP_NO_VIEW`), and the
 plan's answer says how once. A step line keeps the first line up to `LEAD_CHARS`
@@ -32,7 +34,7 @@ from typing import Any, Literal
 
 from analysis_mcp.digest.shared import LEAD_CHARS
 from common.mcp.component_pin import component_pin
-from common.mcp.frame_line import frame_line
+from common.mcp.frame_line import frame_line, parse_frame_line
 from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import (
     delta_text,
@@ -62,8 +64,10 @@ UNKNOWN_CLIENT_CLAUSE = "Clients that draw chart views show it to the user."
 # this client once (`show_instruction`, `harness.public_mcp.tools.steps.run`).
 STEP_NOT_SHOWN = "Not shown yet."
 STEP_NO_VIEW = "No view: describe it for its values."
-# A table's no-view state: its summary prints its size, and export_data gives its rows.
+# A table's no-view state where the step's answer names a frame for export_data, and
+# where it names none, so no call the model can make gives its rows.
 STEP_NO_VIEW_ROWS = "No view: export_data gives its rows."
+STEP_NO_VIEW_TABLE = "No view: its rows are not here."
 # The instruction a plan's answer closes with when a step's chart is not shown yet: a
 # client that declares views gets the view, and one that declares none a PNG; one the
 # server cannot see the capabilities of gets the view and no image.
@@ -80,13 +84,14 @@ NO_SHOW_CLAUSE = (
 )
 VALUES_HERE_CLAUSE = "State its values from this answer."
 VALUES_FROM_DESCRIBE_CLAUSE = "Pass its component_id to describe for its values."
-# A table with no summary: the call for its rows, followed by the frame lines. A table's
-# summary prints its own pointer to export_data and its frames
-# (`presentation_mcp.projection.projection.summary_lines`), so a summarised table adds
-# no clause.
+# A table whose answer names no frame yet: the call for its rows, followed by the frame
+# lines its provenance names. A table whose summary already names a frame
+# (`parse_frame_line`) carries its own pointer to export_data, and adds no clause; one
+# whose provenance names no whole frame either gets `ROWS_ABSENT_CLAUSE` alone.
 ROWS_FROM_EXPORT_CLAUSE = (
     "Its rows are not in this answer: call export_data with this frame as frame_ref."
 )
+ROWS_ABSENT_CLAUSE = "Its rows are not in this answer."
 # The component types whose summary prints their values; a table's prints its size.
 _VALUED_TYPES = frozenset({"line_chart", "bar_chart", "stat_card"})
 _TABLE = "table"
@@ -153,7 +158,7 @@ def reply_text(
     kind = kind_text(component)
     if action == "revise" and values_unchanged(str(component.get("type")), changed):
         lead = f"{kind} {verb}{ids}: {delta_text(changed)}."
-        clause, frames = _values_clause(envelope, summarised=False)
+        clause, frames = _values_clause(envelope, summary=[], following=[*noted, *notes])
         if unseen:
             lead = " ".join(part for part in (lead, NO_SHOW_CLAUSE, clause) if part)
         return "\n".join([lead, *(frames if unseen else []), *noted, *notes])
@@ -169,26 +174,38 @@ def reply_text(
         lead = f"{lead} {UNKNOWN_CLIENT_CLAUSE}"
     frames: list[str] = []
     if unseen:
-        clause, frames = _values_clause(envelope, summarised=bool(summary))
+        clause, frames = _values_clause(
+            envelope, summary=summary, following=[*noted, *notes, *summary]
+        )
         lead = " ".join(part for part in (lead, NO_SHOW_CLAUSE, clause) if part)
     return "\n".join([lead, *frames, *noted, *(note for note in notes if note), *summary])
 
 
-def _values_clause(envelope: Mapping[str, Any], *, summarised: bool) -> tuple[str, list[str]]:
-    """Where an unseen chart's values are, and the frame lines that clause names: in
-    the answer for a type whose summary prints them (`_VALUED_TYPES`) when it was
-    `summarised`; for a table, nothing where its summary already points to export_data
-    with its frames, else export_data with the frames its provenance names
-    (`_input_frames`); else from describe."""
+def _values_clause(
+    envelope: Mapping[str, Any], *, summary: Sequence[str], following: Sequence[str]
+) -> tuple[str, list[str]]:
+    """Where an unseen chart's values are, and the frame lines that clause names, given
+    presentation-mcp's `summary` and every line that follows the lead (`following`): in
+    the answer for a type whose summary prints them (`_VALUED_TYPES`) when there is one;
+    for a table, nothing where the following lines already name a frame
+    (`_names_a_frame`), else export_data with the frames its provenance names
+    (`_input_frames`), else only that its rows are not in the answer; else from
+    describe."""
     type_ = (envelope.get("component") or {}).get("type")
-    if type_ in _VALUED_TYPES and summarised:
+    if type_ in _VALUED_TYPES and summary:
         return VALUES_HERE_CLAUSE, []
     if type_ == _TABLE:
-        if summarised:
+        if _names_a_frame(following):
             return "", []
         if frames := _input_frames(envelope):
             return ROWS_FROM_EXPORT_CLAUSE, frames
+        return ROWS_ABSENT_CLAUSE, []
     return VALUES_FROM_DESCRIBE_CLAUSE, []
+
+
+def _names_a_frame(lines: Sequence[str]) -> bool:
+    """Whether any of `lines` names a frame as `frame_line` writes it."""
+    return any(parse_frame_line(line) is not None for line in lines)
 
 
 def _input_frames(envelope: Mapping[str, Any]) -> list[str]:
@@ -254,6 +271,7 @@ def _step_text(
         views=views,
         imaged=imaged,
         table=component.get("type") == _TABLE,
+        framed=_names_a_frame([*notes, *summary]),
     )
     return "\n".join([lead, *(note for note in notes if note), *summary])
 
@@ -268,6 +286,7 @@ def _step_lead(
     views: ViewSupport = ViewSupport.DECLARED,
     imaged: bool = False,
     table: bool = False,
+    framed: bool = False,
 ) -> str:
     """A step's first line: the kind, what happened, the handles and whether the chart
     can still be shown (`show_state`), each whole, then `tail`, what the chart shows, cut
@@ -278,13 +297,13 @@ def _step_lead(
     tokens out of replies. The revision is left out: the call that shows the chart shows
     the latest one."""
     done = {"create": "made", "revise": "revised", "unchanged": "unchanged"}[action]
+    state = show_state(views, imaged=imaged, table=table, framed=framed)
     if component_id is None:
         head = f"{kind} {done}."
     elif write_token is not None:
         handles = f"component_id=`{component_id}`, private write_token={write_token}"
-        head = f"{kind} {done} ({handles}). {show_state(views, imaged=imaged, table=table)}"
+        head = f"{kind} {done} ({handles}). {state}"
     else:
-        state = show_state(views, imaged=imaged, table=table)
         head = f"{kind} {done} (component_id=`{component_id}`). {state}"
     if tail is None:
         return head
@@ -295,14 +314,20 @@ def _step_lead(
     return f"{cut} ..." if len(cut) > len(head) + len(" It shows") else head
 
 
-def show_state(views: ViewSupport, *, imaged: bool, table: bool = False) -> str:
+def show_state(
+    views: ViewSupport, *, imaged: bool, table: bool = False, framed: bool = False
+) -> str:
     """What a step's line says of its chart: not shown yet where the call that shows
     it returns a view (a client that declares views, or one the server cannot see the
     capabilities of) or a PNG (one that declares none, where presentation-mcp makes an
-    image of the chart); else no view, with where its values are: export_data for a
-    `table`, whose summary prints none, else describe."""
+    image of the chart); else no view, with where its values are. A `table` prints no
+    rows in its summary or through describe, so its rows come from export_data where
+    the step's answer names a frame for it (`framed`), and from no call otherwise; any
+    other chart's values come from describe."""
     if views is ViewSupport.UNDECLARED and not imaged:
-        return STEP_NO_VIEW_ROWS if table else STEP_NO_VIEW
+        if table:
+            return STEP_NO_VIEW_ROWS if framed else STEP_NO_VIEW_TABLE
+        return STEP_NO_VIEW
     return STEP_NOT_SHOWN
 
 

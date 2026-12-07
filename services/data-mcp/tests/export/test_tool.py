@@ -464,6 +464,19 @@ async def test_a_frame_the_platform_cannot_export_refuses_frame_unavailable(
     assert [r.method for r in requests if r.url.path == "/api/datasets/exports"] == ["POST"]
 
 
+async def test_an_answer_with_no_content_version_refuses_upstream_response_unusable() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        facts = _facts(json.loads(request.content))
+        facts["frame"] = {"spec_id": FETCHED["spec_id"]}
+        return httpx2.Response(200, json=facts)
+
+    result = await _call(handler, {"frame_ref": FETCHED})
+
+    envelope = result.structured_content
+    assert envelope is not None
+    assert (envelope["code"], envelope["retry_mode"]) == ("upstream_error", "do_not_retry")
+
+
 async def test_a_prepare_route_that_answers_not_found_refuses_capability_unavailable() -> None:
     """A deployment without the exports route answers 404 `not_found` on its path while the
     Datasets surface is mounted. The frame itself is not in question."""

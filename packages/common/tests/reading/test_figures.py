@@ -103,6 +103,9 @@ def test_unit_reading_of_other_units() -> None:
         ("millions", 2.5, "US$2.50 million"),
         ("billions", 2.5, "US$2.50 billion"),
         ("trillions", 2.5, "US$2.50 trillion"),
+        ("Millions", 2.5, "US$2.50 million"),
+        ("", 2.5, "US$2.50"),
+        (None, 2.5, "US$2.50"),
     ],
 )
 def test_structured_magnitudes_scale_to_base_units(
@@ -111,6 +114,14 @@ def test_structured_magnitudes_scale_to_base_units(
     unit = unit_reading({"currency": "USD", "magnitude": magnitude, "prices": "current"})
 
     assert printed(stored, unit=unit).text == expected
+
+
+@pytest.mark.parametrize("magnitude", [["millions"], {"a": 1}, 7])
+def test_a_non_text_magnitude_keeps_the_unit_words_without_raising(magnitude: object) -> None:
+    reading = unit_reading({"currency": "USD", "magnitude": magnitude})
+
+    assert reading.kind == "other"
+    assert reading.label.startswith("USD ")
 
 
 def test_unknown_magnitude_keeps_its_words() -> None:
