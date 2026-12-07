@@ -68,6 +68,7 @@ import pyarrow.parquet as pq
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_surface, shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -456,8 +457,12 @@ async def fetch_series_statistics_table(
             the fetch ran past `_FLIGHT_TIMEOUT_S`, or the fetches closed at
             shutdown (`aclose_statistics_fetches`), which starts none and ends the
             fetch a read waits on, or `clear_series_statistics_cache` ended that
-            fetch.
+            fetch. Also once the process lifecycle's gate has shut
+            (`common.service.lifecycle.LIFECYCLE`), checked before any kept table is
+            read.
     """
+    if not LIFECYCLE.admitting:
+        raise TimeoutError("the statistics fetches closed at shutdown")
     # Imported here, not at module level: `data_mcp.export.artifact_resource` imports
     # `data_mcp.get_data.tool`, which imports `data_mcp.frames.register`, which
     # would make a module-level import of `artifact_resource` here circular

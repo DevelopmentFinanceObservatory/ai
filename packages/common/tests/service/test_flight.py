@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from common.service.flight import FlightClosedError, SingleFlight, wait_within
+from common.service.lifecycle import LIFECYCLE
 
 _RAN_IN: contextvars.ContextVar[str] = contextvars.ContextVar("_RAN_IN", default="")
 
@@ -285,6 +286,34 @@ async def test_a_closed_flight_starts_no_work_until_it_reopens() -> None:
     assert await flight.join("k", work) == "done"
 
 
+async def test_a_shut_gate_starts_and_joins_nothing_and_reports_no_failure() -> None:
+    """Once the process lifecycle's gate shuts, `start` and `join` raise
+    `FlightClosedError` under a key whose work still runs, so no caller joins work the
+    shutdown is ending. Work whose own nested `start` meets the shut gate ends on that
+    error, which is no failure: `on_failure` is not called."""
+    failures: list[BaseException] = []
+    flight: SingleFlight[str, str] = SingleFlight(on_failure=lambda _key, exc: failures.append(exc))
+    inner: SingleFlight[str, str] = SingleFlight(on_failure=None)
+    gate_shut = asyncio.Event()
+
+    async def nested() -> str:
+        await gate_shut.wait()
+        return await inner.join("inner", lambda: asyncio.sleep(0, "never"))
+
+    running = flight.start("k", nested)
+    LIFECYCLE.shut()
+    with pytest.raises(FlightClosedError):
+        flight.start("k", nested)
+    with pytest.raises(FlightClosedError) as joined:
+        await flight.join("k", nested)
+    gate_shut.set()
+    (ended,) = await asyncio.gather(running, return_exceptions=True)
+
+    assert not joined.value.cancelled_work
+    assert isinstance(ended, FlightClosedError)
+    assert failures == []
+
+
 async def test_aclose_ends_every_work_before_it_returns() -> None:
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
 
@@ -342,13 +371,13 @@ async def test_aclose_waits_for_work_an_earlier_close_cancelled(earlier: str) ->
 
 
 @pytest.mark.parametrize("caller", ["waiting", "cancelled"])
-@pytest.mark.parametrize("ender", ["aclose", "cancel_all"])
+@pytest.mark.parametrize("ender", ["aclose", "cancel_all", "lifecycle"])
 @pytest.mark.parametrize("seconds", [None, 9.0])
 async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
     seconds: float | None, ender: str, caller: str
 ) -> None:
-    """`aclose` or `cancel_all` cancels the work a caller of `join`, with or without a
-    bound, waits on. A caller whose own task is not being cancelled raises
+    """`aclose`, `cancel_all` or the process lifecycle's shutdown cancels the work a
+    caller of `join`, with or without a bound, waits on. A caller whose own task is not being cancelled raises
     `FlightClosedError`, as a caller after `aclose` does, marked `cancelled_work`; a
     caller that is itself being cancelled is cancelled."""
     flight: SingleFlight[str, str] = SingleFlight(on_failure=None)
@@ -363,6 +392,8 @@ async def test_a_caller_whose_work_the_flight_ends_meets_the_closed_flight(
         joined.cancel()
     if ender == "aclose":
         await flight.aclose()
+    elif ender == "lifecycle":
+        await LIFECYCLE.close()
     else:
         flight.cancel_all()
     (ended,) = await asyncio.gather(joined, return_exceptions=True)

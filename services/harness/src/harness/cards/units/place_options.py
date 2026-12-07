@@ -54,6 +54,7 @@ from common.apis.client import LiveApisClient
 from common.apis.errors import RESPONSE_INVALID, LiveApisError
 from common.service.caller import shared_work_context
 from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from dfo_analysis_engine.place_type import PLACE_ROLE
 
 logger = logging.getLogger(__name__)
@@ -151,6 +152,16 @@ class ApisPlaceOptions:
     async def __call__(
         self, *, identity: Mapping[str, Any], role: str
     ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """The places `role` can change to for `identity`, and whether more were listed.
+
+        Raises:
+            PlacesUnavailableError: The process lifecycle's gate is shut, checked before
+                any kept answer is read, or the lookup failed or was ended.
+            PlacesNotServedError: apis serves no options door.
+        """
+        if not LIFECYCLE.admitting:
+            logger.warning("places not read: role=%s: the place reader is closed", role)
+            raise PlacesUnavailableError(role)
         key = (json.dumps(identity, sort_keys=True, default=str), role)
         kept = self._kept.get(key)
         if kept is not None and self._clock() < kept[0]:
@@ -169,8 +180,8 @@ class ApisPlaceOptions:
                 context=lambda: shared_work_context(surface=None),
             )
         except FlightClosedError:
-            # `aclose` closed the reader, and its client closes next: no lookup starts,
-            # and one it ended under this read gives no places.
+            # The gate shut, or `aclose` closed the reader, and the client closes next:
+            # no lookup starts, and one ended under this read gives no places.
             logger.warning("places not read: role=%s: the place reader is closed", role)
             raise PlacesUnavailableError(role) from None
 

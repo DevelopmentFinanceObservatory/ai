@@ -171,6 +171,7 @@ from common.mcp.refusal import RetryMode
 from common.service.call_limit import CallDeadline
 from common.service.caller import STUDIO_SURFACE
 from common.service.flight import FlightClosedError, SingleFlight
+from common.service.lifecycle import LIFECYCLE
 from common.service.row_budget import RowBudgetExhausted, row_budget
 from data_mcp.definitions.holder import get_store as definition_store
 from data_mcp.definitions.identity import IdentityMismatch
@@ -626,9 +627,10 @@ def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
 
 
 def _closed_withheld() -> CardWithheld:
-    """The answer to a card whose column read or replay `RollingCards.aclose` ended, or
-    that would start one after it: pending, as for a caller that stopped waiting, so
-    nothing is held against the series."""
+    """The answer to a card written once the process lifecycle's gate has shut, or
+    whose column read or replay the shutdown or `RollingCards.aclose` ended, or that
+    would start one after it: pending, as for a caller that stopped waiting, so nothing
+    is held against the series."""
     return _withheld(
         HarnessCode.ROLLING_REPLAY_PENDING,
         _PENDING_MESSAGE,
@@ -970,8 +972,12 @@ class RollingCards:
                 `retryable`), so whether the frame rolls is not known, and
                 `rolling_replay_refused` for a recipe whose tree rolls and that
                 carries no anchor, which dfo-apis' runner never stores, or whose
-                tree the engine cannot read.
+                tree the engine cannot read. `rolling_replay_pending` too once the
+                process lifecycle's gate has shut, checked before any kept frame is
+                read (`_closed_withheld`).
         """
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
         frame = _drawn_frame(ref)
@@ -1318,8 +1324,12 @@ class RollingCards:
                 made before the call counts against it.
 
         Raises:
-            CardWithheld: A rule refuses the write. Nothing is to be sent.
+            CardWithheld: A rule refuses the write. Nothing is to be sent. Once the
+                process lifecycle's gate has shut, every write is withheld pending
+                (`_closed_withheld`), before any kept frame, window or replay is read.
         """
+        if not LIFECYCLE.admitting:
+            raise _closed_withheld()
         intent = args.get("intent")
         if not isinstance(intent, Mapping):
             return AdmittedWrite(args=dict(args))
