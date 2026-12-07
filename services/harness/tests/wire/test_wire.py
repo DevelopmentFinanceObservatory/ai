@@ -265,8 +265,7 @@ def test_the_unit_switch_fixture_names_its_unit_as_the_option() -> None:
 
 
 def test_turn_request_surface_defaults_to_studio() -> None:
-    """Delta 6: doc 1 requires `surface`, doc 2's fixtures omit it --
-    resolved in favour of the lenient parse."""
+    """`surface` is optional on `turn.request` and defaults to Studio."""
     request = STUDIO_REQUEST_ADAPTER.validate_python(_load("request-01-turn.json"))
 
     assert isinstance(request, TurnRequest)
@@ -575,7 +574,7 @@ def test_a_revised_frame_tells_no_offers_from_offers_it_does_not_carry(offers: s
 
 
 def test_a_mutation_op_missing_its_required_field_is_refused() -> None:
-    """Delta 11/13: operations are op-discriminated -- an `add` without its
+    """Operations are op-discriminated: an `add` without its
     component_id (or a `set_card_meta` without `meta`) must not parse."""
     base = {
         "kind": "composition.mutate",
@@ -604,9 +603,8 @@ def test_a_mutation_op_carrying_a_foreign_field_is_refused() -> None:
 
 
 def test_a_plan_proposed_without_the_new_fields_still_validates() -> None:
-    """Delta 17's three additions and `PlanStep.args` are optional: a
-    plan.proposed shaped like pre-v1.2 code still parses. Backward
-    compatibility is the point of an additive delta."""
+    """`plan.proposed`'s plan-detail fields and `PlanStep.args` are optional: a
+    plan.proposed without them still parses."""
     raw = _load("event-03-plan-proposed.json")
     for step in raw["steps"]:
         del step["args"]
