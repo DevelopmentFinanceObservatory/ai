@@ -67,7 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.service.call_limit import CallDeadline
 from common.service.caller import current_surface, shared_work_context
-from common.service.flight import SingleFlight
+from common.service.flight import SingleFlight, wait_within
 from dfo_frame_grammar.columnar import array_kernel, scalar_kernel
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -448,8 +448,7 @@ async def fetch_series_statistics_table(
     flight = _TABLES.flight(
         _FlightKey(key, subject_id, content_version, transport, current_surface()), fetch
     )
-    async with asyncio.timeout(deadline.remaining() if deadline is not None else None):
-        return await asyncio.shield(flight)
+    return await wait_within(flight, deadline.remaining() if deadline is not None else None)
 
 
 async def _read_bounded(response: httpx2.Response, *, max_bytes: int) -> bytes:

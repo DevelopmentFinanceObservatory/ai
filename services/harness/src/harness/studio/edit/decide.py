@@ -12,6 +12,7 @@ from typing import Any
 from common.materialisation.records.record_verdict import lookups_for_call
 from common.mcp.refusal import RetryMode, internal_error_message
 from common.reading.lists import joined
+from common.service.flight import wait_within
 from mcp import MCPError
 
 from harness.cards.charts import limits as model_facing_limits
@@ -463,8 +464,7 @@ class _EditReader:
             raise KindsUnread(f"{what} of {dict(self.pair)}: no time left before the writes")
         task = asyncio.ensure_future(read)
         try:
-            async with asyncio.timeout(left):
-                return await asyncio.shield(task)
+            return await wait_within(task, left)
         except TimeoutError:
             if not task.done() or task.cancelled():
                 _run_on(task)
