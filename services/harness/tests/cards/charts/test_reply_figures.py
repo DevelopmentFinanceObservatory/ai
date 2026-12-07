@@ -9,7 +9,7 @@ import pytest
 from common.reading.breakdown_labels import CellLabels
 from dfo_frame_grammar import Frame
 from harness.cards.charts.binding import FrameColumns, TopMembers
-from harness.cards.frames.reply_figures import (
+from harness.cards.charts.reply_figures import (
     DrawnSeries,
     card_result,
     drawn_series,

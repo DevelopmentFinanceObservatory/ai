@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 import rfc8785
 from dfo_frame_grammar import ComposedUnit, StatVarPart, unit_cell_to_json
-from harness.cards.frames import rows as frame_rows
+from harness.cards.charts import rows as frame_rows
 from harness.cards.frames.derived import DerivedFile, holds_rank_positions
 
 _ROOT = {"root": 0}

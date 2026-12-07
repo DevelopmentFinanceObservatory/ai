@@ -14,7 +14,7 @@ from common.mcp.refusal import RetryMode
 from common.reading.held_note import held_lines
 from mcp import MCPError
 
-from harness.cards.frames.rows import KindsUnread, member_kinds
+from harness.cards.charts.rows import KindsUnread, member_kinds
 from harness.pipeline.contracts import HarnessCode, harness_retry_mode
 from harness.pipeline.stated_scope import (
     StatedScopeReader,

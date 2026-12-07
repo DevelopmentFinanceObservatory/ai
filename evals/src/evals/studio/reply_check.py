@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass
 from typing import Any
 
-from harness.cards.frames.reply_figures import (
+from harness.cards.charts.reply_figures import (
     DrawnSeries,
     card_result,
     drawn_series,

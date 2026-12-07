@@ -114,7 +114,7 @@ reused as an answer, and an unchanged failed step is not repeated.
 Every turn's closing message is held to the figures its cards supplied
 (`check_reply` in `checks.py`). The stream carries each card and no tool result,
 so the runner rebuilds a card from its `component.created` frame as `make_charts`
-reads it (`harness.cards.frames.reply_figures`). The check gives a case one of three verdicts:
+reads it (`harness.cards.charts.reply_figures`). The check gives a case one of three verdicts:
 
 - `fail`: some closing message breaks a rule below. The case fails.
 - `undecided`: no rule is broken, and the check cannot pair some stated value

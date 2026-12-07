@@ -69,6 +69,7 @@ from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 from harness.cards.charts import intent as chart_intent
 from harness.cards.charts import read_protocol
+from harness.cards.charts import rows as frame_rows
 from harness.cards.charts.binding import (
     FrameColumns,
     chart_draws,
@@ -85,9 +86,8 @@ from harness.cards.charts.facts import (
     latest_window,
     previous_period,
 )
-from harness.cards.frames import rows as frame_rows
+from harness.cards.charts.rows import PlacementQuery
 from harness.cards.frames.derived import DerivedFile
-from harness.cards.frames.rows import PlacementQuery
 from harness.cards.rolling import cards as rolling_cards
 from harness.cards.rolling.cards import RollingCards, WindowUnread, holds_relative_period
 from harness.pipeline.contracts import HarnessCode, harness_refusal
