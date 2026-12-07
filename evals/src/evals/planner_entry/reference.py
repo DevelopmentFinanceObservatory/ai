@@ -40,7 +40,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
-from harness.plan.model.plan import load_plan, plan_revision
+from harness.plan.model.plan import plan_revision
+from harness.plan.state.held_plan import load_plan
 
 from evals.planner_entry.entry import RecordedSurface, quiet_logs
 from evals.planner_entry.house_policy import (

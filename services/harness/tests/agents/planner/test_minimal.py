@@ -73,7 +73,8 @@ from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.tool_surface import ToolCallResult
 from harness.pipeline.translation.referral import ReferralKind
 from harness.plan import texts as plan_texts
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import current_earlier_blocks
 from harness.public_mcp.catalogue import compact_json
 from harness.tools import shared as shared_tools

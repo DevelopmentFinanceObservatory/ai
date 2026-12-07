@@ -60,8 +60,9 @@ from harness.pipeline.evidence.entities import open_axes_for
 from harness.pipeline.stated_scope import StatedOption
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import DecisionDraft, settle_decisions
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import PinSource, current_earlier_blocks, warning_codes
 from harness.plan.terms.workflow import Workflow
 from harness.turn.conversation.state import ConversationState

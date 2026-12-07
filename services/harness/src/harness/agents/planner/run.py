@@ -165,8 +165,9 @@ from harness.pipeline.translation.stated_drop import (
     load_stated_drop,
     note_asked,
 )
-from harness.plan.model.plan import Plan, load_plan, save_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PICKS_WARNED_ONE_TOTAL_STATE_KEY,
     PICKS_WARNED_STATE_KEY,

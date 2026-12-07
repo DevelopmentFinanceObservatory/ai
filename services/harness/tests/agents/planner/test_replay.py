@@ -28,7 +28,7 @@ from harness.agents.planner.draft.project import project
 from harness.agents.planner.submit.chain import Proposal
 from harness.pipeline.stated_scope import TextReading
 from harness.pipeline.surface.tool_surface import FixtureSurface, ToolCallResult
-from harness.plan.model.plan import load_plan
+from harness.plan.state.held_plan import load_plan
 from harness.settings import Settings
 from harness.wiring import build_planner
 

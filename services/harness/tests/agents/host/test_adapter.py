@@ -82,14 +82,7 @@ from harness.pipeline.translation.referral import ReferralKind
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import PlanStatus, ResolvedBy
 from harness.plan.model.phrasing import CONSTANT_PRICES
-from harness.plan.model.plan import (
-    DecisionPick,
-    Plan,
-    decision_pick,
-    load_plan,
-    plan_revision,
-    save_plan,
-)
+from harness.plan.model.plan import DecisionPick, Plan, plan_revision
 from harness.plan.model.requirements import (
     AggregateRequirement,
     AlignedInput,
@@ -105,6 +98,7 @@ from harness.plan.model.requirements import (
 )
 from harness.plan.model.text import CUT_MARKER, MAX_QUESTION_CHARS
 from harness.plan.search.envelope import bound_refs
+from harness.plan.state.held_plan import decision_pick, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     ALIGNMENTS_STATE_KEY,
     ASKS_STATE_KEY,

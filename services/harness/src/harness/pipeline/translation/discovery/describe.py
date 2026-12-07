@@ -12,9 +12,10 @@ from harness.pipeline.results import Outcome, ProblemCode, problem
 from harness.pipeline.translation.discovery.deadline import canonical
 from harness.pipeline.translation.discovery.search import requirement_open_roles
 from harness.plan.model.decisions import PlanStatus
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.families import stat_var_count, stat_var_count_is_floor
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import SessionState, dataset_of
 from harness.plan.terms.workflow import SelectedSource
 

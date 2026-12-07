@@ -47,12 +47,10 @@ from harness.plan.model.plan import (
     _build_shapes,
     authored,
     frame_shapes,
-    load_plan,
     plan_revision,
     ranks_among_settled,
     restated_to_anchors,
     restated_translation,
-    save_plan,
     split_of,
     with_authored_requirements,
 )
@@ -103,6 +101,7 @@ from harness.plan.model.text import (
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.shapes.roles import pooling_remedy
 from harness.plan.shapes.rules import FrameShape, TimeLabel
+from harness.plan.state.held_plan import load_plan, save_plan
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     FullHistory,

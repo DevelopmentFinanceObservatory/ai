@@ -77,8 +77,9 @@ from harness.pipeline.translation.discovery.deadline import (
 )
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import ResolvedBy, is_code_written
-from harness.plan.model.plan import DecisionPick, Plan, save_decision_pick
+from harness.plan.model.plan import DecisionPick, Plan
 from harness.plan.model.requirements import without_stated_coverage, without_whole_sums
+from harness.plan.state.held_plan import save_decision_pick
 from harness.plan.state.plan_slots import (
     SessionState,
     alignments,

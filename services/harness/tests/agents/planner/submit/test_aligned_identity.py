@@ -37,9 +37,10 @@ from harness.pipeline.translation.mechanical import build_translation
 from harness.pipeline.translation.referral import Referral, ReferralKind, save_referral
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, ResolvedBy
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
 from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     PinSource,

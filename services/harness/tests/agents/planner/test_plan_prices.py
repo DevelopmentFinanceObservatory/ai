@@ -47,7 +47,7 @@ from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
@@ -61,6 +61,7 @@ from harness.plan.model.requirements import (
     Unit,
 )
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     SCOPE_UNREAD_BLOCK_KEY,
     PinSource,

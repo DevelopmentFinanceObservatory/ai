@@ -159,7 +159,6 @@ from harness.plan.model.plan import (
     check_wholes_span_their_totals,
     exact_codes,
     licensed_include,
-    load_plan,
     period_licences_held,
     ranks_among_settled,
     repinned,
@@ -214,6 +213,7 @@ from harness.plan.search.scope_choices import (
     planner_axes,
 )
 from harness.plan.shapes.rules import PLACE_PHRASE
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     AlignedPin,
     CompileKey,

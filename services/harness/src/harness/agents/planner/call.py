@@ -40,14 +40,9 @@ from harness.pipeline.prices import (
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.referral import clear_referral
-from harness.plan.model.plan import (
-    DecisionPick,
-    decision_pick,
-    keep_found_sources,
-    load_plan,
-    save_plan,
-)
+from harness.plan.model.plan import DecisionPick
 from harness.plan.model.requirements import Unit, UnsupportedOperation
+from harness.plan.state.held_plan import decision_pick, keep_found_sources, load_plan, save_plan
 from harness.plan.state.plan_slots import (
     SessionState,
     earlier_blocks,

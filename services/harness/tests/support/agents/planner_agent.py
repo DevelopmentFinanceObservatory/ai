@@ -30,10 +30,7 @@ from harness.plan.model.decisions import (
     Decision,
     ResolvedBy,
 )
-from harness.plan.model.plan import (
-    Plan,
-    load_plan,
-)
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import (
     AggregateRequirement,
     ComparisonRequirement,
@@ -51,6 +48,7 @@ from harness.plan.search.envelope import (
     DiscoveryStatus,
 )
 from harness.plan.search.scope_choices import PLANNER_AXES_BLOCK_KEY
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PinSource,
     period_window,

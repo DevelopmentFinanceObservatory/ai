@@ -38,10 +38,11 @@ from harness.pipeline.surface.tool_surface import (
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import ResolvedBy
-from harness.plan.model.plan import Plan, load_plan, plan_revision
+from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import DatasetRequirement
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.scope_choices import planner_axes
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     PLAN_STATE_KEY,
     current_earlier_blocks,

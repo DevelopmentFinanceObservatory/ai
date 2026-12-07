@@ -92,7 +92,6 @@ from harness.plan.model.plan import (
     authored,
     plan_revision,
     repinned,
-    save_decision_pick,
     with_authored_requirements,
 )
 from harness.plan.model.plan import Plan as PlannerPlan
@@ -104,6 +103,7 @@ from harness.plan.model.requirements import (
     GrowthRequirement,
     open_window,
 )
+from harness.plan.state.held_plan import save_decision_pick
 from harness.plan.state.plan_slots import ASKS_STATE_KEY, WINDOWED_PINS_STATE_KEY, WindowedPin
 from harness.plan.terms.licence import Licence
 from harness.plan.terms.operations import (

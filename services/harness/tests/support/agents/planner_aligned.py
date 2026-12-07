@@ -16,8 +16,9 @@ from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSurface
 from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.checks.references import AnswerMode
-from harness.plan.model.plan import Plan, load_plan
+from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import AskAnswer, DatasetRequirement, Entity
+from harness.plan.state.held_plan import load_plan
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     PinSource,

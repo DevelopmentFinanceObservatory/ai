@@ -34,7 +34,6 @@ from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
-from harness.plan.model.plan import load_plan, save_decision_pick
 from harness.plan.model.requirements import (
     AggregateRequirement,
     DatasetRequirement,
@@ -45,6 +44,7 @@ from harness.plan.model.requirements import (
     Unit,
 )
 from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.state.held_plan import load_plan, save_decision_pick
 from harness.plan.state.plan_slots import (
     ASKS_STATE_KEY,
     DECISION_PICK_STATE_KEY,
