@@ -575,7 +575,8 @@ class LiveRefresh:
         """The answer to one admitted request, drawing on the route's rate bucket
         and joining a run already under way for the card. A new run takes a
         slot of the in-flight cap, which it holds until it ends, whether or not
-        anybody still waits on it."""
+        anybody still waits on it. A run cancelled under a waiting request
+        answers it pending (`pending:run_cancelled`)."""
         if not await self._bucket.consume():
             return _pending(max(1.0, 1 / self._bucket.refill_rate), reason="rate")
         key = (component_id, revision)
@@ -588,15 +589,23 @@ class LiveRefresh:
         # replay name `x-dfo-surface: website` to dfo-apis. Shielded, so a caller
         # that goes away leaves the run to the others waiting on it. The run ends
         # itself at its hard stop.
-        ran = await self._runs.join(
-            key,
-            lambda: self._run(
-                component_id=component_id,
-                revision=revision,
-                started_by=current_trace_id(),
-            ),
-            context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
-        )
+        try:
+            ran = await self._runs.join(
+                key,
+                lambda: self._run(
+                    component_id=component_id,
+                    revision=revision,
+                    started_by=current_trace_id(),
+                ),
+                context=lambda: shared_work_context(surface=WEBSITE_SURFACE),
+            )
+        except asyncio.CancelledError:
+            # A request whose own task is not being cancelled meets `CancelledError`
+            # only from the run, which `aclose` cancelled: dfo-apis holds the steps
+            # it finished, so a retry, on another instance, resumes at once.
+            if (task := asyncio.current_task()) is not None and task.cancelling() > 0:
+                raise
+            return _pending(RESUME_RETRY_AFTER_S, reason="run_cancelled")
         record_span(RUN_TRACE_SPAN, {"dfo.run_trace_id": ran.trace_id})
         return ran.answer
 
