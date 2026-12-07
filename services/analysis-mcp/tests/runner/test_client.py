@@ -178,7 +178,7 @@ def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> 
 async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
     """`result` with the `Next:` line of the moves its `_meta` carries appended to its
     digest, each move under the verb that names it. The `/mcp` parent offers the same
-    moves as `run_steps` operations (`harness.public_mcp.next_projection`)."""
+    moves as `run_steps` operations (`harness.public_mcp.ops.next_projection`)."""
     [first, *rest] = result.content
     assert isinstance(first, TextContent)
     carried = frame_moves(result.meta)
@@ -3126,7 +3126,8 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
             "upstream_version_changed",
         ),
         (
-            # The harness's executor sends the step again (`harness.pipeline.execution.run._repost_recovers`).
+            # The harness's executor sends the step again
+            # (`harness.pipeline.execution.run.Run._repost_recovers`).
             False,
             [_problem(503, "upstream_version_changed", retryable=True)] * 2,
             1,

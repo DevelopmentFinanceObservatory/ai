@@ -1,4 +1,4 @@
-"""The planner-entry gate's three stages (`evals/planner_entry`): a fault of dev in the
+"""The planner-entry gate's three stages (`evals/src/evals/planner_entry`): a fault of dev in the
 draft voids the attempt, a fault in translation or in the run of the plan runs that
 stage again on the same plan, and a cell still faulted is unscored and refused by
 `decide.py` unless a task is left out by name. No network."""
@@ -117,7 +117,8 @@ async def _matches_when_compiled(task: Any, run_: Any) -> Any:
 
 async def _program(task: Any) -> dict[str, Any]:
     """The task's reference payload as a program of the served planner
-    (`planner.draft.project`), over the readings the task's entry opens on."""
+    (`harness.agents.planner.draft.project.project`), over the readings the task's entry opens
+    on."""
     served = await validate.served_state(task, recordings.load_recording(task.recording_id))
     proposal = Proposal(**task.reference_payload)
     return project(proposal, Readings.from_state(served.state)).model_dump(

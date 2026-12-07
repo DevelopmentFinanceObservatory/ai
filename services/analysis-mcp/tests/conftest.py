@@ -4,7 +4,7 @@ name only when no `__init__.py` chain resolves a package for a test file.
 `services/analysis-mcp`, like every service directory in this workspace,
 has a hyphen in its name, so it can never itself join that package chain
 (`_pytest.pathlib.resolve_package_path` stops at the first ancestor whose
-name isn't a valid identifier). With a `tests/__init__.py` present, every
+name isn't a valid identifier). With a `__init__.py` present in `tests`, every
 service's own `tests` package therefore resolves to the identical dotted
 name `tests.<module>`, and pytest's importlib import mode silently reuses
 whichever service's module it imported first for every later same-named

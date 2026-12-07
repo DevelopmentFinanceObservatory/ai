@@ -1,4 +1,4 @@
-"""The planner-entry result scorer (`evals/planner_entry/score_result.py`) on stored
+"""The planner-entry result scorer (`evals/src/evals/planner_entry/score_result.py`) on stored
 references: a reference matches itself, and a copy whose year moved or whose share
 was taken of the other measure does not.
 
@@ -374,7 +374,8 @@ def test_a_failed_run_reads_dev_before_it_blames_the_plan(
 def test_a_stop_is_read_by_the_cause_the_executor_gives_it(
     kind: Any, cause: str, faulted: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The cause is the executor's own (`executor.outcomes.stop_cause`): a stop it calls
+    """The cause is the executor's own (`harness.pipeline.execution.outcomes.stop_cause`): a stop
+    it calls
     transient or the harness's is a fault of dev, a data stop is not, and no list of
     codes sits in the eval."""
 

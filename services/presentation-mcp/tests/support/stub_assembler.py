@@ -44,7 +44,7 @@ def resolved_revision(member: str) -> dict[str, Any]:
     into `fixtures/resolved_revision/`. `<member>_composed_unit` names the
     member's `payload_composed_unit.json` at bf584e3, copied the same way.
     `line_chart_description` and `note_narration_lineage` are
-    `line_chart/payload_description.json` and `note_narration/payload_lineage.json`
+    the `line_chart` description payload and the `note_narration` lineage payload
     at 1f73bc6. `source_card_description` is `source_card` with lineage alone
     in its provenance, the `description-source-card` description vector at
     1f73bc6 as its `description`, and that description's source refs as its

@@ -41,7 +41,8 @@ from ..support.upstream_client import _client, _counting_handler, _problem_body
 
 # 1. Table completeness.
 def test_retry_mode_table_is_complete() -> None:
-    """Every `ToolErrorCode` has exactly one `_RETRY_MODE_BY_CODE` entry, no stray keys."""
+    """Every `ToolErrorCode` has exactly one `analysis_mcp.errors.codes.RETRY_MODE_BY_CODE` entry,
+    no stray keys."""
     assert set(RETRY_MODE_BY_CODE) == set(ToolErrorCode)
 
 
@@ -263,7 +264,7 @@ async def test_facet_not_available_aggregates_multiple_axes() -> None:
 async def test_facet_not_available_maps_the_search_surfaces_pointer_shape() -> None:
     # Search's `facet_not_available` sets only a top-level
     # `pointer`/`alternatives` pair, never `issues`
-    # (`search/engine/region/facet_refusals.py`).
+    # (`data_mcp/refusals/upstream_map.py`).
     refusal = await _refusal_from(
         422,
         code="facet_not_available",
@@ -279,7 +280,7 @@ async def test_facet_not_available_maps_the_search_surfaces_pointer_shape() -> N
 
 
 async def test_facet_not_available_keeps_the_axis_when_no_alternatives_exist() -> None:
-    # `search/engine/region/facet_refusals.py` sets `pointer`
+    # `data_mcp/refusals/upstream_map.py` sets `pointer`
     # unconditionally but collapses `alternatives` to `None` (omitted from
     # the wire) when the failing axis has zero live values.
     refusal = await _refusal_from(

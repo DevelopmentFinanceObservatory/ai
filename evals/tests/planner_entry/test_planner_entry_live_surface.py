@@ -1,4 +1,4 @@
-"""The planner-entry live surface (`evals/planner_entry/live_surface.py`) refuses to
+"""The planner-entry live surface (`evals/src/evals/planner_entry/live_surface.py`) refuses to
 read anything but dev behind a local proxy, and stops a run once dev stopped
 answering. No network."""
 

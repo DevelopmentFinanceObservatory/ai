@@ -3,7 +3,7 @@
 The pins on `scripted_plan`'s workflow are computed from `ScriptedSurface`'s
 own declared schemas at build time (`testkit.harness.scripted_plan`'s module
 docstring), so the proof that they hold is to drive the plan through the real
-comparison that would refuse them: `executor.run.execute_approved_plan`,
+comparison that would refuse them: `harness.pipeline.execution.entry.execute_approved_plan`,
 which calls `_surface_as_compiled` before running a single step. Perturbing
 one declared schema and watching the same comparison refuse is what shows the
 pins are load-bearing rather than merely present.

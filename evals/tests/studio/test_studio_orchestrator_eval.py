@@ -1,4 +1,4 @@
-"""CI's share of the studio eval set (`evals/studio`, `--mode scripted`).
+"""CI's share of the studio eval set (`evals/src/evals/studio`, `--mode scripted`).
 
 The cases run the real turn graph, orchestrator agent and planner adapter on
 the turn loop, with every model scripted, and check what each model was shown.
