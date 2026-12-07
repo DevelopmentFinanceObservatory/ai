@@ -26,6 +26,7 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.definitions import DESCRIBE, fetch_definitions
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
@@ -46,7 +47,6 @@ from harness.plan.model.requirements import (
 from harness.plan.search.envelope import DiscoveryStatus
 from harness.plan.terms.records import GroupBy, Period
 from harness.plan.terms.workflow import SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ...support.pipeline.described_nodes import stat_var_node
 from ...support.plan.requirement_builders import aggregate_of

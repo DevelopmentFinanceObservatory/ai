@@ -30,6 +30,7 @@ from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurface
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.discovery.log import load_log
 from harness.pipeline.translation.mechanical import build_translation
@@ -47,7 +48,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.records import Period, Reduction
 from harness.plan.terms.workflow import SelectedSource, Workflow
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ....support.agents.decision_drafts import drafts
 from ....support.agents.planner_agent import (

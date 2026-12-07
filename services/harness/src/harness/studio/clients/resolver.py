@@ -29,7 +29,7 @@ from harness.pipeline.contracts import HarnessCode, ResolverError, resolver_dige
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ChildCaller, ChildCallError, call_child
 from harness.pipeline.surface.tool_surface import ProgressCallback
-from harness.public_mcp.ops.ops import vouched_executor
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
 # Whether the `get_data` attempt `_retried` is running under its deadline has

@@ -15,7 +15,7 @@ from data_mcp.server import mcp as data_mcp
 
 from harness.pipeline.surface.context import current_caller_turn
 from harness.pipeline.surface.parent import CallDeadlines, ParentSurface
-from harness.public_mcp.ops.ops import vouched_executor
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.settings import Settings
 
 

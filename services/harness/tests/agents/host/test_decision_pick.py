@@ -30,6 +30,7 @@ from harness.cards.plan_card.display import decision_option_id, switchable_decis
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.results import Outcome, ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import AnswerMode
 from harness.plan.model.decisions import Decision, DecisionFixes, ResolvedBy
@@ -51,7 +52,6 @@ from harness.plan.state.plan_slots import (
     windowed_pins,
 )
 from harness.plan.terms.records import GroupBy, Period, RankAmong, RankDirection, Reduction
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.turn.conversation.digest import turn_identities
 from harness.turn.store import AgentRecord
 

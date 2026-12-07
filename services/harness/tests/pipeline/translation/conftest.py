@@ -32,11 +32,11 @@ from fastmcp.tools import ToolResult
 from harness.agents.planner.call import Step
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, PlanStatus
 from harness.plan.model.plan import Plan
 from harness.plan.model.requirements import EvidenceRequirement
 from harness.plan.state.plan_slots import PLAN_STATE_KEY
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ...support.pipeline.described_nodes import stat_var_node
 

@@ -193,7 +193,7 @@ class LangfuseToolIoMiddleware(Middleware):
     """Sets `OBSERVATION_INPUT` (the call's arguments as JSON) and `OBSERVATION_OUTPUT`
     (the result's structured content as JSON, else its text) on the harness's tool call's
     SERVER span (`from_harness`), the one
-    `harness.public_mcp.ops.ops.ChildExecutor.raw_call` opens in process; neither carries the
+    `harness.pipeline.surface.vouched.VouchedExecutor.raw_call` opens in process; neither carries the
     write token. A refusal records its refusal, and a call that raises records the
     exception's type and message before it propagates. A call not the harness's own, or
     with no recording span, is untouched. Add it before any middleware that can refuse a

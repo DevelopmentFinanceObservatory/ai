@@ -42,6 +42,7 @@ from harness.pipeline.contracts import resolver_digest
 from harness.pipeline.evidence.entities import resolve_group
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.deadline import NoTimeLeftError
 from harness.pipeline.translation.discovery.pins import PartFault
 from harness.pipeline.translation.mechanical import COMPILE_FAILURES_STATE_KEY, _failure_fingerprint
@@ -69,7 +70,6 @@ from harness.plan.state.plan_slots import (
 )
 from harness.plan.terms.operations import RetrieveOperation, Translation
 from harness.plan.terms.records import GroupBy, Period, Reduction
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.tools.call import OrchestratorCall
 from harness.turn.conversation.state import ConversationState
 from harness.turn.price_gate import (

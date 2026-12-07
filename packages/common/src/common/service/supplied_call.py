@@ -5,7 +5,7 @@ hears its progress through the request's progress token. A call the harness make
 on a child server directly has no MCP request, so `supplying_call` states its
 `_meta`, its progress sink and its mark as the harness's own for the duration of
 the call. Its one producer is
-`harness.public_mcp.ops.ops.ChildExecutor.raw_call`, which
+`harness.pipeline.surface.vouched.VouchedExecutor.raw_call`, which
 `harness.pipeline.surface.parent.call_child` calls under the vouched profile for
 `harness.pipeline.surface.parent.ParentSurface` and for the `McpResolver` and
 `McpExecutor` of `harness.studio.clients`.

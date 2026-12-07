@@ -117,6 +117,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
 from harness.pipeline.translation.discovery.discover_source import build_discover_source
 from harness.pipeline.translation.discovery.log import (
@@ -278,7 +279,6 @@ from harness.plan.terms.workflow import (
     WorkflowStep,
 )
 from harness.plan.texts import PLANNER_ASK
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.tools.search import _search_context

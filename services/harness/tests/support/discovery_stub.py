@@ -52,7 +52,7 @@ from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolCallResult, ToolSchema
-from harness.public_mcp.ops.ops import vouched_executor
+from harness.pipeline.surface.vouched import vouched_executor
 
 DEBT_SPEC = "spec_" + "d" * 32
 POPULATION_SPEC = "spec_" + "9" * 32

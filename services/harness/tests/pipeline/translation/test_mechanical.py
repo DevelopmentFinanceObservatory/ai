@@ -31,6 +31,7 @@ from harness.agents.planner.translate.tool import build_translate
 from harness.pipeline.results import ProblemCode
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ToolSurfaceUnavailableError
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation import mechanical
 from harness.pipeline.translation.discovery.describe import requirement_revision
 from harness.pipeline.translation.discovery.discover_source import (
@@ -89,7 +90,6 @@ from harness.plan.terms.records import (
     RollingWindow,
 )
 from harness.plan.terms.workflow import SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 
 from ...support.pipeline.tool_result_keys import ENVELOPE_KEYS, flat_keys
 from ...support.pipeline.unreachable_surface import unreachable_surface

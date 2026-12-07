@@ -24,17 +24,15 @@ each call it sent.
 `ChildExecutor` is the executor `run_steps` hands its handlers. It calls the child
 server that serves a tool directly, through that child's own middleware, as `mount()`
 does, so the public parent's admission, call limit and `Next:` line do not run again
-for an op. Under the public profile (`Profile`) it applies the public call helpers of
+for an op. It applies the public call helpers of
 `harness.public_mcp.server.middleware` as a public call does: `public_arguments` writes each forced
 argument over what the step sent, and `register_bare_specs` registers a `spec_` id
 passed alone. The op runs under the `run_steps` call's own deadline
 (`common.service.call_limit.current_call_deadline`), which the context it runs in carries.
 
-Studio calls the same children in process through a vouched executor's `raw_call`
-(`harness.pipeline.surface.parent.call_child`, for
-`harness.pipeline.surface.parent.ParentSurface` and for `McpResolver` and `McpExecutor` in
-`harness.studio.clients`), which sends its
-arguments as the child takes them and answers with the child's whole result.
+Studio calls the same children in process through its own executor
+(`harness.pipeline.surface.vouched.VouchedExecutor`), which sends its arguments as the
+child takes them and answers with the child's whole result.
 """
 
 from __future__ import annotations
@@ -46,7 +44,6 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Literal, Protocol
 
 from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS
@@ -56,11 +53,9 @@ from common.materialisation.records.record_verdict import RecordVerdict, Verdict
 from common.mcp.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
 from common.mcp.refusal_result import refusal_result
 from common.moves.rules import frame_moves
-from common.service.supplied_call import ProgressSink, supplying_call
 from common.telemetry.uri_redaction import redact_uris
 from fastmcp import FastMCP
-from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ValidationError
-from fastmcp.server.telemetry import seam_span
+from fastmcp.exceptions import ValidationError
 from fastmcp.tools.base import ToolResult
 from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError as SchemaValidationError
@@ -197,41 +192,20 @@ class OpExecutor(Protocol):
 type OpHandler = Callable[[Mapping[str, Any], OpExecutor], Awaitable[OpResult]]
 
 
-class Profile(StrEnum):
-    """Which arguments a `ChildExecutor` sends a child, chosen when it is built and
-    never by a request.
-
-    `PUBLIC` is an outside caller's: `public_arguments` refuses an argument the
-    public form hides and writes each forced one over what was sent, and a bare
-    `spec_` id is registered before the call (`register_bare_specs`). `VOUCHED` is
-    Studio's: arguments pass as sent, as the child takes them, so
-    `rolling` and `anchor_key` reach `growth`, `rank` and `filter`,
-    `rebuild_lost_frames` and `rolling_follows_tree` stay as Studio set them, and
-    `place_types` is Studio's. A vouched call registers nothing. `/mcp` builds a public executor
-    only (`harness.public_mcp.server.combined`).
-    """
-
-    PUBLIC = "public"
-    VOUCHED = "vouched"
-
-
 class ChildExecutor:
     """Runs a child tool in process on the first of `servers` that serves it.
 
     `call` answers as an `OpExecutor`: a tool no server serves refuses
     `capability_unavailable`, since presentation-mcp mounts no tools when it starts
     degraded; arguments the tool's schema refuses `request_invalid`, naming the
-    first argument refused; and any other failure `internal_error`. `raw_call`
-    answers with the child's whole `ToolResult`, as an MCP client reads it.
+    first argument refused; and any other failure `internal_error`.
 
     Args:
         servers: The child servers a public parent mounts, such as analysis-mcp's.
-        profile: The arguments each call sends (`Profile`).
     """
 
-    def __init__(self, *, servers: Sequence[FastMCP], profile: Profile = Profile.PUBLIC) -> None:
+    def __init__(self, *, servers: Sequence[FastMCP]) -> None:
         self._servers = tuple(servers)
-        self._profile = Profile(profile)
         self._by_tool: dict[str, FastMCP] = {}
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
@@ -249,63 +223,11 @@ class ChildExecutor:
             return _refused_child(tool, "internal_error", RetryMode.DO_NOT_RETRY)
         return op_result(tool, result)
 
-    async def raw_call(
-        self,
-        tool: str,
-        arguments: Mapping[str, Any],
-        *,
-        meta: Mapping[str, Any] | None = None,
-        on_progress: ProgressSink | None = None,
-    ) -> ToolResult:
-        """Run the child tool `tool` with `arguments` as the harness's own call, and
-        answer as the child answers an MCP client.
-
-        The call is marked as the harness's (`common.service.supplied_call`), so it runs
-        under the vouched profile alone. `meta` is the call's `_meta` and
-        `on_progress` hears its progress. It runs inside a SERVER span of its own,
-        opened as fastmcp's HTTP seam opens one (`fastmcp.server.telemetry.seam_span`),
-        so the child's middleware writes its input and output on the
-        call's span and leaves the caller's alone.
-
-        A refusal is the child's whole result, text, blocks and `_meta` included. A
-        name no server claims is sent to the one server an executor holds, whose
-        middleware answers it as it answers over the wire, such as analysis-mcp
-        naming its verbs. An error fastmcp returns to a client as a result, such as
-        arguments the schema refuses or a name an executor of several servers
-        cannot place, answers as fastmcp answers it on the wire: `is_error` set and
-        the error's text as the one block. Any other exception is raised, as the
-        wire raises it to the client.
-
-        Raises:
-            ValueError: This executor runs under the public profile.
-        """
-        if self._profile != Profile.VOUCHED:
-            raise ValueError("raw_call is the harness's own call; build a vouched executor")
-        server = await self._server_of(tool)
-        if server is None and len(self._servers) == 1:
-            server = self._servers[0]
-        if server is None:
-            return _wire_error(f"Unknown tool: {tool!r}")
-        try:
-            with (
-                supplying_call(meta=meta, on_progress=on_progress),
-                seam_span("tools/call", server.name),
-            ):
-                return await self._send(server, tool, arguments)
-        except (DisabledError, NotFoundError):
-            return _wire_error(f"Unknown tool: {tool!r}")
-        except FastMCPError as exc:
-            return _wire_error(str(exc))
-
     async def _send(self, server: FastMCP, tool: str, arguments: Mapping[str, Any]) -> ToolResult:
-        """Call `tool` on `server` with `arguments` as this executor's profile sends
-        them, raising what the call raises."""
-        if self._profile == Profile.VOUCHED:
-            sent = dict(arguments)
-            refused = None
-        else:
-            sent = public_arguments(tool, arguments)
-            refused = await register_bare_specs(tool, sent)
+        """Call `tool` on `server` with `arguments` as a public call sends them, raising
+        what the call raises."""
+        sent = public_arguments(tool, arguments)
+        refused = await register_bare_specs(tool, sent)
         if refused is None and tool == _WRITE_TOOL:
             # Noted as the write goes to the child, after every check of the
             # executor's own, so a step cut before this point sent nothing.
@@ -323,12 +245,6 @@ class ChildExecutor:
                     self._by_tool[tool] = server
                     break
         return self._by_tool.get(tool)
-
-
-def _wire_error(text: str) -> ToolResult:
-    """The error result fastmcp sends a client for a call it could not run: `text` as
-    the one block and no structured content."""
-    return ToolResult(content=[TextContent(type="text", text=text)], is_error=True)
 
 
 def _refused_child(
@@ -641,10 +557,3 @@ def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
     if isinstance(spec_id, str) and isinstance(content_version, str):
         return {"spec_id": spec_id, "content_version": content_version}
     return None
-
-
-def vouched_executor(server: FastMCP) -> ChildExecutor:
-    """A `ChildExecutor` over `server` alone under `Profile.VOUCHED`: the harness's
-    own calls in process (`harness.pipeline.surface.parent.ParentSurface` and
-    `McpResolver` and `McpExecutor` in `harness.studio.clients`)."""
-    return ChildExecutor(servers=[server], profile=Profile.VOUCHED)

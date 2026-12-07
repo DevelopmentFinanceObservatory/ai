@@ -45,6 +45,7 @@ from harness.pipeline.execution.outcomes import (
 from harness.pipeline.execution.records import AnchorRead
 from harness.pipeline.surface.parent import ParentSurface
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult, ToolSchema
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.plan.model.decisions import Decision, DecisionFixes, PlanStatus
 from harness.plan.model.plan import Plan, plan_revision
 from harness.plan.model.requirements import (
@@ -96,7 +97,6 @@ from harness.plan.terms.records import (
     StatVarReading,
 )
 from harness.plan.terms.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
-from harness.public_mcp.ops.ops import vouched_executor
 from pydantic import JsonValue
 
 from ...support.runner_frames import hold_root, result_table

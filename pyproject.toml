@@ -190,6 +190,12 @@ containers = ["harness.agents"]
 layers = ["host", "planner", "orchestrator", "models"]
 
 [[tool.importlinter.contracts]]
+name = "Studio reaches the services without the public surface"
+type = "forbidden"
+source_modules = ["harness.studio", "harness.graph", "harness.agents"]
+forbidden_modules = ["harness.public_mcp"]
+
+[[tool.importlinter.contracts]]
 name = "service servers stay at the edge"
 type = "forbidden"
 source_modules = [

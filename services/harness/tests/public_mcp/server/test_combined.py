@@ -96,7 +96,7 @@ from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
-from harness.public_mcp.ops.ops import ChildExecutor, Profile
+from harness.public_mcp.ops.ops import ChildExecutor
 from harness.public_mcp.ops.refusals import public_message
 from harness.public_mcp.server import admission, middleware, request_log
 from harness.public_mcp.server import combined as combined_mcp
@@ -1241,32 +1241,18 @@ _GROWTH = {"frame_ref": UNHELD_FRAME, "window_start": "2015"}
 
 
 @pytest.mark.parametrize(
-    ("profile", "sent", "forwarded_as", "refused"),
+    ("sent", "forwarded_as", "refused"),
     [
         (
-            Profile.PUBLIC,
             {**_GROWTH, "rebuild_lost_frames": False},
             {**_GROWTH, FOLLOWS_TREE: True, "rebuild_lost_frames": True},
             None,
         ),
-        (Profile.PUBLIC, {**_GROWTH, "rolling": {"x": 1}}, None, "rolling"),
-        (
-            Profile.VOUCHED,
-            {**_GROWTH, "rebuild_lost_frames": False},
-            {**_GROWTH, "rebuild_lost_frames": False},
-            None,
-        ),
-        (
-            Profile.VOUCHED,
-            {**_GROWTH, "rolling": {"x": 1}, "anchor_key": "k"},
-            {**_GROWTH, "rolling": {"x": 1}, "anchor_key": "k"},
-            None,
-        ),
+        ({**_GROWTH, "rolling": {"x": 1}}, None, "rolling"),
     ],
-    ids=["forced", "hidden", "vouched-unforced", "vouched-hidden"],
+    ids=["forced", "hidden"],
 )
 async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
-    profile: Profile,
     sent: dict[str, Any],
     forwarded_as: dict[str, Any] | None,
     refused: str | None,
@@ -1274,11 +1260,11 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
     """`run_steps` calls a verb as a public call does (`ChildExecutor`). A forced
     argument is accepted with the forced value written over it. A hidden one the
     public form does not force is refused as unknown before the child's schema reads
-    it, and the call never runs. Studio's vouched executor sends both as sent."""
+    it, and the call never runs."""
     forwarded = _ForwardedArguments()
     analysis_server.mcp.middleware.insert(0, forwarded)
     try:
-        result = await ChildExecutor(servers=CHILDREN, profile=profile).call("growth", sent)
+        result = await ChildExecutor(servers=CHILDREN).call("growth", sent)
     finally:
         analysis_server.mcp.middleware.remove(forwarded)
 

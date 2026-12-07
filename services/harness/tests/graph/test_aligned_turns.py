@@ -35,6 +35,7 @@ from harness.pipeline.surface.tool_surface import (
     ToolSurface,
     ToolSurfaceUnavailableError,
 )
+from harness.pipeline.surface.vouched import vouched_executor
 from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.model.decisions import ResolvedBy
 from harness.plan.model.plan import Plan, load_plan, plan_revision
@@ -49,7 +50,6 @@ from harness.plan.state.plan_slots import (
     save_pin_sources,
 )
 from harness.plan.terms.records import Period
-from harness.public_mcp.ops.ops import vouched_executor
 from harness.turn.conversation.state import ConversationState
 from harness.turn.slots.keys import (
     APPROVE_PAUSE,
