@@ -1,0 +1,4033 @@
+{
+  "kind": "resolution",
+  "parts": [
+    {
+      "asked": {
+        "excluded_datasets": [],
+        "exclusions": [],
+        "measure": [
+          {
+            "axis": "populationType",
+            "kind": "elected",
+            "value": "EconomicActivity"
+          },
+          {
+            "axis": "measuredProperty",
+            "kind": "elected",
+            "value": "amount"
+          },
+          {
+            "axis": "measurementQualifier",
+            "kind": "elected",
+            "value": "Nominal"
+          }
+        ],
+        "question": {
+          "entity_words": {},
+          "members_in_words": false,
+          "named_sets": [],
+          "named_sides": [],
+          "whole_named": [],
+          "whole_sides": []
+        },
+        "warnings": [],
+        "window": "latest"
+      },
+      "assumptions": [],
+      "departures": [],
+      "entity_refs": [
+        {
+          "refs": [
+            "country/GTM"
+          ],
+          "text": "Guatemala"
+        }
+      ],
+      "entry": {
+        "asked": {
+          "excluded_datasets": [],
+          "exclusions": [],
+          "measure": [
+            {
+              "axis": "populationType",
+              "kind": "elected",
+              "value": "EconomicActivity"
+            },
+            {
+              "axis": "measuredProperty",
+              "kind": "elected",
+              "value": "amount"
+            },
+            {
+              "axis": "measurementQualifier",
+              "kind": "elected",
+              "value": "Nominal"
+            }
+          ],
+          "question": {
+            "entity_words": {},
+            "members_in_words": false,
+            "named_sets": [],
+            "named_sides": [],
+            "whole_named": [],
+            "whole_sides": []
+          },
+          "warnings": [],
+          "window": "latest"
+        },
+        "assumptions": [],
+        "entry_kind": "identity",
+        "identity": {
+          "entities": {
+            "observationAbout": [
+              "country/GTM"
+            ]
+          },
+          "identity_version": "spec1",
+          "requested_window": {
+            "kind": "latest"
+          },
+          "shape": {
+            "kind": "statvar_schema",
+            "measured_property": "amount",
+            "measurement_qualifier": "Nominal",
+            "population_type": "EconomicActivity",
+            "stat_type": "measuredValue"
+          },
+          "slots": [
+            {
+              "binding": {
+                "ref": "GrossDomesticProduction",
+                "state": "value"
+              },
+              "property": "activitySource"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "economicSector"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "naics"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "schoolGradeLevel"
+            }
+          ]
+        },
+        "operations": [],
+        "variable_text": "GDP"
+      },
+      "operations": [],
+      "restatement": {
+        "entities": [
+          {
+            "text": "Guatemala"
+          }
+        ],
+        "operations": [],
+        "sources": [],
+        "time_text": "latest",
+        "variable_text": "GDP"
+      },
+      "sources": [
+        {
+          "current": true,
+          "key": "dc/base/WorldDevelopmentIndicators",
+          "kind": "same_series",
+          "label": "World Development Indicators",
+          "measure_differs": false,
+          "status": "offered"
+        }
+      ],
+      "spec": {
+        "definition": {
+          "identity": {
+            "entities": {
+              "observationAbout": [
+                "country/GTM"
+              ]
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "kind": "latest"
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "amount",
+              "measurement_qualifier": "Nominal",
+              "population_type": "EconomicActivity",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "ref": "GrossDomesticProduction",
+                  "state": "value"
+                },
+                "property": "activitySource"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "economicSector"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "naics"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "schoolGradeLevel"
+              }
+            ]
+          },
+          "schema_version": 1,
+          "spec_id": "spec_b56fab9f3fca626986577032d132d2a6"
+        },
+        "resolved": {
+          "available_at_place": true,
+          "confidence": "high",
+          "coverage": {
+            "dimensions": [
+              {
+                "count": 1,
+                "label": "sources"
+              },
+              {
+                "count": 1,
+                "label": "observations"
+              },
+              {
+                "count": 1,
+                "label": "variables"
+              }
+            ],
+            "evidence": "facet_metadata",
+            "has_data": true,
+            "kind": "exact",
+            "observation_count": 1,
+            "window": {
+              "end_year": 2025,
+              "start_year": 2025
+            }
+          },
+          "download": {
+            "licence": {
+              "label": "Creative Commons Attribution License"
+            },
+            "rows": 1,
+            "rows_exact": true,
+            "series": 1,
+            "window": {
+              "end_year": 2025,
+              "start_year": 2025
+            }
+          },
+          "entities": [
+            {
+              "entity_type": "Country",
+              "label": "Guatemala",
+              "ref": "country/GTM",
+              "role": "observationAbout"
+            }
+          ],
+          "entity_options": [],
+          "facet_options": [
+            {
+              "axis": "provenance",
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "label": "World Development Indicators",
+                      "ref": "dc/base/WorldDevelopmentIndicators"
+                    },
+                    "value_kind": "source"
+                  }
+                }
+              ],
+              "source": "observed",
+              "truncated": false
+            },
+            {
+              "axis": "unit",
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "label": "USDollar",
+                      "ref": "USDollar"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                }
+              ],
+              "source": "observed",
+              "truncated": false
+            }
+          ],
+          "facets": {
+            "provenance": {
+              "basis": "fallback",
+              "data_commons": {
+                "id": "base",
+                "label": "Data Commons by Google"
+              },
+              "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators",
+              "label": "World Development Indicators",
+              "ref": "dc/base/WorldDevelopmentIndicators",
+              "source": {
+                "label": "World Bank",
+                "ref": "dc/s/WorldBank"
+              }
+            },
+            "unit": {
+              "basis": "fallback",
+              "currency": "USD",
+              "label": "USDollar",
+              "prices": [
+                "current"
+              ],
+              "ref": "USDollar",
+              "stated_prices": [
+                "current"
+              ]
+            }
+          },
+          "inapplicable_slots": [
+            "economicSector",
+            "naics",
+            "schoolGradeLevel"
+          ],
+          "measure_axis_values": [],
+          "measure_label_axes": [],
+          "price_bases": [
+            {
+              "prices": "current",
+              "via": "served"
+            }
+          ],
+          "published_tables": "World Development Indicators",
+          "related_group": {
+            "label": "Economic Activity With Activity Source = Gross Domestic Production",
+            "ref": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction"
+          },
+          "related_measures": [
+            {
+              "definition": {
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "amount",
+                    "population_type": "EconomicActivity",
+                    "stat_type": "growthRate"
+                  },
+                  "slots": [
+                    {
+                      "binding": {
+                        "ref": "GrossDomesticProduction",
+                        "state": "value"
+                      },
+                      "property": "activitySource"
+                    }
+                  ]
+                },
+                "schema_version": 1,
+                "spec_id": "spec_9f0cff0dd500557e176a3a447a2407a8"
+              },
+              "stat_var": {
+                "label": "Gross domestic product growth rate",
+                "ref": "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
+              }
+            },
+            {
+              "definition": {
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "amount",
+                    "measurement_denominator": {
+                      "ref": "Annual_Amount_Emissions_CarbonDioxide"
+                    },
+                    "measurement_qualifier": "RealValue",
+                    "population_type": "EconomicActivity",
+                    "stat_type": "measuredValue"
+                  },
+                  "slots": [
+                    {
+                      "binding": {
+                        "ref": "GrossDomesticProduction",
+                        "state": "value"
+                      },
+                      "property": "activitySource"
+                    }
+                  ]
+                },
+                "schema_version": 1,
+                "spec_id": "spec_0905226809d9f8f8dc42071b22034e42"
+              },
+              "stat_var": {
+                "label": "Production-based CO2 productivity, GDP per unit of energy-related CO2 emissions",
+                "ref": "RealValue_Amount_EconomicActivity_GrossDomesticProduction_AsAFractionOf_Annual_Amount_Emissions_CarbonDioxide"
+              }
+            }
+          ],
+          "rendered_sentence": "Guatemala's GDP in 2025. Latest year with data \u00b7 Current US dollars \u00b7 World Development Indicators.",
+          "sentence_plan": [
+            {
+              "axis": "where",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [
+                "where:"
+              ],
+              "text": "Guatemala"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": "'s"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": " "
+            },
+            {
+              "axis": "what",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [
+                "how:activitySource",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ],
+              "text": "GDP"
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:economicSector",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "economicSector",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:naics",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "naics",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:schoolGradeLevel",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "schoolGradeLevel",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "activitySource",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": " "
+            },
+            {
+              "axis": "when",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [
+                "when:"
+              ],
+              "text": "in 2025"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": "."
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": " "
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": "Latest year with data"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": " \u00b7 "
+            },
+            {
+              "axis": "unit",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "byline",
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ],
+              "text": "Current US dollars"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": " \u00b7 "
+            },
+            {
+              "axis": "source",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "byline",
+              "states": [
+                "source:"
+              ],
+              "text": "World Development Indicators"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": "."
+            }
+          ],
+          "shape": {
+            "data_commons": [
+              {
+                "id": "base",
+                "label": "Data Commons by Google"
+              }
+            ],
+            "label": "Nominal gross domestic product",
+            "measured_property": {
+              "label": "amount",
+              "ref": "amount"
+            },
+            "measurement_denominator_unresolved": false,
+            "measurement_qualifier": {
+              "label": "Nominal",
+              "ref": "Nominal"
+            },
+            "member_count": 65,
+            "member_digest": "73519eeb75639bdae33042fc844830cd46becc08e4f9122dfcd0886e9875f657",
+            "population_type": {
+              "label": "EconomicActivity",
+              "ref": "EconomicActivity"
+            },
+            "refine_supported": true,
+            "shape_id": "economicactivity_amount_measuredvalue_nominal",
+            "slot_keys": [
+              {
+                "axis": "how",
+                "label": "activity source",
+                "property": {
+                  "label": "activitySource",
+                  "ref": "activitySource"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "economic sector",
+                "property": {
+                  "label": "economicSector",
+                  "ref": "economicSector"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "naics",
+                "property": {
+                  "label": "naics",
+                  "ref": "naics"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "school grade level",
+                "property": {
+                  "label": "schoolGradeLevel",
+                  "ref": "schoolGradeLevel"
+                }
+              },
+              {
+                "axis": "where",
+                "label": "place"
+              },
+              {
+                "axis": "when",
+                "label": "time window"
+              },
+              {
+                "axis": "source",
+                "label": "data source"
+              }
+            ],
+            "stat_type": {
+              "label": "measuredValue",
+              "ref": "measuredValue"
+            }
+          },
+          "skills": [],
+          "slots": [
+            {
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "ref": {
+                    "label": "GrossDomesticProduction",
+                    "ref": "GrossDomesticProduction"
+                  },
+                  "value_kind": "enum_value"
+                }
+              },
+              "key": {
+                "axis": "how",
+                "label": "activity source",
+                "property": {
+                  "label": "activitySource",
+                  "ref": "activitySource"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "economic sector",
+                "property": {
+                  "label": "economicSector",
+                  "ref": "economicSector"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "naics",
+                "property": {
+                  "label": "naics",
+                  "ref": "naics"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "school grade level",
+                "property": {
+                  "label": "schoolGradeLevel",
+                  "ref": "schoolGradeLevel"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "ref": {
+                    "label": "Guatemala",
+                    "ref": "country/GTM"
+                  },
+                  "value_kind": "entity"
+                }
+              },
+              "key": {
+                "axis": "where",
+                "label": "place"
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "time_window": {
+                    "end_year": 2025,
+                    "start_year": 2025
+                  },
+                  "value_kind": "time_window"
+                }
+              },
+              "key": {
+                "axis": "when",
+                "label": "time window"
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "source",
+                "label": "data source"
+              },
+              "summable": false
+            }
+          ],
+          "stat_vars": {
+            "data_date_range": {
+              "end": "2025",
+              "start": "2025"
+            },
+            "member_count": 1,
+            "member_count_exact": false,
+            "served_count": 1
+          },
+          "unresolved_slots": []
+        },
+        "spec_id": "spec_b56fab9f3fca626986577032d132d2a6"
+      },
+      "status": "definite",
+      "timing_ms": {
+        "by_step": {
+          "answer": 50,
+          "bind": 3,
+          "jev_bind": 599,
+          "materialise": 174,
+          "options": 1,
+          "phase_bind": 7,
+          "phase_check_entities": 0,
+          "phase_derive_shapes": 0,
+          "phase_facet_requests": 0,
+          "phase_materialise": 16,
+          "phase_outcome": 748,
+          "phase_place_bindings": 532,
+          "phase_prune_and_rank": 0,
+          "phase_resolve_places": 0,
+          "phase_settle": 38,
+          "phase_unit_hold_shape": 0,
+          "recall": 4,
+          "shape": 1495,
+          "shape_admission": 57,
+          "shape_arcs": 1,
+          "shape_denominators": 0,
+          "shape_groups": 111,
+          "shape_labels": 11,
+          "shape_probe": 125,
+          "shape_probe_coverage": 1,
+          "shape_quantity": 868,
+          "shape_rank": 99
+        },
+        "total": 3667
+      },
+      "variable_text": "GDP",
+      "warnings": []
+    },
+    {
+      "asked": {
+        "excluded_datasets": [],
+        "exclusions": [],
+        "measure": [
+          {
+            "axis": "populationType",
+            "kind": "elected",
+            "value": "Person"
+          },
+          {
+            "axis": "measuredProperty",
+            "kind": "elected",
+            "value": "count"
+          }
+        ],
+        "question": {
+          "entity_words": {},
+          "members_in_words": false,
+          "named_sets": [],
+          "named_sides": [],
+          "whole_named": [],
+          "whole_sides": []
+        },
+        "warnings": [],
+        "window": "latest"
+      },
+      "assumptions": [],
+      "departures": [],
+      "entity_refs": [
+        {
+          "refs": [
+            "country/GTM"
+          ],
+          "text": "Guatemala"
+        }
+      ],
+      "entry": {
+        "asked": {
+          "excluded_datasets": [],
+          "exclusions": [],
+          "measure": [
+            {
+              "axis": "populationType",
+              "kind": "elected",
+              "value": "Person"
+            },
+            {
+              "axis": "measuredProperty",
+              "kind": "elected",
+              "value": "count"
+            }
+          ],
+          "question": {
+            "entity_words": {},
+            "members_in_words": false,
+            "named_sets": [],
+            "named_sides": [],
+            "whole_named": [],
+            "whole_sides": []
+          },
+          "warnings": [],
+          "window": "latest"
+        },
+        "assumptions": [],
+        "entry_kind": "identity",
+        "identity": {
+          "entities": {
+            "observationAbout": [
+              "country/GTM"
+            ]
+          },
+          "identity_version": "spec1",
+          "requested_window": {
+            "kind": "latest"
+          },
+          "shape": {
+            "kind": "statvar_schema",
+            "measured_property": "count",
+            "population_type": "Person",
+            "stat_type": "measuredValue"
+          },
+          "slots": [
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "age"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "ageGroupClassification"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "armedForcesStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "assessmentType"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "bachelorsDegreeMajor"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "candidatesStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "citizenship"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "courseSpecialization"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "economicActivitySource"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "economicSector"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "educationalAttainment"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "employment"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "employmentExperienceStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "employmentStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "enrollmentLevel"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "establishmentOwnership"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "ethnicity"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "gender"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "governmentIdentifier"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "identityActivity"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "incidentType"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "industry"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "languageSpokenAtHome"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "literacyStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "maritalStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "medicalCondition"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "medicalSpecialization"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "nativity"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "occupation"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "occupationalCategory"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "originBackgroundType"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "placeOfBirth"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "placeOfResidenceClassification"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "race"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "registrationStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "religion"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "residenceType"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "residentStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "schoolGradeLevel"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "vaccineDoseReceived"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "vaccineStatus"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "workCategory"
+            },
+            {
+              "binding": {
+                "state": "unbound"
+              },
+              "property": "workerClassification"
+            }
+          ]
+        },
+        "operations": [],
+        "variable_text": "population"
+      },
+      "operations": [],
+      "restatement": {
+        "entities": [
+          {
+            "text": "Guatemala"
+          }
+        ],
+        "operations": [],
+        "sources": [],
+        "time_text": "latest",
+        "variable_text": "population"
+      },
+      "sources": [
+        {
+          "current": true,
+          "key": "dc/base/WorldDevelopmentIndicators",
+          "kind": "same_series",
+          "label": "World Development Indicators",
+          "measure_differs": false,
+          "status": "offered"
+        },
+        {
+          "current": false,
+          "key": "dc/base/Subnational_Demographics_Stats",
+          "kind": "same_series",
+          "label": "World Bank Subnational Population",
+          "measure_differs": false,
+          "request": {
+            "entries": [
+              {
+                "asked": {
+                  "excluded_datasets": [],
+                  "exclusions": [],
+                  "measure": [
+                    {
+                      "axis": "populationType",
+                      "kind": "elected",
+                      "value": "EconomicActivity"
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "kind": "elected",
+                      "value": "amount"
+                    },
+                    {
+                      "axis": "measurementQualifier",
+                      "kind": "elected",
+                      "value": "Nominal"
+                    }
+                  ],
+                  "question": {
+                    "entity_words": {},
+                    "members_in_words": false,
+                    "named_sets": [],
+                    "named_sides": [],
+                    "whole_named": [],
+                    "whole_sides": []
+                  },
+                  "warnings": [],
+                  "window": "latest"
+                },
+                "assumptions": [],
+                "entry_kind": "identity",
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "amount",
+                    "measurement_qualifier": "Nominal",
+                    "population_type": "EconomicActivity",
+                    "stat_type": "measuredValue"
+                  },
+                  "slots": [
+                    {
+                      "binding": {
+                        "ref": "GrossDomesticProduction",
+                        "state": "value"
+                      },
+                      "property": "activitySource"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "economicSector"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "naics"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "schoolGradeLevel"
+                    }
+                  ]
+                },
+                "operations": [],
+                "variable_text": "GDP"
+              },
+              {
+                "asked": {
+                  "excluded_datasets": [],
+                  "exclusions": [],
+                  "measure": [
+                    {
+                      "axis": "populationType",
+                      "kind": "elected",
+                      "value": "Person"
+                    },
+                    {
+                      "axis": "measuredProperty",
+                      "kind": "elected",
+                      "value": "count"
+                    }
+                  ],
+                  "question": {
+                    "entity_words": {},
+                    "members_in_words": false,
+                    "named_sets": [],
+                    "named_sides": [],
+                    "whole_named": [],
+                    "whole_sides": []
+                  },
+                  "warnings": [],
+                  "window": "latest"
+                },
+                "assumptions": [],
+                "entry_kind": "identity",
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "facets": {
+                    "provenance": {
+                      "ref": "dc/base/Subnational_Demographics_Stats",
+                      "state": "value"
+                    }
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "count",
+                    "population_type": "Person",
+                    "stat_type": "measuredValue"
+                  },
+                  "slots": [
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "age"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "ageGroupClassification"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "armedForcesStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "assessmentType"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "bachelorsDegreeMajor"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "candidatesStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "citizenship"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "courseSpecialization"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "economicActivitySource"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "economicSector"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "educationalAttainment"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "employment"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "employmentExperienceStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "employmentStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "enrollmentLevel"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "establishmentOwnership"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "ethnicity"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "gender"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "governmentIdentifier"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "identityActivity"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "incidentType"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "industry"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "languageSpokenAtHome"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "literacyStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "maritalStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "medicalCondition"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "medicalSpecialization"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "nativity"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "occupation"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "occupationalCategory"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "originBackgroundType"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "placeOfBirth"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "placeOfResidenceClassification"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "race"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "registrationStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "religion"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "residenceType"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "residentStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "schoolGradeLevel"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "vaccineDoseReceived"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "vaccineStatus"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "workCategory"
+                    },
+                    {
+                      "binding": {
+                        "state": "unbound"
+                      },
+                      "property": "workerClassification"
+                    }
+                  ]
+                },
+                "operations": [],
+                "origin": {
+                  "asked": {
+                    "excluded_datasets": [],
+                    "exclusions": [],
+                    "measure": [
+                      {
+                        "axis": "populationType",
+                        "kind": "elected",
+                        "value": "Person"
+                      },
+                      {
+                        "axis": "measuredProperty",
+                        "kind": "elected",
+                        "value": "count"
+                      }
+                    ],
+                    "question": {
+                      "entity_words": {},
+                      "members_in_words": false,
+                      "named_sets": [],
+                      "named_sides": [],
+                      "whole_named": [],
+                      "whole_sides": []
+                    },
+                    "warnings": [],
+                    "window": "latest"
+                  },
+                  "assumptions": [],
+                  "identity": {
+                    "entities": {
+                      "observationAbout": [
+                        "country/GTM"
+                      ]
+                    },
+                    "identity_version": "spec1",
+                    "requested_window": {
+                      "kind": "latest"
+                    },
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "measured_property": "count",
+                      "population_type": "Person",
+                      "stat_type": "measuredValue"
+                    },
+                    "slots": [
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "age"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "ageGroupClassification"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "armedForcesStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "assessmentType"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "bachelorsDegreeMajor"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "candidatesStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "citizenship"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "courseSpecialization"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "economicActivitySource"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "economicSector"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "educationalAttainment"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "employment"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "employmentExperienceStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "employmentStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "enrollmentLevel"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "establishmentOwnership"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "ethnicity"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "gender"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "governmentIdentifier"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "identityActivity"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "incidentType"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "industry"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "languageSpokenAtHome"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "literacyStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "maritalStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "medicalCondition"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "medicalSpecialization"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "nativity"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "occupation"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "occupationalCategory"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "originBackgroundType"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "placeOfBirth"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "placeOfResidenceClassification"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "race"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "registrationStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "religion"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "residenceType"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "residentStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "schoolGradeLevel"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "vaccineDoseReceived"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "vaccineStatus"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "workCategory"
+                      },
+                      {
+                        "binding": {
+                          "state": "unbound"
+                        },
+                        "property": "workerClassification"
+                      }
+                    ]
+                  },
+                  "offers": [],
+                  "publishers": [
+                    {
+                      "label": "World Development Indicators",
+                      "ref": "dc/base/WorldDevelopmentIndicators"
+                    },
+                    {
+                      "label": "World Bank Subnational Population",
+                      "ref": "dc/base/Subnational_Demographics_Stats"
+                    }
+                  ]
+                },
+                "variable_text": "population"
+              }
+            ],
+            "kind": "dataset_resubmit"
+          },
+          "status": "offered"
+        }
+      ],
+      "spec": {
+        "definition": {
+          "identity": {
+            "entities": {
+              "observationAbout": [
+                "country/GTM"
+              ]
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "kind": "latest"
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "count",
+              "population_type": "Person",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "age"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "ageGroupClassification"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "armedForcesStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "assessmentType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "bachelorsDegreeMajor"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "candidatesStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "citizenship"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "courseSpecialization"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "economicActivitySource"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "economicSector"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "educationalAttainment"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "employment"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "employmentExperienceStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "employmentStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "enrollmentLevel"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "establishmentOwnership"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "ethnicity"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "gender"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "governmentIdentifier"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "identityActivity"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "incidentType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "industry"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "languageSpokenAtHome"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "literacyStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "maritalStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "medicalCondition"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "medicalSpecialization"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "nativity"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "occupation"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "occupationalCategory"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "originBackgroundType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "placeOfBirth"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "placeOfResidenceClassification"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "race"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "registrationStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "religion"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "residenceType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "residentStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "schoolGradeLevel"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "vaccineDoseReceived"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "vaccineStatus"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "workCategory"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "workerClassification"
+              }
+            ]
+          },
+          "schema_version": 1,
+          "spec_id": "spec_b8920eb7ee283cdcfea0744515e4b194"
+        },
+        "resolved": {
+          "available_at_place": true,
+          "confidence": "high",
+          "coverage": {
+            "dimensions": [
+              {
+                "count": 1,
+                "label": "sources"
+              },
+              {
+                "count": 1,
+                "label": "observations"
+              },
+              {
+                "count": 1,
+                "label": "variables"
+              }
+            ],
+            "evidence": "facet_metadata",
+            "has_data": true,
+            "kind": "exact",
+            "observation_count": 1,
+            "window": {
+              "end_year": 2025,
+              "start_year": 2025
+            }
+          },
+          "download": {
+            "licence": {
+              "label": "Creative Commons Attribution License"
+            },
+            "rows": 1,
+            "rows_exact": true,
+            "series": 1,
+            "window": {
+              "end_year": 2025,
+              "start_year": 2025
+            }
+          },
+          "entities": [
+            {
+              "entity_type": "Country",
+              "label": "Guatemala",
+              "ref": "country/GTM",
+              "role": "observationAbout"
+            }
+          ],
+          "entity_options": [],
+          "facet_options": [
+            {
+              "axis": "provenance",
+              "options": [
+                {
+                  "value": {
+                    "ref": {
+                      "label": "World Development Indicators",
+                      "ref": "dc/base/WorldDevelopmentIndicators"
+                    },
+                    "value_kind": "source"
+                  }
+                },
+                {
+                  "value": {
+                    "ref": {
+                      "label": "World Bank Subnational Population",
+                      "ref": "dc/base/Subnational_Demographics_Stats"
+                    },
+                    "value_kind": "source"
+                  }
+                }
+              ],
+              "source": "observed",
+              "truncated": false
+            },
+            {
+              "axis": "measurementMethod",
+              "options": [
+                {
+                  "value": {
+                    "value_kind": "enum_value"
+                  }
+                },
+                {
+                  "value": {
+                    "ref": {
+                      "label": "World Bank Subnational Population Estimates",
+                      "ref": "WorldBankSubnationalPopulationEstimate"
+                    },
+                    "value_kind": "enum_value"
+                  }
+                }
+              ],
+              "source": "observed",
+              "truncated": false
+            }
+          ],
+          "facets": {
+            "provenance": {
+              "basis": "fallback",
+              "data_commons": {
+                "id": "base",
+                "label": "Data Commons by Google"
+              },
+              "documentation": "/api/graph/documentation/dc/base/WorldDevelopmentIndicators",
+              "label": "World Development Indicators",
+              "ref": "dc/base/WorldDevelopmentIndicators",
+              "source": {
+                "label": "World Bank",
+                "ref": "dc/s/WorldBank"
+              }
+            }
+          },
+          "inapplicable_slots": [
+            "age",
+            "maritalStatus",
+            "gender",
+            "nativity",
+            "placeOfBirth",
+            "employment",
+            "employmentStatus",
+            "placeOfResidenceClassification",
+            "residenceType",
+            "race",
+            "citizenship",
+            "residentStatus",
+            "economicSector",
+            "occupationalCategory",
+            "armedForcesStatus",
+            "literacyStatus",
+            "educationalAttainment",
+            "economicActivitySource",
+            "governmentIdentifier",
+            "identityActivity",
+            "medicalSpecialization",
+            "occupation",
+            "bachelorsDegreeMajor",
+            "enrollmentLevel",
+            "courseSpecialization",
+            "incidentType",
+            "vaccineDoseReceived",
+            "vaccineStatus",
+            "medicalCondition",
+            "religion",
+            "ethnicity",
+            "establishmentOwnership",
+            "industry",
+            "workCategory",
+            "languageSpokenAtHome",
+            "originBackgroundType",
+            "assessmentType",
+            "candidatesStatus",
+            "registrationStatus",
+            "ageGroupClassification",
+            "workerClassification",
+            "schoolGradeLevel",
+            "employmentExperienceStatus"
+          ],
+          "measure_axis_values": [],
+          "measure_label_axes": [],
+          "published_tables": "World Development Indicators",
+          "related_group": {
+            "label": "Demographics",
+            "ref": "dc/g/Demographics"
+          },
+          "related_measures": [
+            {
+              "definition": {
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "count",
+                    "population_type": "Person",
+                    "stat_type": "growthRate"
+                  },
+                  "slots": []
+                },
+                "schema_version": 1,
+                "spec_id": "spec_729102f6607e773a1f549ada0728eaec"
+              },
+              "stat_var": {
+                "label": "Rate of Population Growth",
+                "ref": "GrowthRate_Count_Person"
+              }
+            },
+            {
+              "definition": {
+                "identity": {
+                  "entities": {
+                    "observationAbout": [
+                      "country/GTM"
+                    ]
+                  },
+                  "identity_version": "spec1",
+                  "requested_window": {
+                    "kind": "latest"
+                  },
+                  "shape": {
+                    "kind": "statvar_schema",
+                    "measured_property": "lifeExpectancy",
+                    "population_type": "Person",
+                    "stat_type": "measuredValue"
+                  },
+                  "slots": []
+                },
+                "schema_version": 1,
+                "spec_id": "spec_5b05fdfb5ec6bb693f19a4baa7c520b4"
+              },
+              "stat_var": {
+                "label": "Life Expectancy",
+                "ref": "LifeExpectancy_Person"
+              }
+            }
+          ],
+          "rendered_sentence": "Guatemala's total population in 2025. Latest year with data \u00b7 World Development Indicators.",
+          "sentence_plan": [
+            {
+              "axis": "where",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [
+                "where:"
+              ],
+              "text": "Guatemala"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": "'s"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": " "
+            },
+            {
+              "axis": "what",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [],
+              "text": "total population"
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:age",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "age",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:ageGroupClassification",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "ageGroupClassification",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:armedForcesStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "armedForcesStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:assessmentType",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "assessmentType",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:bachelorsDegreeMajor",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "bachelorsDegreeMajor",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:candidatesStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "candidatesStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:citizenship",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "citizenship",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:courseSpecialization",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "courseSpecialization",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:economicActivitySource",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "economicActivitySource",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:economicSector",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "economicSector",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:educationalAttainment",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "educationalAttainment",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:employment",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "employment",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:employmentExperienceStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "employmentExperienceStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:employmentStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "employmentStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:enrollmentLevel",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "enrollmentLevel",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:establishmentOwnership",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "establishmentOwnership",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:ethnicity",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "ethnicity",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:gender",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "gender",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:governmentIdentifier",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "governmentIdentifier",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:identityActivity",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "identityActivity",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:incidentType",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "incidentType",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:industry",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "industry",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:languageSpokenAtHome",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "languageSpokenAtHome",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:literacyStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "literacyStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:maritalStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "maritalStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:medicalCondition",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "medicalCondition",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:medicalSpecialization",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "medicalSpecialization",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:nativity",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "nativity",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:occupation",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "occupation",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:occupationalCategory",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "occupationalCategory",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:originBackgroundType",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "originBackgroundType",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:placeOfBirth",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "placeOfBirth",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:placeOfResidenceClassification",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "placeOfResidenceClassification",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:race",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "race",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:registrationStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "registrationStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:religion",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "religion",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:residenceType",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "residenceType",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:residentStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "residentStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:schoolGradeLevel",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "schoolGradeLevel",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:vaccineDoseReceived",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "vaccineDoseReceived",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:vaccineStatus",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "vaccineStatus",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:workCategory",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "workCategory",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "axis": "how",
+              "binding_ref": "how:workerClassification",
+              "entity_refs": [],
+              "kind": "slot",
+              "property_dcid": "workerClassification",
+              "segment": "heading",
+              "states": [],
+              "text": ""
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": " "
+            },
+            {
+              "axis": "when",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "heading",
+              "states": [
+                "when:"
+              ],
+              "text": "in 2025"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "heading",
+              "states": [],
+              "text": "."
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": " "
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": "Latest year with data"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": " \u00b7 "
+            },
+            {
+              "axis": "source",
+              "entity_refs": [],
+              "kind": "slot",
+              "segment": "byline",
+              "states": [
+                "source:"
+              ],
+              "text": "World Development Indicators"
+            },
+            {
+              "entity_refs": [],
+              "kind": "text",
+              "segment": "byline",
+              "states": [],
+              "text": "."
+            }
+          ],
+          "shape": {
+            "data_commons": [
+              {
+                "id": "dfo",
+                "label": "Development Finance Observatory"
+              },
+              {
+                "id": "base",
+                "label": "Data Commons by Google"
+              }
+            ],
+            "label": "Total population",
+            "measured_property": {
+              "label": "count",
+              "ref": "count"
+            },
+            "measurement_denominator_unresolved": false,
+            "member_count": 2383,
+            "population_type": {
+              "label": "Person",
+              "ref": "Person"
+            },
+            "refine_supported": true,
+            "shape_id": "person_count_measuredvalue",
+            "slot_keys": [
+              {
+                "axis": "how",
+                "label": "age",
+                "property": {
+                  "label": "age",
+                  "ref": "age"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "marital status",
+                "property": {
+                  "label": "maritalStatus",
+                  "ref": "maritalStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "gender",
+                "property": {
+                  "label": "gender",
+                  "ref": "gender"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "nativity",
+                "property": {
+                  "label": "nativity",
+                  "ref": "nativity"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "place of birth",
+                "property": {
+                  "label": "placeOfBirth",
+                  "ref": "placeOfBirth"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "employment",
+                "property": {
+                  "label": "employment",
+                  "ref": "employment"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "employment status",
+                "property": {
+                  "label": "employmentStatus",
+                  "ref": "employmentStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "place of residence classification",
+                "property": {
+                  "label": "placeOfResidenceClassification",
+                  "ref": "placeOfResidenceClassification"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "residence type",
+                "property": {
+                  "label": "residenceType",
+                  "ref": "residenceType"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "race",
+                "property": {
+                  "label": "race",
+                  "ref": "race"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "citizenship",
+                "property": {
+                  "label": "citizenship",
+                  "ref": "citizenship"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "resident status",
+                "property": {
+                  "label": "residentStatus",
+                  "ref": "residentStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "economic sector",
+                "property": {
+                  "label": "economicSector",
+                  "ref": "economicSector"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "occupational category",
+                "property": {
+                  "label": "occupationalCategory",
+                  "ref": "occupationalCategory"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "armed forces status",
+                "property": {
+                  "label": "armedForcesStatus",
+                  "ref": "armedForcesStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "literacy status",
+                "property": {
+                  "label": "literacyStatus",
+                  "ref": "literacyStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "educational attainment",
+                "property": {
+                  "label": "educationalAttainment",
+                  "ref": "educationalAttainment"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "economic activity source",
+                "property": {
+                  "label": "economicActivitySource",
+                  "ref": "economicActivitySource"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "government identifier",
+                "property": {
+                  "label": "governmentIdentifier",
+                  "ref": "governmentIdentifier"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "identity activity",
+                "property": {
+                  "label": "identityActivity",
+                  "ref": "identityActivity"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "medical specialization",
+                "property": {
+                  "label": "medicalSpecialization",
+                  "ref": "medicalSpecialization"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "occupation",
+                "property": {
+                  "label": "occupation",
+                  "ref": "occupation"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "bachelors degree major",
+                "property": {
+                  "label": "bachelorsDegreeMajor",
+                  "ref": "bachelorsDegreeMajor"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "enrollment level",
+                "property": {
+                  "label": "enrollmentLevel",
+                  "ref": "enrollmentLevel"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "course specialization",
+                "property": {
+                  "label": "courseSpecialization",
+                  "ref": "courseSpecialization"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "incident type",
+                "property": {
+                  "label": "incidentType",
+                  "ref": "incidentType"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "vaccine dose received",
+                "property": {
+                  "label": "vaccineDoseReceived",
+                  "ref": "vaccineDoseReceived"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "vaccine status",
+                "property": {
+                  "label": "vaccineStatus",
+                  "ref": "vaccineStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "medical condition",
+                "property": {
+                  "label": "medicalCondition",
+                  "ref": "medicalCondition"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "religion",
+                "property": {
+                  "label": "religion",
+                  "ref": "religion"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "ethnicity",
+                "property": {
+                  "label": "ethnicity",
+                  "ref": "ethnicity"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "establishment ownership",
+                "property": {
+                  "label": "establishmentOwnership",
+                  "ref": "establishmentOwnership"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "industry",
+                "property": {
+                  "label": "industry",
+                  "ref": "industry"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "work category",
+                "property": {
+                  "label": "workCategory",
+                  "ref": "workCategory"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "language spoken at home",
+                "property": {
+                  "label": "languageSpokenAtHome",
+                  "ref": "languageSpokenAtHome"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "origin background type",
+                "property": {
+                  "label": "originBackgroundType",
+                  "ref": "originBackgroundType"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "assessment type",
+                "property": {
+                  "label": "assessmentType",
+                  "ref": "assessmentType"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "candidates status",
+                "property": {
+                  "label": "candidatesStatus",
+                  "ref": "candidatesStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "registration status",
+                "property": {
+                  "label": "registrationStatus",
+                  "ref": "registrationStatus"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "age group classification",
+                "property": {
+                  "label": "ageGroupClassification",
+                  "ref": "ageGroupClassification"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "worker classification",
+                "property": {
+                  "label": "workerClassification",
+                  "ref": "workerClassification"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "school grade level",
+                "property": {
+                  "label": "schoolGradeLevel",
+                  "ref": "schoolGradeLevel"
+                }
+              },
+              {
+                "axis": "how",
+                "label": "employment experience status",
+                "property": {
+                  "label": "employmentExperienceStatus",
+                  "ref": "employmentExperienceStatus"
+                }
+              },
+              {
+                "axis": "where",
+                "label": "place"
+              },
+              {
+                "axis": "when",
+                "label": "time window"
+              },
+              {
+                "axis": "source",
+                "label": "data source"
+              }
+            ],
+            "stat_type": {
+              "label": "measuredValue",
+              "ref": "measuredValue"
+            }
+          },
+          "skills": [],
+          "slots": [
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "age",
+                "property": {
+                  "label": "age",
+                  "ref": "age"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "marital status",
+                "property": {
+                  "label": "maritalStatus",
+                  "ref": "maritalStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "gender",
+                "property": {
+                  "label": "gender",
+                  "ref": "gender"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "nativity",
+                "property": {
+                  "label": "nativity",
+                  "ref": "nativity"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "place of birth",
+                "property": {
+                  "label": "placeOfBirth",
+                  "ref": "placeOfBirth"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "employment",
+                "property": {
+                  "label": "employment",
+                  "ref": "employment"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "employment status",
+                "property": {
+                  "label": "employmentStatus",
+                  "ref": "employmentStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "place of residence classification",
+                "property": {
+                  "label": "placeOfResidenceClassification",
+                  "ref": "placeOfResidenceClassification"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "residence type",
+                "property": {
+                  "label": "residenceType",
+                  "ref": "residenceType"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "race",
+                "property": {
+                  "label": "race",
+                  "ref": "race"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "citizenship",
+                "property": {
+                  "label": "citizenship",
+                  "ref": "citizenship"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "resident status",
+                "property": {
+                  "label": "residentStatus",
+                  "ref": "residentStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "economic sector",
+                "property": {
+                  "label": "economicSector",
+                  "ref": "economicSector"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "occupational category",
+                "property": {
+                  "label": "occupationalCategory",
+                  "ref": "occupationalCategory"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "armed forces status",
+                "property": {
+                  "label": "armedForcesStatus",
+                  "ref": "armedForcesStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "literacy status",
+                "property": {
+                  "label": "literacyStatus",
+                  "ref": "literacyStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "educational attainment",
+                "property": {
+                  "label": "educationalAttainment",
+                  "ref": "educationalAttainment"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "economic activity source",
+                "property": {
+                  "label": "economicActivitySource",
+                  "ref": "economicActivitySource"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "government identifier",
+                "property": {
+                  "label": "governmentIdentifier",
+                  "ref": "governmentIdentifier"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "identity activity",
+                "property": {
+                  "label": "identityActivity",
+                  "ref": "identityActivity"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "medical specialization",
+                "property": {
+                  "label": "medicalSpecialization",
+                  "ref": "medicalSpecialization"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "occupation",
+                "property": {
+                  "label": "occupation",
+                  "ref": "occupation"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "bachelors degree major",
+                "property": {
+                  "label": "bachelorsDegreeMajor",
+                  "ref": "bachelorsDegreeMajor"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "enrollment level",
+                "property": {
+                  "label": "enrollmentLevel",
+                  "ref": "enrollmentLevel"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "course specialization",
+                "property": {
+                  "label": "courseSpecialization",
+                  "ref": "courseSpecialization"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "incident type",
+                "property": {
+                  "label": "incidentType",
+                  "ref": "incidentType"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "vaccine dose received",
+                "property": {
+                  "label": "vaccineDoseReceived",
+                  "ref": "vaccineDoseReceived"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "vaccine status",
+                "property": {
+                  "label": "vaccineStatus",
+                  "ref": "vaccineStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "medical condition",
+                "property": {
+                  "label": "medicalCondition",
+                  "ref": "medicalCondition"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "religion",
+                "property": {
+                  "label": "religion",
+                  "ref": "religion"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "ethnicity",
+                "property": {
+                  "label": "ethnicity",
+                  "ref": "ethnicity"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "establishment ownership",
+                "property": {
+                  "label": "establishmentOwnership",
+                  "ref": "establishmentOwnership"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "industry",
+                "property": {
+                  "label": "industry",
+                  "ref": "industry"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "work category",
+                "property": {
+                  "label": "workCategory",
+                  "ref": "workCategory"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "language spoken at home",
+                "property": {
+                  "label": "languageSpokenAtHome",
+                  "ref": "languageSpokenAtHome"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "origin background type",
+                "property": {
+                  "label": "originBackgroundType",
+                  "ref": "originBackgroundType"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "assessment type",
+                "property": {
+                  "label": "assessmentType",
+                  "ref": "assessmentType"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "candidates status",
+                "property": {
+                  "label": "candidatesStatus",
+                  "ref": "candidatesStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "registration status",
+                "property": {
+                  "label": "registrationStatus",
+                  "ref": "registrationStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "age group classification",
+                "property": {
+                  "label": "ageGroupClassification",
+                  "ref": "ageGroupClassification"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "worker classification",
+                "property": {
+                  "label": "workerClassification",
+                  "ref": "workerClassification"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "school grade level",
+                "property": {
+                  "label": "schoolGradeLevel",
+                  "ref": "schoolGradeLevel"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "how",
+                "label": "employment experience status",
+                "property": {
+                  "label": "employmentExperienceStatus",
+                  "ref": "employmentExperienceStatus"
+                }
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "ref": {
+                    "label": "Guatemala",
+                    "ref": "country/GTM"
+                  },
+                  "value_kind": "entity"
+                }
+              },
+              "key": {
+                "axis": "where",
+                "label": "place"
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "value",
+                "value": {
+                  "time_window": {
+                    "end_year": 2025,
+                    "start_year": 2025
+                  },
+                  "value_kind": "time_window"
+                }
+              },
+              "key": {
+                "axis": "when",
+                "label": "time window"
+              },
+              "summable": false
+            },
+            {
+              "binding": {
+                "kind": "unbound"
+              },
+              "key": {
+                "axis": "source",
+                "label": "data source"
+              },
+              "summable": false
+            }
+          ],
+          "stat_vars": {
+            "data_date_range": {
+              "end": "2025",
+              "start": "2025"
+            },
+            "member_count": 2,
+            "member_count_exact": false,
+            "served_count": 1
+          },
+          "unresolved_slots": []
+        },
+        "spec_id": "spec_b8920eb7ee283cdcfea0744515e4b194"
+      },
+      "status": "definite",
+      "timing_ms": {
+        "by_step": {
+          "answer": 43,
+          "bind": 36,
+          "jev_bind": 404,
+          "materialise": 894,
+          "options": 99,
+          "phase_bind": 67,
+          "phase_check_entities": 0,
+          "phase_derive_shapes": 0,
+          "phase_facet_requests": 0,
+          "phase_materialise": 88,
+          "phase_outcome": 41,
+          "phase_place_bindings": 718,
+          "phase_prune_and_rank": 0,
+          "phase_resolve_places": 0,
+          "phase_settle": 438,
+          "phase_unit_hold_shape": 0,
+          "recall": 4,
+          "shape": 1142,
+          "shape_admission": 35,
+          "shape_arcs": 2,
+          "shape_denominators": 0,
+          "shape_groups": 126,
+          "shape_labels": 4,
+          "shape_probe": 175,
+          "shape_probe_coverage": 15,
+          "shape_quantity": 0,
+          "shape_rank": 152
+        },
+        "total": 3974
+      },
+      "variable_text": "population",
+      "warnings": []
+    }
+  ],
+  "query_echo": {
+    "entry_path": "parsed",
+    "extract_skipped": true
+  },
+  "rendered_sentence": "Guatemala's GDP in 2025. Latest year with data \u00b7 Current US dollars \u00b7 World Development Indicators. Guatemala's total population in 2025. Latest year with data \u00b7 World Development Indicators.",
+  "schema_version": 1,
+  "skills": {
+    "imf-weo": {
+      "content_version": "sha256:37156158674680c3fb350395d3676b944967fa9fe40bb600c21393bea734e6dc",
+      "description": "Context for working with the IMF World Economic Outlook (WEO) database, the IMF staff's annual macroeconomic estimates and projections for 197 economies. Covers which years are actual and which are projections, which currencies and units can be compared or summed across countries, fiscal-year reporters and level breaks, how IMF country groups are built, countries with suspended data, and how the DFO's version of the data is shaped. The DFO holds the WEO's national accounts series only. Load once WEO has been chosen for an analysis, or when working with WEO figures.",
+      "id": "imf-weo",
+      "name": "imf-weo"
+    }
+  },
+  "status": "definite"
+}

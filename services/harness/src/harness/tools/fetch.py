@@ -1,0 +1,685 @@
+"""The orchestrator's `fetch` tool and its helpers: scopes, spec blocks, the fetch record and the roles a search part leaves open."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from types import FunctionType
+from typing import TYPE_CHECKING, Any, Literal
+
+import httpx2
+from data_mcp.get_data.models import Breakdown, GetDataScope
+from data_mcp.refusals.codes import ToolErrorCode
+from data_mcp.search.tool import SearchPart
+from mcp import MCPError
+from mcp.types import REQUEST_TIMEOUT
+
+from harness.cards.records.text import SearchReading, SiblingReading
+from harness.pipeline.contracts import HarnessCode, chosen_part
+from harness.pipeline.surface.tool_surface import ToolSurface, ToolSurfaceUnavailableError
+from harness.pipeline.translation.discovery.deadline import DefinitionNotResolvedError
+from harness.pipeline.translation.discovery.pins import PartNotResolvedError, resolved_spec
+from harness.pipeline.translation.discovery.resolution import resolve_definition
+from harness.plan.search.envelope import source_from_spec_block
+from harness.plan.search.families import default_reading, is_family
+from harness.plan.state.plan_slots import earlier_block, recorded_identity, scope_unread
+from harness.plan.state.standing import with_blocks
+from harness.plan.terms.parties import open_party, party_role
+from harness.tools.budgets import (
+    held_entry,
+    licensed_window,
+    period_note_entry,
+    spend,
+    stated_frames,
+    within,
+)
+from harness.tools.call import OrchestratorCall
+from harness.turn.price_gate import serve_part
+from harness.turn.slots.frames import DescribedFrame, forget_plan_steps, register_frames
+from harness.turn.slots.keys import (
+    ORCHESTRATOR_FRAMES_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_READINGS_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_UNAVAILABLE_KEY,
+    stored_mapping,
+    stored_sequence,
+)
+
+if TYPE_CHECKING:
+    from harness.tools.build import ToolContext
+
+logger = logging.getLogger(__name__)
+
+# The turn's completed fetches: `_fetch_key` -> the spec_id fetched, its
+# summary and the ids of its frames, every one described, or the refusal of a
+# fetch that served no observations.
+_FETCHES_KEY = "orchestrator:fetches"
+
+
+# The identity member each `get_data` scope member replaces.
+_SCOPE_REPLACES = {"entities": "entities", "window": "requested_window", "facets": "facets"}
+
+
+class FetchScope(GetDataScope):
+    """How a fetch narrows or widens the searched data. Each member given,
+    `entities`, `window` or `facets`, replaces that whole member of the
+    searched definition; a member left out stays as searched."""
+
+
+def _spec_block(call: OrchestratorCall, spec_id: str) -> Mapping[str, Any] | None:
+    """The spec block this turn's search returned for `spec_id`, else the one
+    an earlier turn of the conversation stored (`earlier_block`); `None`
+    when neither did."""
+    block = stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY).get(spec_id)
+    return block if block is not None else earlier_block(spec_id)
+
+
+async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[str, Any] | None:
+    """The spec block Search answers now for the definition on record for
+    `spec_id` (`recorded_identity`); `None` when none is on record.
+
+    The definition is resolved through data-mcp (`resolve_definition`),
+    which stores it for `get_data`, and the block is Search's own part's
+    (`resolved_spec`), as `harness.pipeline.translation.discovery.discover_source._recorded_source`
+    reads a pin.
+    The resolve posts no scope entries, so the block is marked unread where
+    it states no scope choices (`scope_unread`).
+
+    Raises:
+        DefinitionNotResolvedError: If data-mcp or Search could not be
+            reached, Search refused the definition, or there is no surface
+            to ask it through.
+        PartNotResolvedError: If Search answers it with anything but that
+            one dataset.
+    """
+    recorded = recorded_identity(spec_id)
+    if recorded is None:
+        return None
+    if surface is None:
+        raise DefinitionNotResolvedError(
+            "this server has no data-mcp surface to resolve it through", retryable=False
+        )
+    # No block of `spec_id` is on record, which is why it is read: the record
+    # holds its identity alone, with no block whose search rows could name it.
+    part = await resolve_definition(
+        surface,
+        spec_id=spec_id,
+        identity=recorded.identity,
+        named_by=None,
+        groups=recorded.groups,
+    )
+    block = scope_unread(resolved_spec(part, spec_id=spec_id))
+    mentions = getattr(recorded, "resolved_sources", ())
+    return (
+        {**block, "_resolved_sources": [mention.model_dump(mode="json") for mention in mentions]}
+        if mentions
+        else block
+    )
+
+
+@dataclass(frozen=True)
+class _Fetched:
+    """What a `fetch` returns before the one rename at its return point:
+    `result`; `series`, the spec_id `get_data` was called with where a price
+    default served the part through one, every mention of which the result
+    names as the part (`_named_as`); and whether the result is added to the
+    part's readings (`attach`, `_attach_fetch`), with `served` and `args`."""
+
+    result: dict[str, Any]
+    series: str | None = None
+    attach: bool = True
+    served: Mapping[str, Any] | None = None
+    args: Mapping[str, Any] | None = None
+
+
+def _named_as(value: Any, series: str, part: str) -> Any:
+    """`value`, part of a `fetch` result, with every mention of `series`, the
+    spec_id `get_data` was called with, naming `part`, the spec_id the model
+    fetched: no surface the model reads names a default's series."""
+    if series == part:
+        return value
+    if isinstance(value, str):
+        return value.replace(series, part)
+    if isinstance(value, Mapping):
+        return {key: _named_as(item, series, part) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_named_as(item, series, part) for item in value]
+    return value
+
+
+def _unresolved_refusal(
+    spec_id: str, exc: DefinitionNotResolvedError | PartNotResolvedError
+) -> dict[str, Any]:
+    """The refusal of a `fetch` whose definition on record `_recorded_block`
+    could not read a block for."""
+    if isinstance(exc, DefinitionNotResolvedError) and exc.retryable:
+        return {
+            "spec_id": spec_id,
+            "refusal": f"Search could not be reached to read {spec_id} just now ({exc}). Fetch "
+            "it again, or answer without this data.",
+            "code": HarnessCode.TRANSIENT_UNAVAILABLE.value,
+        }
+    reason = str(exc) if isinstance(exc, DefinitionNotResolvedError) else exc.fault.value
+    return {
+        "spec_id": spec_id,
+        "refusal": f"Search no longer reads {spec_id} as one dataset ({reason}), so it cannot "
+        "be fetched. Fetch a spec_id this turn's search returned, or search again.",
+        "code": ToolErrorCode.DEFINITION_NOT_HELD.value,
+    }
+
+
+def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
+    """`data`, a `get_data` outcome that served no observations, as the refusal `fetch`
+    gives for it, with apis' own `empty_result` warning when it sent one."""
+    warning = next(
+        (w for w in data.get("warnings") or [] if w.get("code") == HarnessCode.EMPTY_RESULT), {}
+    )
+    said = f" ({warning['message']})" if warning.get("message") else ""
+    message = (
+        f"This data holds no observations for the places and period asked{said}. Fetching it "
+        "again unchanged returns nothing: change the places or period, or answer without it."
+    )
+    return {
+        "outcome": "refusal",
+        "refusal": {"code": HarnessCode.EMPTY_RESULT.value, "message": message},
+    }
+
+
+def _attach_fetch(
+    call: OrchestratorCall,
+    result: dict[str, Any],
+    *,
+    served: Mapping[str, Any] | None = None,
+    args: Mapping[str, Any] | None = None,
+) -> None:
+    """Add a `fetch` result to every stored search reading of its spec_id,
+    with `served`, how `get_data` says the frame was counted
+    (`harness.plan.search.scope_choices.served_facts`), when it said, and `args`, the
+    call's arguments that shape its frame (`FetchReading.args`).
+
+    A spec_id that no reading of this turn holds as its own, but one offered
+    as a candidate, as another count (`SearchReading.alternatives`) or as
+    the same count in other prices (`SearchReading.other_prices`), first
+    gains a reading of its own, read from its block (`chosen_part`) with the
+    offering reading's text, skills and departures and asked parties and
+    its own warnings, else the offering reading's. The offering reading is
+    the newest reading offering the spec_id in any of those ways, this
+    turn's before the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`), so a
+    fetch of what an earlier answer offered, a count chip's included, reads as that offer, and this
+    turn's offer
+    wins over an older one (`_offering`). A spec_id offered as another
+    count or in other prices is a sibling, and its reading names the
+    reading it is a sibling of (`SearchReading.sibling_of`) and the count
+    it reads. Another count names the count Search elected for the part
+    (`_elected_count`), and a fetch
+    of a count Search elected, or of one any reading holds as its own
+    count, is no sibling: its reading states its block's own count.
+    """
+    spec_id = result["spec_id"]
+    state = call.state
+    searches = [
+        SearchReading.model_validate(stored)
+        for stored in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+    ]
+    earlier = [
+        SearchReading.model_validate(stored)
+        for stored in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings") or ()
+    ]
+    newest_first = [*reversed(searches), *reversed(earlier)]
+    block = stored_mapping(state, ORCHESTRATOR_SPECS_KEY).get(spec_id)
+    found = _offering(newest_first, spec_id)
+    if block and found is not None and all(r.spec_id != spec_id for r in searches):
+        offered, link = found
+        if link is not None and link.axis == "what":
+            root = _elected_count(newest_first, offered)
+            elected = root == spec_id or any(
+                r.spec_id == spec_id and r.other_count_of is None for r in newest_first
+            )
+            link = None if elected else link.model_copy(update={"spec_id": root})
+        warnings = (state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}).get(spec_id)
+        if warnings is None:
+            warnings = [w.model_dump() for w in offered.warnings]
+        chosen = SearchReading.from_part(
+            {**chosen_part(block, variable=offered.text), "warnings": warnings},
+            skills=offered.skills,
+            observed_at=datetime.now(UTC),
+        )
+        update: dict[str, Any] = {
+            "separate": offered.separate,
+            "departures": offered.departures,
+            "asked_roles": offered.asked_roles,
+            "open_roles": offered.open_roles,
+            "share_over": offered.share_over,
+        }
+        if link is not None:
+            counted_as = link.label if link.axis == "what" else offered.counted_as
+            update |= {"sibling_of": link, "counted_as": counted_as}
+        searches.append(chosen.model_copy(update=update))
+    state[ORCHESTRATOR_SEARCHES_KEY] = [
+        (
+            reading.with_fetch(result, served=served, args=args)
+            if reading.spec_id == spec_id
+            else reading
+        ).model_dump(mode="json")
+        for reading in searches
+    ]
+
+
+def open_roles(part: SearchPart) -> list[str]:
+    """The flow parties `part` asks to hold open, each as `open_party` reads its word.
+
+    A word for one kind of flow gives its `PARTY_ROLES` word, and a word
+    naming a side alone its role column: "lenders" gives "creditor" and
+    "from" gives "origin".
+    """
+    return list(dict.fromkeys(role for word in part.open_roles or () if (role := open_party(word))))
+
+
+def share_sides(part: SearchPart) -> list[str]:
+    """The role column of each side of the flow a `share_of` operation of `part` runs over.
+
+    A share over `origin` divides by a whole spanning every giving party:
+    "the United States' share of ODA to Kenya" is one.
+    """
+    return list(
+        dict.fromkeys(
+            operation.over
+            for operation in part.operations or ()
+            if operation.verb == "share_of" and operation.over in ("origin", "destination")
+        )
+    )
+
+
+def _offering(
+    readings: Sequence[SearchReading], spec_id: str
+) -> tuple[SearchReading, SiblingReading | None] | None:
+    """The first of `readings` offering `spec_id`, with the link a reading of
+    `spec_id` keeps to it: `None` for a candidate, a `SiblingReading` for
+    another count (axis `what`) or the same count in other prices (axis
+    `unit`). Each reading's candidates, other counts and other prices are
+    read together, so the newest reading offering `spec_id` wins.
+    `None` when no reading offers `spec_id`."""
+    for reading in readings:
+        if any(candidate.spec_id == spec_id for candidate in reading.candidates):
+            return reading, None
+        if reading.spec_id is None:
+            continue
+        for axis, offers in (("what", reading.alternatives), ("unit", reading.other_prices)):
+            label = next((offer.label for offer in offers if offer.spec_id == spec_id), None)
+            if label is not None:
+                return reading, SiblingReading(spec_id=reading.spec_id, axis=axis, label=label)
+    return None
+
+
+def _elected_count(readings: Sequence[SearchReading], offering: SearchReading) -> str:
+    """The spec_id of the count Search elected for the part `offering` reads.
+
+    `offering`'s own, unless it is another count of a part
+    (`SearchReading.other_count_of`): then the count that names, followed
+    back through `readings`, newest first, to a reading that is no other
+    count. A stored reading can name another count in place of the elected
+    one, which this follows past. A link that loops or leaves `readings`
+    ends at the last spec_id it named.
+    """
+    assert offering.spec_id is not None
+    current, seen = offering, {offering.spec_id}
+    while (previous := current.other_count_of) is not None and previous not in seen:
+        seen.add(previous)
+        found = next((r for r in readings if r.spec_id == previous), None)
+        if found is None:
+            return previous
+        current = found
+    # Each reading followed holds the spec_id it was found by.
+    assert current.spec_id is not None
+    return current.spec_id
+
+
+def asked_roles(part: SearchPart) -> list[str]:
+    """The flow parties `part` asks for, as `PARTY_ROLES` words.
+
+    Each entity's `role` and each of `open_roles` that names one party
+    (`party_role`): "to" and "recipients" give "recipient".
+    """
+    words = [entity.role for entity in part.entities or () if entity.role]
+    words += part.open_roles or []
+    return list(dict.fromkeys(role for word in words if (role := party_role(word))))
+
+
+def _fetch_key(args: Mapping[str, Any], block: Mapping[str, Any] | None) -> str:
+    """What a `get_data` call with `args` retrieves, as a canonical JSON key.
+
+    Two calls with one key retrieve the same data. A spec_id stands for its
+    definition's identity, so the key holds the identity in its place, less
+    what the call's own arguments settle: each scope member replaces its
+    identity member. Two spec_ids whose remaining identity members agree
+    share a key.
+    A spec with no identity on record keys on its spec_id.
+
+    The identity's `open_roles` stay in the key whatever the scope binds, so
+    an open-origin spec and a plain one scoped to the same debtor key apart.
+    A scope that binds an open axis yields a key of its own, so the fetch
+    misses the cache and retrieves the matching data.
+    """
+    identity = ((block or {}).get("definition") or {}).get("identity")
+    if not isinstance(identity, Mapping):
+        return json.dumps(args, sort_keys=True)
+    standing = dict(identity)
+    scope = args.get("scope") or {}
+    for member, field in _SCOPE_REPLACES.items():
+        if member in scope:
+            standing.pop(field, None)
+    retrieved = {key: value for key, value in args.items() if key != "spec_id"}
+    return json.dumps({**retrieved, "identity": standing}, sort_keys=True)
+
+
+def build_fetch(ctx: ToolContext) -> FunctionType:
+    """The orchestrator's `fetch` tool over `ctx`."""
+    executor, surface, definition_surface, stated_scope, deciding = (
+        ctx.executor,
+        ctx.surface,
+        ctx.definition_surface,
+        ctx.stated_scope,
+        ctx.deciding,
+    )
+
+    async def _fetch_once(  # noqa: PLR0911 -- one distinct refusal per way a fetch fails
+        spec_id: str,
+        call: OrchestratorCall,
+        scope: FetchScope | None,
+        stat_vars: Literal["sum", "separate"] | None,
+        breakdown: Breakdown | None,
+    ) -> _Fetched:
+        """`fetch`, with the result naming the series `get_data` was called
+        with where a price default served one (`_Fetched.series`)."""
+        unavailable = (call.state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {}).get(spec_id)
+        if unavailable is not None:
+            return _Fetched(
+                {
+                    "spec_id": spec_id,
+                    "refusal": f"This data was refused earlier this turn: {unavailable} Fetching "
+                    "it again, with or without that option, does not answer the part that "
+                    "needed it.",
+                    "code": ToolErrorCode.CAPABILITY_UNAVAILABLE.value,
+                },
+                attach=False,
+            )
+        spent = spend(call, "fetch")
+        if spent:
+            return _Fetched(spent, attach=False)
+        # The arguments that shape the frame, kept on the reading so a chip
+        # fetches the switched reading the same way.
+        shaped: dict[str, Any] = {}
+        if scope is not None:
+            shaped["scope"] = scope.model_dump(exclude_none=True)
+        if stat_vars is not None:
+            shaped["stat_vars"] = stat_vars
+        if breakdown is not None:
+            shaped["breakdown"] = breakdown.model_dump()
+        # The `get_data` arguments of the part, built once from the model's;
+        # the licensed window below is their one edit.
+        args: dict[str, Any] = {"spec_id": spec_id}
+        if scope is not None:
+            args["scope"] = scope.model_dump(exclude_none=True)
+        # A stated reading wins, and a breakdown reads the family separately.
+        # A spec a plan's step retrieved keeps the plan's reading; one a
+        # search returned is read by the default reading of its family.
+        reading = stat_vars or (
+            "separate"
+            if breakdown is not None
+            else stored_mapping(call.state, ORCHESTRATOR_READINGS_KEY).get(spec_id)
+        )
+        block = _spec_block(call, spec_id)
+        if block is None:
+            try:
+                block = await _recorded_block(definition_surface, spec_id)
+            except (DefinitionNotResolvedError, PartNotResolvedError) as exc:
+                logger.warning("fetch: no block for %s on record: %s", spec_id, exc)
+                return _Fetched(_unresolved_refusal(spec_id, exc), attach=False)
+            if block is not None:
+                call.state[ORCHESTRATOR_SPECS_KEY] = with_blocks(
+                    stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY), {spec_id: block}
+                )
+        source = None
+        if block:
+            try:
+                source = source_from_spec_block(block)
+            except ValueError:
+                logger.warning("fetch: spec block for %s is not readable as a source", spec_id)
+        window = (
+            scope.window
+            if scope is not None and scope.window is not None
+            else (((block or {}).get("definition") or {}).get("identity") or {}).get(
+                "requested_window"
+            )
+        )
+        window_note: dict[str, str] = {}
+        if isinstance(window, Mapping):
+            licensed, note = await licensed_window(call, window, block, stated_scope)
+            if licensed != window:
+                args["scope"] = {**args.get("scope", {}), "window": licensed}
+                shaped["scope"] = args["scope"]
+            window_note = {"window_note": note} if note else {}
+        if reading:
+            args["stat_vars"] = reading
+        elif source is not None and is_family(source):
+            args["stat_vars"] = default_reading(source).value
+        if breakdown is not None:
+            args["breakdown"] = breakdown.model_dump()
+
+        def answered_earlier(key: str) -> _Fetched | None:
+            """The result of the fetch this turn that retrieved what `key`
+            does, as this fetch's, `None` for none."""
+            earlier = (call.state.get(_FETCHES_KEY) or {}).get(key)
+            if earlier is None:
+                return None
+            # A plan may have returned these frames since. Handed out by
+            # this fetch, they come from no plan step.
+            forget_plan_steps(call.state, earlier.get("frames") or ())
+            frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+            # A refusal replayed names this fetch's unit, not the one kept
+            # with it.
+            kept = {k: v for k, v in earlier.items() if k != "unit_served"}
+            found = (
+                {**kept, "spec_id": spec_id, "same_data_as": earlier["spec_id"]}
+                if earlier.get("refusal")
+                else {
+                    "spec_id": spec_id,
+                    "summary": earlier["summary"],
+                    **period_note_entry(earlier),
+                    **({"held": earlier["held"]} if earlier.get("held") else {}),
+                    "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
+                    "same_data_as": earlier["spec_id"],
+                    **window_note,
+                }
+            )
+            return _Fetched(found, served=earlier.get("served"), args=shaped)
+
+        # The part keeps its name in the result and on its reading. Its data
+        # is read through the price gate, which reads the decision on its
+        # prices before anything else (`harness.turn.price_gate.serve_part`):
+        # `get_data` gets the part as asked, or the series that serves it in
+        # the unit decided.
+
+        def read_earlier(sent: dict[str, Any], key_block: Mapping[str, Any] | None) -> Any:
+            return answered_earlier(_fetch_key(sent, key_block))
+
+        async def get_data(sent: dict[str, Any], seconds: float | None) -> dict[str, Any]:
+            return await within(executor(tool="get_data", args=sent), seconds)
+
+        gated = await serve_part(
+            call.state,
+            part=spec_id,
+            block=block,
+            args=args,
+            surface=definition_surface,
+            get_data=get_data,
+            block_of=lambda wanted: _spec_block(call, wanted),
+            deciding=deciding,
+            turn=call.turn_id,
+            answered_earlier=read_earlier,
+        )
+        served_entry = gated.entry
+        if gated.refusal is not None:
+            return _Fetched(gated.refusal)
+        if gated.replayed is not None:
+            replayed: _Fetched = gated.replayed
+            return replace(
+                replayed,
+                result={**replayed.result, **served_entry},
+                series=gated.served.spec_id if gated.served is not None else None,
+            )
+        args = gated.args
+        key = _fetch_key(args, gated.key_block)
+        named = gated.served.spec_id if gated.served is not None else None
+        if gated.error is not None:
+            exc = gated.error
+            if not isinstance(
+                exc, MCPError | httpx2.TransportError | ToolSurfaceUnavailableError | TimeoutError
+            ):
+                raise exc
+            logger.warning("fetch: get_data(%s) did not complete: %s", spec_id, exc, exc_info=exc)
+            refused: dict[str, Any]
+            if isinstance(exc, TimeoutError) or (
+                isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT
+            ):
+                refused = {
+                    "spec_id": spec_id,
+                    "refusal": "get_data ran past its deadline. Do not repeat the same "
+                    "fetch unchanged: narrow it, or answer without this data.",
+                    "code": HarnessCode.DEADLINE_EXCEEDED.value,
+                }
+            elif isinstance(exc, ToolSurfaceUnavailableError) and not exc.retryable:
+                refused = {
+                    "spec_id": spec_id,
+                    "refusal": "get_data is not available on this server. Answer without "
+                    "this data.",
+                    "code": HarnessCode.TOOL_NOT_CONFIGURED.value,
+                }
+            else:
+                refused = {
+                    "spec_id": spec_id,
+                    "refusal": "get_data could not reach data-mcp just now. Fetch it "
+                    "again, or answer without this data.",
+                    "code": HarnessCode.TRANSIENT_UNAVAILABLE.value,
+                }
+            return _Fetched({**refused, **served_entry})
+        data = gated.data
+        assert data is not None
+        if data.get("outcome") == "ok" and data.get("rows") == 0:
+            # A mint that served no observations is refused as `empty_result`.
+            data = _empty_outcome(data)
+        if data.get("outcome") != "ok":
+            refusal = data.get("refusal") or {}
+            refused = {
+                "spec_id": spec_id,
+                "refusal": refusal.get("message")
+                or "get_data refused this fetch and gave no reason.",
+                "code": refusal.get("code"),
+            }
+            refused.update({k: refusal[k] for k in ("retry_mode", "fix") if refusal.get(k)})
+            # The part's own refusal: a series that refused was not returned.
+            refused.update(served_entry)
+            if refused["code"] == ToolErrorCode.CAPABILITY_UNAVAILABLE.value:
+                call.state[ORCHESTRATOR_UNAVAILABLE_KEY] = {
+                    **(call.state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {}),
+                    spec_id: refused["refusal"],
+                }
+            elif refused["code"] == HarnessCode.EMPTY_RESULT:
+                # Kept for the turn, so the same fetch again answers from here.
+                call.state[_FETCHES_KEY] = {
+                    **(call.state.get(_FETCHES_KEY) or {}),
+                    key: refused,
+                }
+            # A series' refusal names the part, as its frames would.
+            return _Fetched(refused, series=named)
+        described: list[DescribedFrame] = []
+        unavailable: list[str] = []
+        for ref, store_ref in stated_frames(data):
+            view = await executor(tool="describe_frame", args={"frame_ref": ref})
+            if view.get("outcome") == "ok":
+                # The view the turn keeps names the part the model fetched,
+                # as the result does (`fetch`).
+                shown = view.get("view") or {}
+                described.append(
+                    (ref, _named_as(shown, named, spec_id) if named else shown, store_ref)
+                )
+            else:
+                unavailable.append((view.get("refusal") or {}).get("message") or "not described")
+        found: dict[str, Any] = {
+            "spec_id": spec_id,
+            "summary": data.get("summary"),
+            **period_note_entry(data),
+            **held_entry(surface, data),
+            "frames": register_frames(call.state, described, fetch_args=args),
+            **window_note,
+            **served_entry,
+        }
+        if unavailable:
+            found["frames_unavailable"] = unavailable
+        else:
+            fetches = dict(call.state.get(_FETCHES_KEY) or {})
+            fetches[key] = {
+                "spec_id": spec_id,
+                "summary": found["summary"],
+                **period_note_entry(found),
+                **({"held": found["held"]} if found.get("held") else {}),
+                "frames": [entry["frame"] for entry in found["frames"]],
+                **({"served": data["served"]} if data.get("served") else {}),
+            }
+            call.state[_FETCHES_KEY] = fetches
+        return _Fetched(found, series=named, served=data.get("served"), args=shaped)
+
+    async def fetch(
+        spec_id: str,
+        call: OrchestratorCall,
+        scope: FetchScope | None = None,
+        stat_vars: Literal["sum", "separate"] | None = None,
+        breakdown: Breakdown | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve the data behind a spec_id a search returned.
+
+        `scope` narrows it to the places or period the user meant, or
+        widens it. A family of
+        indicators that adds up is retrieved as its total unless
+        `stat_vars` says otherwise: "sum" for one total, "separate" for one
+        series per indicator. `breakdown` totals the family within each
+        code of one code system at one level, e.g. `{"code_system": "crsPurpose", "level": 0}`
+        for aid by sector group.
+
+        Returns a one-line summary and the frames the data landed in, each
+        with an id to chart and a view listing its dimensions and their
+        values, and a `period_note` when a newer year holds data, the year
+        served is not the elected year, or a fuller earlier year is named, the
+        `held` lines of partly reported or projected years the data holds, and a
+        `window_note` when the window's `include` asked for years the user's
+        words do not, which were left out, and `unit_served`, naming the unit
+        served when the harness chose the prices; or
+        a refusal with its `code` and reason, and the platform's
+        `retry_mode` and `fix` (its details and the values to change to) when
+        it gave them. The code `capability_unavailable` means this deployment
+        cannot do what the call asked; `empty_result` means the data holds no
+        observations for the places and period asked; `unit_not_served` means
+        the data is served in one unit in this conversation and could not be
+        fetched in it over this scope. A fetch of the same data
+        as an earlier fetch this turn returns that fetch's result, with
+        `same_data_as` naming its spec_id.
+        """
+        fetched = await _fetch_once(spec_id, call, scope, stat_vars, breakdown)
+        # The one point a fetch returns: no surface the model reads names a
+        # default's series, every mention of it naming the part.
+        result = (
+            _named_as(fetched.result, fetched.series, spec_id)
+            if fetched.series is not None
+            else fetched.result
+        )
+        if fetched.attach:
+            _attach_fetch(call, result, served=fetched.served, args=fetched.args)
+        return result
+
+    return fetch

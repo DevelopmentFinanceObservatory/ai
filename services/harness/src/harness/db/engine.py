@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import pydantic
 from google.cloud.sql.connector import IPTypes, create_async_connector
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -42,7 +44,7 @@ _CONNECTOR_DRIVER = "asyncpg"
 # asyncpg's `command_timeout`, in seconds, on every connection of the runtime
 # engine (`DatabaseHandle.engine`): the longest any statement may wait for the
 # server, a COMMIT included, before the call raises `TimeoutError`. A COMMIT that a write runs
-# to the end under cancellation (`harness.studio_store`) would otherwise wait
+# to the end under cancellation (`harness.turn.conversation.store.store`) would otherwise wait
 # on a stalled connection until TCP gives up. A call that passes its own
 # `timeout` replaces it: `harness.db.migrate.apply_pending` passes
 # `MIGRATION_CALL_TIMEOUT_S` on every call, so a migration file, sent as one
@@ -53,7 +55,7 @@ COMMAND_TIMEOUT_S = 90.0
 # overflow, for the card lineage reads and the turn frame lineage restores of
 # the turns that resume at once. A read that finds it busy waits at most
 # `pool_timeout`, inside its caller's budget
-# (`harness.mcp_client._LINEAGE_READ_BUDGET_S` and
+# (`harness.studio.clients.resolver.LINEAGE_READ_BUDGET_S` and
 # `harness.turn.store._FRAME_LINEAGE_READ_BUDGET_S`, 2 s each), which lets
 # the caller go on without it.
 _LINEAGE_POOL: dict[str, Any] = {"pool_size": 3, "max_overflow": 0, "pool_timeout": 1.5}
@@ -62,6 +64,11 @@ _LINEAGE_POOL: dict[str, Any] = {"pool_size": 3, "max_overflow": 0, "pool_timeou
 # rollback included, so a read the caller abandoned on a stalled statement
 # ends and gives its connection back.
 _LINEAGE_COMMAND_TIMEOUT_S = 3.0
+
+# The time every lease statement reads, in epoch seconds: the database's
+# clock, so instances whose clocks disagree still agree on when a lease
+# lapses. `now()` is the transaction's start time.
+DATABASE_NOW = "CAST(extract(epoch FROM now()) AS double precision)"
 
 
 @dataclass
@@ -158,6 +165,36 @@ def build_database(*, settings: Settings) -> DatabaseHandle | None:
 
         return DatabaseHandle(engine=engine, lineage_engine=lineage_engine, aclose=aclose_url)
     return None
+
+
+def run_job(name: str, work: Callable[[AsyncEngine], Awaitable[int]]) -> int:
+    """Run the command-line job `name`'s `work` on the engine of the
+    database `Settings` selects, close the database after it, and return
+    `work`'s exit status. Returns 2, with a line headed `name` on stderr,
+    when the settings are invalid or name no database."""
+    try:
+        settings = Settings()
+    except pydantic.ValidationError as exc:
+        # Each error's location and message only: an error's input can hold a
+        # secret, such as the password in `DATABASE_URL`.
+        errors = "\n".join(
+            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
+            for error in exc.errors(include_input=False)
+        )
+        print(f"{name}: the database settings are invalid:\n{errors}", file=sys.stderr)
+        return 2
+    database = build_database(settings=settings)
+    if database is None:
+        print(f"{name}: set DATABASE_URL or the SESSION_STORE_* variables", file=sys.stderr)
+        return 2
+
+    async def go() -> int:
+        try:
+            return await work(database.engine)
+        finally:
+            await database.aclose()
+
+    return asyncio.run(go())
 
 
 def build_lineage_engine(

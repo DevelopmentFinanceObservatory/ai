@@ -1,11 +1,11 @@
 [project]
 name = "harness"
 version = "0.1.0"
-description = "Agentic loop for the DFO site's chat+canvas: Pydantic AI agents on Gemini + FastAPI, SSE event stream. Also ships planner (the plan record and the Planner Agent), compiler, translator, executor, orchestrator and submission (see tool.uv.build-backend below)."
+description = "Agentic loop for the DFO site's chat+canvas: Pydantic AI agents on Gemini + FastAPI, SSE event stream."
 requires-python = ">=3.13"
 dependencies = [
-    # harness.studio_translate classifies the Gemini SDK's aiohttp transport
-    # errors as transient.
+    # harness.pipeline.surface.tool_surface classifies the Gemini SDK's aiohttp transport
+    # errors.
     "aiohttp>=3.14.4",
     "analysis_mcp",
     "asyncpg>=0.30",
@@ -15,30 +15,34 @@ dependencies = [
     # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
     # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
     "dfo-analysis-engine",
-    # `compiler.compile` reads the frame grammar's column names, and
-    # `compiler.evidence` runs its Arrow kernels over the series-statistics table.
+    # `harness.cards.charts.facts.ratio_unit` reads a series' unit through the unit registry.
+    "dfo-spec-kit",
+    # `harness.pipeline.compilation.program.arguments` reads the frame grammar's column names, and
+    # `harness.pipeline.evidence.series` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
     "fastapi>=0.139.1",
     "fastmcp>=4.2.6,<5",
     # The planner's Pydantic AI runner.
-    "pydantic-ai-slim[google]==2.66.0",
+    "pydantic-ai-slim[google]==2.77.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
-    # harness.server builds its loopback self-check client on httpx2, and
-    # executor.run classifies httpx2 transport errors.
+    # harness.pipeline.surface.tool_surface, harness.pipeline.execution.statistics, harness.tools.fetch
+    # and harness.tools.budgets classify httpx2 transport errors, and harness.langfuse_export
+    # calls Langfuse on it.
     "httpx2>=2.13.0",
     # Validates a compiled step's arguments against the tool's own JSON
-    # Schema, in compiler.arguments.
+    # Schema, in harness.pipeline.surface.arguments.
     "jsonschema>=4.26.0",
     # fastmcp constrains this too; pinned explicitly, since the harness's
     # own MCP clients use the mcp 2.x API.
     "mcp>=2.2.0",
     "presentation_mcp",
-    # `compiler.evidence` and `executor.run` hold the series-statistics table.
+    # `harness.pipeline.evidence.series` and `harness.pipeline.execution.statistics` hold the
+    # series-statistics table.
     "pyarrow>=18.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.14.2",
-    # Canonical JSON for `planner.plan.plan_revision`, the hash that identifies
+    # Canonical JSON for `harness.plan.model.plan.plan_revision`, the hash that identifies
     # what a user approved.
     "rfc8785>=0.1.4",
     # harness.db.engine builds the async engine; the asyncio extra
@@ -52,18 +56,11 @@ dependencies = [
 harness-server = "harness.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.11.29,<0.12"]
+requires = ["uv_build>=0.11.29,<0.14"]
 build-backend = "uv_build"
 
-# planner (the plan record and the Planner Agent), compiler (the workflow
-# build), translator (the translation `propose_plan` runs), executor (the run),
-# orchestrator (the Orchestrator Agent) and submission (the shared submission
-# service) live at src/planner/, src/compiler/, src/translator/, src/executor/,
-# src/orchestrator/ and src/submission/,
-# top-level modules alongside src/harness/, so they ship on harness's own
-# dependencies, tests, and CI.
 [tool.uv.build-backend]
-module-name = ["harness", "planner", "compiler", "translator", "executor", "orchestrator", "submission"]
+module-name = "harness"
 
 [tool.coverage.run]
 source = ["src"]
@@ -90,12 +87,17 @@ precision = 2
 dev = [
     # test_combined_mcp counts the public tool list in o200k tokens.
     "tiktoken>=0.14.0",
+    "testkit",
+    "evals",
 ]
 
 [tool.uv.sources]
+evals = { workspace = true }
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "54f8e6c20d91a80f1325b77a950f1cae491a022d", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8cb1969dcce21161611fc53654a42dc96e0f9bd1", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "7b845e86370b24f8adc86dbf6a38a462f1aa2e11", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }
+testkit = { workspace = true }

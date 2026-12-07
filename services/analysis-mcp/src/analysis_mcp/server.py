@@ -7,12 +7,12 @@ tool per verb, each under an explicit wire name, and `resolve_anchor`, which
 finds the latest period rolling calls follow and computes no frame. Every
 registered tool (`verbs`) computes in dfo-apis' analysis runner. `filter` needs
 the explicit name because the Python function backing it cannot be called
-`filter` without shadowing the builtin (see `filter_tool.py`'s own docstring).
+`filter` without shadowing the builtin (see `tools/filter.py`'s own docstring).
 
 Refusal policy: every anticipated failure gets its own typed refusal, built
 and returned via `to_tool_result`: an op-spec that does not validate, a frame
-the runner cannot be sent (`runner_tree`), and each runner refusal
-(`runner_client`). Underneath all nine sits the
+the runner cannot be sent (`analysis_mcp.runner.tree`), and each runner refusal
+(`analysis_mcp.runner.client`). Underneath all nine sits the
 backstop: `_with_internal_error_backstop` wraps each verb at its
 registration site, so an exception the verb's own typed handling missed
 becomes an `internal_error` refusal instead of a raw traceback crossing the
@@ -28,47 +28,35 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp.types as mt
-from common.auth import BearerTokenVerifier, apply_gate
-from common.declaration import declared_tool
-from common.logging import configure_logging
-from common.materialisation import (
-    InMemoryMaterialisationStore,
-    MaterialisationStore,
-    aclose_record_lookup,
-    aclose_store,
-    build_store,
-    install_record_lookup,
-    set_store,
-    store_is_set,
-)
-from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
-from common.next_moves import aclose_jev_client
-from common.public_shape import PublicShape
-from common.refusal import log_unexpected_error
-from common.telemetry import init_telemetry
-from common.tool_annotations import READ_ONLY_CATALOGUE
+from common.materialisation.records.record_lookup import aclose_record_lookup, install_record_lookup
+from common.materialisation.store import MaterialisationStore
+from common.materialisation.stores.factory import build_store
+from common.materialisation.stores.holder import aclose_store, set_store, store_is_set
+from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.bootstrap import add_healthz, install_middleware, serve, start_process
+from common.mcp.declaration import declared_tool
+from common.mcp.public_shape import PublicShape
+from common.mcp.refusal import log_unexpected_error
+from common.mcp.tool_annotations import READ_ONLY_CATALOGUE
+from common.moves.jev import aclose_jev_client
+from common.service.auth import BearerTokenVerifier
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
 # Imported for its registration of the frame store's content_version deriver, which
 # `_build_store` needs when `frame_store_verify_content_version` is set.
-import analysis_mcp.frame_ref_resolution  # noqa: F401
-from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
-from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
-from analysis_mcp.runner_client import runner_holder
-from analysis_mcp.settings import Settings
-from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from analysis_mcp.verbs import (
+import analysis_mcp.frames.resolution  # noqa: F401
+from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
+from analysis_mcp.frames.seed import seed_fixture_store
+from analysis_mcp.runner.derived import runner_holder
+from analysis_mcp.runner.verbs import (
     FOLLOWS_TREE,
     REBUILD_LOST_FRAMES,
     aggregate,
@@ -82,6 +70,9 @@ from analysis_mcp.verbs import (
     share_of,
     sum_of,
 )
+from analysis_mcp.settings import Settings
+from analysis_mcp.summary.result import IMPLEMENTATION_VERSIONS, VERB_OUTPUT_SCHEMA
+from analysis_mcp.tools.resolve_anchor import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCHOR_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -117,12 +108,11 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
     """Build the materialisation store this process serves: a
     `GcsMaterialisationStore` when `settings.frame_store_bucket` names a
     bucket, an in-process `InMemoryMaterialisationStore` otherwise (see
-    `common.materialisation.build_store`).
+    `common.materialisation.stores.factory.build_store`).
 
-    Fixture seeding (`settings.seed_fixture_frames`, default off) only ever
-    targets the in-memory store: development-finance fixtures are for local
-    development against the store's own default, restart-losing backend,
-    never for a durable bucket a real deployment points this process at.
+    Fixture seeding (`settings.seed_fixture_frames`, default off) targets only
+    the in-memory store: the fixtures are for local development against the
+    restart-losing default backend, and a durable bucket never receives them.
     """
     store = build_store(
         bucket_name=settings.frame_store_bucket,
@@ -135,27 +125,27 @@ async def _build_store(settings: Settings) -> MaterialisationStore:
 
 
 @asynccontextmanager
-async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
-    """Builds the materialisation store on startup, unless one is already installed;
+async def _lifespan(_server: FastMCP) -> AsyncGenerator[None]:
+    """Build the materialisation store on startup, unless one is already installed;
     closes it on shutdown regardless of which side installed it.
 
-    This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
-    calls `main()`. `combine_lifespans` runs every mounted service's own lifespan
-    before the composed app starts serving, and data-mcp's lifespan may run first and
+    In production the harness runs this lifespan via `combine_lifespans` and
+    never calls `main()`. `combine_lifespans` runs every service's lifespan
+    before the composed app starts serving, and data-mcp's may run first and
     already have installed a durable store over the same bucket (see
-    `common.materialisation.factory.install_store_if_unset`'s own docstring for the
-    ownership rule) -- `store_is_set()` is this lifespan's side of that same rule: skip
-    building (and, with it, fixture seeding) entirely rather than replace what's
-    already there.
+    `common.materialisation.stores.factory.install_store_if_unset` for the
+    ownership rule). `store_is_set()` is this lifespan's side of that rule: it
+    skips building, and with it fixture seeding, rather than replace the
+    installed store.
 
     The store serves `get_data`'s mint records, which name each root the
     runner reads, and `resolve_anchor`'s anchor records. With a durable store
-    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store holds no
-    mint record for is installed too (`common.materialisation.install_record_lookup`),
-    and released on shutdown, which closes it once no service of the process holds it. The runner client
-    (`runner_client.runner_holder`) and the Jev client (`common.next_moves`) are closed
-    on shutdown too.
+    (`frame_store_bucket`), the dfo-apis client that resolves a frame the store
+    holds no mint record for is installed too
+    (`common.materialisation.records.record_lookup.install_record_lookup`) and
+    released on shutdown, which closes it once no service of the process holds
+    it. The runner client (`analysis_mcp.runner.derived.runner_holder`) and the
+    Jev client (`common.moves.jev`) close on shutdown too.
     """
     settings = Settings()
     if not store_is_set():
@@ -193,10 +183,10 @@ def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
     """Register one verb under its wire name, behind the internal-error
     backstop, declaring its `_TITLES` and `IMPLEMENTATION_VERSIONS` entries and
     `VERB_OUTPUT_SCHEMA` -- the schema `result.VerbResult` derives and
-    `tool_pipeline.run_on_runner` builds every successful payload
+    `analysis_mcp.runner.pipeline.run_on_runner` builds every successful payload
     from. `-> ToolResult` on the wrapped function suppresses fastmcp's own
     schema derivation, so `output_schema` is passed explicitly here rather
-    than left to be derived. The input schema is `common.declaration`'s.
+    than left to be derived. The input schema is `common.mcp.declaration`'s.
     """
     tool = Tool.from_function(
         _with_internal_error_backstop(fn, wire_name),
@@ -236,7 +226,7 @@ mcp.add_tool(
 
 
 # The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
-# it, where it differs from this mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
+# it, where it differs from this server's own (`common.mcp.public_shape`). A rolling call needs `resolve_anchor`'s
 # `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.
@@ -281,24 +271,16 @@ class _NameUnknownVerbsMiddleware(Middleware):
             ) from exc
 
 
-mcp.add_middleware(LangfuseSessionMiddleware())
-mcp.add_middleware(LangfuseToolIoMiddleware())
+install_middleware(mcp)
 mcp.add_middleware(_NameUnknownVerbsMiddleware())
-
-
-@mcp.custom_route("/healthz", methods=["GET"])
-async def healthz(_request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
+healthz = add_healthz(mcp)
 
 
 def main() -> None:
     """Console-script entry point: run analysis-mcp over streamable HTTP."""
     settings = Settings()
-    configure_logging()
-    init_telemetry(service_name="analysis-mcp")
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting analysis-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    start_process(service_name="analysis-mcp")
+    serve(mcp, settings=settings, logger=logger, start_message="Starting analysis-mcp on port %d")
 
 
 if __name__ == "__main__":

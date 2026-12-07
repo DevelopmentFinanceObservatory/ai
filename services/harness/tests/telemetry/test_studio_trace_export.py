@@ -22,37 +22,39 @@ from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
 
-import common.telemetry as telemetry_module
-import harness.studio as studio_module
-import harness.studio_stream as studio_stream_module
+import common.telemetry.tracing as telemetry_module
+import harness.studio.stream.stream as studio_stream_module
 import httpx2
 import pytest
-from common.logging import JSON_FIELDS
-from common.telemetry import init_telemetry
-from compiler.surface import record_tool_result
-from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
+from common.service.logging import JSON_FIELDS
+from common.telemetry.tracing import init_telemetry
+from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from google.genai import types
-from harness.conversation import current_conversation_caller
-from harness.early_mint import EarlyMints
-from harness.mcp_client import McpExecutor
-from harness.mcp_deadlines import McpTimeoutPolicy
-from harness.scripted import ScriptedExecutor, ScriptedSurface
+from harness.pipeline.early_mint import EarlyMints
+from harness.pipeline.surface.context import current_conversation_caller
+from harness.pipeline.surface.tool_surface import record_tool_result
 from harness.settings import Settings
-from harness.studio import StudioRunner
-from harness.studio_relay import Channel
-from harness.studio_state import ConversationState, TurnUsage
-from harness.studio_store import ConversationStale, SegmentClose, StudioStore
-from harness.studio_stream import Emit, LockHold, own_segment
+from harness.studio.clients import resolver as resolver_
+from harness.studio.clients.executor import McpExecutor
+from harness.studio.routes import turn as turn_module
+from harness.studio.runner import StudioRunner
+from harness.studio.stream.relay import Channel
+from harness.studio.stream.stream import Emit, LockHold, own_segment
+from harness.turn.conversation.state import ConversationState
+from harness.turn.conversation.store.standing import ConversationStale, SegmentClose
+from harness.turn.conversation.store.store import StudioStore
+from harness.turn.conversation.usage import TurnUsage
 from harness.turn.loop import Outcome
-from harness.wire import ErrorFrame, MessageDelta
+from harness.wire.frames import ErrorFrame, MessageDelta
 from langfuse import Langfuse, get_client
 from opentelemetry import trace
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted import ScriptedExecutor, ScriptedSurface
+from testkit.harness.scripted_tools import plan_call, search_call
+from testkit.harness.studio_routes import orchestrator_app
 
-from ..scripted_tools import plan_call, search_call
-from ..studio_routes import orchestrator_app
 from .conftest import Quiescence
 
 CONVERSATION = "conv_trace_export_01"
@@ -202,20 +204,20 @@ PRINCIPAL = "u_" + hashlib.sha256(b"test").hexdigest()[:16]
 class _ProbedSurface(ScriptedSurface):
     """`ScriptedSurface` that notes the caller the harness's MCP clients
     would name on each call (`current_conversation_caller`) and the spec of
-    each `get_data` call, and records each result as `McpSurface` does."""
+    each `get_data` call, and records each result as `ParentSurface` does."""
 
     def __init__(self) -> None:
         super().__init__()
         self.callers: list[str | None] = []
         self.fetched: list[str] = []
 
-    async def call_tool(self, *, tool: Any, arguments: Any, on_progress: Any = None) -> Any:
+    async def call_tool(self, *, op: Any, arguments: Any, on_progress: Any = None) -> Any:
         self.callers.append(current_conversation_caller())
-        result = await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        if tool.name == "get_data":
+        result = await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        if op == "get_data":
             self.fetched.append(str(arguments["spec_id"]))
         record_tool_result(
-            tool.name, is_error=result.is_error, structured_content=result.structured_content
+            op, is_error=result.is_error, structured_content=result.structured_content
         )
         return result
 
@@ -266,7 +268,7 @@ async def test_a_studio_turn_names_who_asked_it_on_its_trace_and_its_log_line(
     id, and the spec each `get_data` of the plan fetched."""
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         second = await _approve_a_planned_turn(pg_engine, headers=identity, surface=surface)
 
     spans = fake_langfuse.spans()
@@ -316,7 +318,7 @@ async def test_a_studio_turn_names_where_its_question_came_from(
     the approval's `/interrupt`, which sends none. Any other value is dropped
     and the turn still runs."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(pg_engine, headers={}, turn_members=members)
 
     (line,) = _turn_lines(caplog)
@@ -335,7 +337,7 @@ async def test_an_open_studio_names_nobody_whatever_the_headers_say(
     """With `STUDIO_API_TOKEN` unset no proxy vouches for the identity
     headers, so the turn has no account, no visitor and no Langfuse user."""
     init_telemetry(service_name="harness")
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(
             pg_engine, headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR}, open_auth=True
         )
@@ -356,10 +358,10 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
     `TurnUsage` was stored, takes the `/interrupt` request's account and visitor,
     the caller its MCP calls name, and the surface, and still hears the spec
     each `get_data` of the resumed plan fetched."""
-    monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
+    monkeypatch.setattr(turn_module, "TurnUsage", lambda **_: TurnUsage())
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
-    with caplog.at_level(logging.INFO, logger="harness.studio_store"):
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
         await _approve_a_planned_turn(
             pg_engine,
             interrupt_headers={"x-dfo-account": ACCOUNT, "x-dfo-caller": VISITOR},
@@ -910,7 +912,7 @@ async def test_a_streams_last_flush_already_holds_its_segment(
     quiescence: Quiescence, monkeypatch: pytest.MonkeyPatch, pg_engine: AsyncEngine
 ) -> None:
     """The segment span ends in the segment's owner
-    (`harness.studio_stream.own_segment`), before the stream's final
+    (`harness.studio.stream.stream.own_segment`), before the stream's final
     `flush_telemetry`, so that flush exports it with its children. Left
     for a later flush, a throttled instance would hold it and orphan every
     span under it."""
@@ -1024,18 +1026,12 @@ async def test_a_turn_that_ends_with_no_stream_flushes_the_abandoned_close_it_wr
 
 
 class _SlowDataClient:
-    """A `Client` stand-in whose `call_tool` answers a background mint as
+    """A data-mcp stand-in whose `call_tool` answers a background mint as
     `posted` once `release` is set."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
-
-    async def __aenter__(self) -> _SlowDataClient:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
 
     async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         self.entered.set()
@@ -1044,6 +1040,17 @@ class _SlowDataClient:
             is_error=False,
             structured_content={BACKGROUND_OUTCOME_KEY: "posted", "spec_id": arguments["spec_id"]},
         )
+
+
+def _answer_data_calls(monkeypatch: pytest.MonkeyPatch, data: _SlowDataClient) -> None:
+    """Answer the executor's data-mcp calls from `data` at the executor's own call
+    seam, past the child server, so a mint still in flight holds no child span
+    open."""
+
+    async def call(self: object, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
+        return await data.call_tool(tool, arguments)
+
+    monkeypatch.setattr(resolver_.InProcessCalls, "call", call)
 
 
 async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unsent(
@@ -1064,9 +1071,7 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
 
     monkeypatch.setattr(telemetry_module, "_flush_backend", slow_flush_backend)
     data = _SlowDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    _answer_data_calls(monkeypatch, data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.2)
     real_settle = early.settle
@@ -1085,15 +1090,14 @@ async def test_an_early_mint_that_ends_during_the_settle_wait_is_not_logged_unse
         engine=pg_engine,
     )
     try:
-        with caplog.at_level(logging.INFO, logger="harness.early_mint"):
+        with caplog.at_level(logging.INFO, logger="harness.pipeline.early_mint"):
             async with _client(app) as client:
                 paused = await _stream(client, "/api/studio/turn", _turn_body(QUESTION))
     finally:
         await early.aclose()
-        await executor.aclose()
 
     assert paused[-1]["event"] == "plan.proposed"
-    lines = [r.getMessage() for r in caplog.records if r.name == "harness.early_mint"]
+    lines = [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"]
     assert len(lines) == 1
     assert "outcome=posted" in lines[0]
 
@@ -1106,9 +1110,7 @@ async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the
     goes into a `turn.early_mint` root on the turn's trace, flushed at once, so
     it reaches the wire with no request left to flush it."""
     data = _SlowDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    _answer_data_calls(monkeypatch, data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.05)
     app, _model = orchestrator_app(
@@ -1135,7 +1137,6 @@ async def test_an_early_mint_that_ends_after_its_pause_exports_its_result_on_the
         )
     finally:
         await early.aclose()
-        await executor.aclose()
 
     spans = quiescence.fake.spans()
     (result,) = [span for span in spans if span.name == "dfo.tool_result"]

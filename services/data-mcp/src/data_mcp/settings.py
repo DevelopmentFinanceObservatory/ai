@@ -6,11 +6,11 @@ import os
 from typing import Self
 from urllib.parse import urlsplit
 
-from common.settings import FrameServiceSettings
+from common.service.settings import FrameServiceSettings, blank_is_unset
 from pydantic import Field, SecretStr, field_validator, model_validator
 
-from data_mcp.deadline import DIRECT_CALL_BUDGET
-from data_mcp.definition_store.caching import DEFAULT_MAX_ENTRIES
+from data_mcp.definitions.caching import DEFAULT_MAX_ENTRIES
+from data_mcp.upstream.deadline import DIRECT_CALL_BUDGET
 
 
 def _is_origin(url: str) -> bool:
@@ -62,24 +62,23 @@ class Settings(FrameServiceSettings):
     per-attempt timeout.
 
     `definition_store_bucket` unset means `server.py`'s lifespan builds an
-    in-memory definition store, mirroring `harness.settings.database_url`'s
-    unset-means-in-memory default. Set it to back the store with GCS instead.
+    in-memory definition store; set it to back the store with GCS.
     `definition_store_cache_max_entries` bounds the read cache `server.py`
     wraps either store in; the class default matches
-    `definition_store.caching.DEFAULT_MAX_ENTRIES`.
+    `data_mcp.definitions.caching.DEFAULT_MAX_ENTRIES`.
 
-    `max_frame_rows` comes from `common.FrameServiceSettings`, shared with
+    `max_frame_rows` comes from `common.service.settings.FrameServiceSettings`, shared with
     analysis-mcp and presentation-mcp: this service bounds a fetched artifact's parse
     with it, from Parquet metadata alone, before any row is materialised, and the
     store read of a pair already held. `artifact_fetch_budget_s` caps the whole post-mint fetch step in
-    `frame_materialisation.py` (the link lookup and every GET against the link); the
+    `frames/register.py` (the link lookup and every GET against the link); the
     call deadline below can cut it shorter.
 
     `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings.Settings`'s
     own field of the same name points at, since this service never seeds fixtures
     into the frame store and only reads and writes through `server.py`'s lifespan
-    and `frame_materialisation.py`. `None` (the default) leaves this service
-    relying on being mounted alongside analysis-mcp, or on the frame-store holder's
+    and `frames/register.py`. `None` (the default) leaves this service
+    relying on running alongside analysis-mcp, or on the frame-store holder's
     own lazy in-memory default when it is not. Do not set this on a deployment
     before the bucket's own lifecycle rule exists: that rule bounds retention, is
     provisioned in `infra`, not here, and until it exists a durable store's
@@ -88,18 +87,19 @@ class Settings(FrameServiceSettings):
     `frame_store_verify_content_version` names the same env var
     `analysis_mcp.settings.Settings`'s own field reads, since both services'
     lifespans can install the frame store (`server.py`'s own ownership rule) and
-    must agree on whether the check runs. This service has no frame-grammar
-    dependency to derive a content_version itself: when the flag is on, the store
-    looks up the derivation function `analysis_mcp.frame_ref_resolution` registers into
+    must agree on whether the check runs. With the flag on, a rendering's mint
+    records the frame's own content_version in its trace
+    (`data_mcp.frames.register._parse_and_register`), the value the check reads it
+    against, and the store looks up the derivation function `analysis_mcp.frames.resolution` registers into
     `common.materialisation.content_version` at its own import time. A deployment
-    that sets this flag without also mounting analysis-mcp has nothing registered
+    that sets this flag without also running analysis-mcp has nothing registered
     to check against, and `server.py`'s lifespan refuses to start rather than
     install a store with the check silently disabled.
 
     `get_data_deadline_s` is the wall-clock deadline for one whole `get_data` call
-    through the harness's own mount, started at entry. How a call's deadline is shared
-    out comes from the `data_mcp.deadline.CallBudget` its entry point set:
-    `DIRECT_CALL_BUDGET` through the harness's own mount, which takes its deadline from
+    the harness makes in process, started at entry. How a call's deadline is shared
+    out comes from the `data_mcp.upstream.deadline.CallBudget` its entry point set:
+    `DIRECT_CALL_BUDGET` for the harness's in-process calls, which takes its deadline from
     this field, and `EXTERNAL_CALL_BUDGET` through the combined server, whose own 42s
     deadline and reserves are derived and explained in that module's own comment.
     Every network and storage wait
@@ -109,11 +109,11 @@ class Settings(FrameServiceSettings):
     out becomes a typed refusal or a degraded digest. The local work between those
     waits (hashing, Parquet parsing, rendering) is unbounded and runs in the reserves
     the waits leave. The default, 165s, sits 15s under the harness's 180s
-    `call_timeout_s` for `get_data` (`services/harness/src/compiler/capabilities.py`).
+    `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`).
     `operation_poll_interval_s` is the fallback wait between poll attempts: apis'
     own poll route names a pacing interval (`retry_after_ms`) only on the initial 202
-    response, never on a later `pending`/`running` poll (`OperationEnvelope
-    .retry_after_ms`'s own docstring), so every poll after the first falls back to
+    response, never on a later `pending`/`running` poll (`OperationEnvelope.retry_after_ms`'s
+    own docstring), so every poll after the first falls back to
     this fixed interval, itself still clamped to what remains of the call deadline.
 
     Every float field below that bounds a wait must be finite and positive: a
@@ -123,26 +123,26 @@ class Settings(FrameServiceSettings):
     against apis' own poll door. `get_data_deadline_s` must exceed the direct
     budget's `pre_mint_reserve_s` (50s), which pre-mint work leaves for the mint and
     what follows it, and caps at 170s, 10s under the harness's own 180s
-    `call_timeout_s` for `get_data` (`services/harness/src/compiler/capabilities.py`),
+    `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`),
     so the deadline this service enforces always fires before the harness's own call
     timeout would.
     `upstream_backoff_base_s` is not itself a wait bound but a multiplier
-    `client.py` feeds into `random.uniform(0, upstream_backoff_base_s * 2
-    ** (attempt - 1))`: zero is a legitimate "retry immediately, no backoff"
+    `client.py` feeds into `random.uniform(0, upstream_backoff_base_s * 2 ** (attempt - 1))`:
+    zero is a legitimate "retry immediately, no backoff"
     configuration there, so it only has to stay finite and non-negative.
 
     `external_mint_concurrency` caps the upstream mints this process holds for
     `get_data` calls under `EXTERNAL_CALL_BUDGET`, the budget the combined server sets
-    for outside callers (`data_mcp.mint_ledger`). A mint is held from its admission
+    for outside callers (`data_mcp.get_data.ledger`). A mint is held from its admission
     until apis answers it, or for apis' 120s synchronous mint timeout when the POST was
     sent and the call stopped waiting first, since apis keeps running the mint after
     the client leaves. A call that finds every slot held waits up to 5 s for one
-    (`get_data_tool._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
+    (`data_mcp.get_data.mint._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
     otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
     N harness instances holds at most N times it in outside mints, each one of the four
     mint slots an apis instance has. At the default of 1 a second mint waits up to that
-    same wait while the held POST is open, and refuses once it is not. Calls through
-    the harness's own mount are not counted.
+    same wait while the held POST is open, and refuses once it is not. The harness's
+    in-process calls are not counted.
 
     `external_mint_waiters` caps the outside calls that wait on a mint at once, per
     process, whether queued for a slot or joining an open POST of their own request; a
@@ -158,7 +158,7 @@ class Settings(FrameServiceSettings):
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis shares
     with the website. Every dfo-apis call carries it beside an `ip:<digest>` or
     `user:<digest>` caller the website named, or a harness `conversation:` caller
-    (`common.caller.vouched_caller_headers`). dfo-apis spends an `ip:` or `user:` caller's pin
+    (`common.service.caller.vouched_caller_headers`). dfo-apis spends an `ip:` or `user:` caller's pin
     allowance on `export_data`, and logs each caller's reads. A `conversation:`
     caller is logged as Studio and counted against this service's address. Unset
     or blank, no caller is sent.
@@ -199,12 +199,9 @@ class Settings(FrameServiceSettings):
 
     dfo_caller_principal: SecretStr | None = None
 
-    @field_validator("dfo_caller_principal", mode="before")
-    @classmethod
-    def _blank_principal_is_unset(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    _blank_principal_is_unset = field_validator("dfo_caller_principal", mode="before")(
+        blank_is_unset
+    )
 
     @field_validator("dfo_site_origin", mode="before")
     @classmethod

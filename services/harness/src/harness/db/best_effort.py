@@ -2,13 +2,13 @@
 
 A lineage row helps a later draw state its sources, and nothing waits on it
 past a small bound or fails for want of it. `bounded_read` runs one read for
-at most a budget, used by the card lineage read (`harness.mcp_client.
-McpExecutor`) and the turn frame lineage restore
-(`harness.turn.store.TurnStore`). `execute_in_savepoint` runs a statement
-without risking the write around it, used by the card lineage insert
-(`harness.studio_store`). Each takes its caller's logger
-and a label it builds only when it logs, so a call that succeeds formats
-nothing.
+at most a budget, used by the card lineage read
+(`harness.studio.clients.executor.McpExecutor`) and the turn frame lineage
+restore (`harness.turn.store.TurnStore`). `execute_in_savepoint` runs a
+statement without risking the write around it, used by the card lineage insert
+(`harness.turn.conversation.store.writes.insert_card_lineage`). Each takes its caller's
+logger and a label it builds only when it logs, so a call that succeeds
+formats nothing.
 """
 
 from __future__ import annotations
@@ -18,9 +18,10 @@ import logging
 from collections.abc import Callable, Coroutine, Mapping
 from typing import Any
 
-from compiler.surface import transient
 from sqlalchemy import Executable
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+from harness.pipeline.surface.tool_surface import transient
 
 
 async def bounded_read[T](
@@ -84,8 +85,9 @@ async def execute_in_savepoint(
 ) -> None:
     """Run `statement` with `params` on `conn` in a savepoint, so a failure
     leaves the caller's transaction to commit. A transient fault
-    (`compiler.surface.transient`) raises, for the whole write to be retried;
-    any other is logged at error on `logger` as `failure()`."""
+    (`harness.pipeline.surface.tool_surface.transient`) raises, for the whole
+    write to be retried; any other is logged at error on `logger` as
+    `failure()`."""
     try:
         async with conn.begin_nested():
             await conn.execute(statement, params)

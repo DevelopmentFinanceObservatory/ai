@@ -1,8 +1,11 @@
 name: Deploy production
 
-# Deploys on every push to main and on manual dispatch. It builds the ai image
-# from main into prod's Artifact Registry and points prod's Cloud Run service
-# at it. The steps live in build-deploy.yml, which deploy-dev.yml runs too.
+# Runs ci.yml on every push to main and on manual dispatch, then deploys once
+# it passes. The main ruleset requires no check, and a dispatch or a ruleset
+# bypass reaches main without a pull request run, so the deploy runs CI
+# itself. It builds the ai image from main into prod's Artifact Registry and
+# points prod's Cloud Run service at it. The steps live in build-deploy.yml,
+# which deploy-dev.yml runs too.
 #
 # The `production` GitHub Environment supplies every name. Its deployment
 # branch policy admits main only, so a dispatch from another branch fails.
@@ -21,17 +24,29 @@ on:
         type: string
         default: ""
 
+# One run at a time, in push order, as deploy-dev.yml explains.
 concurrency:
   group: deploy-production-ai
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
+  # ci.yml runs with the contents: read grant above and needs no secrets.
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
+
   deploy:
+    needs: ci
+    # build-deploy.yml deploys only when the commit production serves lacks
+    # an image or deploy change this commit carries, as deploy-dev.yml
+    # explains, so a re-run of an older run cannot roll production back.
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/build-deploy.yml
+    uses: ./.github/workflows/build-deploy.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
     with:
       environment: production
       recipe_gate_override: ${{ inputs.recipe_gate_override || '' }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the environment's secrets reach the called workflow only this way

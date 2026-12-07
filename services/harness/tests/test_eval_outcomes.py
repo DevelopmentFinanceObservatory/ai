@@ -6,14 +6,14 @@ stub -- an author could type a spec_id that discovery never returns, or a
 `group_by` the requirement doesn't state. The translation cases run no model
 at all, so this module is the only thing that checks them.
 
-For every case in `fixtures/harness-translator-v1.evalset.json`, it loads the seeded
+For every case in `fixtures/plan/harness-translator-v1.evalset.json`, it loads the seeded
 plan and drives the real `discover_source` and
 `propose_operations`/`return_to_planner` functions
-(`translator.tool.build_translator_core`, the same three translation drives
-directly, in Python) against `translator.discovery_stub.EvalSurface`
+(`harness.agents.planner.translate.core.build_translator_core`, the same three translation drives
+directly, in Python) against `tests.support.discovery_stub.EvalSurface`
 on a fake call context (`FakeToolContext`), and asserts the result against the
 case's own expected `tool_responses` entry with
-`translator.outcome_metric.matches_subset`.
+`tests.support.outcome_metric.matches_subset`.
 
 A mapping case's translation is built by `mirror`: one `retrieve` per dataset
 requirement, naming the spec_id discovery found for it, and one operation of
@@ -43,8 +43,25 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.node_lookup import described_variable_text
-from planner.operations import (
+from data_mcp.upstream.nodes import described_variable_text
+from harness.agents.planner.translate.core import build_translator_core
+from harness.agents.planner.translate.tool import build_translate
+from harness.pipeline.translation.mechanical import TranslatorCore
+from harness.pipeline.translation.referral import ReferralKind
+from harness.plan.model.decisions import PlanStatus
+from harness.plan.model.plan import Plan
+from harness.plan.model.requirements import (
+    AggregateRequirement,
+    ComparisonRequirement,
+    DatasetRequirement,
+    EvidenceRequirement,
+    GrowthRequirement,
+    QuotientRequirement,
+    ShareOfRequirement,
+    inputs_of,
+)
+from harness.plan.state.plan_slots import PLAN_STATE_KEY
+from harness.plan.terms.operations import (
     AggregateOperation,
     CompareOperation,
     GrowthOperation,
@@ -55,32 +72,17 @@ from planner.operations import (
     Side,
     Translation,
 )
-from planner.plan import (
-    PLAN_STATE_KEY,
-    AggregateRequirement,
-    ComparisonRequirement,
-    DatasetRequirement,
-    EvidenceRequirement,
-    GrowthRequirement,
-    Plan,
-    PlanStatus,
-    QuotientRequirement,
-    ShareOfRequirement,
-    inputs_of,
+from harness.plan.terms.workflow import ArtifactKind, Binding, WorkflowStep
+
+from .pipeline.translation.conftest import FakeCall
+from .support.agents.decision_drafts import drafts
+from .support.agents.planner_tools import PROPOSE_PLAN, call_planner_tool, planner_tools
+from .support.discovery_stub import EvalSurface
+from .support.outcome_metric import matches_subset
+
+_TRANSLATOR_CASES_FILE = (
+    Path(__file__).parent / "fixtures" / "plan" / "harness-translator-v1.evalset.json"
 )
-from planner.specs import planner_tool_specs
-from planner.workflow import ArtifactKind, Binding, ToolId, WorkflowStep
-from translator.mechanical import TranslatorCore
-from translator.referral import ReferralKind
-from translator.tool import build_translate, build_translator_core
-
-from .decision_drafts import drafts
-from .planner_tools import call_planner_tool
-from .translator.conftest import FakeCall
-from .translator.discovery_stub import EvalSurface
-from .translator.outcome_metric import matches_subset
-
-_TRANSLATOR_CASES_FILE = Path(__file__).parent / "fixtures" / "harness-translator-v1.evalset.json"
 
 
 def _cases(path: Path) -> dict[str, dict[str, Any]]:
@@ -94,7 +96,7 @@ _TRANSLATOR_CASES = _cases(_TRANSLATOR_CASES_FILE)
 class FakeToolContext:
     """A minimal stand-in for the context a planner tool call runs on
     (`.planner_tools`): `.state`, `.function_call_id` and `.records` are
-    read (the latter two by `planner.call.
+    read (the latter two by `harness.agents.planner.call.
     elected_spec_ids`, which `propose_plan` checks a `resolved_by=user`
     source pin against)."""
 
@@ -138,7 +140,7 @@ def mirror(plan: Plan, spec_ids: dict[str, str]) -> Translation:
     exactly. Inputs are resolved through the requirement id -> operation id
     map this function builds as it walks `plan.evidence_requirements`, which
     it assumes lists a requirement before anything that reads it -- true of
-    every plan this module drives, since `planner.plan` requires the
+    every plan this module drives, since `harness.plan.model.plan` requires the
     requirement graph to be a DAG and every eval case lists dataset
     requirements first.
 
@@ -299,10 +301,10 @@ async def test_a_mapping_cases_expected_outcome_is_reachable(case_id: str) -> No
 
 async def test_the_stubs_describe_answers_the_node_envelope_the_harness_reads() -> None:
     surface = EvalSurface()
-    describe = ToolId(server="data-mcp", name="describe")
+    describe = "describe"
 
     answer = await surface.call_tool(
-        tool=describe, arguments={"ids": ["DebtServicePaid", "country/KEN"]}
+        op=describe, arguments={"ids": ["DebtServicePaid", "country/KEN"]}
     )
 
     assert not answer.is_error
@@ -311,7 +313,7 @@ async def test_the_stubs_describe_answers_the_node_envelope_the_harness_reads() 
     assert described_variable_text(stat_var) == "DebtServicePaid, as the graph defines it."
     assert described_variable_text(country) is None
 
-    spec = await surface.call_tool(tool=describe, arguments={"ids": [f"spec_{'d' * 32}"]})
+    spec = await surface.call_tool(op=describe, arguments={"ids": [f"spec_{'d' * 32}"]})
     assert spec.is_error
     assert (spec.structured_content or {})["code"] == "node_not_held"
 
@@ -467,10 +469,9 @@ def test_a_seeded_plan_is_one_propose_plan_records(case_id: str) -> None:
     # an entity's `role` takes. Each case's plan is proposed as the model
     # would state it, so a case rests on no plan the planner could not write.
     plan = _plan_from(_TRANSLATOR_CASES[case_id])
-    tools = {tool.name: tool for tool in planner_tool_specs()}
 
     proposed = call_planner_tool(
-        tools["propose_plan"],
+        planner_tools()[PROPOSE_PLAN],
         question=plan.question,
         answer_mode=plan.answer_mode,
         decisions=drafts(plan.decisions),

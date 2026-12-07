@@ -2,7 +2,7 @@
 
 `fastmcp.Client` is a convenience wrapper this suite otherwise drives everything
 through, but it discovers resources through `resources/list` alone -- the same
-path the harness's MCP client uses (see `artifact_resource.py`'s module docstring) -- so it
+path the harness's MCP client uses (see `export/artifact_resource.py`'s module docstring) -- so it
 cannot prove the templated URI is reachable by anything at all. This
 module drives a raw `mcp.ClientSession` over streamable HTTP instead, the way a
 client that already holds a URI (from a `get_data` result's resource link) would.
@@ -17,41 +17,28 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.auth import apply_gate
-from data_mcp import client_holder, get_data_tool
-from data_mcp.client import UpstreamClient
-from data_mcp.definition_store import InMemoryDefinitionStore, set_store
-from data_mcp.frame_materialisation import MaterialisationOutcome
-from data_mcp.manifest import ARTIFACT_URI_TEMPLATE, Manifest
+from common.service.auth import apply_gate
+from data_mcp.definitions.holder import set_store
+from data_mcp.definitions.memory import InMemoryDefinitionStore
+from data_mcp.get_data.manifest import ARTIFACT_URI_TEMPLATE
 from data_mcp.server import mcp
 from data_mcp.settings import Settings
-from data_mcp.skills_resources import SKILL_FILE_TEMPLATE
+from data_mcp.skills.resources import SKILL_FILE_TEMPLATE
+from data_mcp.upstream import holder as client_holder
+from data_mcp.upstream.client import UpstreamClient
 from mcp import ClientSession, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceLink, TextContent
+from testkit.net import no_network  # noqa: F401 -- imported for its autouse fixture
 
-from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
-from .test_get_data_tool import _manifest_response, _stored_definition, mint_pair
+from .support.get_data_tool import (
+    _manifest_response,
+    _stored_definition,
+    stub_materialise_and_register,  # noqa: F401 -- imported for its autouse fixture
+)
 
 _SENTINEL_URL = "/links/only-on-the-raw-session-read"
 _TEST_TOKEN = "test-token"
-
-
-@pytest.fixture(autouse=True)
-def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
-    """This module's own concern is the raw MCP session reaching the templated artifact
-    resource, not frame materialisation -- `_manifest_response`'s default `content_version`
-    (`"cv_1"`) predates `FrameRef`'s pair pattern. Stubbed to a no-op success so the real
-    `materialise_and_register` (exercised directly in `test_frame_materialisation.py`)
-    doesn't refuse this sequence on an unrelated shape mismatch.
-    """
-
-    async def _stub(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=mint_pair(manifest)
-        )
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _stub)
 
 
 def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str, Any]) -> Any:
@@ -70,12 +57,12 @@ def _routing_handler(*, mint_payload: dict[str, Any], snapshot_payload: dict[str
 @asynccontextmanager
 async def _raw_session() -> AsyncIterator[ClientSession]:
     """A raw `ClientSession` over streamable HTTP, ASGI-mounted with no sockets --
-    `net_guard`'s `no_network` fixture applies here too, and is what proves the "no agent framework, no
+    `testkit.net`'s `no_network` fixture applies here too, and is what proves the "no agent framework, no
     network" claim. `app.router.lifespan_context(app)` is required: the mounted FastMCP
     app's `StreamableHTTPSessionManager` only starts inside its own lifespan, the same
     contract `harness/server.py` documents for `combine_lifespans`.
     """
-    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.auth`),
+    # `mcp` carries a `BearerTokenVerifier` set at import time (`common.service.auth`),
     # not resolved to an actual token until something calls `apply_gate`.
     # `data_mcp.server.main()` and `harness.server.create_app` both do that.
     # This raw session builds `.http_app()` directly, so it has to as well,

@@ -1,12 +1,15 @@
 # Deploy
 
 GitHub Actions in this repo builds the `ai` image (the harness plus the
-data-mcp, analysis-mcp, and presentation-mcp FastMCP apps it mounts
-in-process) and swaps it
+data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
+in process) and swaps it
 onto an existing Cloud Run service. It never creates or reconfigures a
-service. Dev deploys automatically on every push to `dev` that touches the
-image's inputs. Production deploys on every push to `main`, and on manual
-dispatch. Both run the same steps from `build-deploy.yml`. The sibling
+service. Both deploys call `ci.yml` first and deploy only once it passes.
+Dev deploys on every push to `dev`, and production on every push to
+`main`, when the commit the service serves lacks a change to a file the
+image or the deploy steps use. Changes only to docs, tests, evals, scripts
+and other files that never reach the image do not deploy; the list lives in
+`.github/scripts/deploy_needed.sh`. Both deploy on manual dispatch. Both run the same steps from `build-deploy.yml`. The sibling
 `infra` repo owns the Cloud Run service definition (service account,
 scaling, secrets, env vars) that these workflows target.
 
@@ -23,11 +26,17 @@ or `auth` step. `ci.yml` needs none of this and works today.
 ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 ```
 
-`<tag>` is the git SHA the image was built from. Dev builds one image per
-commit to `dev` that touched packages/, services/, deploy/Dockerfile.ai,
-deploy/recipe-reader-version, .github/scripts/recipe_gate.sh, or either
-deploy workflow, and one per manual dispatch. Production builds one per push
-to `main`, into prod's own registry. Cloud Run records the image a revision
+`<tag>` is the git SHA the image was built from. Deploys run one at a
+time in push order. The step "Decide whether the serving image needs this
+commit" in `build-deploy.yml` (`.github/scripts/deploy_needed.sh`) reads the
+commit from the image of the service's latest ready revision and builds and
+deploys only when that commit lacks a change this commit carries to a file
+the image or the deploy steps use. It compares the two commits' trees, so a
+push that replaced a waiting run deploys that run's changes too, and it
+skips a commit the serving commit contains, so a re-run of an older run
+cannot roll the service back. It ignores the service template, which names
+the image of a newer revision that failed to start. A serving commit the
+repository lacks fails the step. A manual dispatch always deploys. Cloud Run records the image a revision
 runs by digest, and each image carries the label
 `org.developmentfinance.ai.recipe-reader-version` (see "Live references apis
 cannot refresh").
@@ -62,7 +71,7 @@ generates it in the apis stack and mounts one value on apis, this service,
 and the website). It is the bearer of `POST /api/studio/refresh`, which the
 website calls to redraw a live share's derived card, and the principal this
 service presents to apis' frame refresh and render routes. presentation-mcp,
-mounted in the same process, reads the same variable to rebuild a lost summed
+running in the same process, reads the same variable to rebuild a lost summed
 or cut frame for a public `/mcp` client. A service
 without it refuses every refresh with 401 and logs `LIVE REFRESH IS CLOSED` at
 startup, and a lost summed or cut frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`. The route also reads
@@ -72,7 +81,7 @@ holds.
 `DATASETS_FIRST_PARTY_PRINCIPAL` is the principal apis grants publish to, and
 must equal apis' own value. presentation-mcp sends it when it publishes a
 derived frame, and on the card creates and revises of Studio conversations,
-which reach it over the harness's loopback mount. apis exempts a principal
+which the harness makes in process. apis exempts a principal
 holding the publish grant from the per-caller card allowance, so Studio's
 cards spend none. A card an external MCP client writes through `/mcp` never
 carries it.
@@ -87,15 +96,10 @@ refresh settings (`LIVE_REFRESH_REQUESTS_PER_S`, `LIVE_REFRESH_BURST`,
 `LIVE_REFRESH_MAX_IN_FLIGHT`) have defaults
 sized for one instance and are described in `services/harness/README.md`.
 
-`MCP_API_TOKEN` needs no secret on this one-Cloud-Run-service deployment.
-Left unset, the harness mints a token at startup and hands it to its own
-`data-mcp` / `analysis-mcp` / `presentation-mcp` MCP clients (`common.auth`),
-so the three mounts require a credential nothing outside the process ever
-holds. Set it as a secret only once one of those services is split out to
-its own Cloud Run service (see "Splitting a service out later" below).
-`DATA_MCP_URL` / `ANALYSIS_MCP_URL` / `PRESENTATION_MCP_URL` then point off
-loopback, and startup refuses that combination without a shared
-`MCP_API_TOKEN` the split-out service also has.
+`MCP_API_TOKEN` is the bearer the combined server at `/mcp/` requires
+(`common.service.auth`). Left unset, the harness mints a token at startup that
+nothing outside the process holds. Studio calls data-mcp, analysis-mcp and
+presentation-mcp in process and needs no token.
 
 The workspace's git dependencies are the `dfo-spec-kit` packages from the public
 `DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
@@ -153,6 +157,10 @@ The gate's exceptions are dfo-apis' to set: `SPEC_ID@CONTENT_VERSION=DISPOSITION
 
 To deploy without the gate, run the listing by hand, then dispatch `deploy-dev.yml` or `deploy-prod.yml` with `recipe_gate_override` set to the environment's name (`dev` or `production`). The step then runs nothing and writes a `::warning::` to the run. A push cannot carry the input, so every deploy that skips the gate is a dispatch.
 
+## Release pairing check
+
+An apis release reaches prod before the ai release that reads it, so for a while prod's ai serves against the new apis. Before merging an apis release to `main`, once dev apis serves the release commit, run `uv run --package harness python deploy/release_pair_check.py --expect-apis <apis release sha>` from the repo root. It checks that dev apis reports that build, runs the one ai commit dfo-prod-ai's serving revisions run locally against dev apis through a gcloud proxy and a fresh database in `just pg-up`'s Postgres, checks that every apis response the harness gets carries that build in `x-dfo-commit`, and calls search, get_data and each analysis verb that commit's public `/mcp` offers, requiring growth, aggregate, rank, share_of, compare and filter. The run writes to dev apis as any client does: get_data's `POST /api/datasets` mints a dataset version, and each verb's `POST /api/datasets/analysis` stores a derived frame and recipe. The scratch database isolates only the harness's own tables. Exit 1 means prod's ai cannot serve the apis release: a call errored or returned no figure, a required verb is missing, or its harness would not start. Merging the apis release would break those calls in prod until ai deploys, so release ai first or keep the old response shape in apis for one more release. Exit 2 means the check could not judge: a setup step failed, prod serves more than one ai commit, dev apis serves another build or changed build mid-run, the control against deployed dev ai failed, the proxy dropped, or the run was interrupted; the printed message says which. A run killed with SIGKILL leaves its proxy, harness and `pair_*` database behind.
+
 ## GCP prerequisites (infra)
 
 Before the first real deploy, infra needs to set up, per environment:
@@ -171,7 +179,7 @@ Before the first real deploy, infra needs to set up, per environment:
     job, so the recipe gate can execute it, with no override, and wait for
     the execution. Without them the gate refuses on a denied permission.
 - ONE Cloud Run service for the `ai` image (the harness process that
-  mounts data-mcp, analysis-mcp, and presentation-mcp in-process, per
+  runs data-mcp, analysis-mcp, and presentation-mcp in process, per
   docs/architecture.md),
   including its runtime service account, scaling config, env vars, and
   secrets. This repo's workflows only ever update the `--image` on the
@@ -185,7 +193,7 @@ Before the first real deploy, infra needs to set up, per environment:
   otherwise from the deprecated `GOOGLE_GENAI_USE_VERTEXAI`, read the same way.
 - `DFO_APIS_URL` on that service, pointing at apis, the FastAPI app that
   serves both the Search and Datasets surfaces. The data-mcp component
-  mounted in the harness reads it to reach that API and falls back to a
+  running in the harness reads it to reach that API and falls back to a
   `http://localhost:8083` default without it, so the deployed service can't
   search until it's set. The value depends on the apis dev deployment
   existing. The Datasets surface additionally needs the apis service's
@@ -229,7 +237,7 @@ constraint. Each workspace package (harness, data_mcp, analysis_mcp,
 presentation_mcp) stays a separate uv package with its own pyproject.toml, so pulling one back
 out into its own Cloud Run service is additive, not a rewrite:
 
-1. Add a `deploy/Dockerfile.<service>` for it, following
+1. Add a `Dockerfile.<service>` to `deploy/` for it, following
    `deploy/Dockerfile.ai`'s two-stage uv pattern: a builder stage that
    copies in the workspace manifest and the member `pyproject.toml` files
    the split-out service actually needs, runs `uv sync --frozen --no-dev --no-install-workspace --package <service>` for the dependency-only
@@ -237,18 +245,14 @@ out into its own Cloud Run service is additive, not a rewrite:
    runtime stage that copies only `/app/.venv` from the builder.
 1. Add a build and deploy step for it in `build-deploy.yml` pointing at its
    own `vars.SERVICE_<NAME>`.
-1. Point the harness's `DATA_MCP_URL` / `ANALYSIS_MCP_URL` /
-   `PRESENTATION_MCP_URL` env var at the new service's `https` URL instead
-   of the in-container loopback path (a Cloud Run service URL already is
-   one). `harness.settings.Settings` reads that env override in place of its
-   loopback default, so no code change is needed on the harness side.
+1. Give the harness a client for the split-out service's `https` URL. The
+   harness calls data-mcp, analysis-mcp and presentation-mcp in process
+   (`harness.pipeline.surface.parent.ParentSurface`, `harness.studio.clients.executor`), so this
+   is a code change: a surface for `harness.agents.host.surface.build_studio_surface` and
+   a caller for `harness.studio.clients.resolver.InProcessCalls` that reach the service
+   over streamable HTTP.
 1. Provision `MCP_API_TOKEN` as a shared secret on both the harness and the
-   split-out service. The harness's own minted-token default only works
-   while every mount shares its process. Once one is reachable over a real
-   URL, `harness.settings.Settings` refuses to start without an explicit
-   `MCP_API_TOKEN` (the split-out service needs the identical value), and
-   refuses a non-`https` URL even with one set -- that shared bearer goes
-   out on every request, so cleartext HTTP would leak it.
+   split-out service, and send it only over `https`.
 
 The triggers for actually doing this: external MCP traffic (through the
 website proxy) interfering with chat-session latency on the shared
@@ -257,7 +261,7 @@ independently of each other.
 
 ## Conversation import
 
-This image reads saved Studio conversations from the harness's own tables (`harness/db/migrations`) only. A deployment whose serving revision stores conversations in ADK's session tables (app `dfo_analyst_graph.ledger` in the `sessions` table) copies them across with the `python -m harness.adk_import` job on the image of the revision that added the tables, and that image's `deploy/README.md` gives the cutover steps. Its cutover's import is complete in an environment before this image merges there: `import --apply` and `import --verify` exit 0 with no conversation in conflict, `gate` exits 0, the previous revision is deleted, and `gate` exits 0 again. The start that applies `0003_turns.sql` runs the gate in two checks, each naming the count and the first ten. The first refuses with SQLSTATE `DFR02` while any ledger session holds a live `studio:segment` lease, which means a stream of the revision before the import still runs (`harness.db.cutover_gates.LIVE_LEDGER_LEASE_GATE`, run in 0003's transaction just before it). A lease lapses 45 s after its stream's last renewal, so startup retries this check within its 120 s budget. When it still fails, delete that revision, as the cutover step of the release that added the conversation tables does, run that job's `import --apply` and then `gate` until `gate` exits 0, and restart: the stream wrote its ledger session, so without the import the next start refuses with `DFA02`. A ledger session whose `studio:segment` lease has no numeric `expires_at` refuses with SQLSTATE `DFA06`, which startup does not retry, since no check can tell whether a stream holds it. No stream holds such a lease once every revision of an image before the release that added the conversation tables is deleted and that release's drain check has passed, at the step that deletes the revisions before it. Then deploy a revision with `LAPSED_LEDGER_LEASES` set to the names, comma-separated, which the check then passes over: `gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --update-env-vars="^@^LAPSED_LEDGER_LEASES=PRINCIPAL/CONVERSATION_ID,..."`. The variable has no effect once 0003 is recorded. The second, in 0003 itself, refuses with SQLSTATE `DFA02` while any ledger session is uncleared, and startup does not retry it. Once 0003 is recorded neither check runs again. That job clears the second on the previous image: `import --apply` copies a session ADK moved since its last copy, `import --apply --prefer-adk PRINCIPAL/CONVERSATION_ID` takes ADK's copy of a diverged one, `import --apply --keep-tables PRINCIPAL/CONVERSATION_ID` keeps the tables' copy of one they hold, `import --apply --discard PRINCIPAL/CONVERSATION_ID` gives up a refused one they do not hold, and `gate` then confirms.
+This image reads saved Studio conversations from the harness's own tables (`harness/db/migrations`) only. A deployment whose serving revision stores conversations in ADK's session tables (app `dfo_analyst_graph.ledger` in the `sessions` table) copies them across with the `python -m harness.adk_import` job on the image of the revision that added the tables, and that image's `deploy/README.md` gives the cutover steps. Its cutover's import is complete in an environment before this image merges there: `import --apply` and `import --verify` exit 0 with no conversation in conflict, `gate` exits 0, the previous revision is deleted, and `gate` exits 0 again. The start that applies `0003_turns.sql` refuses with SQLSTATE `DFA02` while any ledger session is uncleared, and startup does not retry it. Once 0003 is recorded the check does not run again. That job clears the second on the previous image: `import --apply` copies a session ADK moved since its last copy, `import --apply --prefer-adk PRINCIPAL/CONVERSATION_ID` takes ADK's copy of a diverged one, `import --apply --keep-tables PRINCIPAL/CONVERSATION_ID` keeps the tables' copy of one they hold, `import --apply --discard PRINCIPAL/CONVERSATION_ID` gives up a refused one they do not hold, and `gate` then confirms.
 
 That job's `close-open-turns --apply` must have exited 0 before this image merges, while the release before this one, which applied `0003_turns.sql` and `0004_card_lineage.sql` and runs turns without ADK, held all traffic. That release's `deploy/README.md` gives the step. It runs again after the revision deletes below, with the `DRAINED_AT` they print, and refuses until then. This image applies `0005_rename_adk_tables.sql`, which archives `adk_ledger_imports` and ADK's tables, and from its first start every verb of the job but `gate --adk-archived` exits 4 (`adk_archive_adk_ledger_imports` resolves), so `close-open-turns` cannot run once it has started. A turn the tables record as open with no turn behind it is a turn the release that ran turns on ADK left paused. This image closes such a turn as `abandoned` on the conversation's next turn, with what the conversation holds, which lacks the source blocks `close-open-turns` keeps from the turn's ADK session. An answer this image receives to such a pause finds no turn to resume.
 
@@ -273,11 +277,10 @@ Each check below stops startup with its own SQLSTATE, which startup does not ret
 - `DFA02`: a ledger session, a row of ADK's `sessions` of app `dfo_analyst_graph.ledger`, is neither imported nor kept as of its last ADK write. A session is imported when `adk_ledger_imports` holds its row with `source_updated_at` equal to the session's `update_time`, not diverged, with `imported_digest` set, and `conversations` holds the conversation. It is kept when that current row has `kept_tables` set. With no `adk_ledger_imports` or no `conversations` table, no session is cleared. The message gives the count and the first ten keys. A database that applies `0003_turns.sql` and this migration in one start refuses at `0003`'s check of the same predicate first, so at startup this one fires when `0003` was applied earlier and an ADK-reading revision wrote sessions since. After a manual `restore --apply` the migration stays recorded, so startup refuses with `DFA05` instead, and `DFA02` comes from the `archive --apply` that renames the restored tables again. Run the import job of the release that added the conversation tables: `import --apply` copies them, `import --apply --prefer-adk PRINCIPAL/CONVERSATION_ID` takes ADK's copy of a conflict, and `import --apply --keep-tables PRINCIPAL/CONVERSATION_ID` keeps the tables' copy of one they hold, and `import --apply --discard PRINCIPAL/CONVERSATION_ID` gives up a refused one they do not hold. Then run its `gate`, and restart once it exits 0. To discard ADK's conversations instead, take a backup and run `drop-adk --apply`, as the archive job below describes, creating the job first as the cutover below does.
 - `DFA03`: a table to rename is not owned by the user the migration runs as, or that user lacks `CREATE` on its schema. Run it as the owner or grant `CREATE`.
 - `DFA04`: for a table, index or sequence to rename, `adk_archive_<name>` would pass PostgreSQL's 63-byte identifier limit, which would truncate it, or a relation or type of that name exists in the schema; or, for a table to rename, a relation named `adk_archive_<table>` resolves through `search_path` in any schema. Rename the object to a shorter name, or rename or drop the one in the way. After the migration each `adk_archive_<table>` therefore resolves to the table it archived, and `restore` gives each object its own name back.
-- `DFA07`: a conversation holds a turn left open on ADK that the import job's `close-open-turns` closes: an open turn whose ADK turn session exists and that `turn_cursors` holds no row for (`harness.db.cutover_gates.OPEN_TURNS_ON_ADK_GATE`, run just before this migration and by `archive`). This migration would archive the session that holds the turn's source blocks. It fires on a start that applies `0003_turns.sql` and this migration together, and on one after a cutover whose `close-open-turns` never exited 0. Deploy the release before this one if it is not serving, and run its cutover steps until the guarded `close-open-turns --apply` exits 0, then restart. A database with no ADK history applies every file in one start.
 - `DFA05`: after the migrations, every start of this image checks whether any of ADK's five tables resolves through `search_path` under its own name with ADK's columns, and refuses while one does, since an image that reads them may be serving. The message names each such table and whether its own `adk_archive_<name>` resolves beside it, whether the archive resolves, each table of an archive name without the archive's columns, and whether `adk_ledger_imports` resolves under its own name. The check guards startup only and renames nothing. An instance of this image already running keeps serving whatever the tables do later, but no new instance starts, so the service cannot scale out or replace an instance until the step below runs. Tables of those names without ADK's columns are another service's and are left alone. The step depends on what the message names:
   - A live table beside its own `adk_archive_<name>`, or with no archive, no table of an archive name and no `adk_ledger_imports`, as `drop-archive` leaves the database: an image that reads ADK's tables started after the archive and created the table afresh, so it holds what that image wrote since. Find and delete that revision first. Only `drop-adk` or a move out of `search_path` clears these rows, since the import job cannot read them. Once no revision that reads ADK's tables is left, run `drop-adk` as a dry run and read the count of conversations, the ledger sessions of `sessions`, which tells a few stray conversations from the whole history, take a backup, then run `drop-adk --apply --backup BACKUP_ID`, which loses those writes, and restart. To keep the rows for a recovery by hand, move each table out of `search_path` instead with `ALTER TABLE ... SET SCHEMA`, which carries its indexes, owned sequences and the `events` foreign key.
 
-  - Live tables without their `adk_archive_<name>` and with `adk_ledger_imports` under its own name, as after a manual `restore --apply`: the live tables are ADK's restored history. Once no ADK-reading revision is left, run the import job of the release that added the conversation tables to clear `DFA02` (`import --apply`, `import --verify`, `gate`), then its guarded `close-open-turns --apply` until it exits 0, as that release's `deploy/README.md` gives it, with `NEXT` the serving revision and `DRAINED_AT` the time the delete of the last ADK-reading revision printed, since `archive` refuses with `DFA07` while a turn the restored release paused is open, then run `archive --apply`, which reruns the migration's four checks and renames the tables, then restart.
+  - Live tables without their `adk_archive_<name>` and with `adk_ledger_imports` under its own name, as after a manual `restore --apply`: the live tables are ADK's restored history. Once no ADK-reading revision is left, run the import job of the release that added the conversation tables to clear `DFA02` (`import --apply`, `import --verify`, `gate`), then its guarded `close-open-turns --apply` until it exits 0, as that release's `deploy/README.md` gives it, with `NEXT` the serving revision and `DRAINED_AT` the time the delete of the last ADK-reading revision printed, then run `archive --apply`, which reruns the migration's four checks and renames the tables, then restart.
 
     If the release that added the conversation tables deleted its import job, recreate it on the image the job ran on, the image reference its README says to record before the deletion, as `IMAGE`, with the service's identity, network and the three `SESSION_STORE_*` variables, which it reads into `SA` and `ENV` as that README's job-creation step does:
 
@@ -310,7 +313,7 @@ uv run --package harness python -m harness.db.adk_archive drop-adk [--apply --ba
 uv run --package harness python -m harness.db.adk_archive drop-archive [--apply --backup BACKUP_ID]
 ```
 
-- `archive` runs `0005_rename_adk_tables.sql` itself, after the `DFA07` check startup runs before it, so its checks hold, and records the migration in `harness_schema_migrations` as applied when it is not recorded yet. A second run finds nothing to rename.
+- `archive` runs `0005_rename_adk_tables.sql` itself, so its checks hold, and records the migration in `harness_schema_migrations` as applied when it is not recorded yet. A second run finds nothing to rename.
 - `restore` is a manual recovery tool outside the supported rollback. It renames every `adk_archive_<name>` table back, with its indexes and owned sequences, for an image that reads ADK's tables, and must run before such an image starts so that the image finds its tables and creates none. The restored tables lack every write to the harness tables since the cutover to the release that added the conversation tables, and anything a harness-reading revision writes while serving. It leaves the migration recorded in `harness_schema_migrations`, so a start of this image beside the restored tables refuses with `DFA05` (the restored-history case above) until `archive --apply` renames them again. It prints which of ADK's five tables the archive holds and refuses when it holds anything but not all five and `adk_archive_adk_ledger_imports`, the import ledger alone included: an image that reads ADK's tables would create a missing one empty, and restored history without the ledger has no import records for the import job to clear it with. `--allow-missing` restores the rest anyway. With nothing archived it finds nothing to do, so a rerun after a restore changes nothing. It refuses before renaming anything when an `adk_archive_<name>` table lacks the columns of the table it archived, as another service's table earlier on `search_path` would, or when a name it would restore exists in the object's schema, or, for a table, resolves through `search_path`, as fresh tables an ADK-reading image created do. After renaming it checks that each restored name resolves to the restored table and rolls back otherwise.
 - `drop-adk` drops ADK's five tables, each that resolves through `search_path` and has ADK's columns, which discards ADK's copy of the conversations. It prints the count of conversations, the ledger sessions of `sessions` (app `dfo_analyst_graph.ledger`), before the `DROP`, in a dry run too. The count is a snapshot taken before the `DROP`.
 - `drop-archive` drops every `adk_archive_<name>` table, once ADK's copy is no longer needed. It refuses, and drops nothing, when a table of such a name lacks the columns of the table it would archive, as another service's table earlier on `search_path` would.
@@ -455,7 +458,7 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0006_lineage_warnings.sql` as applied by a later release and carries on. That release ignores the `warnings` column `0006` added to `conversation_card_lineage` and `turn_frame_lineage`, and its inserts take the column's default, `'[]'`, so a card it draws after the rollback states no warnings. Moving traffic back to it needs no step here. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward ("Recipe schema version" above names the order).
 
-An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0005, and this image 0001 to 0006, and the checks that run before `0003_turns.sql` and `0005_rename_adk_tables.sql` (`harness.db.cutover_gates`) add no file. So every rollback starts:
+An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. A recorded file that sorts above the image's newest is logged and ignored. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0005, and this image 0001 to 0006, So every rollback starts:
 
 | Rollback to                                    | Database              | Starts                             | Step                                                                                                 |
 | ---------------------------------------------- | --------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -465,6 +468,63 @@ An image refuses to start with `MigrationChecksumError` when an applied file's b
 | The revision before the import                 | any                   | yes, it runs no harness migrations | unsupported, as above                                                                                |
 
 The harness admits the chart limits that dfo-apis' `/api/presentation/release` states once, at startup. A dfo-apis release that moves the presentation `capability_version` is therefore followed by a new revision of this image. With `PRESENTATION_RELEASE_REQUIRED` on, as every deployment runs, the harness refuses to start against a dfo-apis release whose `/api/presentation/release` lacks `limits`, which dfo-apis added in DevelopmentFinanceObservatory/apis#623. So dfo-apis must not be rolled back past that change while this image serves.
+
+## Plan rewrite job
+
+`python -m harness.db.plan_rewrite` rewrites the plan revisions a conversation stores when a release changes the stored form of a plan, a run submission or a run record (`harness.db.plan_rewrite.Targets`), with every token, prefix, digest and key derived from them. Each conversation is one transaction, taken only while its lease is lapsed or unset; a conversation it cannot verify stays as it is and is listed in the summary's `remainder` by reason. In this release the target form is the stored form, so every mode must report `revisions_moving` 0.
+
+- `--count` reads every conversation read-only and locks no row. Like every mode it takes the tool's own advisory lock and, per conversation, the migrations' advisory lock, so it waits while a starting instance migrates.
+- With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
+- `--apply` commits. In each conversation's transaction it records the conversation and the targets' name in `plan_rewrite_conversations`, its old-to-new revision map (empty when only shapes moved) in `plan_rewrite_maps`, and each changed row's before-image in `plan_rewrite_backup`. Before it writes a changed conversation, it checks the rows it will write. Every stored plan must hash to the revision the map gives it, every run, `run_plans` row, and spec digest must verify, and no text may name a moved revision or its prefix. A disagreement is `revision_mismatch`, and the conversation is rolled back.
+- `--drop-backup` drops `plan_rewrite_backup`, `plan_rewrite_maps` and `plan_rewrite_conversations`, one release after the apply on prod. It takes no `--conversation`.
+- `--conversation PK`, repeatable, limits every other mode. A repeated PK is processed once.
+
+The job has no restore. Fix a faulty apply forward: ship a corrected image and rerun `--apply`. `plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply wrote, and `plan_rewrite_backup` holds every row it changed as it was before, the conversation's row and each bumped cursor's included, for inspection only.
+
+It prints a start line (`event` `plan_rewrite_start`) naming the mode and the `rewrite_id` before it touches a conversation, one JSON line per conversation with a change or a problem, and one summary line (`event` `plan_rewrite_summary`), which Cloud Run logs as `jsonPayload`. A conversation's line counts its problems by reason in `problems` and lists up to 20 of them in `details`, with `details_omitted` counting the rest. Each entry has its `reason` and, where one row holds the problem, the `table`, the row `key`, and the `column`. An `unreadable` entry adds the read error's `code` and field `path`, and a `model_drift` entry adds the `hash` that drifted (`plan_revision`, `graph_digest` or `submission_digest`) with the 12-character prefixes of its `stored` and `live` values. A path names only the fields the validating model declares, writes list indexes as `[i]` and every other part as `[key]`, and reads `[?]` when the error has no readable shape, so no line holds plan text or a user's words. A `revision_mismatch` entry lists, in `found_after`, what the rows the rewrite would write failed on. It exits 0 when nothing is left over, 1 when the database refused or a conversation was left for a reason other than `busy`, 3 when only `busy` conversations remain, and 2 on a usage error or with no or an invalid database configuration. `error` names an exception a target or the analysis raised, or a database error, and the sweep goes on. A lost connection ends the sweep and lists the conversations it never reached as `not_reached`. If the connection was lost during a commit, the conversation is `commit_unknown`, because the commit may have landed. A `plan_rewrite_conversations` row for the run's `rewrite_id` and that pk means it did, since the row is written in the same transaction. Then rerun the dry run with `--conversation` on that pk to see what is left. The summary prints in every case. Read the job's own status with the `executions tasks list` command under "The archive job".
+
+Create the job on the serving image, with `IMAGE`, `SA` and `ENV` read as the archive job's creation step reads them:
+
+```
+gcloud run jobs deploy "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID" \
+  --service-account="$SA" --network="$SERVICE_AI-psc" --subnet="$SERVICE_AI-psc-subnet" \
+  --vpc-egress=private-ranges-only --set-env-vars="$ENV" --max-retries=0 --task-timeout=1800s \
+  --command=python --args=-m,harness.db.plan_rewrite,--count
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait
+```
+
+Before each later run, point the job at the serving image with `gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$IMAGE" --region="$REGION" --project="$PROJECT_ID"`. Each mode is an execution with its own arguments, for example `--args=-m,harness.db.plan_rewrite,--apply`. Delete the job once a release no longer carries the module.
+
+### Legacy plan retire
+
+`python -m harness.db.retire_legacy_plans` retires the plans and run submissions earlier releases stored in forms this release refuses, which the plan rewrite job leaves over. It deletes each such `run_plans` row, sets each such `runs.submission` to NULL, sets each such plan in a turn's state to null, and sets to NULL the `node_input` of a closed turn (`done`, `failed`, `cancelled` or `abandoned`) when every plan it holds, at any depth, is such a plan, such as a plan card or `approve`'s input to `amend`. These are the forms the app already reads as no plan; the turn store never resumes a closed turn. Turn and approval records, components, transcripts and run records stay. It retires a conversation only when every problem the rewrite finds in it is a declared cause, `bound_refs_map`, `sector_whole`, `rolling_past_data` or `drift`, and when the rows it leaves pass the rewrite's checks under the current targets and under a target that moves every plan. A conversation it cannot retire stays byte-equal and is listed in the summary's `remainder` by reason: `off_list`, `unshaped`, `in_card` (the plan sits in a card a running or paused turn holds; each detail names the column, `node_input` or `pause_payload`, and the turn's status), `left_over`, `not_round_trip`, `busy`, `gone` or `error`.
+
+- `--count` reads each conversation read-only and reports what would be retired, by cause. Its summary lists the conversations it would retire in `candidates`, and each conversation left in `blocking`, with its reason and whether a turn of it is paused (`null` for one it did not read). A conversation whose read failed is `error`; when the failure ended the connection, every conversation not yet read is `error` too, and stderr has a `refused` line. With `--expect`, `mismatch` names each cause whose count differs, with the expected and counted numbers.
+- With no mode it runs a dry run: it surveys as `--count` does and, when the survey leaves no conversation, retires every selected conversation in one transaction and rolls it back.
+- `--apply` commits that transaction. It requires `--expect`.
+- `--expect CAUSE=N`, repeatable, states how many retired conversations hold each cause; a cause left out states 0.
+- `--time-limit SECONDS`, 60 by default, bounds the retire transaction.
+- `--conversation PK`, repeatable, limits the run to the conversations it names. `--expect` then counts those conversations only.
+
+Any conversation left writes nothing: one the survey leaves, busy or refused, stops the dry run and the apply before the retire transaction starts, and one that is busy, gone, refused or holds nothing left to retire (`changed`) when the transaction locks it rolls the transaction back. So does a count other than `--expect` states, an exception before the commit (`error`), or the time limit passing (`timed_out`).
+
+The retire transaction holds each selected conversation's row lock and the migrations' advisory lock until it ends, so a turn on one of those conversations, or a starting instance's migration, waits for it. It waits at most 2 seconds for a lock and 10 seconds for a statement, and rolls back at the time limit. Do not run the job while a deploy rolls out.
+
+It shares the rewrite job's session lock and per-conversation locking, and it writes each changed or deleted row's before-image to `plan_rewrite_backup` and each retired conversation to `plan_rewrite_conversations` under the run's `rewrite_id`, with targets `retire_legacy_plans`. It prints a start line (`retire_legacy_plans_start`), one line per conversation retired or left, and a summary line (`retire_legacy_plans_summary`) holding `causes`, `retired` by column, `expected`, `expect_met`, `mismatch`, `committed` and `remainder`. It exits 0 when every selected conversation is retired or would be, 3 when only `busy` conversations are left, and 2 on a usage error. It exits 1 when a conversation is left for any other reason, the counts differ or the database refused. A commit the server refused is `error`, and one whose outcome is unknown is `commit_unknown`: a `plan_rewrite_conversations` row for the run's `rewrite_id` means it landed. A failed unlock after the run is logged and keeps the run's status.
+
+Run it on the plan rewrite job's image with its own arguments. Run `--count` first. When it exits 0, run the dry run with `--expect` set from the count, then `--apply` with the same `--expect`. `gcloud` refuses a flag repeated inside `--args` ("cannot be specified multiple times"), so pass a run's arguments through Python, keeping them in a shell variable:
+
+```bash
+ARGS="--apply --expect bound_refs_map=41 --expect sector_whole=5 --conversation 32 --conversation 109"
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" --wait \
+  "--args=^|||^-c|||import sys,runpy;sys.argv=['retire_legacy_plans']+'$ARGS'.split();runpy.run_module('harness.db.retire_legacy_plans',run_name='__main__')"
+```
+
+The job's command is `python`, so `-c` runs the module with those arguments. Rerun a step that exits 3. Then run the plan rewrite job's `--count`, which must exit 0. The module is deleted once prod is retired.
+
+When `--count` exits 1, read its summary's `blocking`. A conversation `in_card` with `paused` true waits on its user: its turn holds the card until the user answers or starts a new turn, which closes it. Run the dry run and `--apply` with one `--conversation` for each of the count's `candidates`, and `--expect` set from the count, and leave the paused conversation for a later run once its turn has closed. Until that run, the plan rewrite job's `--count` lists that conversation and exits 1; it must name no other. Stop on any other entry in `blocking`, `in_card` with `paused` false included (a running turn whose lease lapsed, which waits on recovery), and read that conversation's line first. Stop when `blocking` names `error`, when stderr has a `refused` line, or when `mismatch` is not empty.
+
+Every run surveys each conversation it covers, and one that is busy stops even a dry run with exit 3. On prod a user mid-turn in any conversation can hold an unscoped run back; a run with one `--conversation` for each of the count's `candidates` surveys only those, and a busy one among them still exits 3.
 
 ## Langfuse export
 

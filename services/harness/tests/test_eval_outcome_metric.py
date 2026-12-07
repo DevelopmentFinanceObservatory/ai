@@ -1,4 +1,4 @@
-"""Unit tests for `translator.outcome_metric.matches_subset`.
+"""Unit tests for `tests.support.outcome_metric.matches_subset`.
 
 Model-free: this pins the matcher's own rules (keys the expectation leaves
 out are not compared, lists match by position and length, `sources` in any
@@ -9,7 +9,7 @@ reachable.
 
 from __future__ import annotations
 
-from .translator.outcome_metric import matches_subset
+from .support.outcome_metric import matches_subset
 
 DEBT_SPEC = "spec_" + "d" * 32
 OTHER_SPEC = "spec_" + "e" * 32

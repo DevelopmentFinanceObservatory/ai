@@ -6,15 +6,15 @@
 
 The package exports shared utilities across seven areas.
 
-| Area            | Module                   | Purpose                                                                     |
-| --------------- | ------------------------ | --------------------------------------------------------------------------- |
-| Logging         | `common.logging`         | Environment-aware log formatting for local development and Cloud Run        |
-| Telemetry       | `common.telemetry`       | OpenTelemetry and Langfuse trace initialization                             |
-| Settings        | `common.settings`        | Base pydantic settings class reading environment variables and `.env` files |
-| Generic holder  | `common.holder`          | Process-wide lazy singleton holder with asynchronous cleanup                |
-| Materialisation | `common.materialisation` | Content-addressed storage protocol and in-memory store for data frames      |
-| Caller identity | `common.caller`          | The caller of the current MCP request, from the `x-dfo-caller` header       |
-| Refusal text    | `common.refusal`         | The text of an MCP tool refusal, ending in its JSON envelope                |
+| Area            | Module                     | Purpose                                                                     |
+| --------------- | -------------------------- | --------------------------------------------------------------------------- |
+| Logging         | `common.service.logging`   | Environment-aware log formatting for local development and Cloud Run        |
+| Telemetry       | `common.telemetry.tracing` | OpenTelemetry and Langfuse trace initialization                             |
+| Settings        | `common.service.settings`  | Base pydantic settings class reading environment variables and `.env` files |
+| Generic holder  | `common.service.holder`    | Process-wide lazy singleton holder with asynchronous cleanup                |
+| Materialisation | `common.materialisation`   | Content-addressed storage protocol and in-memory store for data frames      |
+| Caller identity | `common.service.caller`    | The caller of the current MCP request, from the `x-dfo-caller` header       |
+| Refusal text    | `common.mcp.refusal`       | The text of an MCP tool refusal, ending in its JSON envelope                |
 
 ## Logging
 
@@ -64,7 +64,7 @@ A caller names who an MCP call is made for. It is an opaque string with a kind p
 
 A Studio turn names itself in the `x-dfo-turn` header: its wire trace id, `tr_` and 16 hex characters. `current_turn()` reads it as `current_caller()` reads the caller, and counts a repeated header or any other form as none. `set_supplied_turn(turn)` stands in for it outside an MCP request. `vouched_caller_headers` forwards the turn to dfo-apis beside a `conversation:` caller only, so dfo-apis logs each delivery with the turn that caused it.
 
-presentation-mcp leases each component to the caller that created it, so the caller decides who may revise a component. The harness serves presentation-mcp's mount to loopback clients alone, and the combined server that outside clients use leaves it out, so only the harness names a caller to presentation-mcp. The combined server logs the caller of each call. Behind the platform edge, only the website sets the header. Before it, any holder of the shared MCP bearer token can send any caller value. That is acceptable for the pilot: the token already grants every tool the caller could name itself as, the components a caller's writes touch are drafts over public data, and the combined server's request log records the caller of every call.
+presentation-mcp leases each component to the caller that created it, so the caller decides who may revise a component. presentation-mcp has no path of its own: the harness calls it in process, and the combined server that outside clients use leaves its tools out, so only the harness names a caller to presentation-mcp. The combined server logs the caller of each call. Behind the platform edge, only the website sets the header. Before it, any holder of the shared MCP bearer token can send any caller value. That is acceptable for the pilot: the token already grants every tool the caller could name itself as, the components a caller's writes touch are drafts over public data, and the combined server's request log records the caller of every call.
 
 ## Refusal text
 
@@ -97,7 +97,7 @@ The store enforces a 30-day retention window (`FRAME_TTL`) and a default capacit
 
 ### Store holder
 
-`common.materialisation.holder` manages the process-wide store instance through three module functions.
+`common.materialisation.stores.holder` manages the process-wide store instance through three module functions.
 
 - `get_store()`: Returns the process-wide store and instantiates `InMemoryMaterialisationStore` lazily on first access.
 - `set_store(store)`: Replaces the current store instance.

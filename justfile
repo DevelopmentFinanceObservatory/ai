@@ -27,7 +27,8 @@ PG_PORT      := "55432"
 PG_URL       := "postgresql+asyncpg://postgres:postgres@127.0.0.1:" + PG_PORT + "/postgres"
 
 # The database the test recipes point the Postgres-backed fixtures at
-# (services/harness/tests/conftest.py). Set it to use another one.
+# (testkit.postgres, testkit.harness.fixtures, services/harness/tests/conftest.py).
+# Set it to use another one.
 export HARNESS_TEST_DATABASE_URL := env("HARNESS_TEST_DATABASE_URL", PG_URL)
 
 # The dfo-apis local runs call. `just apis-proxy` serves the dev deployment on
@@ -243,7 +244,7 @@ _secret NAME:
 #
 # The harness runs on the database `_local-database-url` picks.
 #
-# Run the harness locally, with the MCP services mounted in-process
+# Run the harness locally, with the MCP services running in its process
 dev: _check-env
     #!/usr/bin/env bash
     set -euo pipefail
@@ -252,10 +253,8 @@ dev: _check-env
         exit 1
     fi
     echo "Harness → http://localhost:{{PORT}}/healthz"
-    echo "  data-mcp         → http://localhost:{{PORT}}/mcp/data/mcp"
-    echo "  analysis-mcp     → http://localhost:{{PORT}}/mcp/analysis/mcp"
-    echo "  presentation-mcp → http://localhost:{{PORT}}/mcp/presentation/mcp"
-    echo "    (presentation-mcp fetches its release once at startup and mounts no tools"
+    echo "  combined MCP     → http://localhost:{{PORT}}/mcp/"
+    echo "    (presentation-mcp fetches its release once at startup and registers no tools"
     echo "     unless an apis instance with DFO_PRESENTATION_SURFACE=1 answers)"
     database_url="$({{just_executable()}} --justfile {{justfile()}} _local-database-url)"
     if [ -n "$database_url" ]; then
@@ -360,9 +359,9 @@ ask *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ -f "{{ENV_FILE}}" ]; then
-        uv run --package harness --env-file {{ENV_FILE}} python scripts/ask.py "$@"
+        uv run --package evals --env-file {{ENV_FILE}} python -m evals.tools.ask "$@"
     else
-        uv run --package harness python scripts/ask.py "$@"
+        uv run --package evals python -m evals.tools.ask "$@"
     fi
 
 # Ask the deployed dev harness ({{STUDIO_DEV_URL}}) instead of a local one --
@@ -378,7 +377,7 @@ ask-dev *ARGS: _check-env
         echo "ERROR: STUDIO_API_TOKEN is blank in {{ENV_FILE}} -- run 'just env' to fill it; the deployed dev harness enforces it and rejects the CLI's placeholder token." >&2
         exit 1
     fi
-    uv run --package harness --env-file {{ENV_FILE}} python scripts/ask.py --url {{STUDIO_DEV_URL}} "$@"
+    uv run --package evals --env-file {{ENV_FILE}} python -m evals.tools.ask --url {{STUDIO_DEV_URL}} "$@"
 
 # Plain `uv sync` only syncs the (virtual) workspace root -- use this instead.
 #
@@ -391,43 +390,43 @@ sync:
 # Never run in CI: these drive the real agent through the real model, so they
 # need a live credential. See evals/README.md.
 #
-# The real workflow and planner adapter run with scripted models, and every model
+# The real workflow and the served planner run with scripted models, and every model
 # request is recorded and checked. Cases marked xfail hold a known gap (see
-# evals/studio/README.md). CI runs the same battery via
-# services/harness/tests/test_studio_orchestrator_eval.py.
+# evals/src/evals/studio/README.md). CI runs the same battery via
+# evals/tests/studio/test_studio_orchestrator_eval.py.
 # The studio's model-free contract: deterministic, in-process, no key.
 eval-studio-contract: pg-up
-    uv run --package harness python evals/studio/run.py --mode scripted
+    uv run --package evals python -m evals.studio.run --mode scripted
 
 # Start the harness with `just studio-live` first; needs the model key. See
-# evals/studio/README.md.
+# evals/src/evals/studio/README.md.
 # The studio's live cases with the rubric judge.
 eval-studio: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/studio/run.py \
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.studio.run \
         --mode live --url http://localhost:{{PORT}} --judge
 
-# Calls the live planner model; see evals/planner_entry/README.md. `arm` names
-# one in evals/planner_entry/arms.py.
+# Calls the live planner model; see evals/src/evals/planner_entry/README.md. `arm` names
+# one in evals/src/evals/planner_entry/arms.py.
 # Run a planner arm against the baseline on every task and write a summary
 eval-planner-entry arm *args: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/planner_entry/run.py "$@"
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.run "$@"
 
 # No model and no network. CI runs the same check via
-# services/harness/tests/test_planner_entry_eval.py.
+# evals/tests/planner_entry/test_planner_entry_eval.py.
 # Check every planner-entry task's plans and the set's coverage
 eval-planner-entry-validate *args:
-    uv run --package harness python evals/planner_entry/validate.py "$@"
+    uv run --package evals python -m evals.planner_entry.validate "$@"
 
 # Needs apis at DFO_APIS_URL (`just apis-proxy`).
 # Record search and skill answers for planner-entry tasks lacking a current recording
 eval-planner-entry-record *args: _check-env _check-apis
-    DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package harness \
-        python evals/planner_entry/record.py "$@"
+    DFO_APIS_URL={{DFO_APIS_URL}} uv run --env-file {{ENV_FILE}} --package evals \
+        python -m evals.planner_entry.record "$@"
 
-# Needs the LANGFUSE_* keys in .env; see evals/planner_entry/README.md.
+# Needs the LANGFUSE_* keys in .env; see evals/src/evals/planner_entry/README.md.
 # Push a planner-entry run directory's records to Langfuse
 eval-planner-entry-push run: _check-env
-    uv run --env-file {{ENV_FILE}} --package harness python evals/planner_entry/langfuse_store.py push "$@"
+    uv run --env-file {{ENV_FILE}} --package evals python -m evals.planner_entry.langfuse_store push "$@"
 
 # ── Quality ──────────────────────────────────────────
 
@@ -435,6 +434,10 @@ eval-planner-entry-push run: _check-env
 lint:
     uv run ruff check .
     uv run ruff format --check .
+
+# Check the import contracts between workspace distributions
+lint-imports:
+    uv run lint-imports
 
 # Lint and format, applying fixes
 fix:
@@ -446,11 +449,12 @@ fix:
 # services/harness/pyproject.toml's tool.uv.build-backend.module-name)
 typecheck:
     uv run ty check packages/common/src
+    uv run ty check packages/testkit/src
     uv run ty check services/harness/src
     uv run ty check services/data-mcp/src
     uv run ty check services/analysis-mcp/src
     uv run ty check services/presentation-mcp/src
-    uv run ty check evals
+    uv run ty check evals/src
 
 # Root pyproject.toml's [tool.pytest.ini_options] lists each member's testpaths
 # and sets --import-mode=importlib so same-named test modules across
@@ -458,12 +462,23 @@ typecheck:
 #
 # Run every workspace member's test suite in one invocation from the root
 test: pg-up
-    uv run pytest
+    uv run pytest -n auto
 
-# CI's third job builds the image. `docker-build` runs it locally.
+# Confirm the fixtures copied from dfo-apis match dfo-apis at the pinned rev
+fixture-copies:
+    uv run python .github/scripts/check_apis_copies.py
+
+# Lint the workflow files with the actionlint image and zizmor version CI pins
+workflow-lint:
+    docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline .github
+
+# CI runs one more job than `check`, the image build, which `docker-build`
+# runs locally.
 #
-# Everything CI's lint and test jobs run, in CI's order. Green predicts green
-check: lint typecheck test
+# The lint, test and workflow-lint jobs CI runs, one after another. Green
+# predicts green
+check: lint lint-imports typecheck fixture-copies workflow-lint test
 
 # Build context is the repo root, so the Dockerfile's paths resolve from there.
 #
@@ -489,9 +504,7 @@ test-common:
 
 test-harness: pg-up
     uv run --package harness pytest services/harness/tests -v \
-        --cov=services/harness/src/harness --cov=services/harness/src/planner \
-        --cov=services/harness/src/compiler --cov=services/harness/src/translator \
-        --cov=services/harness/src/executor --cov=services/harness/src/orchestrator \
+        --cov=services/harness/src/harness \
         --cov-report=term --cov-report=xml
 
 test-data-mcp:
@@ -508,34 +521,34 @@ test-presentation-mcp:
 
 # Peak memory and wall time of the frame path at 50k, 60k and 250k rows, and the frame row
 # budget they imply at `--memory-mib` (default 2048). Pass `--out FILE` to keep the JSON,
-# `--rows N` or `--steps a,b` to narrow it (see scripts/bench_frames.py)
+# `--rows N` or `--steps a,b` to narrow it (see packages/common/benchmarks/bench_frames.py)
 bench-frames *args:
-    uv run python scripts/bench_frames.py "$@"
+    uv run python packages/common/benchmarks/bench_frames.py "$@"
 
 # Regenerate data-mcp's Graph API wire models from the committed schema snapshot
 graph-models:
-    GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/test_graph_wire.py -q
+    GRAPH_WIRE_UPDATE=1 uv run pytest services/data-mcp/tests/upstream/test_graph_wire.py -q
 
 # Reads DFO_APIS_URL (`just apis-proxy`) unless given a url.
 # Refresh the Graph API schema and capabilities snapshots from apis (then `just graph-models`)
 graph-schema url=DFO_APIS_URL: (_check-apis url)
-    curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/graph_api_schema.json
-    curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/graph_api_capabilities.json
+    curl -fsS "{{url}}/api/graph/json-schema" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_schema.json
+    curl -fsS "{{url}}/api/graph/capabilities" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), indent=2, sort_keys=True))' > services/data-mcp/tests/fixtures/upstream/graph_api_capabilities.json
 
 # Re-measure the digest corpus and rewrite the committed baseline
 digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/test_digest_budget.py -q
+    DIGEST_BASELINE_UPDATE=1 uv run pytest services/data-mcp/tests/search/test_digest_budget.py -q
 
 # Re-measure analysis-mcp's aggregate digest corpus and rewrite its committed baseline
 analysis-digest-baseline:
-    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/test_digest_budget.py -q
+    DIGEST_BASELINE_UPDATE=1 uv run pytest services/analysis-mcp/tests/digest/test_digest_budget.py -q
 
-# Re-measure what the planner model is handed and rewrite the committed
+# Re-measure what the served planner's model is handed and rewrite the committed
 # composition baseline. Run after any deliberate change to the planner's
-# instruction text, tool surface or history handling. The
-# diff of services/harness/tests/context_baseline.json is the review artifact.
+# instruction, its tool declarations, its brief or the history a run sends. The
+# diff of services/harness/tests/fixtures/agents/context_baseline.json is the review artifact.
 context-baseline:
-    CONTEXT_BASELINE_UPDATE=1 uv run pytest services/harness/tests/test_context_budget.py --confcutdir=. -q
+    CONTEXT_BASELINE_UPDATE=1 uv run pytest services/harness/tests/agents/host/test_context_budget.py --confcutdir=. -q
 
 # ── Diagnostics ──────────────────────────────────────
 

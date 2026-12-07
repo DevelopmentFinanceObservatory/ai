@@ -3,7 +3,7 @@
 `run_to_completion` runs a coroutine to its end in a task of its own, so a
 cancel of the caller cannot cut it short. `committing` runs one transaction
 whose COMMIT, and the work that must follow every commit that lands (the
-`studio.turn` lines of what it committed, `harness.studio_store` and
+`studio.turn` lines of what it committed, `harness.turn.conversation.store.store` and
 `harness.turn.store.TurnStore.pause`), run that way, so a caller cancelled
 during the commit cannot land the write without that work. Every runtime
 connection bounds each statement, the COMMIT included, with asyncpg's
@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,20 @@ async def run_to_completion[T](
             )
         raise caught
     return task.result()
+
+
+async def xact_status(
+    transaction: AbstractAsyncContextManager[AsyncConnection], xact: str
+) -> str | None:
+    """The status Postgres holds for transaction `xact`, read in
+    `transaction`: `committed`, `aborted`, `in progress`, or `None` once it
+    is too old to tell."""
+    async with transaction as conn:
+        return (
+            await conn.execute(
+                text("SELECT pg_xact_status(CAST(CAST(:xact AS text) AS xid8))"), {"xact": xact}
+            )
+        ).scalar_one()
 
 
 async def transaction_committed(

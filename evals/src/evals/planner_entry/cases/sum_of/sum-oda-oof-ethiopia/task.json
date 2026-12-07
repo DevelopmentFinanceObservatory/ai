@@ -1,0 +1,216 @@
+{
+  "id": "sum-oda-oof-ethiopia",
+  "kind": "sum_of",
+  "origin": "authored",
+  "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "official development assistance",
+          "entities": [
+            {
+              "text": "Ethiopia",
+              "role": "to"
+            }
+          ],
+          "time": "2015 to 2022",
+          "separate": true
+        },
+        {
+          "variable": "other official flows",
+          "entities": [
+            {
+              "text": "Ethiopia",
+              "role": "to"
+            }
+          ],
+          "time": "2015 to 2022",
+          "separate": true
+        }
+      ]
+    }
+  ],
+  "brief": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+  "asks": [
+    "ODA plus other official flows received by Ethiopia, each year 2015 to 2022"
+  ],
+  "required_kinds": [
+    "dataset",
+    "sum_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "sum_of"
+  ],
+  "neighbour": {
+    "kind": "join",
+    "distinction": "sum_of, not join: the two flows are added into one total each year, not set side by side"
+  },
+  "unit_asked": false,
+  "period_reduction": "none",
+  "reference_payload": {
+    "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+    "answer_mode": "computed",
+    "decisions": [
+      {
+        "slot": "total_combine",
+        "description": "Whether the two series are added into one total.",
+        "options": [
+          "add them",
+          "show them separately"
+        ],
+        "chosen": "add them",
+        "resolved_by": "planner_default",
+        "rationale": "The question adds them."
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "oda",
+        "measure": "official development assistance",
+        "entities": [
+          {
+            "name": "Ethiopia",
+            "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
+          }
+        ],
+        "period": {
+          "start": 2015,
+          "end": 2022
+        },
+        "source_spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
+      },
+      {
+        "kind": "dataset",
+        "id": "oof",
+        "measure": "other official flows",
+        "entities": [
+          {
+            "name": "Ethiopia",
+            "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
+          }
+        ],
+        "period": {
+          "start": 2015,
+          "end": 2022
+        },
+        "source_spec_id": "spec_777360501c3644608f2bea108c761b02"
+      },
+      {
+        "kind": "sum_of",
+        "id": "total",
+        "left": {
+          "input_id": "oda"
+        },
+        "right": {
+          "input_id": "oof"
+        },
+        "decision_ids": [
+          "total_combine"
+        ]
+      }
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "total"
+        ]
+      }
+    ]
+  },
+  "alternative_payloads": [
+    {
+      "description": "Read each flow as a measure over the donor whole and total them: a sum of two datasets no pin states, so admission asks the user whether to add them before it accepts the plan.",
+      "payload": {
+        "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+        "answer_mode": "computed",
+        "decisions": [
+          {
+            "slot": "combine",
+            "description": "Whether the two flows are added into one total.",
+            "options": [
+              "add them",
+              "show them separately"
+            ],
+            "chosen": "add them",
+            "resolved_by": "user",
+            "rationale": "The user chose to add them."
+          }
+        ],
+        "evidence_requirements": [
+          {
+            "kind": "dataset",
+            "id": "oda",
+            "measure": "ODA",
+            "entities": [
+              {
+                "name": "Ethiopia",
+                "role": "recipient"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2022
+            },
+            "unit": {
+              "currency": "USD",
+              "prices": "current"
+            }
+          },
+          {
+            "kind": "dataset",
+            "id": "oof",
+            "measure": "other official flows",
+            "entities": [
+              {
+                "name": "Ethiopia",
+                "role": "recipient"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2022
+            },
+            "unit": {
+              "currency": "USD",
+              "prices": "current"
+            }
+          },
+          {
+            "kind": "sum_of",
+            "id": "total",
+            "left": {
+              "input_id": "oda"
+            },
+            "right": {
+              "input_id": "oof"
+            },
+            "decision_ids": [
+              "combine"
+            ]
+          }
+        ],
+        "answered": [
+          {
+            "ask": 0,
+            "outputs": [
+              "total"
+            ]
+          }
+        ]
+      },
+      "first_proposal_refusal": "combination_unasked"
+    }
+  ]
+}

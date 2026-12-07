@@ -1,15 +1,13 @@
 """Archives, restores and drops ADK's session tables.
 
-`python -m harness.db.adk_archive VERB [--apply] [--allow-missing]
-[--backup BACKUP_ID]` runs one verb in one transaction and prints each
-statement it ran. Without `--apply` it rolls the transaction back, so a dry
-run checks everything the verb would do, the database's own refusals
+`python -m harness.db.adk_archive VERB [--apply] [--allow-missing] [--backup BACKUP_ID]` runs one
+verb in one transaction and prints each statement it ran. Without `--apply` it rolls the transaction
+back, so a dry run checks everything the verb would do, the database's own refusals
 included, and changes nothing. With `--apply` it commits.
 
 - `archive` runs `0005_rename_adk_tables.sql`, the migration that renames
-  ADK's five tables and `adk_ledger_imports` to `adk_archive_<name>`, after
-  the check startup runs before it (`harness.db.cutover_gates.BEFORE`, DFA07),
-  so its checks and its rename are the migration's own, and records the file in
+  ADK's five tables and `adk_ledger_imports` to `adk_archive_<name>`, so its
+  checks and its rename are the migration's own, and records the file in
   `harness_schema_migrations` as applied when it is not recorded yet. The
   file is one `DO` block and renames nothing a second time, so a rerun
   finds nothing to do.
@@ -67,7 +65,6 @@ database refused, and 2 on a usage error, a drop with `--apply` and no
 from __future__ import annotations
 
 import argparse
-import asyncio
 import functools
 import re
 import sys
@@ -76,13 +73,10 @@ from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
-import pydantic
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness.db.cutover_gates import BEFORE
-from harness.db.engine import build_database
+from harness.db.engine import run_job
 from harness.db.migrate import MIGRATIONS_DIR, bound_and_lock, record_applied, sha256
-from harness.settings import Settings
 
 ARCHIVE_MIGRATION = MIGRATIONS_DIR / "0005_rename_adk_tables.sql"
 PREFIX = "adk_archive_"
@@ -268,8 +262,6 @@ async def _archive(conn: Any) -> list[str]:
             "the harness's database."
         )
     before = await _relations(conn, ARCHIVED)
-    # The migration's own check, as `apply_pending` runs it (`BEFORE`).
-    await conn.execute(BEFORE[ARCHIVE_MIGRATION.name])
     await conn.execute(ARCHIVE_MIGRATION.read_text())
     after = {
         row["oid"]: row["relname"] for row in await conn.fetch(_DESCRIBE, [r.oid for r in before])
@@ -538,35 +530,16 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the verb and print what it ran. Returns the exit status."""
     arguments = _arguments(argv)
-    try:
-        settings = Settings()
-    except pydantic.ValidationError as exc:
-        # Each error's location and message only: an error's input can hold a
-        # secret, such as the password in `DATABASE_URL`.
-        errors = "\n".join(
-            f"  {'.'.join(map(str, error['loc'])) or 'settings'}: {error['msg']}"
-            for error in exc.errors(include_input=False)
-        )
-        print(f"adk_archive: the database settings are invalid:\n{errors}", file=sys.stderr)
-        return 2
-    database = build_database(settings=settings)
-    if database is None:
-        print("adk_archive: set DATABASE_URL or the SESSION_STORE_* variables", file=sys.stderr)
-        return 2
-
-    async def go() -> int:
-        try:
-            return await run(
-                database.engine,
-                verb=arguments.verb,
-                apply=arguments.apply,
-                allow_missing=getattr(arguments, "allow_missing", False),
-                backup=getattr(arguments, "backup", None),
-            )
-        finally:
-            await database.aclose()
-
-    return asyncio.run(go())
+    return run_job(
+        "adk_archive",
+        lambda engine: run(
+            engine,
+            verb=arguments.verb,
+            apply=arguments.apply,
+            allow_missing=getattr(arguments, "allow_missing", False),
+            backup=getattr(arguments, "backup", None),
+        ),
+    )
 
 
 if __name__ == "__main__":

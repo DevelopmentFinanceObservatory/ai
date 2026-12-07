@@ -7,9 +7,24 @@ dependencies = []
 
 [tool.uv]
 package = false
+# Relative durations need uv 0.9.17 or later.
+required-version = ">=0.9.17"
+# Hold back releases newer than 3 days, shorter than the 7-day Dependabot
+# cooldown so Dependabot opens a pull request only once uv admits the version.
+# To admit a fresh security fix, add a per-package entry with the timestamp
+# of the fix, then run `uv lock --upgrade-package <name>`:
+#   exclude-newer-package = { <name> = "<RFC 3339 time after the fix's upload>" }
+# or pass `--exclude-newer-package <name>=<RFC 3339 time>` once on the
+# command line. Remove the entry once the release is older than 3 days.
+# The git-rev dependencies (dfo-spec-kit, dfo-analysis-engine) are bumped by
+# hand, outside the gate and Dependabot.
+exclude-newer = "3 days"
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/*", "services/*", "evals"]
+
+[tool.uv.sources]
+testkit = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -36,12 +51,357 @@ dev = [
     # Generates data-mcp's Graph API wire models from the committed schema
     # snapshot (`just graph-models`). Pinned exactly: another release renders
     # the same schema differently, which the drift test reads as drift.
-    "datamodel-code-generator==0.83.0",
+    "datamodel-code-generator==0.104.0",
     # Drives presentation-mcp's view page in headless Chromium against the
     # wheel's bundled Prefab renderer (`-m browser`). CI installs the browser
     # with `playwright install`.
     "playwright>=1.64",
+    "testkit",
+    "import-linter>=2.3",
 ]
+
+[tool.importlinter]
+root_packages = [
+    "common",
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "evals",
+]
+exclude_type_checking_imports = false
+
+[[tool.importlinter.contracts]]
+name = "common imports no service, test kit or eval"
+type = "forbidden"
+source_modules = ["common"]
+forbidden_modules = [
+    "testkit",
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "evals",
+]
+
+[[tool.importlinter.contracts]]
+name = "MCP services are independent"
+type = "independence"
+modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+
+[[tool.importlinter.contracts]]
+name = "MCP services import no harness, test kit or eval"
+type = "forbidden"
+source_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+forbidden_modules = [
+    "harness",
+    "testkit",
+    "evals",
+]
+
+[[tool.importlinter.contracts]]
+name = "testkit imports no service or eval"
+type = "forbidden"
+source_modules = ["testkit"]
+forbidden_modules = [
+    "data_mcp",
+    "analysis_mcp",
+    "presentation_mcp",
+    "harness",
+    "evals",
+]
+ignore_imports = [
+    # The harness test doubles and suite guards drive the harness and the MCP services.
+    "testkit.harness.** -> harness.**",
+    "testkit.harness.** -> data_mcp.**",
+    "testkit.harness.** -> analysis_mcp.**",
+    "testkit.harness.** -> presentation_mcp.**",
+]
+
+[[tool.importlinter.contracts]]
+name = "harness imports no test kit or eval"
+type = "forbidden"
+source_modules = ["harness"]
+forbidden_modules = ["testkit", "evals"]
+
+[[tool.importlinter.contracts]]
+name = "harness layers"
+type = "layers"
+containers = ["harness"]
+layers = [
+    "studio",
+    "graph",
+    "agents",
+    "tools | public_mcp",
+    "turn",
+    "cards",
+    "db",
+    "pipeline",
+    "plan",
+    "wire",
+]
+exhaustive = true
+exhaustive_ignores = [
+    "cli",
+    "server",
+    "settings",
+    "wiring",
+    "langfuse_export",
+]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports the service assembly"
+type = "forbidden"
+source_modules = [
+    "harness.wire",
+    "harness.plan",
+    "harness.pipeline",
+    "harness.db",
+    "harness.cards",
+    "harness.turn",
+    "harness.tools",
+    "harness.public_mcp",
+    "harness.agents",
+    "harness.graph",
+    "harness.studio",
+]
+forbidden_modules = [
+    "harness.server",
+    "harness.wiring",
+    "harness.cli",
+    "harness.langfuse_export",
+]
+
+[[tool.importlinter.contracts]]
+name = "pipeline stages"
+type = "layers"
+containers = ["harness.pipeline"]
+layers = ["translation | execution", "compilation", "evidence", "surface"]
+
+[[tool.importlinter.contracts]]
+name = "agents"
+type = "layers"
+containers = ["harness.agents"]
+layers = ["host", "planner", "orchestrator", "models"]
+
+[[tool.importlinter.contracts]]
+name = "Studio reaches the services without the public surface"
+type = "forbidden"
+source_modules = ["harness.studio", "harness.graph", "harness.agents"]
+forbidden_modules = ["harness.public_mcp"]
+
+[[tool.importlinter.contracts]]
+name = "the public surface keeps out Studio's vouched executor"
+type = "forbidden"
+source_modules = ["harness.public_mcp"]
+forbidden_modules = ["harness.pipeline.surface.vouched"]
+
+[[tool.importlinter.contracts]]
+name = "service servers stay at the edge"
+type = "forbidden"
+source_modules = [
+    "harness.wire",
+    "harness.plan",
+    "harness.pipeline",
+    "harness.db",
+    "harness.cards",
+    "harness.turn",
+    "harness.tools",
+    "harness.graph",
+]
+forbidden_modules = [
+    "data_mcp.server",
+    "analysis_mcp.server",
+    "presentation_mcp.server",
+]
+
+[[tool.importlinter.contracts]]
+name = "harness imports only the listed service modules"
+type = "forbidden"
+source_modules = ["harness"]
+forbidden_modules = ["data_mcp", "analysis_mcp", "presentation_mcp"]
+allow_indirect_imports = true
+ignore_imports = [
+    # The service modules harness may import. A new one is a reviewed line here.
+    "harness.** -> analysis_mcp.digest.shared",
+    "harness.** -> analysis_mcp.frames.resolution",
+    "harness.** -> analysis_mcp.opspec.identity",
+    "harness.** -> analysis_mcp.opspec.models",
+    "harness.** -> analysis_mcp.opspec.types",
+    "harness.** -> analysis_mcp.opspec.units",
+    "harness.** -> analysis_mcp.runner.derived",
+    "harness.** -> analysis_mcp.runner.verbs",
+    "harness.** -> analysis_mcp.server",
+    "harness.** -> analysis_mcp.summary.result",
+    "harness.** -> data_mcp.definitions.holder",
+    "harness.** -> data_mcp.definitions.identity",
+    "harness.** -> data_mcp.definitions.protocol",
+    "harness.** -> data_mcp.definitions.registration",
+    "harness.** -> data_mcp.definitions.writes",
+    "harness.** -> data_mcp.export.artifact_resource",
+    "harness.** -> data_mcp.frames.parse",
+    "harness.** -> data_mcp.frames.register",
+    "harness.** -> data_mcp.frames.series_statistics",
+    "harness.** -> data_mcp.frames.stat_var_list",
+    "harness.** -> data_mcp.get_data.admission",
+    "harness.** -> data_mcp.get_data.digest",
+    "harness.** -> data_mcp.get_data.manifest",
+    "harness.** -> data_mcp.get_data.mint",
+    "harness.** -> data_mcp.get_data.models",
+    "harness.** -> data_mcp.refusals.codes",
+    "harness.** -> data_mcp.refusals.refusal",
+    "harness.** -> data_mcp.search.answer",
+    "harness.** -> data_mcp.search.digest",
+    "harness.** -> data_mcp.search.result",
+    "harness.** -> data_mcp.search.scope",
+    "harness.** -> data_mcp.search.tool",
+    "harness.** -> data_mcp.server",
+    "harness.** -> data_mcp.settings",
+    "harness.** -> data_mcp.skills.client",
+    "harness.** -> data_mcp.skills.extension",
+    "harness.** -> data_mcp.skills.read_log",
+    "harness.** -> data_mcp.skills.resources",
+    "harness.** -> data_mcp.skills.tool",
+    "harness.** -> data_mcp.sources.render",
+    "harness.** -> data_mcp.upstream.catalogue_counts",
+    "harness.** -> data_mcp.upstream.deadline",
+    "harness.** -> data_mcp.upstream.errors",
+    "harness.** -> data_mcp.upstream.graph_wire",
+    "harness.** -> data_mcp.upstream.holder",
+    "harness.** -> data_mcp.upstream.nodes",
+    "harness.** -> data_mcp.upstream.operations",
+    "harness.** -> data_mcp.upstream.resolution",
+    "harness.** -> presentation_mcp.assembler.contract",
+    "harness.** -> presentation_mcp.assembler.holder",
+    "harness.** -> presentation_mcp.assembler.refusals",
+    "harness.** -> presentation_mcp.projection.card_facts",
+    "harness.** -> presentation_mcp.projection.projection",
+    "harness.** -> presentation_mcp.server",
+    "harness.** -> presentation_mcp.settings",
+    "harness.** -> presentation_mcp.tools",
+]
+
+[[tool.importlinter.contracts]]
+name = "studio interior"
+type = "layers"
+containers = ["harness.studio"]
+layers = [
+    "routes",
+    "runner",
+    "edit | stream",
+    "translate",
+    "clients",
+    "refresh",
+    "auth | answers",
+]
+
+[[tool.importlinter.contracts]]
+name = "turn interior"
+type = "layers"
+containers = ["harness.turn"]
+layers = [
+    "loop | ledger | price_gate",
+    "conversation",
+    "slots",
+    "node",
+    "transcript",
+    "store",
+    "run_tables | budget | events | executor | segment | fatal_codes",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "conversation interior"
+type = "layers"
+containers = ["harness.turn.conversation"]
+layers = [
+    "store",
+    "state",
+    "digest",
+    "approval | pending | usage",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "public mcp interior"
+type = "layers"
+containers = ["harness.public_mcp"]
+layers = [
+    "combined",
+    "skill",
+    "tools",
+    "ops",
+    "server",
+    "catalogue",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "cards interior"
+type = "layers"
+containers = ["harness.cards"]
+layers = [
+    "rolling | units",
+    "charts | records",
+    "frames | plan_card",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "plan interior"
+type = "layers"
+containers = ["harness.plan"]
+layers = [
+    "card",
+    "state",
+    "model",
+    "checks | search | shapes",
+    "terms | texts",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "studio routes"
+type = "layers"
+containers = ["harness.studio.routes"]
+exhaustive = true
+layers = [
+    "router",
+    "turn | interrupt | resume | cancel | composition",
+    "segment | approvals | reads",
+    "claim",
+]
+
+[[tool.importlinter.contracts]]
+name = "studio translate interior"
+type = "layers"
+containers = ["harness.studio.translate"]
+exhaustive = true
+layers = [
+    "translator",
+    "pauses | closing | reading",
+    "retries",
+    "recording",
+    "details | questions",
+    "fatal",
+]
+
+[[tool.importlinter.contracts]]
+name = "planner interior"
+type = "layers"
+containers = ["harness.agents.planner"]
+layers = [
+    "run",
+    "tools | carried",
+    "prompt",
+    "draft | translate",
+    "reads | session",
+    "call",
+    "submit",
+    "authored | entry_ends | pydantic_run",
+]
+exhaustive = true
 
 [tool.ruff]
 target-version = "py313"
@@ -67,6 +427,7 @@ select = [
 ignore = [
     "E501",     # Line length (formatter handles)
     "PLR0913",  # Too many arguments
+    "PLR0917",  # Too many positional arguments (pytest fixtures and MCP tool parameters are positional)
     "PLR0912",  # Too many branches
     "PLR0914",  # Too many locals
     "PLR0915",  # Too many statements
@@ -85,6 +446,9 @@ unfixable = []
 "**/tests/**/*.py" = ["ANN", "PLR2004"]
 # Notebooks: don't require annotations; allow REPL-style patterns.
 "**/*.ipynb" = ["ANN", "F401", "F811", "E402"]
+# Every Studio wire model is a pydantic model through `harness.wire.base.WireModel`,
+# which ruff cannot follow across modules, so list defaults read as mutable class attributes.
+"services/harness/src/harness/wire/*.py" = ["RUF012"]
 
 # The harness runs its agents on Pydantic AI and its turns on its own tables;
 # nothing in the workspace imports google-adk.
@@ -107,37 +471,37 @@ python-version = "3.13"
 # Single root-level pytest config so the whole workspace's tests collect and
 # run in one invocation (`uv run pytest` from repo root). Without
 # --import-mode=importlib, pytest's default "prepend" import mode collides on
-# same-named test modules across packages/services (e.g. test_settings.py
+# same-named test modules across the packages and services (e.g. test_settings.py
 # exists in packages/common, services/harness, and services/data-mcp) with
 # no __init__.py to disambiguate them, causing an "import file mismatch"
 # error at collection time.
 #
-# consider_namespace_packages handles the other half of that problem. Two
-# service directories carry a tests/__init__.py (data-mcp, presentation-mcp)
-# so that their own test files can use relative imports for shared local
-# helpers. Every service directory has a hyphen in its name, so
-# --import-mode=importlib's package walk stops there and both directories'
-# packages resolve to the same dotted name, "tests". Without this option,
-# whichever service's tests import first wins that name in sys.modules, and
-# the other service's same-named test modules (test_server.py, ...) are
-# collected but never actually run. Their nodeids re-execute the first
-# service's test functions. consider_namespace_packages lets pytest keep
-# walking past the hyphenated directory as a PEP 420 namespace package, so
-# each resolves to a distinct dotted name
-# ("services.data-mcp.tests.test_server" vs.
-# "services.presentation-mcp.tests.test_server").
+# consider_namespace_packages handles the other half of that problem. No
+# service tests directory has an __init__.py, and every service directory
+# has a hyphen in its name. With this option pytest treats each tests
+# directory as a PEP 420 namespace package and walks past the hyphenated
+# directory, so same-named test modules in different services resolve to
+# distinct dotted names ("services.data-mcp.tests.test_server" vs.
+# "services.presentation-mcp.tests.test_server"), and relative imports such
+# as `from ..support.digest_corpus import ...` resolve within their own tree.
 [tool.pytest.ini_options]
 testpaths = [
+    "tests",
     "packages/common/tests",
+    "packages/testkit/tests",
     "services/harness/tests",
     "services/data-mcp/tests",
     "services/analysis-mcp/tests",
     "services/presentation-mcp/tests",
+    "evals/tests",
 ]
 python_files = ["test_*.py"]
 addopts = "--import-mode=importlib"
 consider_namespace_packages = true
 asyncio_mode = "auto"
+# Each async fixture runs in the event loop of its own scope. pytest-asyncio
+# warns while this is unset, ahead of a default of "function".
+asyncio_default_fixture_loop_scope = "fixture-scope"
 # A test still running after faulthandler_timeout seconds dumps every thread's
 # stack and ends the run. The slowest test takes about 3 seconds. pytest
 # disarms the timer for the rest of a test once it has failed, so a hang in a

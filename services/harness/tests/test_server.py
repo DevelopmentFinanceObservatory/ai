@@ -2,55 +2,39 @@ from __future__ import annotations
 
 import asyncio
 import os
-import socket
 import subprocess
 import sys
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
 import asyncpg
 import httpx2
 import pytest
-from analysis_mcp.fixtures import seed_fixture_store
-from common import telemetry
-from common.materialisation import get_store as get_analysis_mcp_store
+from common.telemetry import tracing as telemetry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from fastmcp import Client
-from fastmcp.client.transports import StreamableHttpTransport
 from harness import __version__
 from harness import server as server_module
-from harness.mcp_client import McpExecutor
+from harness.agents.models.surface import ModelNameRefusedError
 from harness.server import create_app
 from harness.settings import (
-    ANALYSIS_MCP_MOUNT_PATH,
-    DATA_MCP_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
-    StudioToolTransport,
 )
-from harness.studio_stream import SHUTDOWN_WAIT_S
-from harness.studio_translate import _RecordingSurface
-from harness.surface import ModelNameRefusedError
-from harness.wire import TURN_INDEX_HEADER
-from mcp import MCPError
-from mcp.shared._httpx_utils import McpHttpClientFactory
-from presentation_mcp import server as presentation_server
-from presentation_mcp.theme import THEME_CSS, THEME_HASH
+from harness.studio.stream.stream import SHUTDOWN_WAIT_S
+from harness.studio.translate.recording import RecordingSurface
+from harness.wire.frames import TURN_INDEX_HEADER
+from presentation_mcp import tools
+from presentation_mcp.views.theme import THEME_CSS, THEME_HASH
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testkit.asgi import run_lifespan
+from testkit.env import clean_env
 
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Isolate tests from any of these vars set in the ambient environment."""
-    for var in (
-        "DATA_MCP_URL",
-        "ANALYSIS_MCP_URL",
-        "PRESENTATION_MCP_URL",
+_clean_env = clean_env(
+    (
         "DATABASE_URL",
         "SESSION_STORE_INSTANCE_CONNECTION_NAME",
         "SESSION_STORE_DATABASE",
@@ -59,92 +43,8 @@ def _clean_env(monkeypatch):
         "SESSION_STORE_MAX_OVERFLOW",
         "SESSION_STORE_CONNECT_TIMEOUT_S",
         "PORT",
-    ):
-        monkeypatch.delenv(var, raising=False)
-
-
-@asynccontextmanager
-async def _running_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Drive `app`'s ASGI lifespan by hand for an in-process MCP handshake.
-
-    `httpx2.ASGITransport` only forwards HTTP request/response events, not
-    lifespan events -- but each mounted FastMCP app's
-    `StreamableHTTPSessionManager` starts inside that app's own lifespan
-    (composed into the harness app's lifespan by `combine_lifespans` in
-    `harness.server.create_app`). Without running the lifespan, a request to
-    a mounted MCP path fails with "session manager task group was not
-    initialized". Real servers (uvicorn, Cloud Run) send these events
-    automatically; this replays just enough of the ASGI lifespan protocol --
-    including the `state` key Starlette's lifespan handling requires -- to
-    exercise the same startup/shutdown path in a test.
-    """
-    receive_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    startup_complete = asyncio.Event()
-    shutdown_complete = asyncio.Event()
-
-    async def receive() -> MutableMapping[str, Any]:
-        return await receive_queue.get()
-
-    async def send(message: MutableMapping[str, Any]) -> None:
-        if message["type"] == "lifespan.startup.complete":
-            startup_complete.set()
-        elif message["type"] == "lifespan.shutdown.complete":
-            shutdown_complete.set()
-
-    task = asyncio.create_task(app({"type": "lifespan", "state": {}}, receive, send))
-    await receive_queue.put({"type": "lifespan.startup"})
-    await asyncio.wait(
-        {task, asyncio.ensure_future(startup_complete.wait())},
-        return_when=asyncio.FIRST_COMPLETED,
     )
-    if task.done():
-        task.result()  # surface a startup failure instead of hanging forever
-    try:
-        yield
-    finally:
-        await receive_queue.put({"type": "lifespan.shutdown"})
-        await asyncio.wait(
-            {task, asyncio.ensure_future(shutdown_complete.wait())},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if not task.done():
-            await task
-
-
-def _mounted_mcp_transport(
-    app: FastAPI, mounted_path: str, *, statuses: list[int] | None = None
-) -> StreamableHttpTransport:
-    """Build a fastmcp `Client` transport that talks MCP to `mounted_path` on `app`.
-
-    Routes through `httpx2.ASGITransport` so the handshake (initialize ->
-    list_tools) exercises the real streamable-HTTP wire protocol against the
-    composed app in-process, no real socket or network hop required.
-    `statuses`, when given, collects the HTTP status of every response: mcp's
-    client raises a non-2xx answer as `MCPError(INTERNAL_ERROR)` without its
-    status, so a test reads a 401 off this list.
-    """
-    recorded = statuses if statuses is not None else []
-
-    async def record(response: httpx2.Response) -> None:
-        recorded.append(response.status_code)
-
-    # fastmcp's `StreamableHttpTransport` also passes `follow_redirects=True` to
-    # this factory at call time, which `McpHttpClientFactory` doesn't declare
-    # (fastmcp's own factories hit the same mismatch -- see
-    # `StreamableHttpTransport._make_verify_factory`) -- `**kwargs` absorbs it
-    # and `cast` tells the type checker to trust the resulting shape.
-    def factory(**kwargs: Any) -> httpx2.AsyncClient:
-        return httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app),
-            base_url="http://testserver",
-            event_hooks={"response": [record]},
-            **kwargs,
-        )
-
-    return StreamableHttpTransport(
-        url=f"http://testserver{mounted_path}",
-        httpx_client_factory=cast(McpHttpClientFactory, factory),
-    )
+)
 
 
 @pytest.mark.parametrize("database_url", [None, "sqlite+aiosqlite:///:memory:"])
@@ -155,38 +55,12 @@ def test_create_app_refuses_a_missing_or_non_postgres_database(database_url: str
         create_app(settings=Settings(database_url=database_url))
 
 
-async def test_lifespan_shutdown_closes_the_studio_executor(
-    monkeypatch: pytest.MonkeyPatch,
-    pg_database_url: str,
-) -> None:
-    """The server's studio executor is `McpExecutor`,
-    which opens one long-lived presentation-mcp client per conversation and
-    has nothing else on the served path to close it
-    (`harness.mcp_client.McpExecutor.aclose`). `_lifespan`'s shutdown must
-    route to it via `StudioRunner.aclose`."""
-    closed: list[bool] = []
-    original_aclose = McpExecutor.aclose
-
-    async def tracking_aclose(self: McpExecutor) -> None:
-        closed.append(True)
-        await original_aclose(self)
-
-    monkeypatch.setattr(McpExecutor, "aclose", tracking_aclose)
-    app = create_app(settings=Settings(database_url=pg_database_url))
-    assert isinstance(app.state.studio.recorder._executor, McpExecutor)
-
-    async with _running_lifespan(app):
-        assert closed == []
-
-    assert closed == [True]
-
-
 async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_the_database(
     pg_database_url: str,
 ) -> None:
     """A Studio stream's owner still making its closing write at shutdown
     finishes before `_lifespan` closes the database it writes to
-    (`harness.studio_stream.LiveOwners`). The early mints are cancelled
+    (`harness.studio.stream.stream.LiveOwners`). The early mints are cancelled
     first, which ends an owner's wait for its stream's mints, so the wait
     for the owners is spent on closing writes."""
     app = create_app(settings=Settings(database_url=pg_database_url))
@@ -211,7 +85,7 @@ async def test_lifespan_shutdown_waits_for_the_stream_owners_before_it_closes_th
         order.append("owner finished")
 
     app.state.database_aclose = recorded_close
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         app.state.early_mints = Mints()
         app.state.studio.owners.start(settling())
 
@@ -222,13 +96,13 @@ async def test_the_app_starts_presentation_mcps_chart_worker_once_and_stops_it(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
-    """presentation-mcp is served on its own mount and inside the combined
-    server, and its lifespan, which owns the chart worker, runs once for both."""
-    worker = presentation_server._chart_worker
+    """presentation-mcp's lifespan runs for the app and for the combined server,
+    and that lifespan, which owns the chart worker, starts it once for both."""
+    worker = tools.chart_worker()
     monkeypatch.setattr(worker, "_warm", True)
     app = create_app(settings=Settings(database_url=pg_database_url))
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         assert worker._warming is not None
         await worker._warming
         process = worker._process
@@ -265,7 +139,7 @@ def test_a_chart_worker_started_from_the_console_script_module_leaves_the_harnes
         "import sys\n"
         "\n"
         "from harness.cli import main  # noqa: F401\n"
-        "from presentation_mcp.chart_worker import ChartWorker\n"
+        "from presentation_mcp.charts.chart_worker import ChartWorker\n"
         "\n"
         "\n"
         "async def run() -> None:\n"
@@ -315,33 +189,18 @@ def test_a_server_with_a_shared_secret_does_not_log_open_auth(
     assert not any("STUDIO AUTH IS OPEN" in w for w in warnings)
 
 
-@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
-def test_the_server_says_at_startup_whether_early_mints_are_on(
+def test_the_server_says_at_startup_that_early_mints_are_on(
     monkeypatch: pytest.MonkeyPatch,
-    on: bool,
     pg_database_url: str,
 ) -> None:
-    """`EARLY_MINT` decides whether the studio gets early mints at all, and the
-    server logs which way it went."""
+    """The studio gets early mints, and the server logs it."""
     infos: list[str] = []
     monkeypatch.setattr(server_module.logger, "info", lambda msg, *args: infos.append(msg % args))
 
-    app = create_app(settings=Settings(database_url=pg_database_url, early_mint=on))
+    app = create_app(settings=Settings(database_url=pg_database_url))
 
-    assert (app.state.studio.early_mints is not None) is on
-    assert any(line.startswith(f"early mints: {'on' if on else 'off'}") for line in infos)
-
-
-@pytest.mark.parametrize("transport", ["loopback", "in_process"])
-def test_the_server_says_at_startup_which_studio_tool_transport_it_runs(
-    monkeypatch: pytest.MonkeyPatch, transport: StudioToolTransport, pg_database_url: str
-) -> None:
-    logged: list[tuple[object, ...]] = []
-    monkeypatch.setattr(server_module.logger, "info", lambda msg, *args: logged.append(args))
-
-    create_app(settings=Settings(database_url=pg_database_url, studio_tool_transport=transport))
-
-    assert (transport,) in logged
+    assert app.state.studio.early_mints is not None
+    assert any(line.startswith("early mints: on") for line in infos)
 
 
 def test_the_execute_node_runs_against_the_recorded_surface(
@@ -349,7 +208,8 @@ def test_the_execute_node_runs_against_the_recorded_surface(
     pg_database_url: str,
 ) -> None:
     """The `execute` node must run the approved plan against the RECORDED
-    surface (`_RecordingSurface`, wrapping `StudioRunner.surface_recorder`),
+    surface (`harness.studio.translate.recording.RecordingSurface`, wrapping
+    `StudioRunner.surface_recorder`),
     not the bare `ToolSurface` `build_studio_surface` returns -- otherwise
     every plan step's `activity.step` frame goes missing on the served path
     and only compose's presentation calls show up. A test that only checked
@@ -368,7 +228,7 @@ def test_the_execute_node_runs_against_the_recorded_surface(
     app = create_app(settings=Settings(database_url=pg_database_url))
 
     surface_recorder = app.state.studio.surface_recorder
-    assert isinstance(surface_recorder, _RecordingSurface)
+    assert isinstance(surface_recorder, RecordingSurface)
     assert captured["tool_surface"] is surface_recorder
 
 
@@ -403,26 +263,7 @@ def test_telemetry_state_is_readable_from_a_route_that_reaches_the_app(
     assert client.get("/healthz").json()["telemetry"] == state
 
 
-async def test_healthz_nested_under_mounted_mcp_prefixes(pg_database_url: str) -> None:
-    """Each mounted FastMCP app keeps its own `/healthz` under its prefix,
-    at a distinct path from the harness's top-level `/healthz` above. This
-    route bypasses the MCP session manager entirely, so it works without
-    driving the app's lifespan.
-    """
-    app = create_app(settings=Settings(database_url=pg_database_url))
-    transport = httpx2.ASGITransport(app=app)
-
-    async with httpx2.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        data_response = await client.get(f"{DATA_MCP_MOUNT_PATH}/healthz")
-        analysis_response = await client.get(f"{ANALYSIS_MCP_MOUNT_PATH}/healthz")
-        presentation_response = await client.get(f"{PRESENTATION_MCP_MOUNT_PATH}/healthz")
-
-    assert data_response.status_code == 200
-    assert analysis_response.status_code == 200
-    assert presentation_response.status_code == 200
-
-
-_OUTSIDE_CLIENT = ("203.0.113.7", 443)  # TEST-NET-3: any address off loopback
+_OUTSIDE_CLIENT = ("203.0.113.7", 443)  # TEST-NET-3: an address off this host
 _INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -435,48 +276,11 @@ _INITIALIZE = {
 }
 
 
-@pytest.mark.parametrize(
-    "mount", [DATA_MCP_MOUNT_PATH, ANALYSIS_MCP_MOUNT_PATH, PRESENTATION_MCP_MOUNT_PATH]
-)
-async def test_a_direct_mount_refuses_an_outside_client_whatever_token_it_holds(
-    mount: str,
-    pg_database_url: str,
-) -> None:
-    """Outside MCP clients use the combined server at `/mcp/`. A direct mount
-    answers an outside request 403 before the bearer check, and keeps
-    `/healthz` open."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-    headers = {
-        "authorization": "Bearer test-token",
-        "accept": "application/json, text/event-stream",
-    }
-
-    async with _running_lifespan(app):
-        async with httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
-            base_url="http://testserver",
-        ) as outside:
-            refused = await outside.post(f"{mount}/mcp", json=_INITIALIZE, headers=headers)
-            health = await outside.get(f"{mount}/healthz")
-        async with httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app), base_url="http://testserver"
-        ) as loopback:
-            # The same route from loopback reaches the bearer check, and past it.
-            unauthenticated = await loopback.post(f"{mount}/mcp", json=_INITIALIZE)
-            served = await loopback.post(f"{mount}/mcp", json=_INITIALIZE, headers=headers)
-
-    assert refused.status_code == 403
-    assert "/mcp/" in refused.json()["detail"]
-    assert health.status_code == 200
-    assert unauthenticated.status_code == 401
-    assert served.status_code == 200
-
-
 async def test_the_combined_server_serves_an_outside_client(pg_database_url: str) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
 
     async with (
-        _running_lifespan(app),
+        run_lifespan(app),
         httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
             base_url="http://testserver",
@@ -494,275 +298,45 @@ async def test_the_combined_server_serves_an_outside_client(pg_database_url: str
     assert response.status_code == 200
 
 
-async def test_the_presentation_theme_stylesheet_is_served_to_an_outside_client_without_a_token(
+async def test_the_presentation_mount_serves_its_stylesheet_alone_and_the_child_mounts_are_gone(
     pg_database_url: str,
 ) -> None:
     """A view's iframe loads its theme from `<mount>/theme-<hash>.css`, from
     the host's browser, and cannot send the bearer, so the path stays open to
-    an outside client while the MCP route beside it refuses one."""
+    an outside client. Nothing else answers under the presentation mount, and
+    data-mcp and analysis-mcp have no mount: Studio calls the children in
+    process and outside clients use `/mcp/`."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-    theme_path = f"{PRESENTATION_MCP_MOUNT_PATH}/theme-{THEME_HASH}.css"
+    headers = {
+        "authorization": "Bearer test-token",
+        "accept": "application/json, text/event-stream",
+    }
 
-    async with httpx2.AsyncClient(
-        transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
-        base_url="http://testserver",
-    ) as outside:
-        theme = await outside.get(theme_path)
-        refused = await outside.post(f"{PRESENTATION_MCP_MOUNT_PATH}/mcp", json={})
+    async with (
+        run_lifespan(app),
+        httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app, client=_OUTSIDE_CLIENT),
+            base_url="http://testserver",
+        ) as outside,
+        httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://testserver"
+        ) as local,
+    ):
+        theme = await outside.get(f"{PRESENTATION_MCP_MOUNT_PATH}/theme-{THEME_HASH}.css")
+        gone = [
+            await client.request(method, f"{mount}{route}", json=body, headers=headers)
+            for client in (outside, local)
+            for mount in ("/mcp/data", "/mcp/analysis", PRESENTATION_MCP_MOUNT_PATH)
+            for method, route, body in (
+                ("POST", "/mcp", _INITIALIZE),
+                ("GET", "/healthz", None),
+            )
+        ]
 
-    assert refused.status_code == 403
     assert theme.status_code == 200
     assert theme.text == THEME_CSS
     assert theme.headers["content-type"] == "text/css; charset=utf-8"
-
-
-async def test_mounted_data_mcp_reports_its_tools(pg_database_url: str) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        transport = _mounted_mcp_transport(app, f"{DATA_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport, auth="test-token") as client:
-            tools = await client.list_tools()
-
-    assert [tool.name for tool in tools] == [
-        "search",
-        "get_data",
-        "describe",
-        "get_skill",
-        "sources",
-        "export_data",
-        "resolve_definition",
-    ]
-
-
-async def test_a_held_data_mcp_client_authenticates_every_call_not_just_the_first(
-    pg_database_url: str,
-) -> None:
-    """Regression for a suspected failure mode of `harness.mcp_client`'s
-    held-per-conversation clients: a `Client` entered once and reused for
-    several `call_tool`s must attach its bearer token to every one, not
-    just whichever request happened while it was auth'd during `__aenter__`.
-    Drives the real `RequireAuthMiddleware` gate three calls deep on one
-    entered session -- a 401 on any call but the first would raise
-    `MCPError` and fail this test, the same way the mount
-    already refuses an unauthenticated request in the test above."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        transport = _mounted_mcp_transport(app, f"{DATA_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport, auth="test-token") as client:
-            for i in range(3):
-                # `search`'s own upstream call has nothing to reach in this
-                # test environment and refuses -- that refusal is a normal,
-                # successful MCP result (`is_error=True`); only a 401 would
-                # raise, and it would raise before this line returns.
-                result = await client.call_tool(
-                    "search",
-                    {"parts": [{"variable": f"x{i}"}], "raw_query": "x"},
-                    raise_on_error=False,
-                )
-                assert result is not None
-
-
-async def test_mounted_data_mcp_refuses_an_unauthenticated_request(pg_database_url: str) -> None:
-    """The mount itself, not just the harness's own client, rejects a caller
-    with no token, since the gate is enforced at the FastMCP layer instead
-    of only by threading `auth=` through `harness.mcp_client`."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        statuses: list[int] = []
-        transport = _mounted_mcp_transport(app, f"{DATA_MCP_MOUNT_PATH}/mcp", statuses=statuses)
-        with pytest.raises(MCPError):
-            async with Client(transport) as client:
-                await client.list_tools()
-
-    assert set(statuses) == {401}
-
-
-async def test_mounted_analysis_mcp_reports_its_tools(pg_database_url: str) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        transport = _mounted_mcp_transport(app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport, auth="test-token") as client:
-            tools = await client.list_tools()
-
-    assert {tool.name for tool in tools} == {
-        "aggregate",
-        "compare",
-        "growth",
-        "rank",
-        "share_of",
-        "quotient_of",
-        "join",
-        "filter",
-        "sum_of",
-        "resolve_anchor",
-    }
-
-
-async def test_mounted_analysis_mcp_refuses_an_unauthenticated_request(
-    pg_database_url: str,
-) -> None:
-    """The mount itself, not just the harness's own client, rejects a caller
-    with no token, since the gate is enforced at the FastMCP layer instead
-    of only by threading `auth=` through `harness.mcp_client`."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        statuses: list[int] = []
-        transport = _mounted_mcp_transport(app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp", statuses=statuses)
-        with pytest.raises(MCPError):
-            async with Client(transport) as client:
-                await client.list_tools()
-
-    assert set(statuses) == {401}
-
-
-async def test_mounted_analysis_mcp_aggregate_returns_a_real_digest_through_the_wire(
-    pg_database_url: str,
-) -> None:
-    """`test_mounted_analysis_mcp_reports_its_tools` above proves the mount
-    lists seven tools, but never calls one -- every verb's own correctness
-    still rests entirely on analysis-mcp's own test suite, and the composed
-    application (this harness's own ASGI mount, routed through the real
-    streamable-HTTP handshake) is never itself exercised. This drives the
-    same in-process handshake, then actually calls `aggregate` through it
-    and reads the real digest back -- the analysis-mcp process-wide store
-    (`common.materialisation`) is seeded only after the mounted app's own
-    lifespan has built it, the same store the mounted tool call resolves
-    `frame_ref` against, since analysis-mcp's own `_lifespan` overwrites
-    whatever store existed before `_running_lifespan` drives startup."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        handles = await seed_fixture_store(get_analysis_mcp_store())
-        transport = _mounted_mcp_transport(app, f"{ANALYSIS_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport, auth="test-token") as client:
-            result = await client.call_tool(
-                "aggregate",
-                {
-                    "frame_ref": handles.plain_single_unit,
-                    "aggregation": "sum",
-                    "group_by": ["reporter"],
-                },
-            )
-
-    assert result.is_error is False
-    digest = result.content[0].text
-    # Every number is engine-computed, from `plain_single_unit_frame`'s own
-    # fixture data (see `analysis_mcp.fixtures`'s `_ODA_DISBURSED_BY_DONOR_YEAR`).
-    assert "reporter=dcid:USA" in digest
-    assert "166683000000" in digest  # USA: 47_805 + 55_303 + 63_575 (billions)
-    assert "unit: dcid:USDollar" in digest
-
-
-async def test_mounted_presentation_mcp_reports_zero_tools_when_no_platform_is_reachable(
-    pg_database_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """presentation-mcp's own lifespan fetches apis' `/api/presentation/release`
-    at startup and mounts its tools from that document; with no platform
-    reachable in this in-process test, it comes up tool-less and degraded
-    instead (see `presentation_mcp.server`'s tests, which mock that fetch and
-    pin the three-tools-mounted case). Its platform URL is a port this test bound and
-    released, so a dfo-apis proxy on the default port is not reached.
-    """
-    with socket.socket() as closed:
-        closed.bind(("127.0.0.1", 0))
-        port = closed.getsockname()[1]
-    monkeypatch.setattr(
-        presentation_server,
-        "settings",
-        presentation_server.settings.model_copy(
-            update={"dfo_apis_url": f"http://127.0.0.1:{port}"}
-        ),
-    )
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        transport = _mounted_mcp_transport(app, f"{PRESENTATION_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport, auth="test-token") as client:
-            tools = await client.list_tools()
-
-    assert tools == []
-
-
-async def test_mounted_presentation_mcp_refuses_an_unauthenticated_request(
-    pg_database_url: str,
-) -> None:
-    """The mount itself, not just the harness's own client, rejects a caller
-    with no token, since the gate is enforced at the FastMCP layer instead
-    of only by threading `auth=` through `harness.mcp_client`."""
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    async with _running_lifespan(app):
-        statuses: list[int] = []
-        transport = _mounted_mcp_transport(
-            app, f"{PRESENTATION_MCP_MOUNT_PATH}/mcp", statuses=statuses
-        )
-        with pytest.raises(MCPError):
-            async with Client(transport) as client:
-                await client.list_tools()
-
-    assert set(statuses) == {401}
-
-
-async def test_startup_fails_loudly_when_its_own_token_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-    pg_database_url: str,
-) -> None:
-    """The startup self-check sends a token the mounts refuse, so startup
-    fails with the message naming `MCP_API_TOKEN` rather than a bare
-    `MCPError` on a user's first turn."""
-    monkeypatch.setattr(server_module, "bearer_token", lambda: "not-the-token")
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token="test-token"))
-
-    # Each mounted app's session manager wraps the failure in its own task
-    # group on the way out.
-    with pytest.RaisesGroup(
-        pytest.RaisesExc(RuntimeError, match="could not authenticate"), flatten_subgroups=True
-    ):
-        async with _running_lifespan(app):
-            pass
-
-
-async def test_mcp_auth_disabled_lets_an_unauthenticated_request_through(
-    pg_database_url: str,
-) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_auth_disabled=True))
-
-    async with _running_lifespan(app):
-        transport = _mounted_mcp_transport(app, f"{DATA_MCP_MOUNT_PATH}/mcp")
-        async with Client(transport) as client:
-            tools = await client.list_tools()
-
-    assert [tool.name for tool in tools] == [
-        "search",
-        "get_data",
-        "describe",
-        "get_skill",
-        "sources",
-        "export_data",
-        "resolve_definition",
-    ]
-
-
-async def test_unset_mcp_api_token_mints_one_the_harness_can_call_itself_with(
-    pg_database_url: str,
-) -> None:
-    """Default settings (`MCP_API_TOKEN` and `MCP_AUTH_DISABLED` both unset).
-    A per-process token is minted, and `harness.server._lifespan`'s own
-    startup self-check (a real `list_tools` call against the data-mcp
-    mount, over the same ASGI/auth path a live request would take) proves
-    the harness can authenticate to itself with it. A misconfigured token
-    would fail `_running_lifespan`'s own `task.result()` re-raise instead of
-    reaching the end of this `async with` block.
-    """
-    app = create_app(settings=Settings(database_url=pg_database_url))
-
-    async with _running_lifespan(app):
-        pass
+    assert [response.status_code for response in gone] == [404] * len(gone)
 
 
 def test_studio_routes_are_mounted(pg_database_url: str) -> None:
@@ -799,7 +373,7 @@ async def test_lifespan_disposes_the_database_on_shutdown(
 
     monkeypatch.setattr(app.state, "database_aclose", tracking_aclose)
 
-    async with _running_lifespan(app):
+    async with run_lifespan(app):
         assert closed == []
 
     assert closed == [True]
@@ -819,7 +393,7 @@ async def test_lifespan_applies_the_harness_migrations_on_postgres(
     url = base_url.set(database=name)
     try:
         app = create_app(settings=Settings(database_url=url.render_as_string(hide_password=False)))
-        async with _running_lifespan(app):
+        async with run_lifespan(app):
             engine = app.state.database_engine
             async with engine.connect() as conn:
                 tables = set(
@@ -979,11 +553,11 @@ CLOUD_RUN_SIGKILL_AFTER_S = 10.0
 @pytest.mark.parametrize(
     ("name", "resolved"),
     [
-        ("gemini-3.8-flash", "gemini-3.8-flash"),
-        ("Gemini:gemini-3.8-flash", "gemini-3.8-flash"),
-        ("gemini:gemini-3.8-flash", "gemini-3.8-flash"),
-        ("models/gemini-3.8-flash", "gemini-3.8-flash"),
-        ("Gemini:models/gemini-3.8-flash", "gemini-3.8-flash"),
+        ("gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("Gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("gemini:gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("models/gemini-4-hydrogen", "gemini-4-hydrogen"),
+        ("Gemini:models/gemini-4-hydrogen", "gemini-4-hydrogen"),
     ],
 )
 def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
@@ -995,10 +569,10 @@ def test_the_model_name_is_resolved_to_the_one_the_developer_api_is_sent(
 @pytest.mark.parametrize(
     "name",
     [
-        "projects/p/locations/l/publishers/google/models/gemini-3.8-flash",
-        "Gemini:projects/p/locations/l/publishers/google/models/gemini-3.8-flash",
+        "projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
+        "Gemini:projects/p/locations/l/publishers/google/models/gemini-4-hydrogen",
         "claude-sonnet-5-5",
-        "Other:gemini-3.8-flash",
+        "Other:gemini-4-hydrogen",
         "Gemini:",
         "Gemini:models/",
     ],
@@ -1033,7 +607,7 @@ def test_create_app_runs_the_planner_and_orchestrator_on_one_resolved_model_name
     monkeypatch.setattr(server_module, "studio_graph", lambda **kwargs: graph.update(kwargs))
     monkeypatch.setattr(
         server_module,
-        "orchestrator_model",
+        "gemini_model",
         lambda model_name, **kwargs: orchestrated.append(model_name),
     )
 

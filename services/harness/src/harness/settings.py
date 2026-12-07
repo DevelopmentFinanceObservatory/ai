@@ -4,33 +4,19 @@ from __future__ import annotations
 
 import math
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
-from common.mcp_telemetry import is_loopback_url
-from common.settings import BaseServiceSettings
+from common.service.settings import BaseServiceSettings, blank_is_unset
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode
 
-# Mount prefixes for the data-mcp / analysis-mcp / presentation-mcp ASGI
-# apps that `harness.server.create_app` mounts in-process: the four
-# workspace services deploy as one Cloud Run instance (one warm instance,
-# no cold starts on agent tool calls, loopback instead of network hops), so
-# these live here -- rather than duplicated as string literals in both
-# `harness.server` and the defaults below -- to keep the mount points and
-# the loopback URL defaults from drifting apart.
-DATA_MCP_MOUNT_PATH = "/mcp/data"
-ANALYSIS_MCP_MOUNT_PATH = "/mcp/analysis"
+# Where `harness.server.create_app` serves presentation-mcp's theme stylesheet,
+# which a view's iframe loads (`PRESENTATION_PUBLIC_URL` names it).
 PRESENTATION_MCP_MOUNT_PATH = "/mcp/presentation"
-# The combined server (`harness.combined_mcp`) that outside MCP clients call.
+# The combined server (`harness.public_mcp.combined`) that outside MCP
+# clients call.
 # Its MCP endpoint is the prefix itself, `/mcp/`, and it is mounted after the
-# three above so their longer prefixes match first.
+# stylesheet mount above so the longer prefix matches first.
 COMBINED_MCP_MOUNT_PATH = "/mcp"
-
-# fastmcp's `FastMCP.http_app()` serves the MCP protocol at this path suffix
-# by default (`fastmcp.settings.streamable_http_path`); the mounted apps
-# don't override it, so the full in-container path is the mount prefix plus
-# this suffix, e.g. "/mcp/data/mcp".
-_MCP_PROTOCOL_SUFFIX = "/mcp"
 
 # The Gemini thinking levels the orchestrator's reasoning effort can be set to.
 type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
@@ -40,48 +26,23 @@ type ThinkingLevelName = Literal["LOW", "MEDIUM", "HIGH"]
 # between two default-level runs.
 DEFAULT_ORCHESTRATOR_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
-# The Edit Card call (`harness.generative.GeminiEdit`) runs at `LOW`. Unset, a
-# model runs at its own default, `MEDIUM` on `gemini-3.8-flash` and `HIGH` on
-# `gemini-4-hydrogen`, which is more than one constrained JSON patch needs.
+# The Edit Card call (`harness.studio.edit.generative.GeminiEdit`) runs at `LOW`. Unset,
+# `gemini-4-hydrogen` runs at `HIGH`, which is more than one constrained JSON
+# patch needs.
 DEFAULT_EDIT_THINKING_LEVEL: ThinkingLevelName = "LOW"
 
 # How a follow-up turn's orchestrator reads the earlier turns, the turn's
 # history arm: `digest`, the conversation digest rendered afresh in each turn's
 # opening, or `full`, the previous turn's orchestrator messages carried whole,
 # so the follow-up's first request extends the previous turn's last one
-# (`harness.studio_state.ConversationState.carried_opening`).
+# (`harness.turn.conversation.state.ConversationState.carried_opening`).
 type StudioHistory = Literal["digest", "full"]
 # `STUDIO_HISTORY` names one arm for every turn, or `split`, which gives each
 # conversation the arm stored with it, assigned on its first turn under `split`
-# (`harness.studio_state.history_arm`).
+# (`harness.turn.conversation.usage.history_arm`).
 type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
-
-# How Studio reaches data-mcp's, analysis-mcp's and presentation-mcp's tools
-# (`harness.agents.build_studio_surface`, `harness.mcp_client`): `loopback`, over
-# streamable HTTP to the per-server mounts (`compiler.surface.McpSurface`), or
-# `in_process`, on the child servers this process mounts, under the vouched
-# argument profile (`compiler.parent_surface`). `in_process` calls the copies this
-# process mounts, so Settings refuses it beside a DATA_MCP_URL, ANALYSIS_MCP_URL or
-# PRESENTATION_MCP_URL other than this process's own mount URL, which can name a
-# split-out server.
-type StudioToolTransport = Literal["loopback", "in_process"]
-
-
-class SplitOutServerError(ValueError):
-    """`studio_tool_transport="in_process"` beside an MCP URL that can name a server
-    split out of this process. `settings` names the refused URL settings, such as
-    `DATA_MCP_URL`; pydantic keeps the error under the validation error's `ctx`."""
-
-    def __init__(self, settings: tuple[str, ...]) -> None:
-        self.settings = settings
-        super().__init__(
-            f"STUDIO_TOOL_TRANSPORT=in_process calls the data-mcp, analysis-mcp and "
-            f"presentation-mcp this process mounts, but {', '.join(settings)} names "
-            "another server. Use STUDIO_TOOL_TRANSPORT=loopback, or leave DATA_MCP_URL, "
-            "ANALYSIS_MCP_URL and PRESENTATION_MCP_URL unset."
-        )
 
 
 class HistorySettings(BaseServiceSettings):
@@ -90,7 +51,7 @@ class HistorySettings(BaseServiceSettings):
     conversations `split` assigns the `full` arm, from 0 to 1; blank means the
     default. A settings class of its own, read once at startup, where a bad
     value refuses it (`harness.server.create_app`), and handed to every turn's
-    begin through `harness.studio.StudioRunner.history`."""
+    begin through `harness.studio.runner.StudioRunner.history`."""
 
     studio_history: StudioHistorySetting = DEFAULT_STUDIO_HISTORY
     studio_history_full_share: float = Field(
@@ -114,13 +75,13 @@ class HistorySettings(BaseServiceSettings):
 
 # `STUDIO_HISTORY=digest`, built without reading the environment. It is the
 # history a turn begins under when its caller names none
-# (`harness.studio_state.ConversationState.begin_turn`).
+# (`harness.turn.conversation.state.ConversationState.begin_turn`).
 DIGEST_HISTORY = HistorySettings.model_construct(
     studio_history="digest", studio_history_full_share=DEFAULT_STUDIO_HISTORY_FULL_SHARE
 )
 
 
-# How long after its deadline `harness.live_refresh` cancels a refresh, and how
+# How long after its deadline `harness.studio.refresh` cancels a refresh, and how
 # long the website waits for one. A refresh answers by its deadline plus the
 # grace, so the largest deadline accepted is the caller's timeout less the grace.
 LIVE_REFRESH_HARD_STOP_GRACE_S = 8.0
@@ -128,20 +89,23 @@ LIVE_REFRESH_CALLER_TIMEOUT_S = 60.0
 LIVE_REFRESH_DEADLINE_MAX_S = LIVE_REFRESH_CALLER_TIMEOUT_S - LIVE_REFRESH_HARD_STOP_GRACE_S
 
 
+def normalise_thinking_level(
+    cls: type[BaseServiceSettings], value: object, info: ValidationInfo
+) -> object:
+    """The value a `mode="before"` validator on `cls`'s `ThinkingLevelName`
+    field passes on: `low`, ` Low ` and `LOW` all name one level, and a blank
+    value is the field's default."""
+    if isinstance(value, str):
+        return value.strip().upper() or cls.model_fields[info.field_name or ""].default
+    return value
+
+
 class Settings(BaseServiceSettings):
     """Config for the harness agentic-loop service.
 
-    `data_mcp_url`, `analysis_mcp_url`, and `presentation_mcp_url` point at
-    the three mounted MCP servers over streamable HTTP (`harness.mcp_client`).
-    Left unset, all three default to the loopback path of the FastMCP
-    apps mounted in-process by `harness.server.create_app`, derived from
-    this service's own `port`. Setting `DATA_MCP_URL` / `ANALYSIS_MCP_URL`
-    / `PRESENTATION_MCP_URL` always wins over that default -- that env
-    override is what lets a service split back out replace its loopback mount
-    (point it at the split-out service's URL instead of the loopback path).
     `dfo_apis_url` (`DFO_APIS_URL`) is the origin of dfo-apis, which the planner's
     stated-scope reader (`harness.wiring.build_stated_scope_reader`) and the live
-    refresh (`harness.live_refresh.build_live_refresh`) call.
+    refresh (`harness.studio.refresh.build_live_refresh`) call.
     `database_url` and the `session_store_*` fields together select the
     harness's Postgres database (`harness.db.engine.build_database`), which
     holds the studio's conversations: no database when none of them is set
@@ -166,80 +130,62 @@ class Settings(BaseServiceSettings):
     these five `session_store_*` fields, and `database_url` itself,
     collapses a blank value to unset, like `studio_api_token` below.
 
-    `mcp_api_token` and `mcp_auth_disabled` (`common.settings.BaseServiceSettings`)
-    gate the three mounts (`common.auth`) and are also the credential this
-    service's own MCP clients present when calling them (`harness.mcp_client`).
-    With `mcp_api_token` unset and `mcp_auth_disabled` false, construction
-    refuses if any of the three URLs above has been overridden off loopback.
-    A per-process minted token can never be known to a remote mount, so this
-    refusal catches a split deployment that would otherwise 401 on every
-    call at runtime instead of failing at boot. With `mcp_api_token` set,
-    construction instead refuses an off-loopback override whose scheme
-    isn't `https`: `harness.mcp_client` attaches that shared bearer to every
-    request, and cleartext HTTP would put it on the wire in the open.
+    `mcp_api_token` and `mcp_auth_disabled` (`common.service.settings.BaseServiceSettings`)
+    gate the combined server at `/mcp/` (`common.service.auth`).
 
-    `mcp_call_timeout_s`, `mcp_list_timeout_s` and `mcp_init_timeout_s` feed
-    `harness.mcp_deadlines.McpTimeoutPolicy`, the one place that turns them
-    (plus `compiler.capabilities.call_timeouts()`'s per-tool overrides) into
-    the deadlines every FastMCP `Client` this service constructs carries:
-    the surface `harness.agents.build_studio_surface` builds for the
-    translator, compiler and `execute` node, and `harness.mcp_client`'s
-    `McpResolver` / `McpExecutor` (the served request path) alike. That surface
-    is `compiler.surface.McpSurface` under `studio_tool_transport="loopback"`,
-    which takes all three, and `compiler.parent_surface.ParentSurface` under
-    `"in_process"`, which opens no client and so takes only the per-tool call
-    deadlines and `mcp_list_timeout_s`.
+    `mcp_call_timeout_s` and `mcp_list_timeout_s` feed
+    `harness.agents.host.surface.studio_deadlines`, which turns them (plus
+    `harness.pipeline.surface.capabilities.call_timeouts()`'s per-tool overrides)
+    into the deadlines of every child call this service makes: the surface
+    `harness.agents.host.surface.build_studio_surface` builds for the
+    translator, the pipeline and the `execute` node, and the `McpResolver` and
+    `McpExecutor` of `harness.studio.clients` (the served request path) alike.
     `mcp_call_timeout_s` bounds a tool call a capability row's own
-    `call_timeout_s` does not override; `mcp_list_timeout_s` bounds a
-    `list_tools` read; `mcp_init_timeout_s` bounds a client's handshake.
-    Each must be a finite number greater than zero -- FastMCP normalises a
-    zero `init_timeout` to `None`, restoring the unbounded wait the setting
-    exists to prevent, and a negative or non-finite value has no sane
-    meaning as a deadline either.
-
-    `studio_prefix_cache` turns on the shared explicit cache of each agent's
-    static prompt prefix (`harness.prefix_cache`). The planner's and the
-    orchestrator's system instruction and tool declarations are cached once
-    per process and read from the cache on every call, in every
-    conversation. Off, or for a model whose surface takes no explicit cache
-    (`harness.surface.Surface.explicit_cache`), each call sends its whole
-    prompt and Gemini's implicit caching serves whatever prefix it matches.
+    `call_timeout_s` does not override, and `mcp_list_timeout_s` bounds a
+    `list_tools` read. Each must be a finite
+    number greater than zero: a zero, negative or non-finite deadline has no
+    sane meaning.
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
-    clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
+    clients can ask of the combined server at `/mcp/`
+    (`harness.public_mcp.combined`).
     They size one token bucket per instance, refilled at
     `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`, that
     every tool call to `/mcp/` draws its tokens from
-    (`harness.public_parent.AdmissionCost`). Initialize, `tools/list`, resource
-    reads and pings do not draw on it. It is one bucket for every caller, a service-wide ceiling on spend.
+    (`harness.public_mcp.server.admission.AdmissionCost`). Initialize,
+    `tools/list`, resource reads and pings do not draw on it. It is one bucket
+    for every caller, a service-wide ceiling on spend.
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
-    therefore shares, and can exhaust, one limit. A tool call over it refuses `rate_limited`. `search` spends a Gemini
-    call in apis on every request, which is what the bucket protects. The defaults,
-    20 a second with a burst of 60, are the values production runs, where about one
-    outside tool call in 900 refuses `rate_limited`, from this bucket or the in-flight
-    cap. The apis mint slots outside `get_data` calls can hold are capped in
-    data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
+    therefore shares, and can exhaust, one limit. A tool call over it refuses
+    `rate_limited`. `search` spends a Gemini call in apis on every request,
+    which is what the bucket protects. The
+    defaults, 20 a second with a burst of 60, are the values production runs,
+    where about one outside tool call in 900 refuses `rate_limited`, from this
+    bucket or the in-flight cap. The apis mint slots outside `get_data` calls
+    can hold are capped in data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
     (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
     mint until apis has stopped running it. None of these limits applies
-    to the per-server mounts.
+    to Studio's in-process calls.
 
     `combined_mcp_max_in_flight` caps the tool calls and resource reads the
     combined server runs at once, per instance. The token bucket limits how
     often calls start, and each call can run for up to 45 s
-    (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
+    (`common.service.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
     connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s
     waiting. The cap is per instance because nothing shares a count across
     instances, so n instances run up to n times it. The default, 16, sits far
     below the 160 requests Cloud Run sends an instance, and
-    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
+    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it,
+    by the frame row budget
+    (`frame_rows_in_flight_max`), and most
     calls in flight wait on dfo-apis, so the cap bounds open upstream connections
     and the work queued on the event loop.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the bearer
-    `POST /api/studio/refresh` takes (`harness.live_refresh`), and the principal
+    `POST /api/studio/refresh` takes (`harness.studio.refresh`), and the principal
     this service presents to apis' frame refresh and render routes. Unset or
     blank, the route refuses every caller. It must differ from
     `studio_api_token`: the studio routes refuse it, so one value for both would
@@ -253,7 +199,7 @@ class Settings(BaseServiceSettings):
     answer. A value above `LIVE_REFRESH_DEADLINE_MAX_S` (52, the caller's timeout
     less the grace) is refused: its hard stop would fall after the website had
     given up, so the `pending` answer would reach nobody. A root mint needs about
-    25 s of the deadline left to start (`data_mcp.deadline.EXTERNAL_CALL_BUDGET`),
+    25 s of the deadline left to start (`data_mcp.upstream.deadline.EXTERNAL_CALL_BUDGET`),
     and the reads before the replay take a few seconds, so a value under 30 never
     mints a root and is refused.
 
@@ -270,8 +216,8 @@ class Settings(BaseServiceSettings):
 
     The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
-    `harness.turn_budget.TurnBudget`, which every orchestrator and planner
-    model call reads (`harness.turn_budget.bounded_by`):
+    `harness.turn.budget.TurnBudget`, which every orchestrator and planner
+    model call reads (`harness.turn.budget.bounded_by`):
 
     - `turn_model_time_s` (90) meters model time: the seconds the request's
       model calls spend waiting on their streams, from the moment each request
@@ -285,7 +231,7 @@ class Settings(BaseServiceSettings):
     - `turn_wall_s` (600) meters wall-clock time from the request's start, tool
       time included, below Cloud Run's 900 s request limit. It cuts only model
       calls and the discovery calls inside a planner entry, which may take
-      what is left of it (`planner.plan.discovery_time_left`). Other tool
+      what is left of it (`harness.plan.state.plan_slots.discovery_time_left`). Other tool
       calls keep their own timeouts, and the next model call finds the bound
       spent.
     - `model_first_chunk_s` (12) is how long a streamed call may wait for its
@@ -294,22 +240,17 @@ class Settings(BaseServiceSettings):
       the caller. 0.61% of dev calls waited longer.
 
     A spent budget, cap or wall bound ends the request with its sentence
-    (`harness.sentences.STOP_SENTENCES`) as the final message, with no further
-    model call, unless it closes a planner call while the last referral names
-    sources to choose from: the planner then asks the user to pick one
-    (`harness.planner_run.PlannerRun.model_answered`).
-    `harness.graph.state.BUDGETS` counts tool calls apart from these.
-    The Edit Card's one model call (`harness.generative.GeminiEdit`) carries
+    (`harness.cards.plan_card.sentence_tables.STOP_SENTENCES`) as the final message, with no further
+    model call.
+    `harness.turn.slots.budgets.BUDGETS` counts tool calls apart from these.
+    The Edit Card's one model call (`harness.studio.edit.generative.GeminiEdit`) carries
     `turn_model_time_s` as its HTTP timeout.
     """
 
     # The model the orchestrator and the Edit Card call run on. It overrides
-    # `common.settings.BaseServiceSettings.model_name`, which the MCP services
+    # `common.service.settings.BaseServiceSettings.model_name`, which the MCP services
     # carry unused.
     model_name: str = "gemini-4-hydrogen"
-    data_mcp_url: str = ""
-    analysis_mcp_url: str = ""
-    presentation_mcp_url: str = ""
     database_url: str | None = None
     # Presence selects the Cloud SQL Connector path over `database_url`'s
     # plain-URL path (see the class docstring). `project:region:instance`.
@@ -327,10 +268,9 @@ class Settings(BaseServiceSettings):
     session_store_connect_timeout_s: float = 30.0
     mcp_call_timeout_s: float = 60.0
     mcp_list_timeout_s: float = 15.0
-    mcp_init_timeout_s: float = 10.0
-    # The dev-time shared secret for the studio bearer check (`harness.auth`).
+    # The dev-time shared secret for the studio bearer check (`harness.studio.auth`).
     # Unset means any non-empty token is accepted (the token stays required
-    # either way -- contract delta 5).
+    # either way).
     studio_api_token: str | None = None
     # The orchestrator's reasoning effort (`ORCHESTRATOR_THINKING_LEVEL`),
     # read case-insensitively. Unset or blank means the default.
@@ -343,44 +283,15 @@ class Settings(BaseServiceSettings):
     # real agent on another port). Empty sends no CORS headers: the deployed
     # service is reached same-origin through the website's proxy.
     studio_cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # Ledger sessions, as comma-separated `principal/conversation_id`, whose
-    # `studio:segment` lease the startup check before `0003_turns.sql` cannot
-    # read and the operator has checked by hand and declared lapsed
-    # (`harness.db.cutover_gates.LIVE_LEDGER_LEASE_GATE`, DFA06).
-    lapsed_ledger_leases: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    # The shared cache of the agents' static prompt prefixes; see the class
-    # docstring.
-    studio_prefix_cache: bool = True
-    # How Studio reaches the child tools (`StudioToolTransport`,
-    # `STUDIO_TOOL_TRANSPORT`).
-    studio_tool_transport: StudioToolTransport = "loopback"
-    # How many of one plan's wave's tool calls `executor.run._Run` may hold
-    # in flight against the MCP servers at once (`harness.graph.workflow.
-    # studio_graph(max_concurrent_steps=...)`); a wave wider than
-    # this queues at the point of call rather than opening every call at once.
+    # How many of one plan's wave's tool calls the executor
+    # (`harness.pipeline.execution.entry`) may hold in flight against the MCP
+    # servers at once (`harness.graph.workflow.studio_graph(max_concurrent_steps=...)`);
+    # a wave wider than this queues at the point of call.
     executor_max_concurrent_steps: int = Field(default=4, ge=1)
-    # Whether each card's retrievals are sent before the user approves it
-    # (`EARLY_MINT`, `harness.early_mint`), and how long the stream that
-    # carried the card waits for those calls before it closes
+    # How long the stream that carried a card waits for the card's retrievals,
+    # sent before the user approves it (`harness.pipeline.early_mint`), before it closes
     # (`EARLY_MINT_WAIT_S`).
-    early_mint: bool = True
     early_mint_wait_s: float = Field(default=3.0, gt=0, allow_inf_nan=False)
-    # Whether `propose_plan` reads the provider scope the user's words state through
-    # dfo-apis' stated-scope route (`PLANNER_STATED_SCOPE`,
-    # `planner.stated_scope.read_stated_scope`). Off, admission applies none, and
-    # a plan needs no answer from the route, which is the override for an apis that
-    # cannot answer it. On, in a turn with words of the user's, a read that still fails
-    # after its own retries ends the planner entry: on `stated_scope_unavailable` where
-    # it can pass later (a timeout, a 5xx, a 408, 425 or 429), and on
-    # `stated_scope_unreadable` where it cannot (a refused request, a 404 Search's
-    # capabilities document does not explain). An apis whose capabilities document
-    # lists no `stated_scope` door answers the route 404 and reads as off.
-    planner_stated_scope: bool = True
-    # Whether a Studio card drawn on one retrieval offers a change of the places
-    # each role binds (`STUDIO_PLACE_OPTIONS`, `harness.place_options`), whose
-    # options `GET /api/studio/places` reads from dfo-apis' options door when
-    # asked. Off, cards offer no change of places and the route refuses.
-    studio_place_options: bool = True
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     # The combined server's limits for outside callers; see the class docstring.
@@ -404,7 +315,6 @@ class Settings(BaseServiceSettings):
     @field_validator(
         "mcp_call_timeout_s",
         "mcp_list_timeout_s",
-        "mcp_init_timeout_s",
         "session_store_connect_timeout_s",
     )
     @classmethod
@@ -412,45 +322,32 @@ class Settings(BaseServiceSettings):
         if not math.isfinite(value) or value <= 0:
             raise ValueError(
                 f"{info.field_name} must be a finite number greater than zero, got {value!r}. "
-                "A zero, negative, or non-finite deadline either has no sane meaning or is "
-                "FastMCP's own signal for an unbounded wait -- exactly what these settings "
-                "exist to rule out."
+                "A zero, negative, or non-finite deadline has no sane meaning."
             )
         return value
 
-    @field_validator("studio_api_token", "live_refresh_principal", mode="before")
-    @classmethod
-    def _blank_token_is_unset(cls, value: object) -> object:
-        # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-        # leaves the setting unset.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
+    # leaves the setting unset.
+    _blank_token_is_unset = field_validator(
+        "studio_api_token", "live_refresh_principal", mode="before"
+    )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")
     @classmethod
     def _normalise_thinking_level(cls, value: object, info: ValidationInfo) -> object:
-        # `low`, ` Low ` and `LOW` all name one level; a blank value is the default.
-        if isinstance(value, str):
-            return value.strip().upper() or cls.model_fields[info.field_name or ""].default
-        return value
+        return normalise_thinking_level(cls, value, info)
 
-    @field_validator(
+    # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
+    # the field unset, matching `_blank_token_is_unset` above.
+    _blank_session_backend_field_is_unset = field_validator(
         "database_url",
         "session_store_instance_connection_name",
         "session_store_database",
         "session_store_runtime_db_user",
         mode="before",
-    )
-    @classmethod
-    def _blank_session_backend_field_is_unset(cls, value: object) -> object:
-        # A blank `DATABASE_URL=` / `SESSION_STORE_*=` in an env file leaves
-        # the field unset, matching `_blank_token_is_unset` above.
-        if isinstance(value, str) and not value.strip():
-            return None
-        return value
+    )(blank_is_unset)
 
-    @field_validator("studio_cors_origins", "lapsed_ledger_leases", mode="before")
+    @field_validator("studio_cors_origins", mode="before")
     @classmethod
     def _split_list(cls, value: object) -> object:
         if isinstance(value, str):
@@ -465,106 +362,9 @@ class Settings(BaseServiceSettings):
         ):
             raise ValueError(
                 "LIVE_REFRESH_PRINCIPAL and STUDIO_API_TOKEN hold the same value. The "
-                "studio routes refuse the live-refresh principal (harness.auth), so "
+                "studio routes refuse the live-refresh principal (harness.studio.auth), so "
                 "they would refuse every caller: set two different secrets."
             )
-        return self
-
-    def _loopback_mount_url(self, mount_path: str) -> str:
-        """The URL of the MCP server this process mounts at `mount_path`."""
-        return f"http://127.0.0.1:{self.port}{mount_path}{_MCP_PROTOCOL_SUFFIX}"
-
-    def _names_own_mount(self, url: str, mount_path: str) -> bool:
-        """Whether `url` names the MCP server this process mounts at `mount_path`:
-        a loopback host (`common.mcp_telemetry.is_loopback_url`, any of its names),
-        this process's port, and the mount's path, a trailing slash aside."""
-        parts = urlsplit(url)
-        try:
-            port = parts.port
-        except ValueError:  # a port that is not a number names no mount here
-            return False
-        return (
-            is_loopback_url(url)
-            and port == self.port
-            and parts.path.rstrip("/") == f"{mount_path}{_MCP_PROTOCOL_SUFFIX}"
-        )
-
-    @model_validator(mode="after")
-    def _default_mcp_urls_to_loopback(self) -> Settings:
-        if not self.data_mcp_url:
-            self.data_mcp_url = self._loopback_mount_url(DATA_MCP_MOUNT_PATH)
-        if not self.analysis_mcp_url:
-            self.analysis_mcp_url = self._loopback_mount_url(ANALYSIS_MCP_MOUNT_PATH)
-        if not self.presentation_mcp_url:
-            self.presentation_mcp_url = self._loopback_mount_url(PRESENTATION_MCP_MOUNT_PATH)
-        return self
-
-    @model_validator(mode="after")
-    def _refuse_off_loopback_mounts_without_a_token(self) -> Settings:
-        # Runs after `_default_mcp_urls_to_loopback` (declaration order), so
-        # an unset URL is already the loopback default here and never trips
-        # this check. Only an explicit `DATA_MCP_URL` / `ANALYSIS_MCP_URL` /
-        # `PRESENTATION_MCP_URL` override pointing elsewhere can trip it.
-        #
-        # `MCP_AUTH_DISABLED=true` exempts both rules below: no bearer is
-        # ever attached (`harness.mcp_client`), so neither an unknowable token
-        # nor a cleartext one is a risk -- that's the "deliberately open dev
-        # server" case the first message itself points callers at.
-        if self.mcp_auth_disabled:
-            return self
-        off_loopback = [
-            (name, urlsplit(url))
-            for name, url in (
-                ("DATA_MCP_URL", self.data_mcp_url),
-                ("ANALYSIS_MCP_URL", self.analysis_mcp_url),
-                ("PRESENTATION_MCP_URL", self.presentation_mcp_url),
-            )
-            if not is_loopback_url(url)
-        ]
-        if not off_loopback:
-            return self
-        if self.mcp_api_token is None:
-            names = ", ".join(name for name, _ in off_loopback)
-            raise ValueError(
-                f"{names} points off loopback with MCP_API_TOKEN unset. "
-                "A per-process minted token can't be known to a remote mount: set "
-                "MCP_API_TOKEN, or MCP_AUTH_DISABLED=true for a deliberately open dev "
-                "server, before pointing these at a split-out deployment."
-            )
-        cleartext = [name for name, parts in off_loopback if parts.scheme != "https"]
-        if cleartext:
-            names = ", ".join(cleartext)
-            raise ValueError(
-                f"{names} points off loopback over a non-https scheme with "
-                "MCP_API_TOKEN set. The shared bearer is attached to every request "
-                "(harness.mcp_client) and would go out in cleartext: use https for these "
-                "URLs before pointing them at a split-out deployment."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _refuse_in_process_beside_a_split_out_server(self) -> Settings:
-        # Runs after `_default_mcp_urls_to_loopback`, so an unset URL is already
-        # this process's mount and never trips it, nor does the same mount written
-        # another way (`_names_own_mount`). Any other URL, a loopback one on another
-        # port or path included, can name a server split out of this process.
-        if self.studio_tool_transport != "in_process":
-            return self
-        elsewhere = tuple(
-            name
-            for name, url, mount_path in (
-                ("DATA_MCP_URL", self.data_mcp_url, DATA_MCP_MOUNT_PATH),
-                ("ANALYSIS_MCP_URL", self.analysis_mcp_url, ANALYSIS_MCP_MOUNT_PATH),
-                (
-                    "PRESENTATION_MCP_URL",
-                    self.presentation_mcp_url,
-                    PRESENTATION_MCP_MOUNT_PATH,
-                ),
-            )
-            if not self._names_own_mount(url, mount_path)
-        )
-        if elsewhere:
-            raise SplitOutServerError(elsewhere)
         return self
 
     @model_validator(mode="after")

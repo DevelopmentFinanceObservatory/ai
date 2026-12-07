@@ -1,0 +1,56 @@
+"""The eval scripts load on a checkout that sets no `PRESENTATION_PUBLIC_URL`.
+
+`harness.public_mcp.ops` imports presentation-mcp's server, which reads its settings,
+and so that variable, only once it starts or serves a call. Each check runs a fresh
+interpreter, since this process has long since read presentation-mcp's settings; each
+takes a few seconds of imports.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+def _run(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run this interpreter on `args` from `cwd`, with no `PRESENTATION_PUBLIC_URL`."""
+    env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
+    return subprocess.run(
+        [sys.executable, *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("package", "modules"),
+    [
+        (
+            "planner_entry",
+            ["run", "entry", "validate", "record", "refresh", "live_surface", "replay_drafts"],
+        ),
+        ("studio", ["run", "checks", "orchestrator_scripted"]),
+    ],
+)
+def test_an_eval_module_imports_without_the_presentation_url(
+    package: str, modules: list[str], tmp_path: Path
+) -> None:
+    names = ", ".join(f"evals.{package}.{module}" for module in modules)
+    done = _run(["-c", f"import {names}"], cwd=tmp_path)
+
+    assert done.returncode == 0, done.stderr
+
+
+def test_validate_prints_its_help_without_the_presentation_url(tmp_path: Path) -> None:
+    done = _run(["-m", "evals.planner_entry.validate", "--help"], cwd=tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert "usage:" in done.stdout

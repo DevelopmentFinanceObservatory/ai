@@ -1,0 +1,298 @@
+[
+  {
+    "type": "agent",
+    "name": "dfo_minimal_planner run",
+    "model": null,
+    "session": "<the session>",
+    "agent": "dfo_minimal_planner",
+    "input": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "text",
+            "content": "Question: \n\nReadings: none."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "id": "p1",
+            "name": "plan",
+            "arguments": {
+              "steps": [
+                {
+                  "id": "x",
+                  "op": "read",
+                  "spec": "spec_00000000000000000000000000000000"
+                }
+              ]
+            }
+          }
+        ],
+        "finish_reason": "stop"
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_call_response",
+            "id": "p1",
+            "name": "plan",
+            "result": {
+              "outcome": "problems",
+              "problems": [
+                {
+                  "step": "x",
+                  "field": "spec",
+                  "code": "unknown_spec",
+                  "say": "read a spec id the readings list"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "output": null,
+    "usage": {},
+    "level": null,
+    "status_message": null,
+    "error_type": null,
+    "completion_start": null,
+    "tool_definitions": null,
+    "budget": {}
+  },
+  {
+    "type": "generation",
+    "name": "chat gemini-4-hydrogen",
+    "model": "gemini-4-hydrogen",
+    "session": "<the session>",
+    "agent": "dfo_minimal_planner",
+    "input": [
+      {
+        "shared": "span_instruction"
+      },
+      [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "type": "text",
+              "content": "Question: \n\nReadings: none."
+            }
+          ]
+        }
+      ]
+    ],
+    "output": [
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "id": "p1",
+            "name": "plan",
+            "arguments": {
+              "steps": [
+                {
+                  "id": "x",
+                  "op": "read",
+                  "spec": "spec_00000000000000000000000000000000"
+                }
+              ]
+            }
+          }
+        ],
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "input": 80,
+      "output": 9,
+      "input_cached_tokens": 40,
+      "output_reasoning_tokens": 4,
+      "total": 133
+    },
+    "level": null,
+    "status_message": null,
+    "error_type": null,
+    "completion_start": "set",
+    "tool_definitions": {
+      "shared": "span_tools"
+    },
+    "budget": {
+      "dfo.model.first_chunk_s": "timed",
+      "dfo.model.thoughts_token_count": 4,
+      "dfo.model.finish_reason": "timed"
+    }
+  },
+  {
+    "type": "tool",
+    "name": "plan",
+    "model": null,
+    "session": "<the session>",
+    "agent": "dfo_minimal_planner",
+    "input": {
+      "steps": [
+        {
+          "id": "x",
+          "op": "read",
+          "spec": "spec_00000000000000000000000000000000"
+        }
+      ]
+    },
+    "output": {
+      "outcome": "problems",
+      "problems": [
+        {
+          "step": "x",
+          "field": "spec",
+          "code": "unknown_spec",
+          "say": "read a spec id the readings list"
+        }
+      ]
+    },
+    "usage": {},
+    "level": null,
+    "status_message": null,
+    "error_type": null,
+    "completion_start": null,
+    "tool_definitions": null,
+    "budget": {}
+  },
+  {
+    "type": "generation",
+    "name": "chat gemini-4-hydrogen",
+    "model": "gemini-4-hydrogen",
+    "session": "<the session>",
+    "agent": "dfo_minimal_planner",
+    "input": [
+      {
+        "shared": "span_instruction"
+      },
+      [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "type": "text",
+              "content": "Question: \n\nReadings: none."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "parts": [
+            {
+              "type": "tool_call",
+              "id": "p1",
+              "name": "plan",
+              "arguments": {
+                "steps": [
+                  {
+                    "id": "x",
+                    "op": "read",
+                    "spec": "spec_00000000000000000000000000000000"
+                  }
+                ]
+              }
+            }
+          ],
+          "finish_reason": "stop"
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "type": "tool_call_response",
+              "id": "p1",
+              "name": "plan",
+              "result": {
+                "outcome": "problems",
+                "problems": [
+                  {
+                    "step": "x",
+                    "field": "spec",
+                    "code": "unknown_spec",
+                    "say": "read a spec id the readings list"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    ],
+    "output": [
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "type": "tool_call",
+            "id": "a1",
+            "name": "ask_user",
+            "arguments": {
+              "questions": [
+                {
+                  "question": "Which donor do you mean?",
+                  "options": []
+                }
+              ]
+            }
+          }
+        ],
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "input": 80,
+      "output": 9,
+      "input_cached_tokens": 40,
+      "output_reasoning_tokens": 4,
+      "total": 133
+    },
+    "level": null,
+    "status_message": null,
+    "error_type": null,
+    "completion_start": "set",
+    "tool_definitions": {
+      "shared": "span_tools"
+    },
+    "budget": {
+      "dfo.model.first_chunk_s": "timed",
+      "dfo.model.thoughts_token_count": 4,
+      "dfo.model.finish_reason": "timed"
+    }
+  },
+  {
+    "type": "tool",
+    "name": "ask_user",
+    "model": null,
+    "session": "<the session>",
+    "agent": "dfo_minimal_planner",
+    "input": {
+      "questions": [
+        {
+          "question": "Which donor do you mean?",
+          "options": []
+        }
+      ]
+    },
+    "output": {
+      "outcome": "ok",
+      "status": "asked",
+      "message": "The question is with the user. Their answer arrives with your next brief."
+    },
+    "usage": {},
+    "level": null,
+    "status_message": null,
+    "error_type": null,
+    "completion_start": null,
+    "tool_definitions": null,
+    "budget": {}
+  }
+]

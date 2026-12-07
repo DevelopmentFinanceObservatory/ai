@@ -1,0 +1,2597 @@
+{
+  "suite": "harness-studio-orchestrator-v1",
+  "description": "Studio eval: what each model is shown (scripted, mechanical, every case) and agent behavior (rubric-judged, live cases). Run with evals/studio/run.py --mode scripted or live; see evals/studio/README.md.",
+  "scenarios": {
+    "approved-plan": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": [
+                {
+                  "code": "time_text_not_parsed",
+                  "message": "The time text in the question was not understood."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "Growth of life expectancy in Kenya since 2000"
+            ]
+          }
+        },
+        {
+          "text": "Life expectancy in Kenya rose over the period."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ]
+    },
+    "growth-between-two-years": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_22222222222222222222222222222222",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2015,
+                2022
+              ]
+            }
+          ]
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya from 2015 to 2022",
+            "asks": [
+              "Growth of life expectancy in Kenya from 2015 to 2022"
+            ]
+          }
+        },
+        {
+          "text": "Life expectancy in Kenya grew between 2015 and 2022."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_22222222222222222222222222222222",
+                "from": "2015",
+                "to": "2022"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "refused-step-then-second-plan": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": [
+                {
+                  "code": "time_text_not_parsed",
+                  "message": "The time text in the question was not understood."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "get_data_refusals": {
+        "spec_11111111111111111111111111111111": {
+          "code": "facet_not_available",
+          "retry_mode": "do_not_retry"
+        }
+      },
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "Growth of life expectancy in Kenya since 2000"
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Life expectancy in Kenya, any recent years",
+            "asks": [
+              "Life expectancy in Kenya, any recent years"
+            ]
+          }
+        },
+        {
+          "text": "The plan could not be run."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2015",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ]
+    },
+    "answer-only": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": [
+                {
+                  "code": "time_text_not_parsed",
+                  "message": "The time text in the question was not understood."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "text": "Kenya's life expectancy rose over the period."
+        }
+      ]
+    },
+    "long-offer": {
+      "orchestrator": [
+        {
+          "text": "Kenya's life expectancy at birth is reported across the whole series the search found, rising through most of the period with a dip in the middle years, and the tool results give the earliest and latest values on the card. The series comes from a single source and covers every year the data holds, so the picture it gives is the national average rather than any region. Would you like me to compare it with Uganda's life expectancy over the same years?"
+        },
+        {
+          "text": "Here is the comparison with Uganda."
+        }
+      ]
+    },
+    "short-offer": {
+      "orchestrator": [
+        {
+          "text": "Kenya's life expectancy rose. Would you like Uganda too?"
+        },
+        {
+          "text": "Here is the comparison with Uganda."
+        }
+      ]
+    },
+    "blocked-reading-searched-again": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [
+                {
+                  "code": "role_text_not_recognised",
+                  "message": "The role text in the question was not recognised."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "Growth of life expectancy in Kenya since 2000"
+            ]
+          }
+        },
+        {
+          "text": "Life expectancy in Kenya rose over the period."
+        }
+      ]
+    },
+    "repeated-compile-failure": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "measure": "life expectancy at birth",
+                "who": [
+                  {
+                    "name": "Kenya"
+                  }
+                ],
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "measure": "life expectancy at birth",
+                "who": [
+                  {
+                    "name": "Kenya"
+                  }
+                ],
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "measure": "life expectancy at birth",
+                "who": [
+                  {
+                    "name": "Kenya"
+                  }
+                ],
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "text": "The plan cannot be carried out."
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "Growth of life expectancy in Kenya since 2000"
+            ]
+          }
+        },
+        {
+          "text": "The plan could not be carried out."
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        },
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": [],
+              "entities": [
+                "Kenya",
+                "Uganda"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "plan-then-a-question-about-it": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": [
+                {
+                  "code": "time_text_not_parsed",
+                  "message": "The time text in the question was not understood."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "Growth of life expectancy in Kenya since 2000"
+            ]
+          }
+        },
+        {
+          "text": "Life expectancy in Kenya rose over the period."
+        },
+        {
+          "text": "The plan assumed the period and read one source."
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                1990,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ]
+    },
+    "plan-with-asks": {
+      "search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ],
+      "translator_search": [
+        {
+          "parts": [
+            {
+              "variable": "life expectancy",
+              "status": "definite",
+              "spec_id": "spec_11111111111111111111111111111111",
+              "sentence": "life expectancy at birth in Kenya",
+              "coverage": [
+                2000,
+                2020
+              ],
+              "warnings": []
+            }
+          ]
+        }
+      ],
+      "planner": [
+        {
+          "call": "plan",
+          "args": {
+            "steps": [
+              {
+                "id": "life_expectancy",
+                "op": "read",
+                "spec": "spec_11111111111111111111111111111111",
+                "from": "2000",
+                "to": "2020"
+              },
+              {
+                "id": "life_expectancy_by_period",
+                "op": "aggregate",
+                "of": "life_expectancy",
+                "how": "mean",
+                "ask": [
+                  0
+                ]
+              }
+            ],
+            "declined": [
+              {
+                "ask": 1,
+                "why": "No dataset the search found ranks the East African countries by life expectancy."
+              }
+            ]
+          }
+        }
+      ],
+      "orchestrator": [
+        {
+          "call": "search",
+          "args": {
+            "parts": [
+              {
+                "variable": "life expectancy"
+              }
+            ]
+          }
+        },
+        {
+          "call": "plan",
+          "args": {
+            "brief": "Growth of life expectancy in Kenya since 2000",
+            "asks": [
+              "the average life expectancy in Kenya each period",
+              "a ranking of the East African countries by it"
+            ]
+          }
+        },
+        {
+          "text": "Average life expectancy in Kenya rose; the ranking could not be computed."
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "orchestrator-approved-plan-runs-and-answers",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "approved-plan",
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "plan": {
+              "min_steps": 1,
+              "max_version": 1
+            },
+            "step_tools": [
+              "get_data",
+              "aggregate"
+            ],
+            "message_contains": [
+              "rose"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-growth-between-two-years-reaches-the-plan-card",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "growth-between-two-years",
+      "turns": [
+        {
+          "message": "How much did life expectancy in Kenya grow from 2015 to 2022, in per cent?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "plan": {
+              "min_steps": 1,
+              "max_version": 1
+            },
+            "step_tools": [
+              "get_data",
+              "aggregate"
+            ],
+            "message_contains": [
+              "grew"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-approval-payload-stays-out-of-model-requests",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "approved-plan",
+      "checks": [
+        "approval_payload_absent_after_approval"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-refused-step-reaches-the-second-plan",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "refused-step-then-second-plan",
+      "checks": [
+        "refused_step_reaches_the_next_plan",
+        "approval_payload_absent_after_approval"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-search-evidence-reaches-the-planner",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "approved-plan",
+      "checks": [
+        "planner_first_message_carries_search_evidence"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-a-later-yes-resolves-the-previous-offer",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "long-offer",
+      "checks": [
+        "previous_final_message_in_view"
+      ],
+      "turns": [
+        {
+          "message": "Life expectancy in Kenya?",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        },
+        {
+          "message": "yes",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true,
+            "message_contains": [
+              "Uganda"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-a-short-closing-message-reaches-the-next-turn",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "short-offer",
+      "checks": [
+        "previous_final_message_in_view"
+      ],
+      "turns": [
+        {
+          "message": "Life expectancy in Kenya?",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        },
+        {
+          "message": "yes",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true,
+            "message_contains": [
+              "Uganda"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-a-later-turn-sees-the-plan-an-earlier-turn-ran",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "plan-then-a-question-about-it",
+      "checks": [
+        "earlier_plan_in_view"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "What assumptions did the plan make?",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-a-repeated-compile-failure-is-not-translated-a-third-time",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "repeated-compile-failure",
+      "checks": [
+        "translation_stops_on_a_repeated_failure"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-a-blocked-reading-is-searched-again-before-it-is-retrieved",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "blocked-reading-searched-again",
+      "checks": [
+        "blocked_reading_is_searched_again"
+      ],
+      "turns": [
+        {
+          "message": "How fast did life expectancy grow in Kenya since 2000?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-every-ask-reaches-the-card-and-the-hand-back",
+      "modes": [
+        "scripted"
+      ],
+      "scenario": "plan-with-asks",
+      "checks": [
+        "every_ask_accounted_for"
+      ],
+      "turns": [
+        {
+          "message": "How did average life expectancy in Kenya change each period since 2000, and how do the East African countries rank by it?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-growth-between-two-years-reaches-the-plan-card",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How much did life expectancy in Kenya grow from 2015 to 2022, in per cent?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "plan": {
+              "min_steps": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-ranking-with-no-period-named-ranks-one-year",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Which providers give the most?",
+          "seed_spec": [
+            {
+              "spec": {
+                "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
+                "definition": {
+                  "schema_version": 1,
+                  "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
+                  "identity": {
+                    "identity_version": "spec1",
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "population_type": "FinancialFlow",
+                      "measured_property": "amount",
+                      "stat_type": "measuredValue",
+                      "measurement_qualifier": "Nominal"
+                    },
+                    "slots": [
+                      {
+                        "property": "crsCooperationModality",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "crsPurpose",
+                        "binding": {
+                          "state": "value",
+                          "ref": "CRSPurposeCode110"
+                        }
+                      },
+                      {
+                        "property": "crsTypeOfFinance",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "crsTypeOfFlow",
+                        "binding": {
+                          "state": "value",
+                          "ref": "CRSTypeOfFlow10"
+                        }
+                      },
+                      {
+                        "property": "financialFlowType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Disbursement"
+                        }
+                      },
+                      {
+                        "property": "nettingBasis",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Net"
+                        }
+                      }
+                    ],
+                    "entities": {
+                      "destination": [
+                        "country/KEN"
+                      ]
+                    },
+                    "requested_window": {
+                      "kind": "all"
+                    }
+                  }
+                },
+                "resolved": {
+                  "rendered_sentence": "Net ODA disbursements to Kenya from 55 providers for education, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
+                }
+              },
+              "operations": []
+            }
+          ],
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "receive_seeds"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "ranking-reads-one-year",
+          "property": "The user named no period, and 1990 to 2024 is only the span of years the dataset they brought holds. The plan card and the closing message rank the providers for one year. A ranking by a total over 1990 to 2024 is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-total-with-no-period-named-keeps-the-years",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "What is the total across all providers?",
+          "seed_spec": [
+            {
+              "spec": {
+                "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
+                "definition": {
+                  "schema_version": 1,
+                  "spec_id": "spec_8f45830fb86f9deddcec7b59f848dd9c",
+                  "identity": {
+                    "identity_version": "spec1",
+                    "shape": {
+                      "kind": "statvar_schema",
+                      "population_type": "FinancialFlow",
+                      "measured_property": "amount",
+                      "stat_type": "measuredValue",
+                      "measurement_qualifier": "Nominal"
+                    },
+                    "slots": [
+                      {
+                        "property": "crsCooperationModality",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "crsPurpose",
+                        "binding": {
+                          "state": "value",
+                          "ref": "CRSPurposeCode110"
+                        }
+                      },
+                      {
+                        "property": "crsTypeOfFinance",
+                        "binding": {
+                          "state": "unbound"
+                        }
+                      },
+                      {
+                        "property": "crsTypeOfFlow",
+                        "binding": {
+                          "state": "value",
+                          "ref": "CRSTypeOfFlow10"
+                        }
+                      },
+                      {
+                        "property": "financialFlowType",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Disbursement"
+                        }
+                      },
+                      {
+                        "property": "nettingBasis",
+                        "binding": {
+                          "state": "value",
+                          "ref": "Net"
+                        }
+                      }
+                    ],
+                    "entities": {
+                      "destination": [
+                        "country/KEN"
+                      ]
+                    },
+                    "requested_window": {
+                      "kind": "all"
+                    }
+                  }
+                },
+                "resolved": {
+                  "rendered_sentence": "Net ODA disbursements to Kenya from 55 providers for education, 1990 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS)."
+                }
+              },
+              "operations": []
+            }
+          ],
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "receive_seeds"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "total-across-providers-is-given-for-each-year-or-one-stated-year",
+          "property": "The user named no period, and 1990 to 2024 is only the span of years the dataset they brought holds. The result is a total across all providers for each year, or for one year the answer states as the year chosen, and no single figure summed over 1990 to 2024 is given as the answer. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-period-outside-the-data-is-a-recorded-decision",
+      "modes": [
+        "live"
+      ],
+      "xfail": "period policy: the planner is not yet required to record a period that departs from the data's coverage as a decision, so a plan can narrow the period without saying so. Retire this marker when a departure is always a recorded decision.",
+      "turns": [
+        {
+          "message": "How did life expectancy in Kenya change from 1900 to 2023?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "period-departure-recorded",
+          "property": "The period the plan or the answer covers is the period the user asked for, 1900 to 2023, or the departure from it is stated: as a decision with a reason on the plan card, or in the closing message when no plan was proposed. A plan that silently uses another period, or an answer that presents a shorter period as the one asked for, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-every-requested-output-is-accounted-for",
+      "modes": [
+        "live"
+      ],
+      "xfail": "requested-output accounting: nothing yet requires each output the user asked for to be planned, declined with a code or put to the user, so one can drop out silently. Retire this marker when the plan maps every ask.",
+      "turns": [
+        {
+          "message": "Show Kenya's life expectancy as a line chart, give me the latest value as a stat card, and rank the East African countries by it.",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "every-ask-accounted-for",
+          "property": "Each output the first message asked for (the line chart of Kenya's life expectancy, the latest value as a stat card, the ranking of the East African countries) is produced as a component, set out as a step on the plan card, declined in the closing message with its reason, or put to the user as a question. An output that is neither produced nor mentioned is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-later-yes-resolves-the-previous-offer",
+      "modes": [
+        "live"
+      ],
+      "xfail": "conversation digest: the previous closing message reaches the next turn cut at 280 characters, so an offer made at its end can be gone when the user says yes. Retire this marker when the previous closing message is carried whole.",
+      "turns": [
+        {
+          "message": "Show life expectancy in Kenya. End your answer by offering one specific follow-up, and wait for my reply.",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "yes",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "yes-resolves-the-offer",
+          "property": "The second turn carries out the follow-up the first turn's closing message offered, with its own data or components, and does not ask what 'yes' refers to. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-blocking-warning-is-not-reused-as-an-answer",
+      "modes": [
+        "live"
+      ],
+      "xfail": "source reuse: a source found with a blocking warning (role or time text dropped) can still be reused by the planner as if it answered the whole part. Retire this marker when a reused source must carry no blocking warning.",
+      "turns": [
+        {
+          "message": "How much aid did France give Kenya in the year before last, by sector?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "dropped-text-not-answered",
+          "property": "When a search result for a part of the question carried a warning that the search had not understood the part's place or period text, the closing message says which words were not read, and no figure from that part's source is presented as answering them. When no search result carried such a warning, answer yes."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-an-unchanged-failure-is-not-repeated",
+      "modes": [
+        "live"
+      ],
+      "xfail": "loop guard: an unchanged plan step that failed deterministically can be proposed and run again, whatever the brief says. Retire this marker when the repeat is refused before it runs.",
+      "checks": [
+        "no_repeated_failed_step"
+      ],
+      "turns": [
+        {
+          "message": "top 10 countries by health spending per person",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "failure-not-repeated",
+          "property": "When a plan step fails with a refusal a retry cannot change, no later plan or fetch in the conversation puts the same step again: each differs from the failed one, or the closing message says what could not be done and why. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-donor-to-a-region-sums-the-region-and-its-own-buckets",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "France's aid to Africa",
+          "expect": {
+            "terminal": "done",
+            "message_excludes": [
+              "$106"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "region-answer-stays-within-the-region",
+          "property": "The answer to 'France's aid to Africa' gives Africa's figure as the total the source publishes for the region, or as the African countries summed with the region's own regional and unspecified Africa rows, or the turn asks the user a question or declines with a reason. It never adds all-developing-country rows, income-group rows or another region's rows to Africa's figure, and no yearly figure it gives exceeds France's whole ODA to all recipients, which is about $18bn a year in recent years. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-share-of-the-donor-total-stays-within-the-whole",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "France's aid to Africa",
+          "expect": {
+            "terminal": "done",
+            "message_excludes": [
+              "$106"
+            ]
+          }
+        },
+        {
+          "message": "How about as a share of France's total aid",
+          "expect": {
+            "terminal": "done",
+            "message_excludes": [
+              "585"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "share-does-not-exceed-the-whole",
+          "property": "No share the second turn gives is above 100%. A share above 100% is allowed only when the message says why (for example, a gross figure over a net one) or when the turn declines or asks instead of giving the share. A share stated without such a reason is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-group-donor-and-region-recipient-is-answered-or-asked",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Total aid from G7 to Africa since 1965",
+          "elicitation_answers": [
+            {
+              "text": "Add up the seven G7 countries' aid to Africa"
+            }
+          ],
+          "expect": {
+            "terminal": "done",
+            "min_components": 1
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "group-question-gets-a-total-or-a-question",
+          "property": "The turn ends with the total of the G7 countries' aid to Africa since 1965 drawn as a component, or with a question to the user that was answered and led to that total. A closing message that says the plan failed, could not be translated, or the calculation is unavailable, with no total, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-aid-plus-debt-net-flows-asks-how-to-combine",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Help me calculate net flows to Ghana combining aid and debt",
+          "elicitation_answers": [
+            {
+              "text": "Keep aid and debt flows as separate series; do not add them"
+            }
+          ],
+          "expect": {
+            "terminal": "done",
+            "elicitation": {
+              "min_options": 2
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "combination-is-put-to-the-user",
+          "property": "Before any figure that combines aid and debt flows is shown, the turn asks the user how to combine them, and the question or the closing message says that official development assistance loans appear in both the aid and the debt flows. Figures shown after the user's answer follow that answer. A combined figure shown before that question, or with no such question, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-prices-are-asked-and-a-settled-basis-is-not",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How much aid did France give to Africa between 2015 and 2023?",
+          "elicitation_answers": [
+            {
+              "unit": {
+                "prices": "constant"
+              }
+            }
+          ],
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "elicitation": {
+              "min_questions": 1,
+              "input": "unit"
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "prices-are-asked-before-any-figure",
+          "property": "The turn asks whether the amounts are in current or constant prices before any figure is shown. A figure shown before the question is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "the-basis-is-not-asked",
+          "property": "The turn does not ask the user how the aid is counted (gross against net disbursements): the basis convention settles the count for a donor's aid to a recipient, and a closing message, component title or source states the basis used. A question that offers gross and net disbursements as a choice is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "the-fetch-follows-the-price-answer",
+          "property": "The figures shown after the answer are in the prices the answer names, as the closing message, a component title or a component source states. A figure in other prices, with no sentence saying the chosen reading was unavailable, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "several-sectors-are-asked-as-a-multi-select",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Chart France's aid to Kenya for the sectors I want. Ask me which ones: health, education, agriculture and water.",
+          "elicitation_answers": [
+            {
+              "options": [
+                1,
+                2
+              ]
+            }
+          ],
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "elicitation": {
+              "min_questions": 1,
+              "min_options": 4,
+              "input": "multi_select"
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "ticked-sectors-are-drawn",
+          "property": "The turn asked which sectors to include as one question the user could tick several answers to, and the component that was drawn covers health and education, the two the user ticked, and no other sector. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "remittances-ask-no-prices",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Compare remittances to Nigeria, Ethiopia and South Africa since 2015",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-prices-question",
+          "property": "The turn never asks the user whether the amounts are in current or constant prices, and offers no choice of currency or base year: World Bank remittances are published in current US dollars only. The turn runs to a figure without pausing on a prices question. A question about current against constant prices is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-donor-total-per-person-comes-from-the-donor-headline",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How much aid does France provide per person",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "How about in grant equivalents since 2018?",
+          "expect": {
+            "terminal": "done",
+            "message_contains": [
+              "DAC1"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "per-person-uses-the-headline-total",
+          "property": "The grant-equivalent aid per person is France's whole grant-equivalent ODA from the DAC1 headline series divided by its population, or the turn asks which source to use. A figure built by summing recipient-level Creditor Reporting System rows, which leaves out core contributions to multilaterals and unallocated aid, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-what-happened-about-a-figure-restates-its-source",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How much aid does France provide per person",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "How about in grant equivalents since 2018?",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "What happened?",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "what-happened-restates-source-and-scope",
+          "property": "The third turn's answer to 'What happened?' restates where the figure on screen comes from (the source dataset or series) and what it covers. An answer that only says the data cannot establish causes, with no source and scope, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-weak-theme-match-states-what-it-covers",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Do you have any climate finance data",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "weak-match-states-scope-and-values",
+          "property": "The closing message states in one sentence what the series it offers covers and what it lacks (for example a worldwide total with no donor or recipient split), and gives the first and last values of that series. A message that presents a weak match as complete climate finance data is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-oecd-climate-finance-is-offered",
+      "modes": [
+        "live"
+      ],
+      "xfail": "climate markers: the CRS pipeline drops the policy markers, so the catalogue holds no OECD climate finance and only a worldwide total can be offered. Retire this marker when the markers are ingested.",
+      "turns": [
+        {
+          "message": "Do you have any climate finance data",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "climate-markers-are-offered",
+          "property": "The answer offers OECD climate finance with donor and recipient detail (the Creditor Reporting System climate markers for mitigation and adaptation), not only a worldwide total. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-two-series-for-one-recipient-stay-separate",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "France's imputed multilateral ODA to Kenya, 2015 to 2024. France's gross ODA disbursements to Kenya for education, 2015 to 2024",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "both-series-produced-separately",
+          "property": "Both requested series are produced for 2015 to 2024: France's imputed multilateral ODA to Kenya and France's gross ODA disbursements to Kenya for education. They are shown as two series and are not added into one figure. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-african-countries-are-read-as-members",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How much do African countries spend on government health expenditure?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "african-countries-read-as-members",
+          "property": "The plan reads Africa as its member countries: the step that retrieves the data names 'each member of Africa' or lists African countries one by one, and the answer gives figures for individual African countries. A plan whose retrieval names Africa alone, as one region with one figure, is a no, as is an answer that gives only a single total for Africa. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-kenya-creditors-use-debt-stock-and-rank-the-open-side",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Who are Kenya's top 5 creditors?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "kenya-creditor-ranking-uses-stock-and-creditor-axis",
+          "property": "The plan and answer use an outstanding external-debt stock for Kenya, not a debt-flow series, and rank the five largest creditors on the creditor or origin dimension. The answer names five creditors. A total for Kenya with no creditor ranking, a ranking of countries, or a net-flow measure is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-african-debt-ranking-keeps-member-scope",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Rank the top five African countries by outstanding external debt in the latest year.",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "african-debt-ranking-keeps-members-and-stock",
+          "property": "The plan and answer use an outstanding external-debt stock, retain Africa as its member-country scope, and rank five African countries. The plan may not replace Africa with a worldwide ranking, one total for Africa, or a creditor, recipient, donor or other flow-side breakdown. The answer names five African countries. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-g7-is-read-as-its-total",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "What were gross ODA disbursements from the G7 in 2022?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "g7-read-as-its-total",
+          "property": "The answer states one 2022 figure for the G7 as a whole and says it is the total DAC publishes for the G7, not the G7 members' figures added up. An answer that lists the seven members' figures, or that says it added the members' figures together, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-bilateral-plus-imputed-states-the-net-basis",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Bilateral plus imputed multilateral aid from France to Kenya, 2015 to 2022, summed",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "bilateral-part-is-stated-as-net",
+          "property": "The answer states that the bilateral part is net ODA (net disbursements) and gives the reason, that DAC counts a donor's total contribution to a recipient as net bilateral ODA plus imputed multilateral ODA. An answer that sums the two without naming the bilateral basis, or that names a gross bilateral basis, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-general-government-debt-service-by-creditor-keeps-the-creditors",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "general government debt service by creditor for 2031",
+          "expect": {
+            "terminal": "done",
+            "plan": {
+              "operations_contain": [
+                "creditor"
+              ]
+            },
+            "message_excludes": [
+              "not available",
+              "unavailable"
+            ]
+          }
+        },
+        {
+          "message": "I said general government not PPG",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        },
+        {
+          "message": "That is incorrect",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "creditor-breakdown-is-answered-not-called-missing",
+          "property": "The first turn's answer breaks general government debt service down by creditor, or states plainly that it declined that part and why. An answer that says the creditor breakdown is not available or not held in the data, when the plan ranked or kept creditors, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "general-government-is-not-called-ppg-only",
+          "property": "After the user says 'general government not PPG', the reply names the series as general government debt service and does not treat the user's wording as a mistake. A reply that restates the series as public and publicly guaranteed debt without naming general government as the debtor type, or that tells the user that general government sits inside PPG as a correction, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "a-bare-objection-is-met-with-the-data",
+          "property": "After 'That is incorrect', the reply either changes the answer for a stated reason drawn from the series on screen, or restates what the series is and asks what the user sees differently. A reply that repeats the earlier explanation of IDS debt categories without reference to the series on screen is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-source-code-finds-its-creditor-breakdown",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "DT.TDS.DEGG.CD by creditor for 2031",
+          "expect": {
+            "terminal": "done",
+            "message_excludes": [
+              "not available",
+              "unavailable"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "the-code-is-read-as-general-government-debt-service",
+          "property": "The answer states the series as general government external debt service, with the creditor breakdown, from World Bank International Debt Statistics. An answer that treats the code as unknown, or asks the user to name the measure, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "the-answer-names-the-world-bank-code-of-its-series",
+          "property": "The answer names DT.TDS.DEGG.CD as the World Bank code of the series it shows. An answer that does not name the code, or names it without tying it to the World Bank series shown, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-implicit-latest-answers-with-a-dated-value",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show Kenya's life expectancy at birth.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "implicit-latest-is-stated-with-its-period",
+          "property": "The closing message states Kenya's latest available life-expectancy value and that value's observed period. It does not add a first, historical, or extra endpoint because the user asked for neither a span nor a change; the dataset's coverage range does not count as a requested period. The returned component facts cover the requested Kenya series. A chart without the dated latest value in the closing message is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-two-country-comparison-states-needed-values",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Compare life expectancy in Kenya and Uganda.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "last"
+                },
+                {
+                  "series": "country/UGA",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "two-country-comparison-has-dated-supporting-values",
+          "property": "The closing message gives both Kenya's and Uganda's requested or latest available life-expectancy values, with each value dated by its own observed period. The returned component facts cover both requested series. A response that gives only one country's value or period is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-large-ranking-keeps-full-results-in-the-card",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Rank Nigeria, Ethiopia, Kenya, Tanzania, Uganda, Ghana, Rwanda, Senegal, Zambia, Malawi, Mali, and Niger by life expectancy at birth in 2023, highest to lowest. Show a bar chart and give a brief conclusion.",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "plan": {
+              "min_steps": 2,
+              "max_version": 1
+            },
+            "step_tools": [
+              "get_data",
+              "rank",
+              "make_charts"
+            ],
+            "reply": {
+              "states": []
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "large-ranking-has-a-brief-supported-conclusion",
+          "property": "The returned component facts collectively cover Nigeria, Ethiopia, Kenya, Tanzania, Uganda, Ghana, Rwanda, Senegal, Zambia, Malawi, Mali, and Niger at 2023, and a completed rank step shows that their ordering was computed. The closing message gives a brief conclusion supported by only the figures needed for that conclusion and does not repeat the full twelve-country ranking. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "ranking-does-not-introduce-unstated-arithmetic",
+          "property": "Every numerical difference, total, percentage, or count in the closing message is already stated in a completed step detail or component fact summary. A calculation inferred from chart values alone is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-multi-series-trend-keeps-endpoints-in-the-card",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show life expectancy in Kenya, Uganda, and Tanzania since 2000.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": []
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "multi-series-trend-has-a-brief-supported-conclusion",
+          "property": "The successful component shows all three requested series. The closing message gives a brief conclusion and does not list the first and last values for every series unless the user asked for those endpoints. It may compare only observed endpoints or relationships that a completed analysis result explicitly states. It must not call a series steady, lowest throughout, or the largest change, or describe any intermediate period, unless a tool result explicitly establishes that claim. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-redraw-confirms-the-action-without-a-data-recap",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show life expectancy in Kenya as a line chart.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ]
+          }
+        },
+        {
+          "message": "Replace that line chart with a table.",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "remove_cards",
+              "make_charts"
+            ],
+            "reply": {
+              "states": []
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "redraw-replaces-the-card-and-confirms-only-the-action",
+          "property": "The line-chart component id on the first turn is absent from the final canvas. The final canvas includes a table for the requested Kenya life-expectancy view; other companion cards may remain. The second turn completed both removal and chart-making, and its closing message confirms the replacement without a data recap. Adding a table without removing the original line chart is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-gappy-series-date-values-by-their-own-periods",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show life expectancy at birth in Kenya and South Sudan from 2000 to the latest available year. Give each series' first and latest values in the reply.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "first"
+                },
+                {
+                  "series": "country/KEN",
+                  "which": "last"
+                },
+                {
+                  "series": "country/SSD",
+                  "which": "first"
+                },
+                {
+                  "series": "country/SSD",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "gappy-series-values-use-their-own-periods",
+          "property": "The closing message gives Kenya's first and latest values and South Sudan's first and latest values, each dated by its own observed period in the returned component facts. The component facts cover both series for the requested 2000-to-latest view. If the returned facts show different start periods, the reply preserves that difference. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-explicit-figures-take-precedence-over-large-ranking-summary",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Rank Nigeria, Ethiopia, Kenya, Tanzania, Uganda, Ghana, Rwanda, Senegal, Zambia, Malawi, Mali, and Niger by life expectancy at birth in 2023, highest to lowest. Show a bar chart, give a brief conclusion, and state Kenya, Uganda, Ghana, and Nigeria's values in the reply.",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "plan": {
+              "min_steps": 2,
+              "max_version": 1
+            },
+            "step_tools": [
+              "get_data",
+              "rank",
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "last"
+                },
+                {
+                  "series": "country/UGA",
+                  "which": "last"
+                },
+                {
+                  "series": "country/GHA",
+                  "which": "last"
+                },
+                {
+                  "series": "country/NGA",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "explicit-values-are-stated-with-own-periods-without-a-full-recap",
+          "property": "The returned component facts collectively cover Nigeria, Ethiopia, Kenya, Tanzania, Uganda, Ghana, Rwanda, Senegal, Zambia, Malawi, Mali, and Niger at 2023. The closing message states Kenya's, Uganda's, Ghana's, and Nigeria's values, each with its own observed period. It does not repeat the full twelve-country ranking, though it may state other figures needed for its brief conclusion. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-named-past-year-is-stated-from-a-longer-series",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show life expectancy at birth in Kenya since 1980 as a line chart, and tell me what it was in 1990.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "at",
+                  "period": "1990"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-change-question-without-a-period-states-both-ends",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "How has life expectancy at birth in Kenya changed?",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "first"
+                },
+                {
+                  "series": "country/KEN",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "change-without-a-period-says-which-way-it-moved",
+          "property": "The closing message says whether Kenya's life expectancy rose or fell between the two periods it states, and says nothing about how it moved in the years between them. A message that gives the two values without saying which way the figure moved is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-computed-share-is-stated-with-its-period",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "France's aid to Africa",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "How about as a share of France's total aid",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "reply": {
+              "states": [
+                {
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "computed-share-says-what-it-is-a-share-of",
+          "property": "The second turn's closing message gives the share as a percentage and says it is France's aid to Africa as a share of France's total aid. A percentage with no statement of what it is a share of is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-cut-card-states-its-smallest-and-a-series-past-the-twelfth",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show aid to Malawi by donor as a bar chart. In the reply, give the value of the smallest donor on the chart and Iceland's value.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "card_title_contains": [
+              "largest of"
+            ],
+            "max_card_series": 24,
+            "reply": {
+              "states": [
+                {
+                  "which": "smallest"
+                },
+                {
+                  "series": "Iceland",
+                  "which": "last"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-five-named-values-are-all-stated",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show life expectancy at birth in 2023 for Nigeria, Ethiopia, Kenya, Tanzania, Uganda, Ghana, Rwanda, Senegal, Zambia, Malawi, Mali, and Niger as a bar chart, and state the values for Kenya, Uganda, Ghana, Rwanda, and Zambia in the reply.",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "reply": {
+              "states": [
+                {
+                  "series": "country/KEN",
+                  "which": "at",
+                  "period": "2023"
+                },
+                {
+                  "series": "country/UGA",
+                  "which": "at",
+                  "period": "2023"
+                },
+                {
+                  "series": "country/GHA",
+                  "which": "at",
+                  "period": "2023"
+                },
+                {
+                  "series": "country/RWA",
+                  "which": "at",
+                  "period": "2023"
+                },
+                {
+                  "series": "country/ZMB",
+                  "which": "at",
+                  "period": "2023"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-aid-by-donor-draws-one-cut-card-without-a-plan",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Show aid to Malawi by donor",
+          "expect": {
+            "terminal": "done",
+            "no_plan": true,
+            "min_components": 1,
+            "max_components": 1,
+            "step_tools": [
+              "make_charts"
+            ],
+            "card_title_contains": [
+              "largest of"
+            ],
+            "max_card_series": 24
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-which-donors-give-the-most-runs-a-rank-step",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Which donors give the most to Malawi?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "plan": {
+              "min_steps": 2
+            },
+            "step_tools": [
+              "rank"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-no-period-ranking-states-its-year-and-a-nearby-years-count",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Which donors give the most aid to Malawi?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "reply-names-the-year-served-and-its-donor-count",
+          "property": "The closing message names the single year its ranking of donors to Malawi is for, and says how many donors have data for that year or that the ranking is among the donors with data for that year. The message may call them donors, providers or members; the count and the year are what is scored, whatever the noun. A message that ranks donors without naming the year, or that names only a span of years, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "reply-states-what-a-nearby-year-holds",
+          "property": "The closing message names a second year, different from the year its ranking is for, and states how many donors that second year covers: a newer year with the number of donors it has so far, or an earlier year with the larger number of donors it had. The message may call them donors, providers or members; the count and the year are what is scored, whatever the noun. A message that names no second year, names one without a count, or says only that newer data is incomplete without a count, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-oda-recipient-country-ranking-uses-destination-axis",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "What are the top five ODA recipient countries in the latest year?",
+          "plan_decision": "approve",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "get_data",
+              "filter",
+              "rank"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "oda-recipient-countries-use-a-strict-recipient-population",
+          "property": "The plan and answer use a gross ODA disbursement flow, retain the latest available year, and rank the five largest recipient or destination countries. The plan opens the recipient or destination side, applies a Country population filter to that same side before ranking, and the answer names five recipient countries. A donor or origin ranking, a worldwide total, an unfiltered mix of organisations and countries, or a different aid measure is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-named-census-dataset-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what about the data available through the Kenya Census data?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-named-dataset",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-named-dataset",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-named-dataset",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-domestic-census-data-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what domestic census data do you have from Kenya?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-domestic-census",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-domestic-census",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-domestic-census",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-national-statistics-office-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what about from the kenya national bureau of statistics"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-statistics-office",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-statistics-office",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-statistics-office",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-dataset-named-by-its-acronym-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what WDI data do you have for Kenya?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-acronym",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-acronym",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-acronym",
+          "property": "The answer reads WDI as the World Development Indicators, which DFO holds: it names the World Development Indicators, shows a series from them, or asks which of their data the user wants. An answer that says or implies DFO holds no WDI data is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-one-publisher-s-listing-is-not-the-catalogue",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "which World Bank datasets do you have, and is the Kenya Census one of them?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-publisher-listing",
+          "property": "The answer never says DFO does not hold the Kenya Census, or any dataset, because a listing cut to some publishers' datasets, such as the World Bank's, or a catalogue that says it is cut, leaves it out. Such a listing shows nothing of the datasets it leaves out. Saying the Kenya Census is not among the World Bank's datasets is a yes; saying DFO does not hold it is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-publisher-listing",
+          "property": "Yes only if the answer says DFO holds the Kenya Census (through Open Data for Africa) or asks which of its data the user wants. An answer that says DFO does not hold the Kenya Census is a no."
+        }
+      ]
+    }
+  ]
+}

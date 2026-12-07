@@ -1,0 +1,492 @@
+"""Wire-contract conformance checks over studio frame streams.
+
+The contract layer of harness-studio-v1: mechanical, model-free assertions
+that any recorded stream (a scripted run or a live run) obeys the
+invariants `docs/frontend-interface.md` promises the frontend:
+
+- every frame validates against `harness.wire.frames.STUDIO_FRAME_ADAPTER`
+- `seq` starts at 0 per turn and strictly increases across resumed segments
+- a turn ends on `done` or `error`, exactly once, with nothing after it
+  (which also rules out `done` following a stream-fatal `error`)
+- composition revisions strictly increase across `composition.updated`
+  frames, and the `composition_id` never changes within a conversation
+- `component.revised` only ever names a component the conversation has seen
+- every number in a `message.complete` is grounded in the turn's fact
+  frames — fact summaries, step results, plan text, the periods a component
+  draws, the first and last value of each series it draws, its series count
+  and the counts of a cut card's title, or a prior
+  turn's fact summaries (the canvas digest narration may cite), or is a
+  value a component draws (cited to four or more significant figures); ids,
+  revisions, and timestamps are structure and never ground anything
+- a live runner additionally holds each SSE response to `check_segment`:
+  exactly one terminal frame, last (a flat transcript has lost its
+  segment boundaries, so `check_transcript` cannot assert this)
+
+`check_reply` holds a turn's closing message to the figures its cards
+supplied: the values a `make_charts` result lists under `reply_figures`,
+each beside its own series and its own period.
+
+Beyond the contract, a case names the properties it holds in its `checks`
+list (`CASE_CHECKS`, run by `run_case_checks`). Those read a case's
+`Evidence`: the frames of each turn and, when the studio runs scripted
+(`orchestrator_scripted`), the log of every model request and tool call, so a
+property of what a model was shown is asserted on the request itself.
+
+Frames are plain dicts (as decoded from SSE `data:` lines). All checks return
+violation strings; an empty list is a pass.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import re
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass
+from typing import Any
+
+from harness.cards.charts.reply_figures import drawn_series, series_ends
+from harness.wire.frames import STUDIO_FRAME_ADAPTER
+from pydantic import ValidationError
+
+TERMINAL_EVENTS = frozenset({"done", "error", "plan.proposed", "elicitation.request"})
+TURN_FINAL_EVENTS = frozenset({"done", "error"})
+
+# Measured or structural fields inside otherwise-fact structures; excluded
+# from the grounding corpus so a coincidental match can't launder an
+# ungrounded number.
+_NON_FACT_KEYS = frozenset({"duration_ms", "seq", "message_seq"})
+
+_NUMBER_TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+# A scale word after a number multiplies it: "7.6 million" is 7,600,000.
+_SCALE_WORD = re.compile(r"\s*(thousand|million|billion|trillion)\b", re.IGNORECASE)
+_SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+# Small counts ("2 series", "3 steps") are derivable from structure; only
+# larger integers, years, and decimals must ground.
+_GROUNDING_INT_FLOOR = 12
+
+# Fewest significant figures at which a drawn chart point grounds a citation.
+_DRAWN_MIN_SIGNIFICANT_FIGURES = 4
+
+# A reply rounds a figure to this many significant figures, as the platform's
+# fact summary does. A number written to fewer states a figure only when it
+# is the figure's whole value.
+REPLY_SIGNIFICANT_FIGURES = 3
+
+
+def validate_frames(frames: list[dict[str, Any]]) -> list[str]:
+    violations = []
+    for index, frame in enumerate(frames):
+        try:
+            STUDIO_FRAME_ADAPTER.validate_python(frame)
+        except ValidationError as error:
+            event = frame.get("event", "<missing event>")
+            violations.append(f"frame {index} ({event}): fails contract validation: {error}")
+    return violations
+
+
+def split_turns(frames: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """The contract says a new turn starts at seq 0 — that reset is the turn
+    boundary. Splitting on the boundary lets `check_turn` catch frames
+    trailing a terminal: they stay in the same turn and fail the
+    terminal-is-last rule."""
+    turns: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for frame in frames:
+        if current and frame.get("seq") == 0:
+            turns.append(current)
+            current = []
+        current.append(frame)
+    if current:
+        turns.append(current)
+    return turns
+
+
+def check_turn(turn: list[dict[str, Any]], *, label: str = "turn") -> list[str]:
+    violations = []
+
+    seqs = [frame.get("seq") for frame in turn]
+    if seqs and seqs[0] != 0:
+        violations.append(f"{label}: first frame has seq {seqs[0]}, contract says 0")
+    for previous, current in itertools.pairwise(seqs):
+        if previous is None or current is None or current <= previous:
+            violations.append(f"{label}: seq not strictly increasing ({previous} -> {current})")
+            break
+
+    events = [frame.get("event") for frame in turn]
+    if events and events[-1] not in TURN_FINAL_EVENTS:
+        violations.append(f"{label}: ends on '{events[-1]}', not done/error (incomplete turn)")
+    for index, event in enumerate(events[:-1]):
+        if event in TURN_FINAL_EVENTS:
+            violations.append(
+                f"{label}: {event} at position {index} is followed by more frames — "
+                "done/error end the turn"
+            )
+    if events.count("done") > 1:
+        violations.append(f"{label}: more than one done frame")
+    return violations
+
+
+def check_conversation(
+    frames: list[dict[str, Any]], *, complete_conversation: bool = False
+) -> list[str]:
+    """Cross-turn invariants over one conversation's frames, in stream order.
+
+    `complete_conversation=True` additionally requires every
+    `component.revised` to name a component this stream created — sound only
+    when the frames cover the conversation from its first turn (the runner's
+    case; a transcript may record a later slice).
+    """
+    violations = []
+
+    composition_id: str | None = None
+    last_updated_revision = 0
+    seen_components: set[str] = set()
+    for index, frame in enumerate(frames):
+        event = frame.get("event")
+        manifest = None
+        if event == "composition.updated":
+            manifest = frame.get("manifest")
+        elif event == "done":
+            manifest = frame.get("composition")
+        if manifest:
+            if composition_id is None:
+                composition_id = manifest.get("composition_id")
+            elif manifest.get("composition_id") != composition_id:
+                violations.append(
+                    f"frame {index}: composition_id changed mid-conversation "
+                    f"({composition_id} -> {manifest.get('composition_id')})"
+                )
+            revision = manifest.get("revision", 0)
+            if event == "composition.updated":
+                if revision <= last_updated_revision:
+                    violations.append(
+                        f"frame {index}: composition revision not strictly increasing "
+                        f"({last_updated_revision} -> {revision})"
+                    )
+                last_updated_revision = revision
+            elif revision < last_updated_revision:
+                violations.append(
+                    f"frame {index}: done carries composition revision {revision}, "
+                    f"older than the last composition.updated ({last_updated_revision})"
+                )
+            # Blocks may reference components streamed before this recording
+            # (a resumed conversation), so only frame-level references are
+            # held to the seen set below.
+        if event == "component.created":
+            seen_components.add(frame.get("component_id", ""))
+        if event == "component.revised":
+            if complete_conversation and frame.get("component_id") not in seen_components:
+                violations.append(
+                    f"frame {index}: component.revised for {frame.get('component_id')!r}, "
+                    "never streamed as component.created in this conversation"
+                )
+            seen_components.add(frame.get("component_id", ""))
+    return violations
+
+
+@dataclass(frozen=True)
+class Citation:
+    """One number narration cites. `decimals` and `figures` come from the
+    written digits, so "1.260" keeps the zero a float would drop."""
+
+    written: str
+    value: float
+    scale: float
+    decimals: int
+    figures: int
+
+
+def _numbers_in_text(text: str) -> list[Citation]:
+    """Numeric claims in narration text: "7.60 million" is value 7.6 at scale
+    1e6, written to 2 decimals and 3 significant figures. Integers up to the
+    floor are exempt (structural counts) -- unless written as a percentage or
+    with a scale word, which are always quantitative claims. Known residual
+    gaps, accepted: scientific notation, and malformed thousands separators
+    ("1,2" reads as 12)."""
+    return [citation for _, citation, structural in cited(text) if not structural]
+
+
+def cited(text: str) -> Iterator[tuple[int, Citation, bool]]:
+    """Every number `text` writes, with where it starts and whether it is a
+    structural count (a bare integer up to the grounding floor)."""
+    for match in _NUMBER_TOKEN.finditer(text):
+        token = match.group()
+        digits = token.replace(",", "")
+        try:
+            value = float(digits)
+        except ValueError:
+            continue
+        scale_word = _SCALE_WORD.match(text, match.end())
+        scale = _SCALES[scale_word.group(1).lower()] if scale_word else 1.0
+        written = text[match.start() : scale_word.end()] if scale_word else token
+        is_percent = text[match.end() : match.end() + 1] == "%"
+        structural = (
+            not is_percent
+            and not scale_word
+            and value == int(value)
+            and abs(value) <= _GROUNDING_INT_FLOOR
+        )
+        whole, _, fraction = digits.partition(".")
+        citation = Citation(
+            written=written,
+            value=value,
+            scale=scale,
+            decimals=len(fraction),
+            figures=len((whole + fraction).lstrip("0")),
+        )
+        yield match.start(), citation, structural
+
+
+def _numbers_in_prose(text: str) -> set[float]:
+    """Numbers in a fact STRING. Identifiers are excluded: a string with no
+    whitespace that is not itself a number (component ids, dcids, ISO
+    timestamps, catalog versions) contributes nothing — otherwise the
+    digits inside `cmp_01M13ABC2026` would ground an invented "2026"."""
+    stripped = text.strip()
+    if not stripped:
+        return set()
+    if " " not in stripped:
+        try:
+            return {abs(float(stripped.replace(",", "")))}
+        except ValueError:
+            return set()
+    found: set[float] = set()
+    for token in _NUMBER_TOKEN.findall(stripped):
+        try:
+            found.add(float(token.replace(",", "")))
+        except ValueError:
+            continue
+    return found
+
+
+def _numbers_in_data(node: Any) -> set[float]:
+    """Every quantitative value reachable in a fact structure."""
+    found: set[float] = set()
+    if isinstance(node, bool):
+        return found
+    if isinstance(node, (int, float)):
+        found.add(abs(float(node)))
+    elif isinstance(node, str):
+        found |= _numbers_in_prose(node)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key in _NON_FACT_KEYS:
+                continue
+            found |= _numbers_in_data(value)
+    elif isinstance(node, list):
+        for item in node:
+            found |= _numbers_in_data(item)
+    return found
+
+
+def _drawn_fields(node: Any) -> Iterator[tuple[str, Any]]:
+    """Every `value` number and `period` string a component draws, whatever
+    block holds them (stat card, chart point, table row)."""
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if (
+                key == "value" and isinstance(child, (int, float)) and not isinstance(child, bool)
+            ) or (key == "period" and isinstance(child, str)):
+                yield key, child
+            else:
+                yield from _drawn_fields(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _drawn_fields(child)
+
+
+def _drawn_values(frame: dict[str, Any]) -> set[float]:
+    """The magnitudes a component draws. A chart holds hundreds of them, and a
+    citation of up to three figures lands within half a unit of one by
+    chance, so `_grounded` accepts these only for longer citations."""
+    component = (frame.get("payload") or {}).get("component")
+    return {abs(float(child)) for key, child in _drawn_fields(component) if key == "value"}
+
+
+def _drawn_periods(frame: dict[str, Any]) -> set[float]:
+    """Years at period endpoints; month and day digits are not quantitative facts."""
+    component = (frame.get("payload") or {}).get("component")
+    return {
+        float(year)
+        for key, child in _drawn_fields(component)
+        if key == "period"
+        for year in re.findall(r"(?:^|/)([0-9]{4})(?=$|-|/)", child)
+    }
+
+
+def round_significant(value: float, figures: int) -> float:
+    if value == 0:
+        return 0.0
+    return round(value, figures - 1 - math.floor(math.log10(abs(value))))
+
+
+def _drawn_ends(frame: dict[str, Any]) -> set[float]:
+    """The first and last value by period (`series_ends`) of every series a
+    component draws, rounded as the platform's fact summary rounds them. The
+    summary lists twelve series of a card and `make_charts` gives a reply those two values of any
+    series drawn, so each grounds the citation that writes it at that precision,
+    whichever series it is of."""
+    component = (frame.get("payload") or {}).get("component") or {}
+    return {
+        abs(round_significant(value, REPLY_SIGNIFICANT_FIGURES))
+        for series in drawn_series(component, frame.get("fact_summary") or {})
+        for _, value in series_ends(series) or ()
+    }
+
+
+# The suffix `make_charts` writes on the title of a card cut to its largest
+# members: how many it draws, of how many with a value.
+_CUT_TITLE = re.compile(r"\((\d+) largest of (\d+) in ")
+
+
+def _card_counts(frame: dict[str, Any]) -> set[float]:
+    """The counts a `make_charts` result states of a card in `holds`, read
+    where the stream carries them: `series_count` is the number of series
+    the payload's component draws, and a cut card's `cut.drawn` and
+    `cut.with_a_value` are the two numbers of its title's suffix."""
+    component = (frame.get("payload") or {}).get("component") or {}
+    drawn = drawn_series(component, frame.get("fact_summary") or {})
+    title = component.get("title")
+    cut = _CUT_TITLE.search(str(title.get("text") if isinstance(title, Mapping) else title or ""))
+    return {float(len(drawn)), *(float(count) for count in (cut.groups() if cut else ()))}
+
+
+def _matches(citation: Citation, facts: Set[float]) -> bool:
+    if citation.value * citation.scale in facts:
+        return True
+    return any(round(fact / citation.scale, citation.decimals) == citation.value for fact in facts)
+
+
+def _grounded(
+    citation: Citation,
+    corpus: Set[float],
+    *,
+    drawn: Set[float] = frozenset(),
+    ends: Set[float] = frozenset(),
+) -> bool:
+    """Exact, or a rounding of a corpus fact at the decimals the narration
+    wrote (54.462 grounds "54.5" and "54"; 12.6 grounds "13"; 7,640,000
+    grounds "7.6 million"; 7,600,000 grounds "7.60 million" and 7,640,000
+    does not). A drawn value grounds only a citation written with at least
+    `_DRAWN_MIN_SIGNIFICANT_FIGURES` significant figures, zeros of a whole
+    number and trailing decimal zeros included. One of `ends`, a series'
+    first or last drawn value at three figures (`_drawn_ends`), grounds the
+    citation that writes exactly that."""
+    if _matches(citation, corpus):
+        return True
+    written = citation.value * citation.scale
+    if any(math.isclose(written, end, rel_tol=1e-9) for end in ends):
+        return True
+    return citation.figures >= _DRAWN_MIN_SIGNIFICANT_FIGURES and _matches(citation, drawn)
+
+
+def _fact_corpus(frame: dict[str, Any]) -> set[float]:
+    """What narration may cite from one frame: the fact summary, step
+    results, plan text, and error/elicitation prose. The whole frame is
+    excluded: ids, revisions, catalog versions, provenance timestamps,
+    and composition counts are structure and must not launder
+    an invented number."""
+    event = frame.get("event")
+    if event in ("component.created", "component.revised"):
+        summary = dict(frame.get("fact_summary") or {})
+        summary.pop("component_id", None)
+        summary.pop("revision", None)
+        return _numbers_in_data(summary) | _drawn_periods(frame) | _card_counts(frame)
+    if event == "activity.step":
+        return _numbers_in_data([frame.get("label"), frame.get("detail")])
+    if event == "plan.proposed":
+        return _numbers_in_data([frame.get("title"), frame.get("steps"), frame.get("decisions")])
+    if event == "error":
+        return _numbers_in_data(frame.get("error"))
+    if event == "elicitation.request":
+        return _numbers_in_data(frame.get("questions"))
+    return set()
+
+
+def check_grounding(
+    turns: list[list[dict[str, Any]]], *, stated: Sequence[Set[float]] = ()
+) -> list[str]:
+    """Numbers in `message.complete` must exist in the turn's own fact
+    frames or in an earlier turn's fact summaries (the canvas digest), or
+    match a value a component draws. Facts compare by magnitude: narration
+    says "an outflow of $223 million" for -223e6. `stated` adds, turn by
+    turn, the figures the turn's cards gave its reply (`stated_values`)."""
+    violations = []
+    digest_corpus: set[float] = set()
+    digest_drawn: set[float] = set()
+    digest_ends: set[float] = set()
+    for number, turn in enumerate(turns, start=1):
+        corpus = set(digest_corpus)
+        if number <= len(stated):
+            corpus |= stated[number - 1]
+        drawn = set(digest_drawn)
+        ends = set(digest_ends)
+        for frame in turn:
+            corpus |= _fact_corpus(frame)
+            drawn |= _drawn_values(frame)
+            ends |= _drawn_ends(frame)
+        for frame in turn:
+            if frame.get("event") != "message.complete":
+                continue
+            ungrounded = [
+                citation.written
+                for citation in _numbers_in_text(frame.get("text", ""))
+                if not _grounded(citation, corpus, drawn=drawn, ends=ends)
+            ]
+            if ungrounded:
+                violations.append(
+                    f"turn {number}: message.complete cites number(s) {ungrounded} "
+                    "found in no fact frame of this conversation"
+                )
+        for frame in turn:
+            if frame.get("event") in ("component.created", "component.revised"):
+                digest_corpus |= _fact_corpus(frame)
+                digest_drawn |= _drawn_values(frame)
+                digest_ends |= _drawn_ends(frame)
+    return violations
+
+
+def check_segment(frames: list[dict[str, Any]], *, label: str = "segment") -> list[str]:
+    """One SSE response's frames: it must end on exactly one terminal frame
+    (done | error | plan.proposed | elicitation.request) with nothing after
+    it. Only a live runner can apply this — a flat transcript has lost its
+    segment boundaries."""
+    if not frames:
+        return [f"{label}: stream carried no frames"]
+    violations = []
+    events = [frame.get("event") for frame in frames]
+    if events[-1] not in TERMINAL_EVENTS:
+        violations.append(f"{label}: stream ended on '{events[-1]}', not a terminal frame")
+    violations.extend(
+        f"{label}: terminal frame {event} at position {index} is followed by more "
+        "frames on the same stream"
+        for index, event in enumerate(events[:-1])
+        if event in TERMINAL_EVENTS
+    )
+    return violations
+
+
+def check_transcript(
+    frames: list[dict[str, Any]],
+    *,
+    complete_conversation: bool = False,
+    stated: Sequence[Set[float]] = (),
+) -> list[str]:
+    """All checks over one conversation's frames. Empty list = conformant.
+    `stated` is `check_grounding`'s.
+
+    A validation failure short-circuits: the structural checks assume
+    contract-shaped frames, and running them over arbitrary dicts would
+    crash."""
+    violations = validate_frames(frames)
+    if violations:
+        return violations
+    turns = split_turns(frames)
+    for number, turn in enumerate(turns, start=1):
+        violations += check_turn(turn, label=f"turn {number}")
+    violations += check_conversation(frames, complete_conversation=complete_conversation)
+    violations += check_grounding(turns, stated=stated)
+    return violations

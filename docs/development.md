@@ -36,11 +36,7 @@ Secrets come from Secret Manager in `dev-fin-observatory`:
 
 Everything else (`MODEL_NAME`, `DFO_APIS_URL`, `LANGFUSE_BASE_URL`, `PORT`) is a committed default in `.env.example`, so git distributes it. `just env` carries new keys into an existing `.env` on the next run, and `just doctor` reports when yours has fallen behind.
 
-Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. Set `MODEL_NAME` and `PLANNER_MODEL_NAME` together, since the harness refuses two models on different surfaces:
-
-```bash
-MODEL_NAME=gemini-3.8-flash PLANNER_MODEL_NAME=gemini-3.8-flash just dev
-```
+Each key resolves in order: a value already in `.env`, then an exported shell variable, then Secret Manager. Existing values survive, so re-running `just env` after an edit is safe, and a one-off override needs no file edit. `MODEL_NAME` and `PLANNER_MODEL_NAME` both name `gemini-4-hydrogen`, and the harness refuses to start on any other model. Because `just env` keeps existing `.env` values, a `.env` that named `gemini-3.8-flash` keeps it: set both `MODEL_NAME` and `PLANNER_MODEL_NAME` to `gemini-4-hydrogen` in it by hand.
 
 `just dev` runs Studio under `STUDIO_HISTORY=split`, the code default, so a new conversation takes the `digest` or the `full` history arm by a hash of its id. `just studio-live` runs `digest` unless the shell or `.env` sets `STUDIO_HISTORY`. Set `STUDIO_HISTORY=digest` or `full` to run one arm; [services/harness/README.md](../services/harness/README.md) describes both arms and the setting.
 
@@ -56,9 +52,9 @@ To rotate a credential, add a new version to the secret in Secret Manager, delet
 
 ## Committed baselines
 
-`data-mcp`'s digest corpus (`services/data-mcp/tests/digest_corpus.py`) measures the model-facing character cost of every semantic status the search door can render, against a committed baseline and a per-status budget. The budgets fail only when a status grows past its budget. A deliberate digest change that moves the recorded numbers means running `just digest-baseline`, so the committed record stays current. Reviewers read the regenerated diff to `digest_baseline.json`. `just analysis-digest-baseline` does the same for `analysis-mcp`.
+`data-mcp`'s digest corpus (`services/data-mcp/tests/support/digest_corpus.py`) measures the model-facing character cost of every semantic status the search door can render, against a committed baseline and a per-status budget. The budgets fail only when a status grows past its budget. A deliberate digest change that moves the recorded numbers means running `just digest-baseline`, so the committed record stays current. Reviewers read the regenerated diff to `digest_baseline.json`. `just analysis-digest-baseline` does the same for `analysis-mcp`.
 
-`services/harness/tests/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
+`services/harness/tests/fixtures/agents/context_baseline.json` records what the planner model is handed. Regenerate it with `just context-baseline` after a deliberate change to the planner's instructions, tool surface, or history handling.
 
 ## Definition store in deployment
 
@@ -66,6 +62,10 @@ To rotate a credential, add a new version to the secret in Secret Manager, delet
 
 ## Branches and deploys
 
-`dev` is the trunk. CI (`lint`, `test`, `docker`) runs on every ready pull request into `dev` or `main`, and again on each push to `dev`. Merging to `dev` deploys the dev Cloud Run service. A release is a pull request from `dev` into `main`, and `deploy-prod.yml` deploys production on every push to `main`. No deploy config sets `STUDIO_HISTORY`, so each service runs the code default, `split`; setting `STUDIO_HISTORY=digest` on the service stops the `full` arm for every new turn and keeps each conversation's stored arm.
+`dev` is the trunk. CI runs `lint`, `pytest` (four shards), `browser`, `docker`, and `workflow-lint` on every ready pull request into `dev` or `main`, and an aggregate `test` job that passes only when all of them do. The dev ruleset requires `test`, `lint`, and `docker`. CI has no push trigger of its own. `deploy-dev.yml` and `deploy-prod.yml` each call `ci.yml` on every push to `dev` or `main`, and deploy only once it passes. A release is a pull request from `dev` into `main`. Deploys run one at a time in push order. Each push deploys only when the commit of the image the service's latest ready revision serves lacks a change to a file the image or the deploy steps use; changes only to docs, tests, evals, scripts and other files outside the image do not deploy, and `.github/scripts/deploy_needed.sh` holds that list. The comparison runs between the two commits, so a push that replaced a waiting run deploys that run's changes too, and a re-run of an older run cannot roll the service back. A manual dispatch always deploys. No deploy config sets `STUDIO_HISTORY`, so each service runs the code default, `split`; setting `STUDIO_HISTORY=digest` on the service stops the `full` arm for every new turn and keeps each conversation's stored arm.
 
 CI builds one image and updates the existing Cloud Run service. The `infra` repository owns the service definition, including its runtime secrets. The `.env` flow above is for local development only. [deploy/README.md](../deploy/README.md) has the full division of responsibilities and the GitHub Environment setup.
+
+## Dependency release age
+
+`uv` skips any release newer than 3 days (`exclude-newer` in the root `pyproject.toml`), and Dependabot waits 7 days before it opens a pull request, so a version arrives only after `uv` admits it. To take a fresh security fix sooner, follow the comment above `exclude-newer` in `pyproject.toml`. The two git-rev dependencies are bumped by hand.

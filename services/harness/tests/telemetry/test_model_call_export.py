@@ -1,7 +1,7 @@
 """What one streamed model call of the orchestrator puts on the wire.
 
 A Studio turn runs the orchestrator's agent on its real model
-(`orchestrator.model.orchestrator_model`) against a scripted genai client; only
+(`harness.agents.models.gemini_model.gemini_model`) against a scripted genai client; only
 the Langfuse server is fake (`fake_langfuse`). The agent's `chat` span carries
 the stream's timing, which a hand-built span in `test_turn_budget.py` cannot
 show.
@@ -11,14 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from common.telemetry import flush_telemetry, init_telemetry
+from common.telemetry.tracing import flush_telemetry, init_telemetry
 from google.genai import types
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from ..scripted_genai import Reply
-from ..studio_routes import orchestrator_app, stream, studio_client, turn_body
-from ..turn_driver import MODEL
+from testkit.harness.scripted_genai import Reply
+from testkit.harness.studio_routes import orchestrator_app, stream, studio_client, turn_body
+from testkit.harness.turn_driver import MODEL
 
 CHUNKS = ["Life ", "expectancy ", "rose."]
 
