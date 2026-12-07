@@ -184,8 +184,11 @@ async def test_the_lifespan_ends_statistics_fetches_before_the_client_closes(
     monkeypatch.setattr(server, "aclose_client", fake_aclose_client)
 
     async with server._lifespan(mcp):
-        flight = series_statistics._TABLES.flight(key, fetch)
+        caller = asyncio.create_task(series_statistics._TABLES.fetched(key, fetch, seconds=None))
         await asyncio.sleep(0)
+        flight = series_statistics._TABLES._flights[key]
+        caller.cancel()
+        await asyncio.gather(caller, return_exceptions=True)
 
     assert fetch_ended_at_client_close == [True]
 

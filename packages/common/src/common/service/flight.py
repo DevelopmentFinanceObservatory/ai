@@ -7,10 +7,12 @@ caller waits through `asyncio.shield`, so a caller that goes away leaves the wor
 the others. The work leaves the map in the step that ends it, so the next caller
 after it starts afresh; a result worth keeping is kept by the work itself, in a
 cache its callers read before they join. A failure no caller is left waiting for
-goes to the owner's `on_failure`, since nothing else would report it. `aclose`
-closes the flight as well as ending its work: no work starts under any key until
-`reopen`, so none runs on what the owner closes after it, and a caller waiting on the
-work it ends learns the flight closed, as a caller after it does.
+goes to the owner's `on_failure`, since nothing else would report it; a caller of
+`start_and_wait` waits up to a bound and is never counted, for an owner that reports
+every failure. `aclose` closes the flight as well as ending its work: no work starts
+under any key until `reopen`, so none runs on what the owner closes after it. A
+caller waiting on work that `aclose` or `cancel_all` ends learns the flight closed,
+as a caller after `aclose` does.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
 for a caller whose own time ends before the work does.
@@ -21,15 +23,16 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import functools
+import weakref
 from collections.abc import Callable, Coroutine, Iterator, Mapping
 from typing import Any
 
 
 class FlightClosedError(RuntimeError):
-    """`SingleFlight.start` or `join` on a flight `aclose` closed and nothing reopened,
-    or a `join` whose work `aclose` cancelled while the caller waited on it
-    (`cancelled_work`). Its owner answers its own caller as the caller already
-    expects."""
+    """A `SingleFlight` call on a flight `aclose` closed and nothing reopened, or a
+    `join` or `start_and_wait` whose work `aclose` or `cancel_all` cancelled while the
+    caller waited on it (`cancelled_work`). Its owner answers its own caller as the
+    caller already expects."""
 
     def __init__(self, *, cancelled_work: bool = False) -> None:
         super().__init__()
@@ -40,13 +43,14 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
     """The work running now under each key, which concurrent callers share. Each
     caller's wait is shielded; the work leaves the map in the step that ends it; its
     failure is read as it ends, and passed to `on_failure`, when one is given, if no
-    caller is waiting on the work through `join` by then. A caller that waits on a
-    task from `start` some other way is not counted, so its owner's `on_failure`
-    sees every failure.
+    caller is waiting on the work through `join` by then. A caller of
+    `start_and_wait`, or one that waits on a task from `start` some other way, is not
+    counted, so its owner's `on_failure` sees every failure.
 
     Read as a mapping from key to the task running the work. Only `start`, `join`,
-    `cancel_all` and `aclose` change it. From `aclose` until `reopen`, `start` and
-    `join` raise `FlightClosedError`; `cancel_all` leaves the flight open.
+    `start_and_wait`, `cancel_all` and `aclose` change it. From `aclose` until
+    `reopen`, the three that start work raise `FlightClosedError`; `cancel_all` leaves
+    the flight open.
     """
 
     def __init__(self, *, on_failure: Callable[[K, BaseException], None] | None) -> None:
@@ -57,6 +61,9 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         self._waiting: dict[asyncio.Task[T], list[asyncio.Future[T]]] = {}
         self._on_failure = on_failure
         self._closed = False
+        # The tasks `cancel_all` cancelled, which a caller still waiting on one reads
+        # once its wait wakes, after the task left the map.
+        self._dropped: weakref.WeakSet[asyncio.Task[T]] = weakref.WeakSet()
 
     def __getitem__(self, key: K) -> asyncio.Task[T]:
         return self._tasks[key]
@@ -113,10 +120,10 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
 
         Raises:
             FlightClosedError: As `start` raises it, or with `cancelled_work` when
-                `aclose` cancelled the work while the caller waited and the caller's
-                own task is not being cancelled.
+                `aclose` or `cancel_all` cancelled the work while the caller waited and
+                the caller's own task is not being cancelled.
             asyncio.CancelledError: The caller's own task is being cancelled, or the
-                work ended cancelled while the flight is open.
+                work ended cancelled by other means.
             BaseException: Whatever the work raised.
         """
         task = self.start(key, work, context=context)
@@ -125,11 +132,7 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         try:
             return await wait
         except asyncio.CancelledError:
-            # A caller whose own task is not being cancelled meets `CancelledError`
-            # only from the work, and on a closed flight `aclose` cancelled it.
-            caller = asyncio.current_task()
-            if self._closed and task.cancelled() and caller is not None and not caller.cancelling():
-                raise FlightClosedError(cancelled_work=True) from None
+            self._raise_if_dropped(task)
             raise
         finally:
             waits = self._waiting[task]
@@ -137,18 +140,47 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
             if not waits:
                 del self._waiting[task]
 
+    async def start_and_wait(
+        self,
+        key: K,
+        work: Callable[[], Coroutine[Any, Any, T]],
+        *,
+        seconds: float | None,
+        context: Callable[[], contextvars.Context] | None = None,
+    ) -> T:
+        """The outcome of the work under `key`, started as `start` starts it and
+        awaited through `wait_within` for up to `seconds` (no bound for `None`), so
+        the work runs on past the bound and past a caller that goes away. The caller
+        is never counted as waiting, so `on_failure` sees every failure, a failure
+        this caller also raises included.
+
+        Raises:
+            FlightClosedError: As `join` raises it.
+            TimeoutError: `seconds` passed first.
+            asyncio.CancelledError: As `join` raises it.
+            BaseException: Whatever the work raised.
+        """
+        task = self.start(key, work, context=context)
+        try:
+            return await wait_within(task, seconds)
+        except asyncio.CancelledError:
+            self._raise_if_dropped(task)
+            raise
+
     def cancel_all(self) -> None:
         """Cancel every task running and forget it, so the next caller of each key
-        starts afresh."""
+        starts afresh. A caller still waiting on one gets `FlightClosedError`, unless
+        its own task is being cancelled."""
         for task in self._tasks.values():
             task.cancel()
+            self._dropped.add(task)
         self._tasks.clear()
 
     async def aclose(self) -> None:
         """Close the flight, then cancel every task running, forget it, and wait for
         each to end, so no work, running or new, uses what its owner closes next. A
-        caller of `join` waiting on the work gets `FlightClosedError`, or
-        `CancelledError` when its own task is being cancelled."""
+        caller waiting on the work gets `FlightClosedError`, or `CancelledError` when
+        its own task is being cancelled."""
         self._closed = True
         tasks = list(self._tasks.values())
         self.cancel_all()
@@ -158,6 +190,19 @@ class SingleFlight[K, T](Mapping[K, asyncio.Task[T]]):
         """Let work start again after `aclose`, for an owner whose lifecycle starts
         again in the same process."""
         self._closed = False
+
+    def _raise_if_dropped(self, task: asyncio.Task[T]) -> None:
+        # A caller whose own task is not being cancelled meets `CancelledError` from
+        # the work it waits on. When the flight cancelled that work, the caller gets
+        # `FlightClosedError` instead.
+        caller = asyncio.current_task()
+        if (
+            task.cancelled()
+            and task in self._dropped
+            and caller is not None
+            and not caller.cancelling()
+        ):
+            raise FlightClosedError(cancelled_work=True) from None
 
     async def _run(self, key: K, coro: Coroutine[Any, Any, T]) -> T:
         try:
