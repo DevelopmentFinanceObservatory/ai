@@ -213,11 +213,19 @@ class _OpenPost:
         return ToolRefusal.mint_unanswered(
             spec_id=spec_id,
             elapsed_s=now - self.started_at,
-            retry_after_s=DEADLINE_RETRY_AFTER_S
-            if self.held is None
-            else self.held.expires_at - now,
+            retry_after_s=_unanswered_retry_after_s(self.held, now=now),
             waits_out_sync_mint=self.waits_out_sync_mint,
         )
+
+
+def _unanswered_retry_after_s(held: HeldMint | None, *, now: float) -> float:
+    """The wait a call that got no answer to a written POST is told: what is left at
+    `now` of the window its ledger slot `held` holds the request for, and never less
+    than `DEADLINE_RETRY_AFTER_S`, which is all a POST the ledger does not count, or one
+    whose window has ended, is told."""
+    if held is None:
+        return DEADLINE_RETRY_AFTER_S
+    return max(held.expires_at - now, DEADLINE_RETRY_AFTER_S)
 
 
 # Each mint POST still open, under its caller class and request key (`_post_mint`).
@@ -1222,7 +1230,8 @@ async def _send_mint(
       on it): apis does not cancel a mint whose client went away,
       so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
       would have stopped running the mint, and an `UpstreamTransportError` refuses
-      `mint_unanswered` with the time left in that window.
+      `mint_unanswered` with the time left in that window, at least
+      `DEADLINE_RETRY_AFTER_S`.
     - Answered, by a frame or by an error: `held` is freed.
 
     Not retried: a timed-out mint upstream refuses cancellation, so a second POST
@@ -1267,7 +1276,7 @@ async def _send_mint(
         return ToolRefusal.mint_unanswered(
             spec_id=spec_id,
             elapsed_s=now - started_at,
-            retry_after_s=DEADLINE_RETRY_AFTER_S if held is None else held.expires_at - now,
+            retry_after_s=_unanswered_retry_after_s(held, now=now),
             waits_out_sync_mint=budget.waits_out_sync_mint,
         )
     except UpstreamError:
