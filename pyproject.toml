@@ -192,6 +192,12 @@ source_modules = ["harness.studio", "harness.graph", "harness.agents"]
 forbidden_modules = ["harness.public_mcp"]
 
 [[tool.importlinter.contracts]]
+name = "the public surface keeps out Studio's vouched executor"
+type = "forbidden"
+source_modules = ["harness.public_mcp"]
+forbidden_modules = ["harness.pipeline.surface.vouched"]
+
+[[tool.importlinter.contracts]]
 name = "service servers stay at the edge"
 type = "forbidden"
 source_modules = [
