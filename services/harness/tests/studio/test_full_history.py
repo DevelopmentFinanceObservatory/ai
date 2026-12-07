@@ -28,7 +28,7 @@ from typing import Any
 
 import pytest
 from common.service.logging import JSON_FIELDS
-from harness.agents.orchestrator.run import StoredHistory
+from harness.agents.orchestrator.run import StoredHistory, loads_as_history
 from harness.graph.nodes.orchestrate import _carried_opening, carried_record
 from harness.pipeline.surface.context import current_history
 from harness.settings import HistorySettings
@@ -1349,7 +1349,7 @@ def test_only_the_turn_right_after_a_card_change_names_it_as_its_reset(
         for number, record in enumerate(turns, start=1)
     ]
 
-    assert conversation.carried_opening(model_name="gemini-test") is None
+    assert conversation.carried_opening(model_name="gemini-test", loads=loads_as_history) is None
     assert conversation.turn_usage.history_chain == f"reset:{reason}"
 
 

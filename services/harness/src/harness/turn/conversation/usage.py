@@ -7,8 +7,6 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import ValidationError
-
 from harness.settings import StudioHistory
 
 # The message, and the `event` field, of the log line `StudioStore` writes
@@ -40,21 +38,6 @@ def history_arm(conversation_id: str, *, full_share: float) -> StudioHistory:
     unsigned integer over 2**64, fall below `full_share`, else `digest`."""
     digest = hashlib.sha256(f"{_HISTORY_ARM_SALT}{conversation_id}".encode()).digest()
     return "full" if int.from_bytes(digest[:8], "big") / 2**64 < full_share else "digest"
-
-
-def loads_as_history(history: object) -> bool:
-    """Whether `history`, a stored carried conversation, is JSON text that
-    validates as `harness.agents.orchestrator.run.StoredHistory`."""
-    # `harness.agents.orchestrator.run` imports `harness.turn.slots.keys`, which imports this module.
-    from harness.agents.orchestrator.run import StoredHistory  # noqa: PLC0415
-
-    if not isinstance(history, str):
-        return False
-    try:
-        StoredHistory.model_validate_json(history)
-    except ValidationError:
-        return False
-    return True
 
 
 @dataclass

@@ -9,6 +9,7 @@ from common.mcp.refusal import RetryMode
 from fastapi.responses import JSONResponse
 
 from harness.agents.host.decision_pick import is_decision_choice
+from harness.agents.orchestrator.run import loads_as_history
 from harness.cards.records.chips import (
     CHIP_STALE_NOTE,
     is_count_choice,
@@ -552,7 +553,11 @@ def turn_opening(
     # reads the whole digest either way. The arm is the one `begin_turn`
     # fixed for the turn.
     arm = conversation.turn_usage.history or "digest"
-    carried = conversation.carried_opening(model_name=model_name) if arm == "full" else None
+    carried = (
+        conversation.carried_opening(model_name=model_name, loads=loads_as_history)
+        if arm == "full"
+        else None
+    )
     inputs = TurnInput(
         message=text,
         history=arm,

@@ -16,11 +16,8 @@ HARNESS = Path(__file__).resolve().parents[1] / "services" / "harness" / "src" /
 SOURCES = ("turn", "cards")
 TARGETS = ("studio", "graph", "agents")
 
-# (importing module, imported module): the function-level import of StoredHistory that the
-# layers contract also ignores.
-ALLOWED = {
-    ("harness.turn.conversation.usage", "harness.agents.orchestrator.run"),
-}
+# (importing module, imported module). None remain.
+ALLOWED: set[tuple[str, str]] = set()
 
 
 def _module_name(path: Path, root: Path) -> str:

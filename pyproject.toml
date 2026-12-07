@@ -149,10 +149,6 @@ exhaustive_ignores = [
     "wiring",
     "langfuse_export",
 ]
-ignore_imports = [
-    # ConversationState validates a stored turn against StoredHistory at load; StoredHistory carries the orchestrator's instruction markers.
-    "harness.turn.conversation.usage -> harness.agents.orchestrator.run",
-]
 
 [[tool.importlinter.contracts]]
 name = "nothing imports the service assembly"
@@ -227,6 +223,33 @@ layers = [
     "refresh",
     "auth | answers",
 ]
+
+[[tool.importlinter.contracts]]
+name = "turn interior"
+type = "layers"
+containers = ["harness.turn"]
+layers = [
+    "loop | ledger | price_gate",
+    "conversation",
+    "slots",
+    "node",
+    "transcript",
+    "store",
+    "run_tables | budget | events | executor | segment | fatal_codes",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "conversation interior"
+type = "layers"
+containers = ["harness.turn.conversation"]
+layers = [
+    "store",
+    "state",
+    "digest",
+    "approval | pending | usage",
+]
+exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "planner interior"

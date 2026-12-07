@@ -49,7 +49,13 @@ from typing import Any, Literal
 
 from common.telemetry.tracing import current_trace_id
 from google.genai import types
-from pydantic import BaseModel, SerializerFunctionWrapHandler, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_serializer,
+    field_validator,
+)
 from pydantic_ai import (
     Agent,
     Conversation,
@@ -206,6 +212,18 @@ class StoredHistory(BaseModel):
             ]
         messages = _with_instructions_as(messages, _LOADED_INSTRUCTIONS)
         return replace(conversation, messages=messages)
+
+
+def loads_as_history(history: object) -> bool:
+    """Whether `history`, a stored carried conversation, is JSON text that
+    validates as `StoredHistory`."""
+    if not isinstance(history, str):
+        return False
+    try:
+        StoredHistory.model_validate_json(history)
+    except ValidationError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -611,6 +629,7 @@ __all__ = [
     "StoredHistory",
     "TextDelta",
     "ToolsAnswered",
+    "loads_as_history",
     "run_drew_a_card",
     "run_orchestrator",
 ]
