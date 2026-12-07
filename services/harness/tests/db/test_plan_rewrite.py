@@ -51,8 +51,8 @@ from harness.plan.terms.workflow import Workflow
 from harness.studio.store.standing import ConversationStale
 from harness.studio.store.store import StudioStore
 from harness.studio.translate.questions import plan_from_payload
-from harness.turn.ledger import store_plan_on
 from harness.turn.node import NodeCtx, StopScope, TurnKey
+from harness.turn.run_tables import store_plan_on
 from harness.turn.segment import SegmentLost
 from harness.turn.slots.asks import TurnInput
 from harness.turn.transcript import Transcript

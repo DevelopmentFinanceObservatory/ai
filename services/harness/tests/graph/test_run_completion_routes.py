@@ -36,6 +36,7 @@ from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
 from harness.studio.store.standing import SegmentClose
 from harness.studio.store.store import StudioStore
+from harness.turn import run_tables
 from harness.turn.ledger import StudioRunLedger
 from harness.turn.segment import SEGMENT_TTL_S
 from harness.turn.slots.frames import frame_id_for
@@ -745,7 +746,7 @@ async def test_an_admission_refused_at_the_approval_leaves_the_approval_for_exec
     admits the run and completes it."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store, *_charts_the_plan())
-    admit_on = run_ledger_module.admit_on
+    admit_on = run_tables.admit_on
 
     async def admits_then_refuses(conn: Any, pk: int, candidate: RunRecord, **kwargs: Any) -> Any:
         await admit_on(conn, pk, candidate, **kwargs)
@@ -796,7 +797,7 @@ async def test_the_approval_names_the_run_it_admitted_only_while_that_run_is_unf
     hand-back calls it unfinished."""
     store = StudioStore(pg_engine)
     app, _, _ = _studio_app(store)
-    admit_on = run_ledger_module.admit_on
+    admit_on = run_tables.admit_on
 
     async def dies(*args: Any, **kwargs: Any) -> SegmentClose:
         """The stream's closing write, which would store the pending entry
