@@ -1,2 +1,5 @@
 Table (`cmp_01j9zc3xy9m4p7q9r1t0`, revision 1), showing 4 rows by recipient, 2023 to 2024.
+Values are in constant 2023 prices, US dollars per Total population.
+For the values, call export_data with this frame as frame_ref.
+Frame: spec_id=ops_9f2e41a7c03b58d2a4c1f6b2e8d35790, content_version=ocv_f4a81c22d9075e3ba61c2ee98f83b405
 Source: OECD DAC via ONE DFO, retrieved 12 June 2026.

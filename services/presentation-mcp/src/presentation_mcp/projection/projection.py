@@ -6,10 +6,11 @@ names the component's kind and what it shows (`drawn_text`), stamped with the
 component id and revision (`common.mcp.component_pin.component_pin`). The summary
 follows (`summary_lines`): per series its first, latest, lowest and highest values and
 its change, through `common.reading.figures`; for a bar of one period its largest and
-smallest bars; for a stat card its value and change; for a table its size. A data
-freshness note follows only when the data ends before the drawn window or holds
-partial periods, then the card's caveats and its citation. No table of values reaches
-the model; `export_data` returns the rows.
+smallest bars; for a stat card its value and change; for a table its size, its unit
+and the frame `export_data` takes for its rows. Money figures name their price basis
+and base year (`_unit_words`). A data freshness note follows only when the data ends
+before the drawn window or holds partial periods, then the card's caveats and its
+citation. No table of values reaches the model.
 
 The projection is bounded whatever the payload: more than `SERIES_LINE_CAP` series
 print as a count with the highest and lowest latest values, and the whole text is cut
@@ -31,6 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from common.mcp.component_pin import component_pin
+from common.mcp.frame_line import frame_line
 from common.reading.figures import (
     SERIES_LINE_CAP,
     SeriesPoint,
@@ -42,6 +44,7 @@ from common.reading.figures import (
 )
 from common.reading.periods import span_words
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
+from dfo_spec_kit.units import UnpricedMoney, parse_unit
 
 from presentation_mcp.projection.card_facts import (
     RELATIVE_CHANGE_UNIT,
@@ -344,70 +347,66 @@ type _Summary = Callable[[Mapping[str, Any], CardFacts], list[str]]
 
 def _series_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
     """One `series_summary` line per series with a value, or past `SERIES_LINE_CAP`
-    the count and the highest and lowest latest values.
-
-    A unit whose figures print no sign or noun (`_unworded`) is named once, after the
-    lines, when every series shares it, and at the end of each such series' line when
-    they do not, so no series reads as bare numbers beside one in another unit."""
+    the count and the highest and lowest latest values. The words its figures leave
+    out follow the lines (`_unit_closed`)."""
     series = [one for one in envelope["component"]["series"] if _valued(one["points"])]
     if len(series) > SERIES_LINE_CAP:
-        return [_over_cap_line(envelope, series, facts, latest=True)]
+        return _over_cap_lines(envelope, series, facts, latest=True)
     units = [_unit_of(envelope, one.get("unit"), facts) for one in series]
-    shared = len(set(units)) == 1
     lines = []
     for one, unit in zip(series, units, strict=True):
         points = _valued(one["points"])
-        line = series_summary(
-            first=points[0],
-            latest=points[-1],
-            lowest=min(points, key=lambda point: point.value),
-            highest=max(points, key=lambda point: point.value),
-            unit=unit,
-            label=_md(one_line(one["label"])),
+        lines.append(
+            series_summary(
+                first=points[0],
+                latest=points[-1],
+                lowest=min(points, key=lambda point: point.value),
+                highest=max(points, key=lambda point: point.value),
+                unit=unit,
+                label=_md(one_line(one["label"])),
+            )
         )
-        words = _unworded(unit)
-        lines.append(f"{line}; in {_md(words)}." if words and not shared else f"{line}.")
-    if shared and (words := _unworded(units[0])):
-        lines.append(_md(f"Values are in {words}."))
-    return lines
+    return _unit_closed(lines, units)
 
 
-def _over_cap_line(
+def _over_cap_lines(
     envelope: Mapping[str, Any],
     series: Sequence[Mapping[str, Any]],
     facts: CardFacts,
     *,
     latest: bool,
-) -> str:
+) -> list[str]:
     """A count past `SERIES_LINE_CAP`, such as "14 providers. Highest latest value: X,
-    US$1.2 billion. Lowest: Y, US$3 million." `latest` compares each series' latest
-    value; a bar's one value otherwise ("Highest value"). Series in more than one unit
-    compare only within a unit, so the line names the units in place of extremes."""
+    US$1.2 billion. Lowest: Y, US$3 million.", and the words its figures leave out
+    (`_unit_closed`). `latest` compares each series' latest value; a bar's one value
+    otherwise ("Highest value"). Series in more than one unit compare only within a
+    unit, so the line names the units in place of extremes."""
     _, plural = _member_nouns(envelope)
     units = {_unit_of(envelope, one.get("unit"), facts) for one in series}
     if len(units) > 1:
         names = sorted(_md(unit.label or "plain numbers") for unit in units)
-        return f"{len(series):,} {plural}, in {len(units)} units: {_and(names)}."
+        return [f"{len(series):,} {plural}, in {len(units)} units: {_and(names)}."]
     unit = units.pop()
     values = [(one, _valued(one["points"])[-1].value) for one in series]
     high = max(values, key=lambda pair: pair[1])
     low = min(values, key=lambda pair: pair[1])
     high_text, low_text = (
-        _with_points(one.text, unit)
-        for one in printed_operands([high[1], low[1]], unit=unit).operands
+        one.text for one in printed_operands([high[1], low[1]], unit=unit).operands
     )
     which = "Highest latest value" if latest else "Highest value"
-    return (
+    line = (
         f"{len(series):,} {plural}. {which}: {_md(one_line(high[0]['label']))}, "
-        f"{high_text}. Lowest: {_md(one_line(low[0]['label']))}, {low_text}."
+        f"{high_text}. Lowest: {_md(one_line(low[0]['label']))}, {low_text}"
     )
+    return _unit_closed([line], [unit])
 
 
 def _bar_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
     """A bar of one period: each bar's value, largest first, one line each, or past
     `SERIES_LINE_CAP` the count and the largest and smallest. Bars in one unit print
     together as one set of operands (`printed_operands`); a bar in another unit than
-    the rest prints in its own set. A bar over periods reads as a line chart does
+    the rest prints in its own set. The words the figures leave out follow the lines
+    (`_unit_closed`). A bar over periods reads as a line chart does
     (`_series_summary`)."""
     component = envelope["component"]
     if component["category_axis"]["mode"] != "entity":
@@ -416,35 +415,72 @@ def _bar_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
         (one, points[0].value) for one in component["series"] if (points := _valued(one["points"]))
     ]
     if len(bars) > SERIES_LINE_CAP:
-        return [_over_cap_line(envelope, [one for one, _ in bars], facts, latest=False)]
+        return _over_cap_lines(envelope, [one for one, _ in bars], facts, latest=False)
     bars.sort(key=lambda pair: pair[1], reverse=True)
     units = [_unit_of(envelope, one.get("unit"), facts) for one, _ in bars]
     texts: dict[int, str] = {}
     for unit in set(units):
         indices = [i for i, other in enumerate(units) if other == unit]
         shown = printed_operands([bars[i][1] for i in indices], unit=unit).operands
-        texts |= {i: _with_points(one.text, unit) for i, one in zip(indices, shown, strict=True)}
-    return [f"{_md(one_line(one['label']))}: {texts[i]}." for i, (one, _) in enumerate(bars)]
+        texts |= {i: one.text for i, one in zip(indices, shown, strict=True)}
+    lines = [f"{_md(one_line(one['label']))}: {texts[i]}" for i, (one, _) in enumerate(bars)]
+    return _unit_closed(lines, units)
 
 
 def _table_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
-    """The table's size: "Table of 42 rows by country, 2010 to 2023." The rows go
-    through export_data."""
-    del facts
-    if envelope.get("description") is None:
-        # The first line already says it (`_subject`).
-        return []
+    """What the table holds, and where its values are.
+
+    A described card's size, such as "Table of 42 rows by country, 2010 to 2023." (an
+    undescribed card's first line says it, `_subject`), then the unit its values are
+    in (`_table_units`), then the frame `export_data` takes for the values
+    (`_export_lines`). The projection prints none of the rows."""
     component = envelope["component"]
     rows = component["rows"]
-    dimensions = [
-        one_line(column["label"])
-        for column in component["columns"]
-        if column["key"] not in ("period", "value")
+    lines = []
+    if envelope.get("description") is not None:
+        dimensions = [
+            one_line(column["label"])
+            for column in component["columns"]
+            if column["key"] not in ("period", "value")
+        ]
+        by = f" by {_and(dimensions)}" if dimensions else ""
+        periods = sorted({str(row["period"]) for row in rows})
+        span = span_words(periods[0], periods[-1]) if periods else ""
+        lines.append(_md(f"Table of {len(rows):,} rows{by}{f', {span}' if span else ''}."))
+    units = {_unit_of(envelope, row.get("unit"), facts) for row in rows}
+    lines.extend(_table_units(units))
+    lines.extend(_export_lines(envelope))
+    return lines
+
+
+def _table_units(units: set[UnitReading]) -> list[str]:
+    """The unit a table's values are in, by its whole label, since the table prints
+    no figure to carry a sign: "Values are in constant 2020 prices, US dollars.", or
+    each unit's label for a table in several. A unit with no label adds nothing."""
+    labels = sorted({unit.label for unit in units if unit.label})
+    if not labels:
+        return []
+    if len(units) == 1:
+        return [_md(f"Values are in {labels[0]}.")]
+    return [_md(f"Values are in {len(units)} units: {_and(labels)}.")]
+
+
+def _export_lines(envelope: Mapping[str, Any]) -> list[str]:
+    """Where a table's values are: `export_data` with the frame the card draws as
+    `frame_ref`, each input frame on a `frame_line`. A card whose provenance names no
+    whole `spec_id` and `content_version` pair points nowhere."""
+    inputs = (envelope.get("provenance") or {}).get("inputs") or ()
+    frames = [
+        frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
+        for frame in inputs
+        if isinstance(frame, Mapping)
+        and isinstance(frame.get("spec_id"), str)
+        and isinstance(frame.get("content_version"), str)
     ]
-    by = f" by {_and(dimensions)}" if dimensions else ""
-    periods = sorted({str(row["period"]) for row in rows})
-    span = span_words(periods[0], periods[-1]) if periods else ""
-    return [_md(f"Table of {len(rows):,} rows{by}{f', {span}' if span else ''}.")]
+    if not frames:
+        return []
+    which = "this frame" if len(frames) == 1 else "one of these frames"
+    return [f"For the values, call export_data with {which} as frame_ref.", *frames]
 
 
 def _stat_summary(envelope: Mapping[str, Any], facts: CardFacts) -> list[str]:
@@ -529,17 +565,41 @@ def _valued(points: Sequence[Mapping[str, Any]]) -> list[SeriesPoint]:
 
 
 def _with_points(text: str, unit: UnitReading) -> str:
-    """A printed figure, followed by its unit's words where the figure prints none
-    (`_unworded`)."""
-    words = _unworded(unit)
-    return f"{text} {words}" if words else text
+    """One printed figure with the words it leaves out (`_unit_words`) beside it: a
+    noun after the figure ("3.34 US dollars per Total population"), a price basis in
+    brackets ("US$441.9 million (constant 2020 prices, US dollars)")."""
+    words = _unit_words(unit)
+    if words is None:
+        return text
+    return f"{text} ({words})" if unit.kind == "money" else f"{text} {words}"
 
 
-def _unworded(unit: UnitReading) -> str | None:
-    """The words of a unit a figure prints no sign or noun for: one of kind `other`
-    or `none` with a label, such as "percentage points" or "US dollars per Total
-    population"; `None` for any other."""
-    return unit.label if unit.kind in ("other", "none") and unit.label else None
+def _unit_closed(lines: Sequence[str], units: Sequence[UnitReading]) -> list[str]:
+    """Figure lines, one per unit in `units`, with the words their figures leave out
+    (`_unit_words`): named once after the lines, "Values are in constant 2020 prices,
+    US dollars.", when every line shares them, else at the end of each line that has
+    them, so no line reads as bare numbers beside one in another unit."""
+    words = [_unit_words(unit) for unit in units]
+    if len(set(words)) == 1:
+        closed = [f"{line}." for line in lines]
+        return [*closed, _md(f"Values are in {words[0]}.")] if words[0] else closed
+    return [
+        f"{line}; in {_md(said)}." if said else f"{line}."
+        for line, said in zip(lines, words, strict=True)
+    ]
+
+
+def _unit_words(unit: UnitReading) -> str | None:
+    """The words of a unit its printed figures leave out: the label of one whose
+    figures print no sign or noun (kind `other` or `none`), such as "percentage points"
+    or "US dollars per Total population", and the price basis of money that states
+    one, such as "constant 2020 prices, US dollars". Money whose label is its currency
+    alone, and every other unit, prints all it says: `None`."""
+    if unit.kind in ("other", "none"):
+        return unit.label or None
+    if unit.kind == "money" and unit.label != unit.currency_noun:
+        return unit.label
+    return None
 
 
 def _unit_of(envelope: Mapping[str, Any], unit: Any, facts: CardFacts) -> UnitReading:
@@ -562,10 +622,33 @@ def _unit_of(envelope: Mapping[str, Any], unit: Any, facts: CardFacts) -> UnitRe
     description = envelope.get("description")
     stated = ((description or {}).get("about") or {}).get("unit")
     if isinstance(stated, Mapping) and isinstance(stated.get("ref"), str):
-        return unit_reading(stated["ref"], label=stated.get("label"))
+        return _described_unit(stated)
     if isinstance(unit, str):
         return unit_reading(unit, label=one_line(unit))
     return unit_reading(None)
+
+
+def _described_unit(stated: Mapping[str, Any]) -> UnitReading:
+    """The reading of the unit a card's description states: its ref, with the price
+    basis and base year stated beside a currency ref that holds none of its own, so
+    `CurrencyUSD` stated at constant 2020 prices reads "constant 2020 prices, US
+    dollars"."""
+    ref = stated["ref"]
+    reading = unit_reading(ref, label=stated.get("label"))
+    prices = stated.get("prices")
+    if prices not in ("current", "constant"):
+        return reading
+    match parse_unit(ref.removeprefix("dcid:")):
+        case UnpricedMoney(currency=currency):
+            return unit_reading(
+                {
+                    "currency": currency,
+                    "prices": prices,
+                    "base_year": stated.get("base_year"),
+                    "deflation_basis": stated.get("deflation_basis"),
+                }
+            )
+    return reading
 
 
 def _member_nouns(envelope: Mapping[str, Any]) -> tuple[str, str]:

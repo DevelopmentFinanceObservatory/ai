@@ -96,6 +96,31 @@ def test_unit_reading_of_other_units() -> None:
 
 
 @pytest.mark.parametrize(
+    ("magnitude", "stored", "expected"),
+    [
+        ("units", 2.5, "US$2.50"),
+        ("thousands", 2.5, "US$2,500"),
+        ("millions", 2.5, "US$2.50 million"),
+        ("billions", 2.5, "US$2.50 billion"),
+        ("trillions", 2.5, "US$2.50 trillion"),
+    ],
+)
+def test_structured_magnitudes_scale_to_base_units(
+    magnitude: str, stored: float, expected: str
+) -> None:
+    unit = unit_reading({"currency": "USD", "magnitude": magnitude, "prices": "current"})
+
+    assert printed(stored, unit=unit).text == expected
+
+
+def test_unknown_magnitude_keeps_its_words() -> None:
+    reading = unit_reading({"currency": "USD", "magnitude": "quadrillions"})
+
+    assert reading.kind == "other"
+    assert reading.label == "USD quadrillions"
+
+
+@pytest.mark.parametrize(
     ("value", "unit", "expected"),
     [
         (845510430, USD, "US$845.5 million"),

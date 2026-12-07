@@ -2,7 +2,10 @@
 
 One text block. Its first line names the kind of chart, what happened to it, its
 handles and what it shows, worded for the client (`_verb`); an answer with no view and
-no image says the user does not see it (`NO_SHOW_CLAUSE`), and where its values are.
+no image says the user does not see it (`NO_SHOW_CLAUSE`), and where its values are
+(`_values_clause`): in the answer for a chart whose summary prints them, through
+export_data for a table, whose summary prints its size and the frame export_data takes,
+and from describe otherwise.
 A `run_steps` step draws no view and attaches no image, so its first line says whether
 the chart can still be shown on this client (`STEP_NOT_SHOWN`, `STEP_NO_VIEW`), and the
 plan's answer says how once. A step line keeps the first line up to `LEAD_CHARS`
@@ -12,7 +15,10 @@ whole text. The component id reads as
 `common.mcp.component_pin.component_pin` writes it, which an MCP Apps view reads back
 from the text when a host drops `_meta` (`presentation_mcp/views/view_hydration.js`).
 A create's write token is named once, with the one clause a model needs beside it.
-Notes on how the values were chosen follow on their own lines, then presentation-mcp's
+A create whose frame presentation-mcp built again at another version
+(`presentation_mcp.assembler.contract.WriteReply.frame_note`) names the version asked
+for and the one drawn on the next line. Notes on how the values were chosen follow on
+their own lines, then presentation-mcp's
 summary of the values (`presentation_mcp.projection.projection.summary_lines`). The
 text is built from the resolved revision the write's `_meta` carries; it holds no
 table and no JSON.
@@ -26,6 +32,7 @@ from typing import Any, Literal
 
 from analysis_mcp.digest.shared import LEAD_CHARS
 from common.mcp.component_pin import component_pin
+from common.mcp.frame_line import frame_line
 from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import (
     delta_text,
@@ -55,6 +62,8 @@ UNKNOWN_CLIENT_CLAUSE = "Clients that draw chart views show it to the user."
 # this client once (`show_instruction`, `harness.public_mcp.tools.steps.run`).
 STEP_NOT_SHOWN = "Not shown yet."
 STEP_NO_VIEW = "No view: describe it for its values."
+# A table's no-view state: its summary prints its size, and export_data gives its rows.
+STEP_NO_VIEW_ROWS = "No view: export_data gives its rows."
 # The instruction a plan's answer closes with when a step's chart is not shown yet: a
 # client that declares views gets the view, and one that declares none a PNG; one the
 # server cannot see the capabilities of gets the view and no image.
@@ -71,6 +80,16 @@ NO_SHOW_CLAUSE = (
 )
 VALUES_HERE_CLAUSE = "State its values from this answer."
 VALUES_FROM_DESCRIBE_CLAUSE = "Pass its component_id to describe for its values."
+# A table's: its summary prints its size and the frame export_data takes for its rows
+# (`presentation_mcp.projection.projection.summary_lines`). With no summary, the clause
+# names the call and the frame lines follow it.
+ROWS_ELSEWHERE_CLAUSE = "Its rows are not in this answer."
+ROWS_FROM_EXPORT_CLAUSE = (
+    "Its rows are not in this answer: call export_data with this frame as frame_ref."
+)
+# The component types whose summary prints their values; a table's prints its size.
+_VALUED_TYPES = frozenset({"line_chart", "bar_chart", "stat_card"})
+_TABLE = "table"
 
 
 def reply_text(
@@ -85,6 +104,7 @@ def reply_text(
     notes: Sequence[str] = (),
     changed: Sequence[Mapping[str, Any]] = (),
     step: bool = False,
+    frame_note: str | None = None,
 ) -> str:
     """The chart's answer as text.
 
@@ -104,14 +124,17 @@ def reply_text(
             values as they were (`values_unchanged`) names them and gives no summary.
         step: Whether the chart ran as a `run_steps` step, whose answer draws no view
             and attaches no image (`_step_lead`).
+        frame_note: presentation-mcp's sentence naming the frame version a create
+            asked for and the one it drew in its place, on the line after the lead.
     """
+    noted = [frame_note] if frame_note else []
     if step:
         return _step_text(
             envelope=envelope,
             action=action,
             component_id=component_id,
             write_token=write_token,
-            notes=notes,
+            notes=[*noted, *notes],
             changed=changed,
             views=views,
             imaged=_has_image(envelope) if views is ViewSupport.UNDECLARED else False,
@@ -125,14 +148,15 @@ def reply_text(
             lead = f"{lead} {TOKEN_CLAUSE}"
         if unseen:
             lead = f"{lead} {NO_SHOW_CLAUSE} {VALUES_FROM_DESCRIBE_CLAUSE}"
-        return "\n".join([lead, *notes])
+        return "\n".join([lead, *noted, *notes])
     component = envelope.get("component") or {}
     kind = kind_text(component)
     if action == "revise" and values_unchanged(str(component.get("type")), changed):
         lead = f"{kind} {verb}{ids}: {delta_text(changed)}."
+        clause, frames = _values_clause(envelope, summarised=False)
         if unseen:
-            lead = f"{lead} {NO_SHOW_CLAUSE} {VALUES_FROM_DESCRIBE_CLAUSE}"
-        return "\n".join([lead, *notes])
+            lead = f"{lead} {NO_SHOW_CLAUSE} {clause}"
+        return "\n".join([lead, *(frames if unseen else []), *noted, *notes])
     try:
         lead = f"{kind} {verb}{ids}, showing {drawn_text(envelope)}."
         summary = summary_lines(envelope)
@@ -143,10 +167,41 @@ def reply_text(
         lead = f"{lead} {TOKEN_CLAUSE}"
     if views is ViewSupport.UNKNOWN:
         lead = f"{lead} {UNKNOWN_CLIENT_CLAUSE}"
+    frames: list[str] = []
     if unseen:
-        values = VALUES_HERE_CLAUSE if summary else VALUES_FROM_DESCRIBE_CLAUSE
-        lead = f"{lead} {NO_SHOW_CLAUSE} {values}"
-    return "\n".join([lead, *(note for note in notes if note), *summary])
+        clause, frames = _values_clause(envelope, summarised=bool(summary))
+        lead = f"{lead} {NO_SHOW_CLAUSE} {clause}"
+    return "\n".join([lead, *frames, *noted, *(note for note in notes if note), *summary])
+
+
+def _values_clause(envelope: Mapping[str, Any], *, summarised: bool) -> tuple[str, list[str]]:
+    """Where an unseen chart's values are, and the frame lines that clause names: in
+    the answer for a type whose summary prints them (`_VALUED_TYPES`) when it was
+    `summarised`; for a table, through export_data, whose frame its summary names, or
+    with no summary the frames its provenance names (`_input_frames`); else from
+    describe."""
+    type_ = (envelope.get("component") or {}).get("type")
+    if type_ in _VALUED_TYPES and summarised:
+        return VALUES_HERE_CLAUSE, []
+    if type_ == _TABLE:
+        if summarised:
+            return ROWS_ELSEWHERE_CLAUSE, []
+        if frames := _input_frames(envelope):
+            return ROWS_FROM_EXPORT_CLAUSE, frames
+    return VALUES_FROM_DESCRIBE_CLAUSE, []
+
+
+def _input_frames(envelope: Mapping[str, Any]) -> list[str]:
+    """A `frame_line` per whole `spec_id` and `content_version` pair the envelope's
+    provenance names as its inputs."""
+    inputs = (envelope.get("provenance") or {}).get("inputs") or ()
+    return [
+        frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"])
+        for frame in inputs
+        if isinstance(frame, Mapping)
+        and isinstance(frame.get("spec_id"), str)
+        and isinstance(frame.get("content_version"), str)
+    ]
 
 
 def _has_image(envelope: Mapping[str, Any] | None) -> bool:
@@ -198,6 +253,7 @@ def _step_text(
         tail=tail,
         views=views,
         imaged=imaged,
+        table=component.get("type") == _TABLE,
     )
     return "\n".join([lead, *(note for note in notes if note), *summary])
 
@@ -211,6 +267,7 @@ def _step_lead(
     tail: str | None,
     views: ViewSupport = ViewSupport.DECLARED,
     imaged: bool = False,
+    table: bool = False,
 ) -> str:
     """A step's first line: the kind, what happened, the handles and whether the chart
     can still be shown (`show_state`), each whole, then `tail`, what the chart shows, cut
@@ -225,9 +282,9 @@ def _step_lead(
         head = f"{kind} {done}."
     elif write_token is not None:
         handles = f"component_id=`{component_id}`, private write_token={write_token}"
-        head = f"{kind} {done} ({handles}). {show_state(views, imaged=imaged)}"
+        head = f"{kind} {done} ({handles}). {show_state(views, imaged=imaged, table=table)}"
     else:
-        state = show_state(views, imaged=imaged)
+        state = show_state(views, imaged=imaged, table=table)
         head = f"{kind} {done} (component_id=`{component_id}`). {state}"
     if tail is None:
         return head
@@ -238,13 +295,14 @@ def _step_lead(
     return f"{cut} ..." if len(cut) > len(head) + len(" It shows") else head
 
 
-def show_state(views: ViewSupport, *, imaged: bool) -> str:
+def show_state(views: ViewSupport, *, imaged: bool, table: bool = False) -> str:
     """What a step's line says of its chart: not shown yet where the call that shows
     it returns a view (a client that declares views, or one the server cannot see the
     capabilities of) or a PNG (one that declares none, where presentation-mcp makes an
-    image of the chart); else no view."""
+    image of the chart); else no view, with where its values are: export_data for a
+    `table`, whose summary prints none, else describe."""
     if views is ViewSupport.UNDECLARED and not imaged:
-        return STEP_NO_VIEW
+        return STEP_NO_VIEW_ROWS if table else STEP_NO_VIEW
     return STEP_NOT_SHOWN
 
 

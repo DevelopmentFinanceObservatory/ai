@@ -31,6 +31,12 @@ naming an option no stored file is read with refuses `rendering_not_recorded`, a
 that does not decode `frame_integrity_failed`, and a failed read of the record
 `service_unavailable`.
 
+The result's text names the link once and the version exported as the frame line
+(`common.mcp.frame_line`), so a model can cite the snapshot the file holds. Its `_meta`
+names the link as a `resource_link` block, the pair the caller passed or a bare `spec_id`
+resolved to, and the version exported (`EXPORT_META_KEY`), which reach the host through
+the public parent.
+
 dfo-apis answers `snapshot_not_found`, `artifact_expired`, `snapshot_revoked` or
 `spec_not_found` for a frame it cannot export, and the tool refuses `frame_unavailable`. It never exports
 another version in place of the one named.
@@ -46,6 +52,8 @@ from common.apis.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records.record_verdict import RecordVerdict, Verdict, frame_verdict
 from common.materialisation.rendering import record_bare_read
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import EXPORT_META_KEY
 from common.mcp.refusal import shape_mismatch_detail
 from common.service.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
@@ -54,7 +62,7 @@ from common.service.call_limit import (
     current_call_deadline,
 )
 from fastmcp.tools import ToolResult
-from mcp.types import TextContent
+from mcp.types import ResourceLink, TextContent
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, with_config
 
 from data_mcp.refusals.refusal import ToolRefusal, from_upstream_error, to_tool_result
@@ -185,9 +193,9 @@ def _record_refusal(spec_id: str, content_version: str, read: RecordVerdict) -> 
 
 
 def _render_digest(facts: ExportFacts, *, url: str) -> str:
-    """The digest: the file with its shape and size, its link, the citation, the licence
-    of each source, and the columns the file holds. The frame, the stored version and
-    the file's hash stay in `structuredContent`."""
+    """The digest: the file with its shape and size, its link, the frame version the file
+    holds (`frame_line`), the citation, the licence of each source, and the columns the
+    file holds. The file's hash stays in `structuredContent`."""
     shape = f"{facts.rows:,} rows, {facts.columns:,} columns, {_size(facts.bytes)}"
     if facts.bundle:
         shape = (
@@ -197,6 +205,7 @@ def _render_digest(facts: ExportFacts, *, url: str) -> str:
     lines = [
         f"File: {facts.file_name} ({shape})",
         f"Link: {url} (no key needed, no expiry)",
+        frame_line(spec_id=facts.frame["spec_id"], content_version=facts.frame["content_version"]),
         f"Citation: {facts.citation}",
     ]
     if len(facts.licences) == 1:
@@ -340,8 +349,21 @@ async def export_data(
         "frame_ref": named,
         "exported_frame_ref": facts.frame,
     }
+    link = ResourceLink(
+        type="resource_link",
+        uri=url,
+        name=facts.file_name,
+        mime_type=facts.media_type,
+        size=facts.bytes,
+    )
+    export = {
+        "link": link.model_dump(mode="json", by_alias=True, exclude_none=True),
+        "frame_ref": named,
+        "exported_frame_ref": facts.frame,
+    }
     return ToolResult(
         content=[TextContent(type="text", text=_render_digest(facts, url=url))],
         structured_content=structured,
+        meta={EXPORT_META_KEY: export},
         is_error=False,
     )

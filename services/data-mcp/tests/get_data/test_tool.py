@@ -53,7 +53,7 @@ from data_mcp.get_data.admission import (
     Admission,
     background_outcome,
 )
-from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE
+from data_mcp.get_data.digest import DEGRADED_FRAME_NOTE, NOTE_CHAR_BUDGET
 from data_mcp.get_data.ledger import HeldMint
 from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.mint import RootMint
@@ -3203,7 +3203,7 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
     # The place bound in the identity is named by its label, and one series reads as
     # its figure and period.
     assert text_of(result).split("\n\n")[:2] == [
-        "The data for Kenya, 2015, in US dollars.",
+        "The data on flows to Kenya, 2015, in US dollars.",
         "US$1,000 (2015)",
     ]
 
@@ -6897,6 +6897,38 @@ async def test_every_warnings_refs_are_labelled_by_one_node_lookup() -> None:
         "It left out 2 entities. Entities left out: Kenya (2004) and country/TCD (2010-2012).",
         "Fell back.",
     )
+
+
+async def test_a_mint_with_hundreds_of_long_warnings_succeeds_with_them_counted() -> None:
+    """300 warnings of 2,500 characters, about 750 KB, which the returned manifest keeps
+    whole. Printed in full in the digest as well, they would carry the result past
+    `MAX_RESULT_BYTES` and the call would be refused as `over_ceiling`."""
+    stored = _stored_definition()
+    payload = _manifest_response(spec_id=stored.spec_id)
+    payload["warnings"] = [
+        {
+            "code": ("date_coverage_partial", "slot_defaulted")[i % 2],
+            "severity": "warn",
+            "message": f"Warning {i}.".ljust(2_500, "x"),
+        }
+        for i in range(300)
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=payload)
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
+    result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+
+    assert result.is_error is False
+    sections = text_of(result).split("\n\n")
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert sum(len(section) for section in shown) <= NOTE_CHAR_BUDGET
+    # Warnings 0 and 1 fit the character budget, one of each code.
+    assert shown == [message.ljust(2_500, "x") for message in ("Warning 0.", "Warning 1.")]
+    assert sections[-1] == "And 298 more warnings."
+    assert len(_returned_warnings(result)) == 300
 
 
 async def test_the_group_totals_left_out_of_the_frame_are_named_by_label() -> None:

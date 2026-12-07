@@ -2,7 +2,8 @@
 
 Each tool's handles come from `_meta`: `get_data`'s frame pair
 (`FRAME_REF_META_KEY`), each `run_steps` step's handle (`STEPS_META_KEY`) and a chart's
-`{component_id, revision}` (`COMPONENT_META_KEY`). The public `search` loses its envelope
+`{component_id, revision}` (`COMPONENT_META_KEY`). A base reply with no such key prints the frame line (`common.mcp.frame_line`), which is
+read instead. The public `search` loses its envelope
 at the parent, so its `spec_` ids come from the digest text, and a chart's write token,
 which no `_meta` key carries to a client, from the first line of its answer.
 """
@@ -13,11 +14,12 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from common.mcp.frame_line import parse_frame_line
 from common.mcp.meta_keys import COMPONENT_META_KEY, FRAME_REF_META_KEY, STEPS_META_KEY
 from data_mcp.definitions.writes import SPEC_ID_PATTERN
 
 from evals.model_view.record import Call, IdCheck
-from evals.model_view.views import content_text
+from evals.model_view.views import HOST_RULES, content_text, model_view
 
 _SPEC_ID = re.compile(SPEC_ID_PATTERN.removeprefix("^").removesuffix("$"))
 # A chart's answer names its write token on its first line, as `write_token=cmw_...`.
@@ -40,10 +42,16 @@ def handles(call: Call) -> Handles:
 
 
 def id_checks(call: Call) -> list[IdCheck]:
-    """Whether each copied handle of `call` appears verbatim in its text blocks."""
-    text = content_text(call)
+    """Whether each copied handle of `call` appears verbatim in what every simulated
+    host's model reads, so a text block one host drops does not count as visible."""
+    views = [model_view(call, rule) for rule in HOST_RULES]
     return [
-        IdCheck(key=path, value=value, source=call.handle_sources[key], in_text=value in text)
+        IdCheck(
+            key=path,
+            value=value,
+            source=call.handle_sources[key],
+            in_text=all(value in view for view in views),
+        )
         for key, handle in call.handles.items()
         if key in COPIED
         for path, value in _leaves(key, handle)
@@ -68,17 +76,24 @@ def _search(call: Call) -> Handles:
 
 
 def _get_data(call: Call) -> Handles:
+    """The frame pair, from `_meta` when it carries one, else from the frame line the
+    reply prints."""
     frame = (call.meta or {}).get(FRAME_REF_META_KEY)
-    if not isinstance(frame, Mapping):
+    pair: tuple[str, str] | None = None
+    source = "meta"
+    if isinstance(frame, Mapping):
+        spec_id, content_version = frame.get("spec_id"), frame.get("content_version")
+        if isinstance(spec_id, str) and isinstance(content_version, str):
+            pair = (spec_id, content_version)
+    if pair is None and not isinstance(frame, Mapping):
+        pair, source = parse_frame_line(content_text(call)), "text"
+    if pair is None:
         return {}
-    spec_id, content_version = frame.get("spec_id"), frame.get("content_version")
-    if not isinstance(spec_id, str) or not isinstance(content_version, str):
-        return {}
-    frame_ref = {"spec_id": spec_id, "content_version": content_version}
+    spec_id, content_version = pair
     return {
-        "spec_id": (frame_ref["spec_id"], "meta"),
-        "content_version": (frame_ref["content_version"], "meta"),
-        "frame": (frame_ref, "meta"),
+        "spec_id": (spec_id, source),
+        "content_version": (content_version, source),
+        "frame": ({"spec_id": spec_id, "content_version": content_version}, source),
     }
 
 

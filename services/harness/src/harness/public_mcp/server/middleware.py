@@ -14,8 +14,9 @@ from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from common.mcp.echoed_text import truncate_value
 from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
+    DECLARED,
     FRAME_REF_META_KEY,
-    HARNESS_ONLY,
+    HOST_KEYS,
     MOVES_META_KEY,
     SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
@@ -58,16 +59,32 @@ PUBLIC_SOURCES_POINTER = (
 )
 
 
-# The `_meta` keys `shape_result` drops: every key whose audience is the harness, but the
+# The `_meta` keys `shape_result` keeps: every key whose audience is the host, and the
 # moves, which `harness.public_mcp.server.next_line.NextLine`, the middleware outside
 # `ShapeResults`, reads for the `Next:` line and then drops.
-_DROPPED_META_KEYS = HARNESS_ONLY - {MOVES_META_KEY}
+_KEPT_META_KEYS = HOST_KEYS | {MOVES_META_KEY}
+
+# The undeclared `_meta` keys `shape_result` has logged, each logged once a process.
+_LOGGED_UNDECLARED: set[str] = set()
+
+
+def _kept_meta(meta: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The entries of a child's result `_meta` a public parent answers with
+    (`_KEPT_META_KEYS`). An undeclared key is dropped and logged the first time."""
+    kept = {}
+    for key, value in (meta or {}).items():
+        if key in _KEPT_META_KEYS:
+            kept[key] = value
+        elif key not in DECLARED and key not in _LOGGED_UNDECLARED:
+            _LOGGED_UNDECLARED.add(key)
+            logger.warning("dropped an undeclared _meta key from a child's result: %s", key)
+    return kept or None
 
 
 def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     """`result` of a call to `tool` as a public parent answers it: without
-    `structuredContent`, without any `_meta` key whose audience is the harness
-    (`common.mcp.meta_keys.HARNESS_ONLY`), a refusal with its envelope in `_meta`
+    `structuredContent`, with only the `_meta` keys whose audience is the host
+    (`common.mcp.meta_keys.HOST_KEYS`) and the moves `NextLine` reads, a refusal with its envelope in `_meta`
     (`envelope_in_meta`), `search`'s digest rendered again from its
     envelope for the parent's own calls (`PUBLIC_SOURCES_POINTER`), and `get_data`'s
     digest ending with its frame line (`frame_reference_line`).
@@ -88,18 +105,11 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     """
     if result.is_error:
         shaped = envelope_in_meta(result)
-        kept = {
-            key: value
-            for key, value in (shaped.meta or {}).items()
-            if key not in _DROPPED_META_KEYS
-        }
-        return ToolResult(content=shaped.content, meta=kept or None, is_error=True)
-    meta = {
-        key: value for key, value in (result.meta or {}).items() if key not in _DROPPED_META_KEYS
-    }
+        return ToolResult(content=shaped.content, meta=_kept_meta(shaped.meta), is_error=True)
+    meta = _kept_meta(result.meta)
     if _declares_app_view(tool):
         return ToolResult(
-            content=result.content, structured_content=result.structured_content, meta=meta or None
+            content=result.content, structured_content=result.structured_content, meta=meta
         )
     envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
     documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
@@ -118,7 +128,7 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     if isinstance(pair, Mapping) and isinstance(first, TextContent):
         line = frame_reference_line(pair)
         content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
-    return ToolResult(content=content, meta=meta or None)
+    return ToolResult(content=content, meta=meta)
 
 
 def frame_reference_line(pair: Mapping[str, Any]) -> str:

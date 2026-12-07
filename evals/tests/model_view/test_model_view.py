@@ -3,10 +3,12 @@ references and the diff. No server."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.frame_line import frame_line
 from common.mcp.meta_keys import (
     COMPONENT_META_KEY,
     FRAME_REF_META_KEY,
@@ -59,18 +61,75 @@ def test_get_data_reads_the_frame_from_meta_and_checks_it_against_the_text() -> 
     assert checks == {"spec_id": True, "content_version": False}
 
 
-@pytest.mark.parametrize(
-    "meta",
-    [None, {FRAME_REF_META_KEY: {"spec_id": SPEC_A}}],
-    ids=["no-frame", "frame-without-its-version"],
-)
-def test_get_data_with_no_whole_frame_in_meta_offers_no_frame(
-    meta: dict[str, Any] | None,
-) -> None:
+def test_get_data_with_an_incomplete_frame_in_meta_offers_no_frame() -> None:
     call = _call(
-        "get_data", f"Frame: spec_id={SPEC_A}, content_version={CV} -- pass both.", meta=meta
+        "get_data",
+        f"Frame: spec_id={SPEC_A}, content_version={CV} -- pass both.",
+        meta={FRAME_REF_META_KEY: {"spec_id": SPEC_A}},
     )
     assert call.handles == {}
+
+
+def test_get_data_reads_the_printed_frame_line_when_meta_has_none() -> None:
+    call = _call("get_data", f"{frame_line(spec_id=SPEC_A, content_version=CV)}\n1 row.")
+    assert call.handles["frame"] == {"spec_id": SPEC_A, "content_version": CV}
+    assert call.handle_sources["frame"] == "text"
+    assert all(check.in_text for check in call.id_checks)
+
+
+def test_an_id_only_in_a_text_block_claude_code_drops_is_not_visible() -> None:
+    meta = {FRAME_REF_META_KEY: {"spec_id": SPEC_A, "content_version": CV}}
+    call = _call(
+        "get_data",
+        f"Frame: spec_id={SPEC_A}, content_version={CV}",
+        meta=meta,
+        structured_content={"rows": 1},
+    )
+    assert [check.in_text for check in call.id_checks] == [False, False]
+
+
+_BASE_FRAME = f"Frame: spec_id={SPEC_A}, content_version={CV} -- pass both."
+_NEW_META = {FRAME_REF_META_KEY: {"spec_id": SPEC_A, "content_version": CV}}
+
+
+@pytest.mark.parametrize(
+    ("reply", "source"),
+    [
+        ({"texts": [_BASE_FRAME]}, "text"),
+        ({"texts": ["1 row."], "meta": _NEW_META}, "meta"),
+    ],
+    ids=["base-shaped", "new-shaped"],
+)
+def test_a_journey_hands_the_frame_from_get_data_to_run_steps_and_chart(
+    reply: dict[str, Any], source: str
+) -> None:
+    journey = parse(
+        {
+            "name": "chain",
+            "steps": [
+                {"id": "search", "tool": "search", "args": {}},
+                {"id": "data", "tool": "get_data", "args": {"spec_id": "${search.spec_id}"}},
+                {
+                    "id": "steps",
+                    "tool": "run_steps",
+                    "args": {"steps": [{"args": {"frame_ref": "${data.frame}"}}]},
+                },
+                {"id": "chart", "tool": "chart", "args": {"frame_ref": "${data.frame}"}},
+            ],
+        }
+    )
+    results: dict[str, dict[str, Any]] = {}
+    replies = {
+        "search": _call("search", f"1. {SPEC_A} GDP"),
+        "data": _call("get_data", *reply["texts"], meta=reply.get("meta")),
+    }
+    for step in journey.steps[:2]:
+        results[step.id] = replies[step.id].handles
+    assert replies["data"].handle_sources["frame"] == source
+    frame = {"spec_id": SPEC_A, "content_version": CV}
+    assert resolve(journey.steps[1].args, results) == {"spec_id": SPEC_A}
+    assert resolve(journey.steps[2].args, results)["steps"][0]["args"]["frame_ref"] == frame
+    assert resolve(journey.steps[3].args, results) == {"frame_ref": frame}
 
 
 def test_every_call_that_did_not_answer_under_any_profile_is_a_failure() -> None:
@@ -333,3 +392,22 @@ def test_index_reports_sizes_and_an_id_missing_from_the_text(tmp_path: Path) -> 
     assert "| j | s | declared | chart | ok | 0 | 1 | 4 |" in index
     assert "| component_id | `cmp_<1>` | meta | NO |" in index
     assert (tmp_path / "j.md").exists()
+
+
+def test_a_capture_holding_a_write_token_writes_no_token_to_any_file(tmp_path: Path) -> None:
+    token = "cmw_" + "s3cr3t" * 4
+    chart = _call(
+        "chart",
+        f"chart: trend; component_id=cmp_meta1234, write_token={token}.",
+        meta={COMPONENT_META_KEY: {"component_id": "cmp_meta1234", "revision": 1}},
+        structured_content={"write_token": token},
+    )
+    later = _call("chart", "refused: ", step="again")
+    later.args = {"component_id": "cmp_meta1234", "write_token": token}
+    later.status, later.error = "refused", f"bad token {token}"
+    assert chart.handles["write_token"] == token
+    report.write(_capture([chart, later]), tmp_path)
+    files = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert {path.name for path in files} >= {"run.json", "index.md", "j.md"}
+    assert [path for path in files if token in path.read_text()] == []
+    assert token not in json.dumps(json.loads((tmp_path / "run.json").read_text()))

@@ -4,12 +4,13 @@ A tool result's content blocks hold text a model reads. A value a machine reader
 travels in `_meta` under one of these keys, whatever the client and path. Each key has
 one audience (`Audience`):
 
-- `harness`: read in process by the harness and the services' own code. The public
-  parent drops it from every result it answers at `/mcp/`
-  (`harness.public_mcp.server.middleware.shape_result`).
+- `harness`: read in process by the harness and the services' own code.
 - `host`: reaches the client. MCP hosts keep `_meta` out of the model's context, and an
   MCP Apps renderer or an eval reads it.
 - `request`: sent by a caller on a request's `_meta`, never on a result.
+
+The public parent answers at `/mcp/` with the `host` keys of a result alone (`HOST_KEYS`,
+`harness.public_mcp.server.middleware.shape_result`), and drops every other key.
 
 A key's name follows the MCP spec's DNS-style namespace, which reserves prefixes whose
 second label is `modelcontextprotocol` or `mcp`. `STEPS_META_KEY` keeps its older
@@ -99,6 +100,11 @@ COMPONENT_META_KEY = "org.one.dfo/component"
 # model copies from it (`harness.public_mcp.server.middleware.shape_result`).
 FRAME_REF_META_KEY = "org.one.dfo/frame_ref"
 
+# `export_data`'s file: `{link, frame_ref, exported_frame_ref}`, the link as an MCP
+# `resource_link` block, the pair the caller passed or a bare `spec_id` resolved to, and
+# the stored version exported (`data_mcp.export.tool`).
+EXPORT_META_KEY = "org.one.dfo/export"
+
 # The caveat lines an analysis verb's digest lists under `warnings:`
 # (`analysis_mcp.digest.shared.result_warnings_block`), which a `run_steps` step line
 # carries for a step whose digest the answer leaves out.
@@ -130,12 +136,18 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         COMPONENT_REPLY_META_KEY: Audience.HARNESS,
         COMPONENT_META_KEY: Audience.HOST,
         FRAME_REF_META_KEY: Audience.HOST,
+        EXPORT_META_KEY: Audience.HOST,
         RESULT_CAVEATS_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
     }
 )
 
-# The keys the public parent drops from every result it answers.
+# The keys only the harness and the services read.
 HARNESS_ONLY: frozenset[str] = frozenset(
     key for key, audience in DECLARED.items() if audience is Audience.HARNESS
+)
+
+# The keys the public parent keeps on a result it answers.
+HOST_KEYS: frozenset[str] = frozenset(
+    key for key, audience in DECLARED.items() if audience is Audience.HOST
 )

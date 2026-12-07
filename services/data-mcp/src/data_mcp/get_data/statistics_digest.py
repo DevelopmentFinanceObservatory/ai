@@ -27,6 +27,7 @@ from data_mcp.get_data.digest import (
     STAT_VARS_SUMMED,
     STATISTICS_SERIES_CAP,
     breakdown_line,
+    budgeted_notes,
     citation_line,
     components_lines,
     description_lines,
@@ -37,13 +38,19 @@ from data_mcp.get_data.digest import (
     held_line,
     lead_line,
     left_out_totals_lines,
+    member_nouns,
+    preposition_of,
     remint_persist_failed_line,
     source_key,
     split_coverage_warnings,
     split_line,
-    warning_lines,
 )
-from data_mcp.get_data.manifest import Manifest, SeriesStatisticsModel, party_totals_left_out
+from data_mcp.get_data.manifest import (
+    CoverageModel,
+    Manifest,
+    SeriesStatisticsModel,
+    party_totals_left_out,
+)
 from data_mcp.upstream.version_description import VersionDescription
 
 if TYPE_CHECKING:
@@ -115,15 +122,24 @@ def render_get_data_digest(
         too wide to list is split by, the source and caveats, the partial and projected
         years worth stating (`held_line`), any dropped-role, remint or degraded-fetch
         notes, and the remaining warnings a model reads (`common.mcp.warning_audience`).
+        The warnings and caveats print in full within the budgets `budgeted_notes`
+        keeps, and a last line counts the rest by kind.
     """
     family = None if summed is None else family_name(summed, manifest.citation)
-    # Only the warnings a model reads render (`for_model`), each one in full.
+    # Only the warnings a model reads render (`for_model`).
     shown_warnings = for_model(manifest.warnings)
     # A stored version's `stat_vars_summed` warning only renders its message here;
     # whether the frame summed comes from `summed`.
-    summed_warnings = [w for w in shown_warnings if w.code == STAT_VARS_SUMMED]
     coverage_warnings, other_warnings = split_coverage_warnings(
         [w for w in shown_warnings if w.code != STAT_VARS_SUMMED]
+    )
+    # Which warnings and caveats print in full is settled here, before any section is
+    # built, so their number and length never decide whether the result fits.
+    notes = budgeted_notes(
+        coverage=coverage_warnings,
+        caveats=[] if description is None else [c.text for c in description.caveats],
+        summed=[w for w in shown_warnings if w.code == STAT_VARS_SUMMED],
+        other=other_warnings,
     )
     listed = _listed_series(manifest, series_stats, fetch_failed=statistics_fetch_failed)
     readings = [_reading(series.reported, description) for series in listed]
@@ -134,6 +150,7 @@ def render_get_data_digest(
             description=description,
             unit=_shared_unit(readings, description),
             family=family,
+            family_titled=summed is not None and summed.label is not None,
             breakdown=breakdown,
         )
     ]
@@ -150,7 +167,7 @@ def render_get_data_digest(
             cited=[source.ref for source in manifest.citation.sources],
         )
     )
-    sections.extend(warning_lines(coverage_warnings))
+    sections.extend(notes.coverage)
     if note := period_note(manifest.coverage.model_dump(mode="json")):
         sections.append(note)
     if listed:
@@ -158,6 +175,7 @@ def render_get_data_digest(
             _series_lines(
                 listed,
                 readings,
+                coverage=manifest.coverage,
                 labels=entity_labels,
                 summed_ref=None if summed is None else summed.ref,
                 family=family,
@@ -178,7 +196,7 @@ def render_get_data_digest(
         if split is not None:
             sections.append(split)
     if description is not None:
-        sections.extend(description_lines(description))
+        sections.extend(description_lines(description, caveats=notes.caveats))
     elif manifest.citation.text or manifest.citation.sources:
         sections.append(citation_line(manifest.citation))
     if held := held_line(manifest):
@@ -188,8 +206,10 @@ def render_get_data_digest(
         sections.append(remint_persist_failed_line())
     if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
         sections.append(DEGRADED_FRAME_NOTE)
-    sections.extend(warning_lines(summed_warnings))
-    sections.extend(warning_lines(other_warnings))
+    sections.extend(notes.summed)
+    sections.extend(notes.other)
+    if notes.rest is not None:
+        sections.append(notes.rest)
     return "\n\n".join(sections)
 
 
@@ -273,15 +293,17 @@ def _series_lines(
     listed: Sequence[ContinuedSeries],
     readings: Sequence[UnitReading],
     *,
+    coverage: CoverageModel,
     labels: Mapping[str, str],
     summed_ref: str | None,
     family: str | None,
     cell_labels: CellLabels,
 ) -> str:
     """One line per series through `common.reading.figures.series_summary`, headed by
-    what tells it apart from the others: the labels of the roles whose values differ,
-    the StatVar when several are listed, the unit when units differ, and any other
-    facet value that differs. A lone series has no header and starts "First"."""
+    what tells it apart from the others: its value of each role whose values differ
+    (`_role_header`), the StatVar when several are listed, the unit when units differ,
+    and any other facet value that differs. A lone series has no header and starts
+    "First"."""
     reported = [series.reported for series in listed]
     varying = _varying_roles(reported)
     several_stat_vars = len({series.stat_var for series in reported}) > 1
@@ -290,10 +312,10 @@ def _series_lines(
     lines = []
     for series, reading in zip(listed, readings, strict=True):
         row = series.reported
+        refs = {entity.role: entity.ref for entity in row.entities}
         header = [
-            _cell_name(entity.role, entity.ref, labels=labels, cell_labels=cell_labels)
-            for entity in row.entities
-            if entity.role in varying
+            _role_header(role, refs.get(role), coverage, labels=labels, cell_labels=cell_labels)
+            for role in varying
         ]
         if several_stat_vars:
             header.insert(0, _stat_var_name(row.stat_var, labels, summed_ref, family))
@@ -330,13 +352,32 @@ def _varying_facets(series: Sequence[SeriesStatisticsModel]) -> list[str]:
     return [key for key in keys if len({repr(row.facet.get(key)) for row in series}) > 1]
 
 
-def _varying_roles(series: Sequence[SeriesStatisticsModel]) -> set[str]:
-    """The roles whose value differs across `series`."""
-    values: dict[str, set[str]] = {}
-    for row in series:
-        for entity in row.entities:
-            values.setdefault(entity.role, set()).add(entity.ref)
-    return {role for role, refs in values.items() if len(refs) > 1}
+def _varying_roles(series: Sequence[SeriesStatisticsModel]) -> list[str]:
+    """The roles whose value differs across `series`, in the order the series first
+    hold them. A series that holds no value of a role holds its absence, a value of
+    its own, so two series that differ only in whether they state a role differ."""
+    roles = list(dict.fromkeys(entity.role for row in series for entity in row.entities))
+    values = [{entity.role: entity.ref for entity in row.entities} for row in series]
+    return [role for role in roles if len({refs.get(role) for refs in values}) > 1]
+
+
+def _role_header(
+    role: str,
+    ref: str | None,
+    coverage: CoverageModel,
+    *,
+    labels: Mapping[str, str],
+    cell_labels: CellLabels,
+) -> str:
+    """A series' value of `role` in its header: the member's name (`_cell_name`), after
+    "from" or "to" on a flow axis (`preposition_of`) so a flow keeps its direction, or
+    "no provider stated", by the role's noun (`member_nouns`), when the series holds
+    none."""
+    if ref is None:
+        return f"no {member_nouns(coverage, role)[0]} stated"
+    name = _cell_name(role, ref, labels=labels, cell_labels=cell_labels)
+    preposition = preposition_of(coverage, role)
+    return name if preposition == "for" else f"{preposition} {name}"
 
 
 def _stat_var_name(

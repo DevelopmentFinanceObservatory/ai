@@ -156,9 +156,14 @@ Before any child call, the chart refuses with its own code what presentation-mcp
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
 admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
 `show` naming no value refuses `show_empty`, and an empty `title` `title_empty`. A
-`show` that names a value no select can name (empty, or over 200 characters), or a list
-that names a value missing from the frame's full list of that dimension, refuses
-`show_not_in_frame`. A value `show` repeats is drawn once
+`show` that names a value no select can name (empty, or over 200 characters) refuses
+`show_not_in_frame`. A `show` value the frame does not hold is read as a label, as a
+`run_steps` step reads one (`harness.public_mcp.tools.steps.labels.LabelResolver`):
+the one value whose label it is replaces it, and a label of two values refuses
+`entity_label_ambiguous`. A value that is neither one of the dimension's values nor any
+one's label refuses `show_not_in_frame`, and a label read that fails
+`service_unavailable`. A dimension the frame's view lists only in part is read whole
+first; one no read lists whole sends the value as given. A value `show` repeats is drawn once
 (`harness.cards.charts.facts.ChartRequest`), and a list of more values than the recipe draws
 refuses `show_over_cap`, each before the write.
 
@@ -194,6 +199,7 @@ from common.reading.role_nouns import role_nouns
 from common.service.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ImageContent, TextContent, ToolAnnotations
+from presentation_mcp.assembler.contract import FRAME_NOTE_KEY
 from presentation_mcp.assembler.refusals import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 from presentation_mcp.projection.card_facts import card_facts, model_caveats
 from presentation_mcp.server import app_meta
@@ -315,6 +321,12 @@ from harness.public_mcp.tools.chart.words import (
     ChartRefusalError,
     FrameView,
 )
+from harness.public_mcp.tools.steps.labels import (
+    UNMATCHED,
+    LabelResolver,
+    ReadLabels,
+    graph_labels,
+)
 from harness.public_mcp.tools.steps.run import (
     DEFAULT_DEADLINE_S,
     CatalogueSource,
@@ -373,8 +385,9 @@ def answer_text(
 ) -> str:
     """The text `chart` answers a successful child `result` with (`reply.reply_text`),
     built from the resolved revision and the reply payload its `_meta` carries; a create
-    names its write token. `component` is the handle to name when the payload names
-    none."""
+    names its write token, and the payload's `frame_note` (`FRAME_NOTE_KEY`), the
+    version of a frame presentation-mcp built again in place of the one asked for.
+    `component` is the handle to name when the payload names none."""
     body = component_reply(result)
     envelope = (result.meta or {}).get(RESOLVED_PAYLOAD_META_KEY)
     envelope = envelope if isinstance(envelope, Mapping) else None
@@ -383,6 +396,7 @@ def answer_text(
         revision = envelope.get("revision")
     component_id = body.get("component_id") or (component or {}).get("component_id")
     changed = body.get("changed")
+    frame_note = body.get(FRAME_NOTE_KEY)
     return reply_text(
         envelope=envelope,
         action=action,
@@ -394,6 +408,7 @@ def answer_text(
         notes=notes,
         changed=changed if isinstance(changed, list) else (),
         step=step,
+        frame_note=frame_note if isinstance(frame_note, str) else None,
     )
 
 
@@ -415,6 +430,8 @@ class _Run:
     # The keys of the intent the last write sent whose value the call's arguments set,
     # each with that argument (`_sent`), `None` before any write.
     sent: dict[str, str] | None = None
+    # How the labels of a dimension's values are read, for a `show` naming one by label.
+    read_labels: ReadLabels = graph_labels
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
@@ -654,18 +671,21 @@ async def run_chart(
     step: bool = False,
     rolling: RollingCards | None = None,
     deadline_s: float = DEFAULT_DEADLINE_S,
+    read_labels: ReadLabels = graph_labels,
 ) -> OpResult:
     """Create the chart `arguments` describe, or revise `component_id` with them.
 
     `step` marks a `run_steps` chart step, whose answer is text alone.
     `rolling`, when set, holds every write, a create's and a revise's, to the rules for a card
     whose period follows the latest data. A call with no deadline runs under `deadline_s`.
+    `read_labels` reads the labels a `show` value is matched against (`_shown`).
     """
     run = _Run(
         executor=executor if rolling is None else ReadOnce(executor),
         step=step,
         rolling=rolling,
         arguments=arguments,
+        read_labels=read_labels,
     )
     # The call's deadline starts here, before the reads, so every await a card makes
     # before its write counts against it. A frame's rows, and each frame's mint record,
@@ -963,17 +983,69 @@ def _not_in_frame(missing: Sequence[str], held: Sequence[str], compare: str) -> 
     return f"{absent} Name in show only {plural} the frame holds. {holds}"
 
 
-async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
-    """The values of `compare` the call's `show` names: a list, checked against the
-    frame's values, or a ranked frame's values of it; `None` for no `show`. Each must be
-    one a select can name (`named_by_select`).
+def _label_refused(result: OpResult) -> ChartRefusalError:
+    """The chart's refusal of a `show` value the label read refused
+    (`LabelResolver.value`): its code, message, `fix`, retry mode and wait."""
+    refusal = result.refusal or {}
+    wait = refusal.get("retry_after_s")
+    return ChartRefusalError(
+        result.code or "internal_error",
+        str(refusal.get("message", "")),
+        dict(refusal.get("fix") or {}),
+        retry_mode=RetryMode(refusal.get("retry_mode", RetryMode.DO_NOT_RETRY.value)),
+        retry_after_s=float(wait) if isinstance(wait, (int, float)) else None,
+    )
+
+
+async def _listed(view: FrameView, compare: str, values: list[str], run: _Run) -> list[str]:
+    """`values` with each the frame does not hold of `compare` replaced by the value
+    whose label it is (`LabelResolver`), read against the view's listing when it is whole.
 
     Raises:
-        ChartRefusalError: `show` names a value no select can name, or one the frame's
-            full listing does not hold; a frame with no `compare` column; or neither a
-            list nor a frame.
+        ChartRefusalError: a label two values hold, a label read that failed, or a value
+            neither among the dimension's values nor any one's label.
     """
     dim = view.dimensions[compare]
+    held = set(dim.values)
+    if all(value in held for value in values):
+        return values
+    resolver = LabelResolver(CHART, run.executor, run.read_labels)
+    if not dim.truncated:
+        resolver.hold(view.frame, compare, dim.values)
+    resolved: list[str] = []
+    missing: list[str] = []
+    for value in values:
+        if value in held:
+            resolved.append(value)
+            continue
+        found = await in_time(resolver.value(view.frame, compare, value))
+        if isinstance(found, OpResult):
+            if found.code != UNMATCHED:
+                raise _label_refused(found)
+            missing.append(value)
+            continue
+        resolved.append(found)
+    if missing:
+        listing = await resolver.listing(view.frame, compare) or tuple(dim.values)
+        raise ChartRefusalError(
+            "show_not_in_frame",
+            _not_in_frame(missing, listing, compare),
+            {"argument": "show"} | ({"values": list(listing)} if whole_list(listing) else {}),
+        )
+    return resolved
+
+
+async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list[str] | None:
+    """The values of `compare` the call's `show` names: a list, each value one the
+    frame holds or the label of one (`_listed`), or a ranked frame's values of it;
+    `None` for no `show`. Each must be one a select can name (`named_by_select`).
+
+    Raises:
+        ChartRefusalError: `show` names a value no select can name, or one neither the
+            frame's full listing nor any listed value's label holds; a label of two
+            values; a label read that failed; a frame with no `compare` column; or
+            neither a list nor a frame.
+    """
     if isinstance(show, list):
         if not show:
             raise ChartRefusalError(
@@ -982,15 +1054,7 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
                 {"argument": "show"},
             )
         values = named_by_select([str(v) for v in show], compare)
-        missing = [value for value in values if value not in dim.values]
-        if missing and not dim.truncated:
-            raise ChartRefusalError(
-                "show_not_in_frame",
-                _not_in_frame(missing, dim.values, compare),
-                {"argument": "show"}
-                | ({"values": list(dim.values)} if whole_list(dim.values) else {}),
-            )
-        return values
+        return await _listed(view, compare, values, run)
     if isinstance(show, dict):
         ranked = await in_time(
             frame_view(checked_pair(show, argument="show"), run.executor, argument="show")

@@ -15,6 +15,8 @@ from common.materialisation.records.mint_record import MintRecord
 from common.materialisation.records.record_lookup import set_record_lookup
 from common.materialisation.stores.holder import set_store
 from common.materialisation.stores.memory import InMemoryMaterialisationStore
+from common.mcp.frame_line import frame_line
+from common.mcp.meta_keys import EXPORT_META_KEY
 from common.service.caller import (
     CALLER_HEADER,
     CALLER_PRINCIPAL_HEADER,
@@ -215,14 +217,15 @@ async def test_an_export_answers_the_public_link_and_the_file_facts(
 async def test_the_digest_states_the_file_its_link_citation_licences_and_columns(
     frame: dict[str, str], bundle: bool, file_line: str, columns_line: str
 ) -> None:
-    """The file with its shape and size, the link, the citation, each licence, then the
-    columns it holds. The hash and the frame stay in `structuredContent`."""
+    """The file with its shape and size, the link, the exported frame, the citation, each
+    licence, then the columns it holds. The hash stays in `structuredContent`."""
     result = await _call(_door([]), {"frame_ref": frame, "bundle": bundle})
 
     assert text_of(result) == "\n".join(
         [
             file_line,
             f"Link: {SITE}/api/datasets/exports/{EXPORT_ID} (no key needed, no expiry)",
+            frame_line(**frame),
             "Citation: OECD (2026), Creditor Reporting System.",
             "Licences:",
             "- OECD CRS: OECD Terms and Conditions (https://www.oecd.org/terms)",
@@ -255,7 +258,20 @@ async def test_a_bare_spec_id_exports_the_version_the_platform_resolves() -> Non
     resolved = {"spec_id": FETCHED["spec_id"], "content_version": NEWEST}
     assert result.structured_content is not None
     assert result.structured_content["frame_ref"] == resolved
-    assert NEWEST not in text_of(result)
+    assert text_of(result).count(frame_line(**resolved)) == 1
+    url = f"{SITE}/api/datasets/exports/{EXPORT_ID}"
+    assert text_of(result).count(url) == 1
+    assert (result.meta or {})[EXPORT_META_KEY] == {
+        "link": {
+            "type": "resource_link",
+            "uri": url,
+            "name": "oda-ghana.csv",
+            "mimeType": "text/csv",
+            "size": 48213,
+        },
+        "frame_ref": resolved,
+        "exported_frame_ref": resolved,
+    }
 
 
 async def test_the_pair_a_bare_export_names_exports_on_a_later_call() -> None:
@@ -465,7 +481,8 @@ async def test_a_frame_fetched_with_options_exports_the_dataset_version_its_mint
     None
 ):
     """A get_data frame with type columns is held under a pair dfo-apis never stored. The
-    prepare names the dataset pair, and the result names both."""
+    prepare names the dataset pair, the text names the version exported, and the result's
+    `_meta` names both."""
     held = {"spec_id": FETCHED["spec_id"], "content_version": "cv_" + "6" * 32}
     store = InMemoryMaterialisationStore()
     await store.put_mint_record(
@@ -493,7 +510,9 @@ async def test_a_frame_fetched_with_options_exports_the_dataset_version_its_mint
     ) == (held, FETCHED)
     digest = text_of(result)
     assert held["content_version"] not in digest
-    assert FETCHED["content_version"] not in digest
+    assert digest.count(frame_line(**FETCHED)) == 1
+    export = (result.meta or {})[EXPORT_META_KEY]
+    assert (export["frame_ref"], export["exported_frame_ref"]) == (held, FETCHED)
 
 
 class _UnreadableMintRecords(InMemoryMaterialisationStore):

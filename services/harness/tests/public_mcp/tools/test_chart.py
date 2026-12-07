@@ -27,11 +27,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
+import httpx2
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from analysis_mcp.digest.shared import LEAD_CHARS
-from analysis_mcp.runner.derived import DerivedUnread
+from analysis_mcp.digest.shared import LEAD_CHARS, cell_label, key_text
+from analysis_mcp.runner.derived import (
+    DerivedUnread,
+    RunnerClient,
+    read_graph_nodes,
+    runner_holder,
+)
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.records import record_verdict
 from common.materialisation.records.mint_record import (
@@ -60,9 +66,11 @@ from common.mcp.meta_keys import (
     RESOLVED_PAYLOAD_META_KEY,
     STEPS_META_KEY,
     VIEW_SHELL_META_KEY,
+    VIEW_STATE_META_KEY,
 )
 from common.mcp.refusal import RetryMode
 from common.mcp.refusal_result import refusal_result
+from common.reading.breakdown_labels import NODE_BATCH_DCIDS, label_cells
 from common.service.call_limit import CallDeadline, use_call_deadline
 from common.service.caller import MCP_SURFACE
 from common.service.row_budget import RowBudget
@@ -120,7 +128,10 @@ from harness.public_mcp.tools.chart import revise as revise_
 from harness.public_mcp.tools.chart import run as chart
 from harness.public_mcp.tools.chart.reply import (
     NO_SHOW_CLAUSE,
+    ROWS_ELSEWHERE_CLAUSE,
+    ROWS_FROM_EXPORT_CLAUSE,
     STEP_NO_VIEW,
+    STEP_NO_VIEW_ROWS,
     STEP_NOT_SHOWN,
     UNKNOWN_CLIENT_CLAUSE,
     VALUES_FROM_DESCRIBE_CLAUSE,
@@ -135,13 +146,15 @@ from harness.public_mcp.tools.chart.run import (
 )
 from harness.public_mcp.tools.describe import DescribeTool, describe_ref
 from harness.public_mcp.tools.steps import run as steps_run
+from harness.public_mcp.tools.steps.labels import ReadLabels, resolve_labels
 from harness.public_mcp.tools.steps.run import RunStepsTool, run_steps
 from harness.settings import Settings
 from harness.studio.clients.executor import McpExecutor
 from harness.studio.edit import decide
 from harness.tools import budgets
 from mcp.types import ImageContent, TextContent
-from presentation_mcp.assembler.contract import ChartLimits, Refusal
+from presentation_mcp.assembler.contract import FRAME_NOTE_KEY, ChartLimits, Refusal
+from presentation_mcp.assembler.refusals import rebuilt_note
 from presentation_mcp.charts.chart_image import chart_svg
 from presentation_mcp.projection.projection import KIND_WORDS
 from presentation_mcp.server import app_meta
@@ -1065,6 +1078,20 @@ def _view(
     )
 
 
+def _dimension_view(values: list[str], *, truncated: bool = False) -> ToolResult:
+    """`describe_frame`'s view of the one dimension a call names, listing `values`,
+    in part when `truncated`."""
+    view = {
+        "dimension": "financingProvider",
+        "values": values,
+        "total_count": len(values) + (10 if truncated else 0),
+        "truncated": truncated,
+    }
+    return ToolResult(
+        content=[TextContent(type="text", text=json.dumps(view))], structured_content=view
+    )
+
+
 class _Answers:
     """An executor answering each call to a tool with the next of its `answers`,
     recording each call."""
@@ -1120,10 +1147,13 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
     show: list[str], truncated: bool, code: str | None
 ) -> None:
     """A trend draws at most its cap of values, each a value of the compare dimension
-    the frame holds; a dimension listed only in part cannot be checked, so the write
+    the frame holds; a dimension no read lists whole cannot be checked, so the write
     judges it."""
     executor = _Answers(
-        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)],
+        describe_frame=[
+            _view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated),
+            _dimension_view(_MEMBERS[:20], truncated=True),
+        ],
         write_component=[_WROTE],
     )
 
@@ -1298,6 +1328,188 @@ async def test_a_show_that_repeats_a_value_draws_it_once() -> None:
     assert select["financingProvider"] == [_MEMBERS[1], _MEMBERS[0]]
 
 
+def _labelled(labels: Mapping[str, str] | None) -> ReadLabels:
+    """A label read answering `labels` for the cells it holds, `None` as a failed read."""
+
+    async def read(cells: Sequence[tuple[str, str]], column: str) -> Mapping[str, str] | None:
+        del column
+        if labels is None:
+            return None
+        return {value: labels[value] for _, value in cells if value in labels}
+
+    return read
+
+
+@pytest.mark.parametrize(
+    ("labels", "code", "fix"),
+    [
+        pytest.param(
+            {_MEMBERS[3]: "Kenya", _MEMBERS[4]: "Kenya"},
+            "entity_label_ambiguous",
+            {"column": "financingProvider", "values": _MEMBERS[3:5]},
+            id="two-values",
+        ),
+        pytest.param(
+            None,
+            "service_unavailable",
+            {"column": "financingProvider", "value": "Kenya"},
+            id="read-failed",
+        ),
+    ],
+)
+async def test_a_show_label_two_values_hold_or_no_read_could_match_refuses_before_writing(
+    labels: Mapping[str, str] | None, code: str, fix: dict[str, Any]
+) -> None:
+    """A `show` value read as a label is matched as a `run_steps` step matches one: a
+    label two values hold refuses naming both, and a label read that failed refuses to
+    retry after a wait, since the label may be among those unread."""
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "compare": "financingProvider", "show": ["Kenya"]},
+        executor,
+        read_labels=_labelled(labels),
+    )
+
+    refusal = result.refusal or {}
+    assert (result.code, refusal["fix"]) == (code, fix)
+    assert "write_component" not in executor.tools()
+    assert '"Kenya"' in refusal["message"]
+
+
+async def test_a_label_a_digest_prints_for_a_frame_of_many_countries_is_drawn_and_filtered() -> (
+    None
+):
+    """An analysis digest prints a country by its label alone (`key_text`), so `chart`'s
+    `show` and a `filter` step that follow both name it by that label. Over a frame of
+    more countries than one label read of a digest covers, both resolve it to the
+    frame's value, through the graph's node read in batches."""
+    countries = {f"country/C{number:03d}": f"Country {number}" for number in range(240)}
+    values = list(countries)
+    picked = values[-1]
+    batches: list[list[str]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        dcids = json.loads(request.content)["dcids"]
+        batches.append(dcids)
+        nodes = [{"ref": dcid, "kind": "country", "label": countries[dcid]} for dcid in dcids]
+        return httpx2.Response(200, json={"nodes": nodes})
+
+    async def no_token() -> dict[str, str]:
+        return {}
+
+    runner_holder.set(
+        RunnerClient(
+            base_url="http://apis.test",
+            timeout_s=1.0,
+            read_timeout_s=1.0,
+            caller_principal=None,
+            auth=no_token,
+            transport=httpx2.MockTransport(answer),
+        )
+    )
+    try:
+        cell = ("financingProvider", picked)
+        read = await label_cells(
+            [cell],
+            read_nodes=read_graph_nodes,
+            entity_columns=(cell[0],),
+            expected=(DerivedUnread,),
+        )
+        token = cell_label.set(read.label)
+        try:
+            printed = key_text([cell])
+        finally:
+            cell_label.reset(token)
+        batches.clear()
+        executor = _Answers(
+            describe_frame=[_view(values, coverage=["2015", "2020"])],
+            write_component=[_WROTE],
+        )
+        drawn = await run_chart(
+            {
+                "frame_ref": DEU,
+                "recipe": "table",
+                "compare": "financingProvider",
+                "show": [printed],
+            },
+            executor,
+        )
+        chart_batches = list(batches)
+        filtered = await resolve_labels(
+            "filter",
+            {
+                "frame_ref": DEU,
+                "predicates": [
+                    {"kind": "category_match", "column": "financingProvider", "values": [printed]}
+                ],
+            },
+            _Answers(describe_frame=[_dimension_view(values)]),
+        )
+    finally:
+        runner_holder.set(None)
+
+    assert printed == "Country 239"
+    assert drawn.ok, drawn.refusal
+    assert _write_of(executor)["intent"]["select"]["financingProvider"] == [picked]
+    assert isinstance(filtered, dict)
+    assert filtered["predicates"][0]["values"] == [picked]
+    assert sorted(dcid for batch in chart_batches for dcid in batch) == sorted(values)
+    assert max(len(batch) for batch in chart_batches) <= NODE_BATCH_DCIDS
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(("spec_" + "a" * 32, "cv_" + "b" * 32), id="another-version"),
+        pytest.param(None, id="same-version"),
+    ],
+)
+@pytest.mark.parametrize("step", [False, True], ids=["chart", "step"])
+async def test_a_frame_built_again_at_another_version_names_both_versions(
+    read: tuple[str, str] | None, step: bool
+) -> None:
+    """presentation-mcp builds a frame it no longer holds again, and a create whose
+    rebuild drew another version carries the sentence naming both (`frame_note`). The
+    chart's answer states it on the line after its first, so a reader citing the chart
+    cites the version it drew."""
+    asked = DEU["content_version"]
+    note = (
+        None
+        if read is None
+        else rebuilt_note(
+            DEU["spec_id"], asked, how="fetched again at its newest version", read=read
+        )
+    )
+    payload = {"component_id": _STEP_ID, "revision": 1, "fact_summary": {}}
+    written = _write_result(
+        payload | ({FRAME_NOTE_KEY: note} if note else {}),
+        write_token=_STEP_TOKEN,
+        meta={RESOLVED_PAYLOAD_META_KEY: resolved_revision("line_chart")},
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=["2015", "2020"])],
+        write_component=[written],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "compare": "financingProvider"},
+        executor,
+        step=step,
+    )
+
+    assert result.ok, result.refusal
+    lines = result.text.splitlines()
+    if read is None:
+        assert all(asked not in line for line in lines)
+    else:
+        assert lines[1] == note
+        assert asked in lines[1] and f"{read[0]}, {read[1]}" in lines[1]
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
@@ -1346,7 +1558,10 @@ async def test_a_show_value_no_select_can_name_is_refused_before_writing(
     if isinstance(show, dict):
         views.append(_view(listed, coverage=["2015", "2020"]))
     else:
-        views = [_view(listed, coverage=["2015", "2020"], truncated=truncated)]
+        views = [
+            _view(listed, coverage=["2015", "2020"], truncated=truncated),
+            _dimension_view(listed, truncated=True),
+        ]
     executor = _Answers(describe_frame=views, write_component=[_WROTE])
 
     result = await run_chart(
@@ -3474,7 +3689,7 @@ async def test_a_chart_answers_with_the_view_write_component_draws(catalogue: Ca
     replay = _Replay()
     key = _key("write_component", {"intent": DEU_TREND})
     recorded = replay.replies[key]
-    view_state = {**_RESOLVED, "view": {"revision": 1}}
+    view_state = {**_RESOLVED, VIEW_STATE_META_KEY: {"revision": 1}}
     replay.replies[key] = ToolResult(
         content=recorded.content,
         structured_content=recorded.structured_content,
@@ -3490,7 +3705,7 @@ async def test_a_chart_answers_with_the_view_write_component_draws(catalogue: Ca
     assert answered.is_error is False
     assert answered.structured_content == recorded.structured_content
     assert answered.meta == {
-        "view": {"revision": 1},
+        VIEW_STATE_META_KEY: {"revision": 1},
         COMPONENT_META_KEY: (recorded.meta or {})[COMPONENT_META_KEY],
     }
 
@@ -7073,11 +7288,19 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
     ("envelope", "action", "changed", "values"),
     [
         pytest.param(
-            resolved_revision("table", revision=2),
+            resolved_revision("line_chart", revision=2),
             "create",
             (),
             VALUES_HERE_CLAUSE,
             id="summarised",
+        ),
+        # A table's summary prints its size and the frame export_data takes, no value.
+        pytest.param(
+            resolved_revision("table", revision=2),
+            "create",
+            (),
+            ROWS_ELSEWHERE_CLAUSE,
+            id="table",
         ),
         pytest.param(
             resolved_revision("line_chart", revision=2),
@@ -7090,7 +7313,7 @@ _PNG = ImageContent(type="image", data="iVBORw0KGgo=", mime_type="image/png")
             resolved_revision("table", revision=2),
             "revise",
             ({"field": "title", "prior": "Old", "new": "New"},),
-            VALUES_FROM_DESCRIBE_CLAUSE,
+            ROWS_FROM_EXPORT_CLAUSE,
             id="table-retitle",
         ),
         pytest.param(None, "create", (), VALUES_FROM_DESCRIBE_CLAUSE, id="no-resolved-revision"),
@@ -7111,7 +7334,8 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
 ) -> None:
     """On a client that draws no views and with no image attached, the answer says the
     user does not see the chart, then where its values are: in the answer where it
-    summarises them, else from describe."""
+    summarises them; for a table, whose summary prints none, through export_data, with
+    its frame named where no summary names it; else from describe."""
     text = reply_.reply_text(
         envelope=envelope,
         action=action,
@@ -7121,9 +7345,16 @@ def test_an_unseen_chart_is_told_its_values_only_where_its_answer_prints_them(
         changed=changed,
     )
 
-    lead = text.splitlines()[0]
+    lead, *rest = text.splitlines()
     assert lead.endswith(f"{NO_SHOW_CLAUSE} {values}"), lead
-    assert (len(text.splitlines()) > 1) is (values == VALUES_HERE_CLAUSE)
+    assert bool(rest) is (values != VALUES_FROM_DESCRIBE_CLAUSE)
+    assert (VALUES_HERE_CLAUSE in text) is (values == VALUES_HERE_CLAUSE)
+    if values == ROWS_FROM_EXPORT_CLAUSE:
+        assert envelope is not None
+        (frame,) = envelope["provenance"]["inputs"]
+        assert rest[0] == (
+            f"Frame: spec_id={frame['spec_id']}, content_version={frame['content_version']}"
+        )
 
 
 @pytest.mark.parametrize("views", list(ViewSupport))
@@ -7214,8 +7445,9 @@ async def test_a_client_that_draws_no_views_is_promised_a_show_only_where_an_ima
     shown = await run_chart({"component_id": _STEP_ID, "write_token": _STEP_TOKEN}, replay)
 
     first = step.splitlines()[0]
+    no_view = STEP_NO_VIEW_ROWS if envelope["component"]["type"] == "table" else STEP_NO_VIEW
     assert (STEP_NOT_SHOWN in first) is imaged
-    assert (STEP_NO_VIEW in first) is not imaged
+    assert (no_view in first) is not imaged
     assert shown.ok, shown.text
     assert [b for b in shown.content if isinstance(b, ImageContent)] == png
     lead = shown.text.splitlines()[0]

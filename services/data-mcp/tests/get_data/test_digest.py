@@ -12,13 +12,15 @@ from common.reading.period_note import period_note
 from data_mcp.frames.register import DegradedReason, MaterialisationOutcome
 from data_mcp.get_data.digest import (
     DEGRADED_FRAME_NOTE,
+    NOTE_CHAR_BUDGET,
+    NOTE_ITEM_BUDGET,
     BreakdownLevel,
     SummedFamily,
     labelled_warnings,
 )
 from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
 from data_mcp.get_data.statistics_digest import STATISTICS_UNFETCHED, render_get_data_digest
-from data_mcp.upstream.version_description import VersionDescription
+from data_mcp.upstream.version_description import DescribedSentence, VersionDescription
 
 from ..support.get_data_digest import _manifest_payload, _series
 
@@ -124,18 +126,18 @@ def test_the_lead_names_the_measure_when_the_title_is_a_gap() -> None:
         description=description,
     )
 
-    assert digest.split("\n\n")[0] == "Net disbursements for Kenya, 2015 to 2024."
+    assert digest.split("\n\n")[0] == "Net disbursements to Kenya, 2015 to 2024."
 
 
 @pytest.mark.parametrize(
     ("dcids", "labels", "named"),
     [
-        (["country/KEN"], {"country/KEN": "Kenya"}, "for Kenya,"),
-        (["country/KEN"], {}, "for country/KEN,"),
+        (["country/KEN"], {"country/KEN": "Kenya"}, "The data on flows to Kenya,"),
+        (["country/KEN"], {}, "The data on flows to country/KEN,"),
         (
             ["country/KEN", "country/UGA"],
             {"country/KEN": "Kenya", "country/UGA": "Uganda"},
-            "for Kenya and Uganda,",
+            "The data on flows to Kenya and Uganda,",
         ),
         ([], {}, "The data, 2015"),
     ],
@@ -186,9 +188,140 @@ def test_the_lead_counts_each_open_role_holding_several_members(
     ).splitlines()[0]
 
     if count is None:
-        assert lead == "The data for Nigeria, 2015 to 2024."
+        assert lead == "The data on flows to Nigeria, 2015 to 2024."
     else:
-        assert lead == f"The data for Nigeria, 2015 to 2024, {count}."
+        assert lead == f"The data on flows to Nigeria, 2015 to 2024, {count}."
+
+
+_FLOW_DIMENSIONS = [
+    {"count": 1, "label": "financingProvider", "axis": "origin"},
+    {"count": 1, "label": "financingRecipient", "axis": "destination"},
+]
+_DEBT_DIMENSIONS = [
+    {
+        "count": 1,
+        "label": "creditor",
+        "axis": "origin",
+        "noun": {"singular": "creditor", "plural": "creditors"},
+    },
+    {
+        "count": 1,
+        "label": "debtor",
+        "axis": "destination",
+        "noun": {"singular": "debtor", "plural": "debtors"},
+    },
+]
+
+
+_FROM_FRANCE_TO_KENYA = "The data on flows from France to Kenya, 2015 to 2024."
+
+
+@pytest.mark.parametrize(
+    ("entities", "dimensions", "lead"),
+    [
+        (
+            {"financingProvider": ["country/FRA"], "financingRecipient": ["country/KEN"]},
+            _FLOW_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        # Keyed by flow axis, the recipient first.
+        (
+            {"destination": ["country/KEN"], "origin": ["country/FRA"]},
+            _FLOW_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        (
+            {"debtor": ["country/KEN"], "creditor": ["country/FRA"]},
+            _DEBT_DIMENSIONS,
+            _FROM_FRANCE_TO_KENYA,
+        ),
+        (
+            {"financingProvider": ["country/FRA"]},
+            _FLOW_DIMENSIONS,
+            "The data on flows from France, 2015 to 2024.",
+        ),
+        (
+            {"observationAbout": ["country/KEN"]},
+            [{"count": 1, "label": "observationAbout"}],
+            "The data for Kenya, 2015 to 2024.",
+        ),
+    ],
+    ids=["by-column", "by-axis", "debt", "provider-only", "no-flow"],
+)
+def test_a_bound_flow_reads_from_its_provider_to_its_recipient(
+    entities: dict[str, list[str]], dimensions: list[dict[str, Any]], lead: str
+) -> None:
+    manifest = strip_manifest(_manifest_payload(entities=entities, dimensions=dimensions))
+
+    digest = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
+        dropped_roles=[],
+    )
+
+    assert digest.split("\n\n")[0] == lead
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "absent"),
+    [(_FLOW_DIMENSIONS, "no provider stated"), (_DEBT_DIMENSIONS, "no creditor stated")],
+    ids=["provider", "stated-noun"],
+)
+def test_series_that_differ_only_in_stating_a_provider_are_told_apart(
+    dimensions: list[dict[str, Any]], absent: str
+) -> None:
+    provider, recipient = (dim["label"] for dim in dimensions)
+    series = [
+        _series(
+            entities=[
+                {"role": provider, "ref": "country/FRA"},
+                {"role": recipient, "ref": "country/KEN"},
+            ]
+        ),
+        _series(entities=[{"role": recipient, "ref": "country/KEN"}]),
+    ]
+    manifest = strip_manifest(
+        _manifest_payload(entities={recipient: ["country/KEN"]}, dimensions=dimensions)
+        | {"series_count": 2}
+    )
+
+    digest = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
+        dropped_roles=[],
+        series_stats=[SeriesStatisticsModel.model_validate(s) for s in series],
+    )
+
+    lines = digest.split("\n\n")[1].splitlines()
+    assert [line.split(": first ")[0] for line in lines] == ["from France", absent]
+
+
+def test_series_whose_providers_and_recipients_both_vary_keep_each_direction() -> None:
+    series = [
+        _series(
+            entities=[
+                {"role": "financingProvider", "ref": f"country/{provider}"},
+                {"role": "financingRecipient", "ref": f"country/{recipient}"},
+            ]
+        )
+        for provider, recipient in (("FRA", "KEN"), ("KEN", "FRA"))
+    ]
+    manifest = strip_manifest(
+        _manifest_payload(entities={}, dimensions=_FLOW_DIMENSIONS) | {"series_count": 2}
+    )
+
+    digest = render_get_data_digest(
+        manifest=manifest,
+        entity_labels={"country/FRA": "France", "country/KEN": "Kenya"},
+        dropped_roles=[],
+        series_stats=[SeriesStatisticsModel.model_validate(s) for s in series],
+    )
+
+    lines = digest.split("\n\n")[1].splitlines()
+    assert [line.split(": first ")[0] for line in lines] == [
+        "from France, to Kenya",
+        "from Kenya, to France",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -226,7 +359,7 @@ def test_a_missing_window_leaves_the_years_out_of_the_lead() -> None:
         manifest=strip_manifest(payload), entity_labels={}, dropped_roles=[]
     )
 
-    assert digest.splitlines()[0] == "The data for country/KEN."
+    assert digest.splitlines()[0] == "The data on flows to country/KEN."
 
 
 def test_no_section_reads_as_an_inventory_of_internals() -> None:
@@ -452,7 +585,7 @@ def test_a_frame_too_wide_to_list_and_without_a_description_is_split_by_its_meas
     )
 
     assert digest.split("\n\n") == [
-        "The data for country/KEN, 2015 to 2024.",
+        "The data on flows to country/KEN, 2015 to 2024.",
         "The data is split by 9 measures.",
         "Source: OECD DAC2a (OECD DAC2a).",
     ]
@@ -1023,8 +1156,8 @@ def test_up_to_eight_series_each_get_a_line_headed_by_what_tells_them_apart() ->
 
     lines = digest.split("\n\n")[1].splitlines()
     assert len(lines) == 8
-    assert lines[0].startswith("Malaria grants, Chad: first US$12.40 million (2015), ")
-    assert lines[1].startswith("Var1, country/C1: first ")
+    assert lines[0].startswith("Malaria grants, to Chad: first US$12.40 million (2015), ")
+    assert lines[1].startswith("Var1, to country/C1: first ")
 
 
 def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> None:
@@ -1042,8 +1175,8 @@ def test_statistics_reads_the_manifests_own_entries_not_frame_dimensions() -> No
     )
 
     assert digest.count(": first ") == 2
-    assert "VarA, country/AAA: " in digest
-    assert "VarB, country/BBB: " in digest
+    assert "VarA, to country/AAA: " in digest
+    assert "VarB, to country/BBB: " in digest
 
 
 # Unit readings
@@ -1085,7 +1218,7 @@ def test_series_in_different_units_name_their_unit_and_the_lead_names_none() -> 
         ]
     )
 
-    assert digest.splitlines()[0] == "The data for country/KEN, 2015 to 2024."
+    assert digest.splitlines()[0] == "The data on flows to country/KEN, 2015 to 2024."
     lines = digest.split("\n\n")[1].splitlines()
     assert lines[0].startswith("VarA, US dollars: ")
     assert lines[1].startswith("VarB, euros: ")
@@ -1324,6 +1457,64 @@ def test_a_warning_with_no_counted_field_renders_its_message_alone() -> None:
     assert digest.split("\n\n")[-1] == "Fell back."
 
 
+# Warnings and caveats past the budget
+
+
+def _coded_warnings(count: int, *, codes: tuple[str, ...], length: int = 0) -> list[dict[str, Any]]:
+    """`count` distinct warnings taking `codes` in turn, each message padded to `length`."""
+    return [
+        {
+            "code": codes[i % len(codes)],
+            "severity": "warn",
+            "message": f"Warning {i}.".ljust(length, "x"),
+        }
+        for i in range(count)
+    ]
+
+
+def test_hundreds_of_warnings_print_up_to_the_item_budget_and_count_the_rest() -> None:
+    warnings = _coded_warnings(
+        300, codes=("date_coverage_partial", "date_coverage_partial", "slot_defaulted")
+    )
+
+    sections = _digest(warnings=warnings).split("\n\n")
+
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert shown == [f"Warning {i}." for i in range(NOTE_ITEM_BUDGET)]
+    assert sections[-1] == f"And {300 - NOTE_ITEM_BUDGET} more warnings."
+
+
+def test_long_warnings_print_up_to_the_character_budget_and_count_the_rest() -> None:
+    length = NOTE_CHAR_BUDGET // 3 + 1
+    warnings = _coded_warnings(5, codes=("slot_defaulted",), length=length)
+
+    sections = _digest(warnings=warnings).split("\n\n")
+
+    shown = [section for section in sections if section.startswith("Warning ")]
+    assert [len(section) for section in shown] == [length, length]
+    assert sections[-1] == "And 3 more warnings."
+
+
+def test_caveats_share_the_budget_and_are_counted_as_caveats_past_it() -> None:
+    description = _description().model_copy(
+        update={
+            "caveats": [DescribedSentence(text=f"Caveat {i}.") for i in range(NOTE_ITEM_BUDGET + 2)]
+        }
+    )
+    manifest = strip_manifest(
+        _manifest_payload(warnings=_coded_warnings(3, codes=("slot_defaulted",)))
+    )
+
+    sections = render_get_data_digest(
+        manifest=manifest, entity_labels={}, dropped_roles=[], description=description
+    ).split("\n\n")
+
+    caveats = " ".join(f"Caveat {i}." for i in range(NOTE_ITEM_BUDGET))
+    assert f"Caveats: {caveats}" in sections
+    assert not any(section.startswith("Warning ") for section in sections)
+    assert sections[-1] == "And 3 more warnings and 2 more caveats."
+
+
 # Summed StatVar family
 
 _FAMILY_SPEC = "spec_" + "a" * 32
@@ -1391,7 +1582,7 @@ def test_a_summed_family_is_named_in_the_lead_with_what_it_summed() -> None:
 
     sections = digest.split("\n\n")
     assert sections[0] == (
-        "The OECD DAC2a family for Kenya, 2015 to 2024, in US dollars, summed over its"
+        "The OECD DAC2a family on flows to Kenya, 2015 to 2024, in US dollars, summed over its"
         " measures into one total per recipient."
     )
     assert sections[1].startswith("First US$12.40 million (2015), ")
@@ -1402,7 +1593,7 @@ def test_a_summed_family_is_named_in_the_lead_with_what_it_summed() -> None:
 def test_an_unlabelled_family_citing_no_source_is_never_named_by_its_ref() -> None:
     digest = _family_digest(citation_sources=[], dimensions=[_RECIPIENT])
 
-    assert digest.startswith("The requested StatVar family for Kenya, ")
+    assert digest.startswith("The requested StatVar family on flows to Kenya, ")
     assert _FAMILY_SPEC not in digest
 
 
@@ -1412,7 +1603,7 @@ def test_a_summed_family_is_named_by_its_label() -> None:
         dimensions=[_RECIPIENT],
     )
 
-    assert digest.startswith("French education grants for Kenya, ")
+    assert digest.startswith("French education grants to Kenya, ")
 
 
 @pytest.mark.parametrize(
@@ -1449,13 +1640,13 @@ def test_a_summed_family_counts_a_role_the_question_left_open(german_label: str 
 
     sections = digest.split("\n\n")
     assert sections[0] == (
-        "The OECD DAC2a family for Kenya, 2015 to 2024, in US dollars, from 2 providers,"
+        "The OECD DAC2a family on flows to Kenya, 2015 to 2024, in US dollars, from 2 providers,"
         " summed over its measures into one total per provider and recipient."
     )
     lines = sections[1].splitlines()
-    assert lines[0].startswith("France: first ")
+    assert lines[0].startswith("from France: first ")
     germany = "country/DEU" if german_label is None else "Germany"
-    assert lines[1].startswith(f"{germany}: first ")
+    assert lines[1].startswith(f"from {germany}: first ")
 
 
 @pytest.mark.parametrize(
@@ -1556,7 +1747,7 @@ def test_the_summed_warning_precedes_the_other_warnings() -> None:
 def test_an_unsummed_digest_names_no_family() -> None:
     digest = _family_digest(summed=None, dimensions=[_RECIPIENT])
 
-    assert digest.splitlines()[0] == "The data for Kenya, 2015 to 2024, in US dollars."
+    assert digest.splitlines()[0] == "The data on flows to Kenya, 2015 to 2024, in US dollars."
     assert "summed" not in digest.lower()
 
 

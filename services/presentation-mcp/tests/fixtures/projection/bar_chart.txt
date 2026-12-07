@@ -2,4 +2,5 @@ Bar chart (`cmp_01j9zc3g7km4p7q9r1sx`, revision 1), showing disbursements for Et
 Ethiopia: US$441.9 million.
 Kenya: US$305.6 million.
 Ghana: US$225.3 million.
+Values are in constant 2023 prices, US dollars.
 Source: OECD DAC via ONE DFO, retrieved 12 June 2026.

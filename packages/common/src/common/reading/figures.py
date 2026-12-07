@@ -72,7 +72,15 @@ type UnitInput = str | UnitRequest | ComposedUnit | Mapping[str, Any] | None
 
 _SYMBOLS = {"USD": "US$", "EUR": "€", "GBP": "£"}
 _MAGNITUDE_SCALES = {"K": 1e3, "M": 1e6, "B": 1e9}
-_MAGNITUDE_WORD_SCALES = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
+# The `magnitude` values the spec-kit structured unit schema accepts (`structured_unit`
+# in the component schemas), each with the factor that takes a stored value to base units.
+_MAGNITUDE_WORD_SCALES = {
+    "units": 1.0,
+    "thousands": 1e3,
+    "millions": 1e6,
+    "billions": 1e9,
+    "trillions": 1e12,
+}
 
 # `SDG_CU_USD_M`, `SDG_CON_1999_EUR`: current or constant prices, a currency and an
 # optional magnitude suffix.
@@ -232,7 +240,13 @@ def _read_ref(ref: str, *, label: str | None) -> UnitReading:
 def _read_mapping(unit: Mapping[str, Any]) -> UnitReading:
     """A structured unit: a ratio of two parts, money in a currency, or a bare scale
     (`{"magnitude": "millions"}`), which reads as a plain number at that scale."""
-    scale = _MAGNITUDE_WORD_SCALES.get(str(unit.get("magnitude")), 1.0)
+    magnitude = unit.get("magnitude")
+    if magnitude is not None and magnitude not in _MAGNITUDE_WORD_SCALES:
+        # A scale this module cannot read: keep the unit's own words, so the figure
+        # is never taken for a plain number.
+        words = " ".join(str(part) for part in (unit.get("currency"), magnitude) if part)
+        return UnitReading(kind="other", label=words)
+    scale = _MAGNITUDE_WORD_SCALES.get(magnitude, 1.0) if magnitude else 1.0
     if "numerator" in unit:
         numerator, denominator = unit["numerator"], unit.get("denominator")
         label = _part_label(numerator)

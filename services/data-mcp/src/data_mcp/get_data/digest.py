@@ -47,7 +47,7 @@ from common.reading.held_note import held_sentence, pertinent, reached_runs
 from common.reading.lists import joined
 from common.reading.periods import span_words
 from common.reading.role_nouns import role_nouns
-from dfo_analysis_engine.place_type import WHOLE_SIDE_POPULATIONS
+from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES, WHOLE_SIDE_POPULATIONS
 
 from data_mcp.get_data.manifest import (
     CitationModel,
@@ -58,6 +58,7 @@ from data_mcp.get_data.manifest import (
     SeriesStatisticsModel,
     WarningModel,
 )
+from data_mcp.refusals.result_bound import MAX_RESULT_BYTES
 from data_mcp.upstream.version_description import DescribedRef, VersionDescription, party_kinds
 
 # The digest carries statistics for up to this many series
@@ -100,6 +101,12 @@ _YEARS_DIMENSION = "years"
 # The word that ties a count of a role's members to the data, by the role's flow axis:
 # "from 74 providers", "to 12 recipients", "for 54 places".
 _AXIS_PREPOSITIONS = {"origin": "from", "destination": "to"}
+
+# The order the lead names bound members in, by the word that ties them to the data.
+_PREPOSITIONS = ("from", "to", "for")
+
+# The lead's subject when neither a family, a title nor a measure names the data.
+_NO_SUBJECT = "The data"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -246,6 +253,7 @@ def lead_line(
     description: VersionDescription | None,
     unit: str | None,
     family: str | None = None,
+    family_titled: bool = False,
     breakdown: BreakdownLevel | None = None,
 ) -> str:
     """The sentence naming what the data is and what it covers, such as "Net ODA to Kenya
@@ -253,8 +261,11 @@ def lead_line(
 
     The subject is the summed `family` when the frame summed one, else the description's
     title, else its measure. Each place or party the identity binds that the description
-    does not state as fixed follows by its label in `labels` ("for Kenya, Tanzania, and
-    Uganda"). Then the years served (a requested range the source fell short of reads
+    does not state as fixed follows by its label in `labels`, after the word for its flow
+    direction (`_bound_entities`): "from France to Kenya", "for Kenya and Uganda". A
+    subject that is neither a title nor a measure, "The data" or an unlabelled family
+    ("The OECD DAC2a family", `family_titled` false), says the data is flows before a
+    flow's parties: "The data on flows to Kenya". Then the years served (a requested range the source fell short of reads
     "requested 2010 to 2023, but the source has 2012 to 2023"), `unit`, the label every
     series shares, and a count of each role the identity leaves open
     (`_role_count`). A summed frame says what it summed.
@@ -263,7 +274,9 @@ def lead_line(
     pieces = [_subject(description, family=family)]
     fixed = {entry.value.ref for entry in description.about.fixed} if description else set()
     if named := _bound_entities(manifest, labels=labels, fixed=fixed):
-        pieces[0] += f" for {named}"
+        flow = named.startswith(("from ", "to "))
+        bare = (family is not None and not family_titled) or pieces[0] == _NO_SUBJECT
+        pieces[0] += f" on flows {named}" if flow and bare else f" {named}"
     if span := _span_text(manifest.coverage, identity.get("requested_window")):
         pieces.append(span)
     if unit:
@@ -294,34 +307,60 @@ def _subject(description: VersionDescription | None, *, family: str | None) -> s
     elif description is not None and description.about.measure and description.about.measure.label:
         subject = description.about.measure.label
     else:
-        subject = "the data"
+        return _NO_SUBJECT
     return subject[:1].upper() + subject[1:]
 
 
 def _bound_entities(
     manifest: Manifest, *, labels: Mapping[str, str], fixed: set[str]
 ) -> str | None:
-    """The places and parties the identity binds that are not in `fixed`, as words:
-    each role's members by label when it binds at most `_NAMED_ENTITY_CAP`, else their
-    count and noun ("54 places"), so no role is named by a sample of its members."""
+    """The places and parties the identity binds that are not in `fixed`, as words that
+    keep the flow's direction: the origin's after "from", the destination's after "to",
+    and any other role's after "for", in that order ("from France to Kenya"). Each role's
+    members read by label when it binds at most `_NAMED_ENTITY_CAP`, else as their count
+    and noun ("54 places"), so no role is named by a sample of its members."""
     entities = manifest.definition.identity.get("entities")
     if not isinstance(entities, Mapping):
         return None
-    parts: list[str] = []
+    by_preposition: dict[str, list[str]] = {preposition: [] for preposition in _PREPOSITIONS}
     seen: set[str] = set()
     for role, dcids in entities.items():
         if not isinstance(dcids, list):
             continue
         refs = [r for r in dcids if isinstance(r, str) and r not in fixed and r not in seen]
         seen.update(refs)
+        parts = by_preposition[preposition_of(manifest.coverage, role)]
         if len(refs) > _NAMED_ENTITY_CAP:
-            parts.append(f"{len(refs)} {_bound_nouns(manifest.coverage, role)[1]}")
-        elif refs:
+            parts.append(f"{len(refs)} {member_nouns(manifest.coverage, role)[1]}")
+        else:
             parts.extend(labels.get(r, r.removeprefix(ENTITY_DCID_MARKER)) for r in refs)
-    return joined(parts) or None
+    phrases = [
+        f"{preposition} {joined(parts)}" for preposition, parts in by_preposition.items() if parts
+    ]
+    return " ".join(phrases) or None
 
 
-def _bound_nouns(coverage: CoverageModel, role: str) -> tuple[str, str]:
+def preposition_of(coverage: CoverageModel, role: str) -> str:
+    """The word that ties `role`'s members to the data by its flow axis (`role_axis`):
+    "from" on the origin, "to" on the destination, "for" on any other."""
+    return _AXIS_PREPOSITIONS.get(role_axis(coverage, role) or "", "for")
+
+
+def role_axis(coverage: CoverageModel, role: str) -> str | None:
+    """The flow axis of the role named `role` by its column or axis: the axis its coverage
+    dimension states, else the axis `IDENTITY_KEY_AXES` gives the column or `role`."""
+    for dim in coverage.dimensions:
+        if role in (dim.label, dim.axis):
+            return _dimension_axis(dim)
+    return IDENTITY_KEY_AXES.get(role)
+
+
+def _dimension_axis(dim: CoverageDimension) -> str | None:
+    """The flow axis `dim` states, else the one `IDENTITY_KEY_AXES` gives its column."""
+    return dim.axis or IDENTITY_KEY_AXES.get(dim.label)
+
+
+def member_nouns(coverage: CoverageModel, role: str) -> tuple[str, str]:
     """The nouns for the members of the role the identity binds as `role`, by its
     coverage dimension's column or flow axis."""
     for dim in coverage.dimensions:
@@ -380,8 +419,7 @@ def _role_count(dim: CoverageDimension, description: VersionDescription | None) 
     singular, plural = role_nouns(dim.label, _stated_noun(dim))
     count = _listed_count(dim, description)
     noun = singular if count == 1 else plural
-    preposition = _AXIS_PREPOSITIONS.get(dim.axis or "", "for")
-    return f"{preposition} {count} {noun}"
+    return f"{_AXIS_PREPOSITIONS.get(_dimension_axis(dim) or '', 'for')} {count} {noun}"
 
 
 def _listed_count(dim: CoverageDimension, description: VersionDescription | None) -> int:
@@ -641,13 +679,13 @@ def citation_line(citation: CitationModel) -> str:
     return f"Source: {citation.text} ({labels})." if labels else f"Source: {citation.text}."
 
 
-def description_lines(description: VersionDescription) -> list[str]:
-    """The source line, then every caveat in one line when there are any."""
+def description_lines(description: VersionDescription, *, caveats: Sequence[str]) -> list[str]:
+    """The source line, then `caveats`, the description's caveats `budgeted_notes`
+    prints in full, in one line when there are any."""
     # `cite.text` is the composer's citation line, which names every source.
     lines = [f"Source: {description.cite.text}."]
-    if description.caveats:
-        caveats = [caveat.text for caveat in description.caveats]
-        lines.append(f"Caveats: {' '.join(caveat.strip() for caveat in caveats)}")
+    if caveats:
+        lines.append(f"Caveats: {' '.join(caveats)}")
     return lines
 
 
@@ -700,7 +738,7 @@ def _left_out_totals_line(
     datasets: int,
 ) -> str:
     """The line naming the group totals one entry left out of its party role, the role by
-    the nouns for its members (`_bound_nouns`), such as "among providers". The entry's
+    the nouns for its members (`member_nouns`), such as "among providers". The entry's
     scope follows the role: a provenance names the dataset by the name the Source line
     gives it (`source_names`, keyed by `source_key`), else "the frame's dataset" for a
     frame of one dataset (`datasets`) and "one of the frame's datasets" for one of more, since the totals may hold rows in another; a null provenance says the rows carry no
@@ -720,7 +758,7 @@ def _left_out_totals_line(
         scope = " in the frame's dataset" if datasets == 1 else " in one of the frame's datasets"
     # Past the cap the count stands alone, so no sample of the totals is named.
     names = f" ({joined(totals)})" if len(totals) <= _LEFT_OUT_TOTALS_CAP else ""
-    plural = _bound_nouns(coverage, left_out.role)[1]
+    plural = member_nouns(coverage, left_out.role)[1]
     return (
         f"Left out of the frame: {len(totals)} {noun} among {plural}{scope}"
         f"{names}; the frame holds the other {plural}."
@@ -735,8 +773,8 @@ def source_key(ref: str) -> str:
 
 def dropped_role_line(role: str, *, coverage: CoverageModel) -> str:
     """The note that this call's `entities` left a role the base definition bound open,
-    the role by the nouns for its members (`_bound_nouns`)."""
-    singular, plural = _bound_nouns(coverage, role)
+    the role by the nouns for its members (`member_nouns`)."""
+    singular, plural = member_nouns(coverage, role)
     return (
         f"Note: this call's entities did not restate the {plural} the definition named, "
         f"so the new definition covers every {singular}."
@@ -841,10 +879,86 @@ def _labelled_message(warning: WarningModel, labels: Mapping[str, str]) -> str:
     return " ".join([warning.message, *(sentence for sentence in sentences if sentence)])
 
 
-def warning_lines(warnings: Sequence[WarningModel]) -> list[str]:
-    """One line per distinct manifest warning, its message alone, in first-seen order.
+# The most warnings and caveats a digest prints in full, together. Past it, the rest are
+# counted by kind (`budgeted_notes`).
+NOTE_ITEM_BUDGET = 12
+
+# The most characters the warnings and caveats a digest prints in full take, together:
+# a 32nd of the bound on one tool result (`MAX_RESULT_BYTES`), at the 6 bytes a
+# character takes at most as JSON (a control character escaped as `\u00XX`). So the
+# notes cannot carry a successful mint's result past that bound, whatever apis sends.
+NOTE_CHAR_BUDGET = MAX_RESULT_BYTES // 32 // 6
+
+
+@dataclass(frozen=True, kw_only=True)
+class Notes:
+    """The warnings and caveats a digest prints in full, by the section each belongs to,
+    and `rest`, the line counting those past the budget by kind, `None` when all print."""
+
+    coverage: list[str]
+    caveats: list[str]
+    summed: list[str]
+    other: list[str]
+    rest: str | None
+
+
+def budgeted_notes(
+    *,
+    coverage: Sequence[WarningModel],
+    caveats: Sequence[str],
+    summed: Sequence[WarningModel],
+    other: Sequence[WarningModel],
+) -> Notes:
+    """The digest's warnings and caveats, printed in full within `NOTE_ITEM_BUDGET` items
+    and `NOTE_CHAR_BUDGET` characters together, and the rest counted.
 
     A warning apis repeats word for word, once for each member or entity it raised it
-    on, states one fact, so it prints once.
+    on, states one fact, so it prints once. Notes are taken
+    in the order the digest prints them, coverage warnings, caveats, the summed warning,
+    then the rest, each printing in full until the next would pass either budget. Every
+    note from there on is counted, warnings apart from caveats, in the line `rest`:
+    "And 14 more warnings." So the digest
+    states each note in full or counts it, and never a sample of them.
     """
-    return list(dict.fromkeys(warning.message for warning in warnings))
+    sections = [
+        [(warning.code, text) for warning, text in _distinct(coverage)],
+        [(None, caveat.strip()) for caveat in caveats],
+        [(warning.code, text) for warning, text in _distinct(summed)],
+        [(warning.code, text) for warning, text in _distinct(other)],
+    ]
+    shown: list[list[str]] = [[] for _ in sections]
+    past: list[str | None] = []
+    items = chars = 0
+    for section, notes in zip(shown, sections, strict=True):
+        for code, text in notes:
+            if past or items + 1 > NOTE_ITEM_BUDGET or chars + len(text) > NOTE_CHAR_BUDGET:
+                past.append(code)
+                continue
+            section.append(text)
+            items += 1
+            chars += len(text)
+    return Notes(
+        coverage=shown[0], caveats=shown[1], summed=shown[2], other=shown[3], rest=_rest_line(past)
+    )
+
+
+def _distinct(warnings: Sequence[WarningModel]) -> list[tuple[WarningModel, str]]:
+    """Each distinct message of `warnings` with the first warning that carries it."""
+    first: dict[str, WarningModel] = {}
+    for warning in warnings:
+        first.setdefault(warning.message, warning)
+    return [(warning, message) for message, warning in first.items()]
+
+
+def _rest_line(codes: Sequence[str | None]) -> str | None:
+    """The line counting the notes past the budget, `codes` holding each one's warning
+    code, `None` for a caveat: "And 14 more warnings.", "And 3 more warnings and 2 more
+    caveats.". No vocabulary words a warning code as a noun, so the line counts them
+    without naming their kinds."""
+    caveats = sum(code is None for code in codes)
+    counts = [
+        f"{count} more {noun if count == 1 else noun + 's'}"
+        for count, noun in ((len(codes) - caveats, "warning"), (caveats, "caveat"))
+        if count
+    ]
+    return f"And {' and '.join(counts)}." if counts else None

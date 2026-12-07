@@ -20,11 +20,12 @@ type Key = tuple[str, str, str]
 
 
 def write(capture: Capture, out: Path) -> None:
-    """Write `capture` to `out`: `run.json`, `<journey>.md` per journey, `index.md`."""
+    """Write `capture` to `out`: `run.json`, `<journey>.md` per journey, `index.md`.
+    No file keeps a chart write token; `Placeholders.redact` masks it in `run.json`."""
     out.mkdir(parents=True, exist_ok=True)
     placeholders = Placeholders()
     views = normalised_views(capture.calls, placeholders)
-    data = asdict(capture)
+    data = placeholders.redact(asdict(capture))
     for call, call_views in zip(data["calls"], views.values(), strict=True):
         call["views"] = call_views
     (out / "run.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
@@ -59,7 +60,7 @@ def transcript(
             f"## {call.step} · {call.tool} · {call.profile}",
             "",
             f"Status: {call.status}"
-            + (f" ({call.error})" if call.error else "")
+            + (f" ({placeholders.text(call.error)})" if call.error else "")
             + f". {call.elapsed_ms} ms. Content: {_block_sizes(call)}.",
             "",
         ]
@@ -143,12 +144,12 @@ def index(capture: Capture, views: dict[Key, dict[str, str]], placeholders: Plac
     unanswered = [call for call in capture.calls if call.status != "ok"]
     lines += [
         f"- {call.journey}/{call.step} ({call.profile}, {call.tool}): {call.status}"
-        f"{': ' + call.error if call.error else ': ' + _first_line(call)}"
+        f"{': ' + placeholders.text(call.error) if call.error else ': ' + placeholders.text(_first_line(call))}"
         for call in unanswered
     ] or ["None."]
     if capture.failures:
         lines += ["", "## Journeys stopped by a missing reference", ""]
-        lines += [f"- {failure}" for failure in capture.failures]
+        lines += [f"- {placeholders.text(failure)}" for failure in capture.failures]
     lines += ["", "## Host rules", ""]
     lines += [
         f"- {rule.host}: reads `{rule.reads}`; {rule.basis}"

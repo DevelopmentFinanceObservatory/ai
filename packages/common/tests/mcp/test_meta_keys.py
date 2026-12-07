@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 from common.mcp import meta_keys
-from common.mcp.meta_keys import DECLARED, HARNESS_ONLY, Audience
+from common.mcp.meta_keys import DECLARED, HARNESS_ONLY, HOST_KEYS, Audience
 
 _ROOT = Path(__file__).resolve().parents[4]
 # Every declared key but `STEPS_META_KEY` starts so; that one is matched exactly, so a
@@ -19,6 +19,7 @@ def test_every_key_constant_is_declared_once_with_an_audience() -> None:
     assert constants == set(DECLARED)
     assert all(isinstance(audience, Audience) for audience in DECLARED.values())
     assert {key for key, audience in DECLARED.items() if audience == "harness"} == HARNESS_ONLY
+    assert {key for key, audience in DECLARED.items() if audience == "host"} == HOST_KEYS
 
 
 def test_no_source_module_but_meta_keys_spells_a_key() -> None:

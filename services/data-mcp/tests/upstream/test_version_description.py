@@ -158,7 +158,7 @@ def test_a_summed_versions_family_is_named_by_its_descriptions_title() -> None:
     )
 
     lead = digest.split("\n\n")[0]
-    assert lead.startswith("Gross disbursements to Nigeria for health for ")
+    assert lead.startswith("Gross disbursements to Nigeria for health to ")
     assert lead.endswith(", summed over its measures into one total per recipient.")
     assert "Steps:" not in digest
 

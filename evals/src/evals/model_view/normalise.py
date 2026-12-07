@@ -17,6 +17,8 @@ from typing import Any
 _NUMBERED = re.compile(
     r"\b(?P<prefix>cmp|cmw|cv|ocv)_(?P<body>[A-Za-z0-9_-]{8,128})",
 )
+# A chart write token of any length, which a capture never keeps.
+_WRITE_TOKEN = re.compile(r"\b(?P<prefix>cmw)_(?P<body>[A-Za-z0-9_-]{1,128})")
 _TIMESTAMP = re.compile(
     r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b",
 )
@@ -42,6 +44,7 @@ class Placeholders:
         """`value` with every volatile id, keyed value and timestamp replaced."""
         value = _KEYED.sub(_keyed, value)
         value = _NUMBERED.sub(self._number, value)
+        value = _WRITE_TOKEN.sub(self._number, value)
         return _TIMESTAMP.sub("<timestamp>", value)
 
     def data(self, value: Any) -> Any:
@@ -55,6 +58,20 @@ class Placeholders:
             return [self.data(item) for item in value]
         if isinstance(value, str):
             return self.text(value)
+        return value
+
+    def redact(self, value: Any) -> Any:
+        """`value`, a JSON value, with each chart write token masked: the value of a
+        `write_token` key, and every `cmw_` id in a string, numbered as `text` does."""
+        if isinstance(value, Mapping):
+            return {
+                key: "<write_token>" if key == "write_token" else self.redact(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self.redact(item) for item in value]
+        if isinstance(value, str):
+            return _WRITE_TOKEN.sub(self._number, value)
         return value
 
     def _number(self, match: re.Match[str]) -> str:

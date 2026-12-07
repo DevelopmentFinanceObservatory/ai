@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.mcp.frame_line import frame_line
 from common.reading.figures import SERIES_LINE_CAP
 from presentation_mcp.projection.card_facts import (
     card_facts,
@@ -261,6 +262,127 @@ def test_a_points_stat_names_percentage_points_beside_its_value() -> None:
     projection = text_projection(envelope)
 
     assert "Value: 40.0 percentage points in 2024." in projection
+
+
+_CURRENT_USD = {"currency": "USD", "magnitude": "millions", "prices": "current"}
+_CONSTANT_USD = {
+    "currency": "USD",
+    "magnitude": "millions",
+    "prices": "constant",
+    "base_year": 2020,
+}
+
+
+def _priced(member: str, unit: dict[str, Any]) -> dict[str, Any]:
+    """`member`'s catalogue card with every value in `unit`."""
+    envelope = resolved_revision(member)
+    component = envelope["component"]
+    if member == "stat_card":
+        component["unit"] = unit
+    for one in component.get("series") or ():
+        one["unit"] = unit
+    for row in component.get("rows") or ():
+        row["unit"] = unit
+    return envelope
+
+
+@pytest.mark.parametrize(
+    ("member", "current", "constant"),
+    [
+        (
+            "line_chart",
+            "Values are in current prices, US dollars.",
+            "Values are in constant 2020 prices, US dollars.",
+        ),
+        (
+            "bar_chart",
+            "Values are in current prices, US dollars.",
+            "Values are in constant 2020 prices, US dollars.",
+        ),
+        (
+            "stat_card",
+            "Value: US$441.9 million (current prices, US dollars) in 2024",
+            "Value: US$441.9 million (constant 2020 prices, US dollars) in 2024",
+        ),
+        (
+            "table",
+            "Values are in current prices, US dollars.",
+            "Values are in constant 2020 prices, US dollars.",
+        ),
+    ],
+)
+def test_a_money_summary_states_its_price_basis(member: str, current: str, constant: str) -> None:
+    """The same card in current and in constant prices reads differently: each summary
+    names the price basis and base year its figures print no words for."""
+    at_current = text_projection(_priced(member, _CURRENT_USD))
+    at_constant = text_projection(_priced(member, _CONSTANT_USD))
+
+    assert current in at_current
+    assert constant in at_constant
+    assert "constant" not in at_current
+
+
+def test_a_described_unit_ref_states_the_price_basis_its_description_holds() -> None:
+    """A series whose unit is a ref with no basis of its own reads the basis and base
+    year the description states beside the ref."""
+    envelope = resolved_revision("line_chart_description")
+    for one in envelope["component"]["series"]:
+        one["unit"] = "US dollars"
+    envelope["description"]["about"]["unit"] = {
+        "ref": "CurrencyUSD",
+        "label": "US dollars",
+        "prices": "constant",
+        "base_year": 2020,
+    }
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "Values are in constant 2020 prices, US dollars." in lines
+
+
+def test_money_with_no_stated_basis_adds_no_unit_line() -> None:
+    """A currency with no price basis prints its sign and nothing more."""
+    envelope = _priced("bar_chart", {"currency": "USD", "magnitude": "millions"})
+    envelope["component"]["series"][0]["unit"] = "USDollar"
+
+    lines = text_projection(envelope).splitlines()
+
+    assert not any(line.startswith("Values are in") for line in lines)
+
+
+def test_bars_in_different_price_bases_name_each_basis_on_its_line() -> None:
+    envelope = _priced("bar_chart", _CONSTANT_USD)
+    envelope["component"]["series"][0]["unit"] = _CURRENT_USD
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "Ethiopia: US$441.9 million; in current prices, US dollars." in lines
+    assert "Kenya: US$305.6 million; in constant 2020 prices, US dollars." in lines
+    assert not any(line.startswith("Values are in") for line in lines)
+
+
+def test_a_table_points_to_export_data_with_the_frame_it_draws() -> None:
+    """A table's summary says what it holds and names the frame export_data takes for
+    its values; it gives no instruction a caller cannot follow."""
+    envelope = resolved_revision("table")
+    (frame,) = envelope["provenance"]["inputs"]
+
+    lines = text_projection(envelope).splitlines()
+
+    assert "Values are in constant 2023 prices, US dollars." in lines
+    assert "For the values, call export_data with this frame as frame_ref." in lines
+    assert frame_line(spec_id=frame["spec_id"], content_version=frame["content_version"]) in lines
+    assert not any("describe" in line for line in lines[1:])
+
+
+def test_a_table_with_no_whole_frame_pair_names_no_export() -> None:
+    envelope = resolved_revision("table")
+    envelope["provenance"]["inputs"] = [{"spec_id": "spec_9f2e41a7c03b58d2a4c1f6b2e8d35790"}]
+
+    projection = text_projection(envelope)
+
+    assert "export_data" not in projection
+    assert "Frame:" not in projection
 
 
 _PER_HEAD = {

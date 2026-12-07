@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.runner.derived import RunnerClient, runner_holder
+from analysis_mcp.digest.shared import PRIVATE_TAG, cell_label, key_text
+from analysis_mcp.runner.derived import (
+    DerivedUnread,
+    RunnerClient,
+    read_graph_nodes,
+    runner_holder,
+)
 from common.mcp.refusal import RetryMode
-from common.reading.breakdown_labels import MAX_LABELLED_CELLS
+from common.reading.breakdown_labels import MAX_LABELLED_CELLS, NODE_BATCH_DCIDS, label_cells
 from fastmcp.tools.base import ToolResult
 from harness.public_mcp.ops.answers import refused_op
 from harness.public_mcp.ops.executor import OpResult, op_result
@@ -94,14 +101,20 @@ class _Labels:
 
 @pytest.mark.parametrize(
     ("given", "resolved", "label_reads"),
-    [("UNITED KINGDOM", "country/GBR", 1), ("country/GBR", "country/GBR", 0)],
-    ids=["label", "id"],
+    [
+        ("UNITED KINGDOM", "country/GBR", 1),
+        ("country/GBR", "country/GBR", 0),
+        # A digest prints a private party's label with `PRIVATE_TAG` after it.
+        (f"United Kingdom{PRIVATE_TAG}", "country/GBR", 1),
+    ],
+    ids=["label", "id", "private-tag"],
 )
 async def test_a_binding_named_by_its_label_becomes_the_frames_value(
     given: str, resolved: str, label_reads: int
 ) -> None:
-    """An exact, case-folded label match replaces the value; a value the frame holds is
-    sent as given with no label read."""
+    """An exact, case-folded label match replaces the value, as does the label a digest
+    prints for a private party; a value the frame holds is sent as given with no label
+    read."""
     executor = _Described({_FRAME["spec_id"]: _DONORS})
     labels = _Labels()
 
@@ -211,15 +224,10 @@ _MANY = tuple(f"country/C{number:03d}" for number in range(MAX_LABELLED_CELLS + 
         ),
         # A quote inside the value is escaped, so it cannot close the quotation.
         (_DONORS, 'the "US"', '"the \\"US\\""', 1, "nor the label of any"),
-        (
-            _MANY,
-            "Kenya",
-            '"Kenya"',
-            0,
-            f"and its {len(_MANY):,} {{plural}} are too many to match by label",
-        ),
+        # A column of more values than a digest labels at once is matched all the same.
+        (_MANY, "Kenya", '"Kenya"', 1, "nor the label of any"),
     ],
-    ids=["no-label-matches", "quoted-value", "too-many-to-label"],
+    ids=["no-label-matches", "quoted-value", "many-values"],
 )
 async def test_a_value_no_member_matches_refuses_naming_it(
     values: tuple[str, ...],
@@ -389,8 +397,74 @@ async def test_the_graph_label_read_tells_a_failed_read_from_an_empty_one(
     refuses `service_unavailable` rather than calling a correct value unmatched."""
     runner_holder.set(_graph(answer))
     try:
-        labels = await labels_module._graph_labels([("donor", "country/USA")], "donor")
+        labels = await labels_module.graph_labels([("donor", "country/USA")], "donor")
     finally:
         runner_holder.set(None)
 
     assert labels == read
+
+
+def _countries(count: int) -> dict[str, str]:
+    """`count` country dcids and their graph labels, past what one label read of a
+    digest covers."""
+    return {f"country/C{number:03d}": f"Country {number}" for number in range(count)}
+
+
+def _graph_of(labels: Mapping[str, str], batches: list[list[str]]) -> RunnerClient:
+    """dfo-apis' graph answering each node read from `labels`, recording each batch."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        dcids = json.loads(request.content)["dcids"]
+        batches.append(dcids)
+        nodes = [
+            {"ref": dcid, "kind": "country", "label": labels[dcid]}
+            for dcid in dcids
+            if dcid in labels
+        ]
+        return httpx2.Response(200, json={"nodes": nodes})
+
+    return _graph(answer)
+
+
+async def _printed(cell: tuple[str, str]) -> str:
+    """The text an analysis digest prints for `cell` as a key: its label, read as the
+    runner reads the labels of the cells a digest names
+    (`analysis_mcp.runner.pipeline`), through `key_text`."""
+    labels = await label_cells(
+        [cell], read_nodes=read_graph_nodes, entity_columns=(cell[0],), expected=(DerivedUnread,)
+    )
+    token = cell_label.set(labels.label)
+    try:
+        return key_text([cell])
+    finally:
+        cell_label.reset(token)
+
+
+async def test_a_label_a_digest_prints_for_a_frame_of_many_values_resolves_in_a_filter() -> None:
+    """A digest prints a country by its label alone (`key_text`), so the filter step
+    that follows names it by that label. Every value of a column of more than
+    `MAX_LABELLED_CELLS` countries is labelled, in batches of `NODE_BATCH_DCIDS`, so the
+    label resolves to the frame's value."""
+    countries = _countries(MAX_LABELLED_CELLS + 40)
+    values = tuple(countries)
+    batches: list[list[str]] = []
+    runner_holder.set(_graph_of(countries, batches))
+    try:
+        printed = await _printed(("donor", values[-1]))
+        batches.clear()
+        arguments = await resolve_labels(
+            "filter",
+            {
+                "frame_ref": _FRAME,
+                "predicates": [{"kind": "category_match", "column": "donor", "values": [printed]}],
+            },
+            _Described({_FRAME["spec_id"]: values}),
+        )
+    finally:
+        runner_holder.set(None)
+
+    assert printed == countries[values[-1]]
+    assert isinstance(arguments, dict)
+    assert arguments["predicates"][0]["values"] == [values[-1]]
+    assert sorted(dcid for batch in batches for dcid in batch) == sorted(values)
+    assert max(len(batch) for batch in batches) <= NODE_BATCH_DCIDS
