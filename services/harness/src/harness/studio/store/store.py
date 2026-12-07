@@ -162,7 +162,7 @@ from harness.studio.store.writes import (
     write_delta,
 )
 from harness.turn.conversation.state import ConversationState
-from harness.turn.ledger import end_unfinished
+from harness.turn.run_tables import end_unfinished
 from harness.turn.segment import (
     SEGMENT_TTL_S,
     DatabaseUnavailable,
