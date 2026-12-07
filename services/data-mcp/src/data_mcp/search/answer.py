@@ -265,8 +265,8 @@ def measure_choice(spec: Mapping[str, Any]) -> dict[str, Any]:
 def scope_choices(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Each scope choice Search settled for `spec`, as data, in wire order.
 
-    Reads `resolved.scope_choices.choices`. An entry is `{axis, provenance,
-    active, other_options}`: `active` is the option in force as
+    Reads `resolved.scope_choices.choices`. An entry is `{axis, provenance, active, other_options}`:
+    `active` is the option in force as
     `{option_id, label}`, and `other_options` holds the option ids the
     caller could ask for instead, the options whose availability is
     `available` or `partial`. An unavailable option is left out. A choice
@@ -304,13 +304,12 @@ def dropped_scope_entries(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
 
     Reads `resolved.scope_choices.dropped_entries`: an option the request's
     words asked for (`explicit`) or an earlier turn carried (`carried`) that
-    the part does not serve. An entry is `{axis, requested, provenance,
-    served, cause, reason}`: `requested` and `served` are `{option_id,
-    label}`, `served` the option the axis's choice holds instead, or `None`
-    when the part has no choice on that axis; `cause` is Search's code and
-    `reason` it in words (`_dropped_cause_words`). An option the part's
-    choice does not list is labelled by its id. An entry missing its axis or
-    option is left out. Empty when Search dropped no entry.
+    the part does not serve. An entry is
+    `{axis, requested, provenance, served, cause, reason}`: `requested` and `served` are
+    `{option_id, label}`, `served` the option the axis's choice holds instead, or `None` when the
+    part has no choice on that axis; `cause` is Search's code and `reason` it in words
+    (`_dropped_cause_words`). An option the part's choice does not list is labelled by its id. An
+    entry missing its axis or option is left out. Empty when Search dropped no entry.
     """
     part_scope = (spec.get("resolved") or {}).get("scope_choices") or {}
     choices = {choice.get("axis"): choice for choice in part_scope.get("choices") or []}

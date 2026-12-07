@@ -108,8 +108,8 @@ async def gated_fetch(
     unit picked decided `user` for it and for the card's spec first, as the
     change's record writes it (`ConversationState.user_prices`). A change of
     years or places reads the card's own spec, or the part a default's
-    series stood for, over the series' facets (`ConversationState.
-    unit_defaults`), and decides nothing. Returns the answer with `read`
+    series stood for, over the series' facets (`ConversationState.unit_defaults`),
+    and decides nothing. Returns the answer with `read`
     naming the series that served it, or the sentence the user reads for
     the gate's refusal (`failure_detail`)."""
     blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, None)
@@ -239,8 +239,8 @@ def redrawn_intent(
 
     `family` is the spec the old retrieval was served under and the spec the
     new one is. apis names a summed retrieval's series by its family ref,
-    `dcid:<spec_id>` of that spec (`data_mcp.frames.register
-    .holds_family_ref`), so a `stat_var` entry naming the old one names the
+    `dcid:<spec_id>` of that spec (`data_mcp.frames.parse.holds_family_ref`),
+    so a `stat_var` entry naming the old one names the
     new one, which the new frame holds in its place.
 
     A unit change names the new unit in the title and the meta where they

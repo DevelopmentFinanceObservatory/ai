@@ -192,8 +192,8 @@ async def resolve_entities(
 
     Args:
         scope: role -> the names supplied under that role, exactly as `get_data`'s scope
-            block carries them, e.g. `{"donor": ["France"], "recipient": ["Togo",
-            "Sub-Saharan Africa"]}`.
+            block carries them, e.g.
+            `{"donor": ["France"], "recipient": ["Togo", "Sub-Saharan Africa"]}`.
 
     Returns:
         The same role -> names shape back, each name mapped to its `ResolutionOutcome`.

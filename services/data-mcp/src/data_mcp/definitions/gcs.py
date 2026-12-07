@@ -1,7 +1,7 @@
 """GCS-backed `DefinitionStore`.
 
-Object name `v{schema_version}/{spec_id}`, uploaded with `content_type=
-"application/json"` and `if_generation_match=0` -- the write only succeeds
+Object name `v{schema_version}/{spec_id}`, uploaded with `content_type="application/json"`
+and `if_generation_match=0` -- the write only succeeds
 if the object does not yet exist. Every definition is content-addressed by
 construction (`identity.verify_write` checked the writer's own hash before
 `put_many` was ever called), so a `PreconditionFailed` (412) means the bytes

@@ -396,8 +396,8 @@ async def fetch_series_statistics_table(
     Raises:
         fastmcp.exceptions.ResourceError: `artifact_link` could not read the
             artifact's link off the snapshot route.
-        SeriesStatisticsSchemaError: the downloaded body exceeds `artifact
-            .bytes` (the advertised size), the fetched bytes do not hash to
+        SeriesStatisticsSchemaError: the downloaded body exceeds `artifact.bytes`
+            (the advertised size), the fetched bytes do not hash to
             `artifact.artifact_digest`, the fetched file's `dfo.schema`
             metadata is not `series-statistics/1`, its series count does not
             match `expected_series`, or a column does not fit

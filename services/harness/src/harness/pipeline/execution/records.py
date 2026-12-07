@@ -68,18 +68,18 @@ def step_budget_s(call_timeout_s: float, *, evidence: bool) -> float:
 # "conversation" -- a caller-side recorder for a served turn
 # (`evals.planner_entry.record._RecordingSurface`) reads it to leave a plan
 # step's calls out of its own records, since the step's ending reports them
-# (`StepEndedCallback`), the same way it reads `harness.pipeline.surface.context.
-# current_conversation_id`, without this module importing anything from the
-# harness layer.
+# (`StepEndedCallback`), the same way it reads
+# `harness.pipeline.surface.context.current_conversation_id`, without this module importing anything
+# from the harness layer.
 current_step_id: ContextVar[str | None] = ContextVar("executor_current_step_id", default=None)
 
 # What remains of the running step's own budget, set for the whole of
 # `_run_step`'s body -- calls and evidence check alike, unlike `current_step_id`
 # above, which only covers `_call`. `default_fetch_series_stats` reads this
 # to bound `fetch_series_statistics_table`'s own deadline without `FetchSeriesStats`
-# naming a budget every injected implementation (`testkit.harness.scripted_plan
-# .scripted_fetch_series_stats` among them) would otherwise have to accept
-# and ignore. `None` when the step's tool pins no call timeout, the same
+# naming a budget every injected implementation (
+# `testkit.harness.scripted_plan.scripted_fetch_series_stats` among them) would otherwise have to
+# accept and ignore. `None` when the step's tool pins no call timeout, the same
 # case `_budget_s` answers `None` for.
 current_step_deadline: ContextVar[CallDeadline | None] = ContextVar(
     "executor_current_step_deadline", default=None

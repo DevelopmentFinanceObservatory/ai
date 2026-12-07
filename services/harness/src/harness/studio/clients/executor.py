@@ -34,8 +34,8 @@ Refusal grammar: every service refusal arrives as an MCP tool error whose
 structured content is `{code, retry_mode, message, fix, ...}`; a
 presentation refusal's `_meta` also carries its detail, display text and
 values as the assembler gave them (`presentation_refusal_outcome`).
-`refusal_outcome` normalises both into the graph's `{"outcome":
-"refusal", "refusal": {code, retry_mode, fix, advice, message, origin}}` so
+`refusal_outcome` normalises both into the graph's
+`{"outcome": "refusal", "refusal": {code, retry_mode, fix, advice, message, origin}}` so
 the execute node branches on one grammar, plus the refusal's own
 `retry_after_s` and `limit_name` when it names them.
 `origin` says who declined: `"service"` for a refusal an MCP service
@@ -246,9 +246,9 @@ class _Restore:
 class McpExecutor:
     """Plan steps against data-mcp and presentation-mcp, in the graph's outcome grammar.
 
-    Writes every fetched manifest into `provenance` (`harness.cards.frames.provenance.
-    ProvenanceStore`), keyed by frame reference, so a later `write_component`
-    on that frame can assemble wire provenance without re-fetching. That
+    Writes every fetched manifest into `provenance` (
+    `harness.cards.frames.provenance.ProvenanceStore`), keyed by frame reference, so a later
+    `write_component` on that frame can assemble wire provenance without re-fetching. That
     store is shared with `harness.studio.translate.recording.RecordingSurface`, the
     approved-plan path's own writer, and `_assemble_component` below reads
     from it whichever path retrieved the frame.

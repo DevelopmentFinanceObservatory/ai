@@ -649,8 +649,8 @@ def build_fetch(ctx: ToolContext) -> FunctionType:
         indicators that adds up is retrieved as its total unless
         `stat_vars` says otherwise: "sum" for one total, "separate" for one
         series per indicator. `breakdown` totals the family within each
-        code of one code system at one level, e.g. `{"code_system":
-        "crsPurpose", "level": 0}` for aid by sector group.
+        code of one code system at one level, e.g. `{"code_system": "crsPurpose", "level": 0}`
+        for aid by sector group.
 
         Returns a one-line summary and the frames the data landed in, each
         with an id to chart and a view listing its dimensions and their

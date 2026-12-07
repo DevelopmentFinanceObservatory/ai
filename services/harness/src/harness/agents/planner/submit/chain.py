@@ -1511,8 +1511,8 @@ def measure_choices(
     found it, so its `elected_measure` is search's own. Each overrides the
     last, and a shown source with the same id takes precedence.
 
-    A settled source whose block elects a measure (`SelectedSource.
-    elected_measure`) and offers another way of counting it maps to the
+    A settled source whose block elects a measure (`SelectedSource.elected_measure`)
+    and offers another way of counting it maps to the
     choice with its own label chosen, and each of those others to the same
     choice with that one's label chosen. A source settled only as another
     count of one (`PinSource.other_count_of`) takes its choice from the

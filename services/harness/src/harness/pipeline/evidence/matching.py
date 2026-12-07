@@ -97,8 +97,8 @@ def _tokens(text: str) -> tuple[str, ...]:
     ("dc/base/WorldDevelopmentIndicators"). Splitting on word boundaries
     (non-word-character runs, a lower-to-upper transition inside one word,
     and an upper-to-upper-then-lower transition such as "UNICEFData") reads
-    "WorldDevelopmentIndicators" as `("world", "development",
-    "indicators")`, the same tokens spaces would have given, without
+    "WorldDevelopmentIndicators" as `("world", "development", "indicators")`,
+    the same tokens spaces would have given, without
     collapsing the name to one blob a short, unrelated word could contain a
     substring of. A digit and the capital after it split only where the
     capital starts a word ("Covid19Deaths"), so "DAC2A" and "DAC2a", one

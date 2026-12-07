@@ -277,9 +277,9 @@ def app_shell(envelope: Mapping[str, Any], *, base_url: str) -> dict[str, Any]:
     """The envelope's view without its data, as Prefab's wire format.
 
     Args:
-        envelope: The resolved revision, `{schema_version, catalog_version,
-            component_id, revision, provenance, component}`, with a
-            `description` on a described card.
+        envelope: The resolved revision,
+            `{schema_version, catalog_version, component_id, revision, provenance, component}`, with
+            a `description` on a described card.
         base_url: The public URL the view's theme stylesheet is served under.
 
     Returns:

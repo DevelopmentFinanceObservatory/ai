@@ -18,8 +18,8 @@ records, its own response's record, and no answer of its own response's
 calls.
 
 A record's body is JSON, as the transcript stores it. A planner record's is a
-google-genai `Content` dumped with `model_dump(mode="json",
-exclude_none=True)`, read here as the dict it is.
+google-genai `Content` dumped with `model_dump(mode="json", exclude_none=True)`,
+read here as the dict it is.
 """
 
 from __future__ import annotations

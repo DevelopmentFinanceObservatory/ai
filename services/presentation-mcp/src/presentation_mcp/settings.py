@@ -81,8 +81,8 @@ class Settings(BaseServiceSettings):
     release once and on any failure leaves the server tool-less with
     `/healthz` reporting `degraded` until it restarts.
 
-    `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings
-    .Settings`'s own field of the same name points at, since this service
+    `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings.Settings`'s
+    own field of the same name points at, since this service
     seeds no frame. It writes two kinds of mint record: a bare read's
     (`common.materialisation.rendering.record_bare_read`) and the record of the pair a
     frame refresh moved a frame to (`presentation_mcp.assembler.refusals._record_moved_pair`).

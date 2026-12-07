@@ -1,8 +1,7 @@
 """Rewrites the plan revisions a conversation stores when the stored plans' form changes.
 
-`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup]
-[--conversation PK ...]` walks the harness's conversations one
-transaction each.
+`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup] [--conversation PK ...]`
+walks the harness's conversations one transaction each.
 
 A plan's revision is the hash of the plan as stored (`harness.plan.model.plan.plan_revision`).
 When a release changes the stored form of a plan, a run submission or a run record

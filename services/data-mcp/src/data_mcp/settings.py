@@ -112,8 +112,8 @@ class Settings(FrameServiceSettings):
     `call_timeout_s` for `get_data` (`harness.pipeline.surface.capabilities`).
     `operation_poll_interval_s` is the fallback wait between poll attempts: apis'
     own poll route names a pacing interval (`retry_after_ms`) only on the initial 202
-    response, never on a later `pending`/`running` poll (`OperationEnvelope
-    .retry_after_ms`'s own docstring), so every poll after the first falls back to
+    response, never on a later `pending`/`running` poll (`OperationEnvelope.retry_after_ms`'s
+    own docstring), so every poll after the first falls back to
     this fixed interval, itself still clamped to what remains of the call deadline.
 
     Every float field below that bounds a wait must be finite and positive: a
@@ -127,8 +127,8 @@ class Settings(FrameServiceSettings):
     so the deadline this service enforces always fires before the harness's own call
     timeout would.
     `upstream_backoff_base_s` is not itself a wait bound but a multiplier
-    `client.py` feeds into `random.uniform(0, upstream_backoff_base_s * 2
-    ** (attempt - 1))`: zero is a legitimate "retry immediately, no backoff"
+    `client.py` feeds into `random.uniform(0, upstream_backoff_base_s * 2 ** (attempt - 1))`:
+    zero is a legitimate "retry immediately, no backoff"
     configuration there, so it only has to stay finite and non-negative.
 
     `external_mint_concurrency` caps the upstream mints this process holds for

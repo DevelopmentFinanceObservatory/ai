@@ -89,8 +89,8 @@ class Served:
     window alone since the identity binds the facets, `None` when the fetch
     states none; and `link`, the
     series' entry in the conversation's `unit_defaults`
-    (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`): `{"part",
-    "unit", "sibling", "facets"}`, the part it stands for, the unit, the
+    (`harness.turn.slots.keys.ORCHESTRATOR_UNIT_DEFAULTS_KEY`):
+    `{"part", "unit", "sibling", "facets"}`, the part it stands for, the unit, the
     constant reading it was read as on the `sibling` route (`None` on the
     `unit_request` route) and the scope's facets it was resolved with."""
 

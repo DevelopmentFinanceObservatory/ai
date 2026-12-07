@@ -16,17 +16,16 @@ if TYPE_CHECKING:
 class PlannerModel(Protocol):
     """Drafts (or redrafts) a compiled plan from the conversation's search readings.
 
-    Returns `{"plan": <harness.plan.model.plan.Plan as JSON>, "summary":
-    <approval summary>}` on a draft, or `{"refused": {"text": <plain sentence>,
-    "final": <bool>, "code": <refusal code>}}` when the planner ends the entry
-    without one (`harness.agents.host.adapter.PlannerAdapter._refused`).
-    `final` says no other plan for the same ask can succeed, and `code` names
-    the refusal for a caller that tells refusals apart; a planner that spent
-    its drafts also names, under `last_refusal`, the code its last draft was
-    refused on. It returns `{"asked": {"call_id", "args"}}` when the planner's
-    run ended on a question for the user, which the node pauses on; the resume
-    calls the planner again with the user's `answer` to it. The node validates
-    a drafted plan itself, so a malformed one fails here rather than at the
+    Returns
+    `{"plan": <harness.plan.model.plan.Plan as JSON>, "summary": <approval summary>}` on a draft, or
+    `{"refused": {"text": <plain sentence>, "final": <bool>, "code": <refusal code>}}` when the
+    planner ends the entry without one (`harness.agents.host.adapter.PlannerAdapter._refused`).
+    `final` says no other plan for the same ask can succeed, and `code` names the refusal for a
+    caller that tells refusals apart; a planner that spent its drafts also names, under
+    `last_refusal`, the code its last draft was refused on. It returns
+    `{"asked": {"call_id", "args"}}` when the planner's run ended on a question for the user, which
+    the node pauses on; the resume calls the planner again with the user's `answer` to it. The node
+    validates a drafted plan itself, so a malformed one fails here rather than at the
     approve gate. A refusal never writes `ctx.state["plan"]`, so whatever plan
     was already there is what this call leaves behind. Where that record is a
     plan still `PENDING_APPROVAL` (an amendment that hit the cap trying to

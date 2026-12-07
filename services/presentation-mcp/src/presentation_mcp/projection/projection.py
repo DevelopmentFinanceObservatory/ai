@@ -87,9 +87,9 @@ def text_projection(envelope: Mapping[str, Any], *, rowless_notice: str | None =
     """The envelope as bounded Markdown.
 
     Args:
-        envelope: The resolved revision, `{schema_version, catalog_version,
-            component_id, revision, provenance, component}`, with a
-            `description` on a described card.
+        envelope: The resolved revision,
+            `{schema_version, catalog_version, component_id, revision, provenance, component}`, with
+            a `description` on a described card.
         rowless_notice: Text put in place of a line_chart, bar_chart, or
             table body, or `None` to keep the body. Other types project
             whole either way.
@@ -126,8 +126,8 @@ def delta_projection(envelope: Mapping[str, Any], changed: Sequence[Mapping[str,
 
     Args:
         envelope: The resolved revision the revise minted.
-        changed: The write reply's `changed` entries, `{"field", "prior",
-            "new"}`, or `{"field"}` alone where the value is not disclosed.
+        changed: The write reply's `changed` entries, `{"field", "prior", "new"}`,
+            or `{"field"}` alone where the value is not disclosed.
 
     Returns:
         The changes, e.g. "scale linear to log, values unchanged

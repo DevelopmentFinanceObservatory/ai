@@ -674,8 +674,8 @@ def _read_card_change(stored: Any) -> CardChangeMark | None:
 
 
 def _approved_plans(stored: Any) -> list[PlanApproved] | None:
-    """The `plan.approved` frames a turn recorded (`ConversationState.
-    turn_approved`), for the state read, `None` when it recorded none. One
+    """The `plan.approved` frames a turn recorded (`ConversationState.turn_approved`),
+    for the state read, `None` when it recorded none. One
     that does not validate is left out."""
     approved: list[PlanApproved] = []
     for frame in stored if isinstance(stored, list) else ():

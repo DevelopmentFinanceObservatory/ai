@@ -58,8 +58,8 @@ _RANK_ORDER_SELECTION = f"kept the first {LIST_CAP} in rank order, rank 1 first"
 def _rank_time_line(
     time: Time | None, *, per_period: bool, periods_in_window: Bounded[str]
 ) -> str | None:
-    """`time: rows are labelled {label}; real periods span {start} to
-    {end}...` for an `Interval`, where `{label}` is the one `time_period`
+    """`time: rows are labelled {label}; real periods span {start} to {end}...`
+    for an `Interval`, where `{label}` is the one `time_period`
     every collapsed row carries (`span_label(periods_in_window)`, as
     the analysis runner's `rank` stamps it). `None` for a plain `Observation` or an
     absent `time`.

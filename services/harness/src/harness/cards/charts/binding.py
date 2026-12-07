@@ -107,8 +107,8 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     more than one series. A facet column (`_FACET_DIMENSIONS`) is exempt: the
     platform refuses an unbound facet only when it splits a series, and a
     plural `unit` such as `{USDollar, null}` often names one series with a
-    unit on some rows. A dimension entry that is not a `{name, plural,
-    values}` mapping (scripted fixtures list bare dimension names)
+    unit on some rows. A dimension entry that is not a `{name, plural, values}`
+    mapping (scripted fixtures list bare dimension names)
     carries no plurality signal, so it is skipped rather than guessed at. An
     enrichment column (`_party_class`, `_type` and the like) describes a member
     and splits no series, so it is exempt too, as `harness.cards.frames.rows.drawn_period`

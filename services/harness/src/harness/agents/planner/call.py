@@ -298,8 +298,8 @@ def plan_read(state: SessionState) -> int:
 
 def prices_switched(body: Mapping[str, Any]) -> tuple[str, PriceBasis] | None:
     """The part and prices a switch of a part's prices row on the plan card
-    picks (`harness.studio`'s `{"result": {"switch": {"choice_id",
-    "option_id"}}}` answer to the approval card), or `None` for any other answer."""
+    picks (`harness.studio`'s `{"result": {"switch": {"choice_id", "option_id"}}}`
+    answer to the approval card), or `None` for any other answer."""
     result = body.get("result")
     switch = result.get("switch") if isinstance(result, dict) else None
     if not isinstance(switch, dict):

@@ -1437,10 +1437,10 @@ class Translator:
                 )
                 for row in plan_display.card_rows(plan)
             ]
-            # `plan.workflow.steps`' own ids are what `harness.pipeline.execution.run.
-            # current_step_id` sets and each step's `StepProgress` and
-            # `StepSettled` carry (`plan_display.card_rows` reads the same ids off the same
-            # steps to build `steps` above); the fallback covers a plan
+            # `plan.workflow.steps`' own ids are what
+            # `harness.pipeline.execution.records.current_step_id` sets and each step's
+            # `StepProgress` and `StepSettled` carry (`plan_display.card_rows` reads the same ids
+            # off the same steps to build `steps` above); the fallback covers a plan
             # whose workflow this payload's `plan_from_payload` parse
             # somehow left unset. Recorded on the pending interrupt below,
             # beside the labels `/interrupt` restores on whichever instance

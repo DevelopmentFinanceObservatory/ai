@@ -136,8 +136,8 @@ class StepSummary(NamedTuple):
 
     @classmethod
     def of(cls, stored: str | Mapping[str, Any]) -> StepSummary:
-        """The summary `execute` hands over as `{"tool", "digest", "rows",
-        "ranked_before_limit"}`, or a plain digest string."""
+        """The summary `execute` hands over as `{"tool", "digest", "rows", "ranked_before_limit"}`,
+        or a plain digest string."""
         if isinstance(stored, str):
             return cls(stored)
         return cls(

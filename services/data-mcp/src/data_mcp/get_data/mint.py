@@ -1367,8 +1367,8 @@ async def mint_recorded_root(
 
     This is `get_data`'s mint without its model-facing parts. No entity name is
     resolved, since a recorded scope already holds dcids, and no digest, statistics
-    or resource link is built. The request is `get_data`'s own: `record.dataset
-    .spec_id` with `record.scope`, the stored definition beside it when the
+    or resource link is built. The request is `get_data`'s own: `record.dataset.spec_id`
+    with `record.scope`, the stored definition beside it when the
     definition store holds one, and those `options`. It goes through
     `_post_mint`, so the current `CallBudget` sizes the POST and the mint ledger
     admits it, and `materialise_and_register` registers the frame and writes the

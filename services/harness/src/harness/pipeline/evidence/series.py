@@ -109,9 +109,9 @@ def evidence_from_manifest(
     """The evidence a `get_data` manifest gives about what was retrieved.
 
     `series_stats` is the manifest's own statistics artifact, already fetched
-    by the caller (`harness.pipeline.execution.run`, through `data_mcp.frames.series_statistics
-    .fetch_series_statistics_table`) -- per-series figures live in a Parquet
-    artifact rather than on the manifest, so this function does no I/O of
+    by the caller (`harness.pipeline.execution.run`, through
+    `data_mcp.frames.series_statistics.fetch_series_statistics_table`) -- per-series figures live in
+    a Parquet artifact rather than on the manifest, so this function does no I/O of
     its own and reads whatever the caller resolved. Entities and the unit come
     from it, the window from the earliest first and latest last period
     across it, each read over the columns and their distinct values rather

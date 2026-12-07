@@ -768,8 +768,8 @@ def _carry_columns(
     """Rebuild `ResolvedRole`s for `roles`, reusing the column behind each matching entry of `previous`.
 
     Every transform in `harness.plan.shapes.roles` either carries an input `RoleDimension`
-    through unchanged or selects one from a single side, so `(role,
-    requirement_id)` always finds its match in `previous` -- this only
+    through unchanged or selects one from a single side, so `(role, requirement_id)`
+    always finds its match in `previous` -- this only
     updates `narrowed` to what the new shape says, since `filtered` is the
     one transform that flips it. `surplus` and `open` carry unchanged.
     """

@@ -206,8 +206,8 @@ class WriteReply:
     # ...} (or just {"field": ...} when the value isn't disclosed). Empty on
     # a create.
     changed: tuple[Mapping[str, Any], ...] = ()
-    # The platform's resolved revision, the stamped envelope `{schema_version,
-    # catalog_version, component_id, revision, provenance, component}`,
+    # The platform's resolved revision, the stamped envelope
+    # `{schema_version, catalog_version, component_id, revision, provenance, component}`,
     # verbatim. Not model vocabulary. `server.py` moves it into the tool
     # result's `_meta`. `None` when the platform's reply carried none.
     resolved_payload: Mapping[str, Any] | None = None

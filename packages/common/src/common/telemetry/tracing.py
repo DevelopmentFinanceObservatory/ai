@@ -1060,8 +1060,8 @@ class RequestSpan:
 
         Under Langfuse the observation takes `level` and `status_message`, and
         an `ERROR` also sets the span's OpenTelemetry status. Under plain
-        OpenTelemetry only an `ERROR` changes the span, to `Status(ERROR,
-        status_message)`. The other levels have no OpenTelemetry status, and a
+        OpenTelemetry only an `ERROR` changes the span, to `Status(ERROR, status_message)`.
+        The other levels have no OpenTelemetry status, and a
         server span leaves its status unset for a failure the caller caused.
         """
         try:

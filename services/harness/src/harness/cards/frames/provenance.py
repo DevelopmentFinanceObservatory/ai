@@ -345,9 +345,9 @@ class ProvenanceStore:
         """Write the lineage of the frame `(spec_id, content_version)` from the frames in `sources`.
 
         `stat_var_count` is the distinct StatVars the frame carries, as the
-        step that produced it declared them (`analysis_mcp.summary.result.VerbResult
-        .stat_var_count`, or `get_data`'s `stat_var_count` for a retrieval's
-        own frame), or `None` when it declared none. `carried` names the
+        step that produced it declared them (
+        `analysis_mcp.summary.result.VerbResult.stat_var_count`, or `get_data`'s `stat_var_count`
+        for a retrieval's own frame), or `None` when it declared none. `carried` names the
         retrievals among `sources` whose StatVars the frame carries. A summed
         one carries a single family ref standing for the StatVars it sums
         (`summed_stat_var_count`), so the count held with the lineage, and
@@ -454,8 +454,7 @@ class ProvenanceStore:
 
         A paused turn has no running segment, so its frames are evictable
         while it waits: its rows hold their lineage, and the segment that
-        resumes it restores them (`harness.turn.store.TurnStore.
-        restore_frame_lineage`).
+        resumes it restores them (`harness.turn.store.TurnStore.restore_frame_lineage`).
 
         `_kept` holds an entry only for a segment that keeps frames, which
         `release` removes when the segment ends, and a conversation dropped
@@ -536,8 +535,8 @@ class ProvenanceStore:
     def warnings(
         self, *, conversation: str, spec_id: str | None, content_version: str | None
     ) -> tuple[Mapping[str, Any], ...]:
-        """The warnings the step that produced the frame `(spec_id,
-        content_version)` raised, each `{code, severity, message}`, as `alias`
+        """The warnings the step that produced the frame `(spec_id, content_version)`
+        raised, each `{code, severity, message}`, as `alias`
         or a restore stored them. Empty for a frame the store does not hold,
         one written by `put` or `put_retrieval`, and one whose step raised
         none."""
@@ -841,8 +840,8 @@ def _refs_with_rows(manifest: dict[str, Any]) -> frozenset[str]:
 def data_artifact(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
     """The first entry in `artifacts` that is not the statistics artifact, or `{}`.
 
-    A manifest with `series_count` not `None` carries one `rendering: {"statistics":
-    "series"}` entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
+    A manifest with `series_count` not `None` carries one `rendering: {"statistics": "series"}`
+    entry (`data_mcp.frames.series_statistics.find_statistics_artifact`'s own match)
     alongside its data artifact, in no wire-guaranteed order -- reading `artifacts[0]`
     blindly for a `created_at` would read the statistics artifact's own, unrelated to the
     data itself, whenever it happens to sort first. `harness.studio.clients.executor`'s

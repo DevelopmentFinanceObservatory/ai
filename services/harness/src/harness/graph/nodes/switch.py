@@ -308,8 +308,8 @@ def switch_node(*, planner: PlannerModel, definition_surface: ToolSurface) -> No
     """The `switch` node, revising with `planner` and posting through `definition_surface`."""
 
     async def switch(ctx: NodeCtx[GraphEvent], node_input: Any) -> Next:
-        """Apply the switch `node_input` carries (`{"switch": {"choice_id",
-        "option_id"}}`, with `unit` on a unit row's switch) and offer the plan again.
+        """Apply the switch `node_input` carries (`{"switch": {"choice_id", "option_id"}}`,
+        with `unit` on a unit row's switch) and offer the plan again.
 
         One route out, `"offer"`, to the `approve` node: the revised plan
         with a new revision and `moved`, or the unchanged plan with a

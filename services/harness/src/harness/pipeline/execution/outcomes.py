@@ -113,8 +113,8 @@ class SummedRead(StrictModel):
 
 
 class AnalysisWarning(StrictModel):
-    """A warning an analysis call's answer raised (`analysis_mcp.summary.result
-    .AnalysisWarning`): its `code`, `severity` and `message`, kept as the call
+    """A warning an analysis call's answer raised (`analysis_mcp.summary.result.AnalysisWarning`):
+    its `code`, `severity` and `message`, kept as the call
     stated them, a code this harness does not name included.
     `reporters_summed` says a value adds the rows of two or more reporting
     organisations whose accounts may overlap."""

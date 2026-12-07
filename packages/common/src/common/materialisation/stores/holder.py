@@ -70,8 +70,8 @@ class RecordUndecodable:
 async def frame_mint_record(
     spec_id: str, content_version: str, *, logger: logging.Logger
 ) -> NamedRecord | StoreUnread | RecordUndecodable:
-    """The mint record the process's store keeps for the frame `{spec_id,
-    content_version}`, or what dfo-apis names for it (`record_lookup.named_record`):
+    """The mint record the process's store keeps for the frame `{spec_id, content_version}`,
+    or what dfo-apis names for it (`record_lookup.named_record`):
 
     - the `MintRecord` the store keeps, or the one dfo-apis names;
     - `FrameNotNamed` for an `ops_` pair, a value that is no storable pair, and a pair

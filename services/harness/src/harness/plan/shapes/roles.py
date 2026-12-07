@@ -731,8 +731,8 @@ def year_filter(
     such a threshold sets moves with it, a last year it sets follows the
     anchor at the offset of that year (`EndDrift.ANCHOR`), the threshold's
     own for `lte` and `eq` and one less for `lt`, and a fixed last year
-    stops a `period` that newer data widens there. `year
-    >= 2024` over 2024 with no end year leaves 2024 today and 2025 with it
+    stops a `period` that newer data widens there. `year >= 2024`
+    over 2024 with no end year leaves 2024 today and 2025 with it
     once 2025 arrives, so it leaves no one year. A first year that follows
     the newest data below a fixed last year leaves years today, and newer
     data none (`years_run_out`).

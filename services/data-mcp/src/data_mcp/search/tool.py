@@ -443,8 +443,8 @@ def _spec_nodes(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Every Spec-shaped node across `envelope["parts"]` that might carry a definition to register.
 
     Each part is discriminated on its own `status`, so at most one of these
-    locations is ever populated per part: `spec` (definite), `candidates.
-    specs` (candidates), or `no_data.nearest_real` and `no_data.flagged_match`
+    locations is ever populated per part: `spec` (definite), `candidates.specs`
+    (candidates), or `no_data.nearest_real` and `no_data.flagged_match`
     (no_data). `flagged_match` is a single `FlaggedMatchSpec | None`, never a
     list. `unsupported`'s own node omits `spec_id` by construction, so it is
     never walked here.
@@ -530,8 +530,8 @@ async def _register_definitions(envelope: Mapping[str, Any]) -> ToolResult | Non
 
 
 def _request_context() -> object | None:
-    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.
-    call_meta`, an in-process call's included), unread; `None` when it carries
+    """The context the current call's `_meta` carries (`common.telemetry.mcp_middleware.call_meta`,
+    an in-process call's included), unread; `None` when it carries
     none or no call is in flight."""
     meta = call_meta()
     return meta.get(SEARCH_CONTEXT_META_KEY) if meta else None

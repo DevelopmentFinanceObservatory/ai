@@ -302,9 +302,9 @@ def answer_frames(outcome: RunOutcome, *, published: bool = True) -> dict[str, A
     """Each terminal frame that stands as an answer, by step id, in the
     workflow's terminal order: each terminal step's on an accepted run
     (`Accepted.results`), and on a stopped run each finished terminal step's
-    that passed the same answer check (`answers`, `harness.pipeline.execution.run.Run.
-    _answer_refusal`), when it is presentable (`presentable_steps`, given
-    `published`).
+    that passed the same answer check (`answers`,
+    `harness.pipeline.execution.run.Run._answer_refusal`), when it is presentable
+    (`presentable_steps`, given `published`).
 
     Each frame comes with both its pairs (`AnswerFrame`): a final retrieval
     minted with extra columns is described and drawn by its manifest's own

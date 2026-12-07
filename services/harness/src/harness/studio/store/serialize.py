@@ -835,8 +835,8 @@ def apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
 
 
 def _card_change_stamped(state: ConversationState) -> dict[str, Any] | None:
-    """The stored form of the open turn's card change mark: `{"turn_index",
-    "mark"}`, the mark stamped with the turn it belongs to, or `None` for
+    """The stored form of the open turn's card change mark: `{"turn_index", "mark"}`,
+    the mark stamped with the turn it belongs to, or `None` for
     none."""
     if not state.turn_card_change:
         return None
@@ -856,8 +856,8 @@ def _card_change_back(value: Any, *, turn_index: int) -> dict[str, Any] | None:
 
 
 def _identities_stamped(state: ConversationState) -> dict[str, Any] | None:
-    """The stored form of the open turn's `turn_identities`: `{"turn_index",
-    "identities"}`, stamped with the turn they belong to as the card change
+    """The stored form of the open turn's `turn_identities`: `{"turn_index", "identities"}`,
+    stamped with the turn they belong to as the card change
     mark is (`_card_change_stamped`), or `None` for none."""
     if not state.turn_identities:
         return None

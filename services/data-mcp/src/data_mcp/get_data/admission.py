@@ -70,8 +70,8 @@ type Admission = Literal["background"] | None
 
 
 def requested_admission() -> Admission:
-    """`"background"` when the current call's `_meta` (`common.telemetry.mcp_middleware.
-    call_meta`) asks for a background mint and the harness sent it, in process
+    """`"background"` when the current call's `_meta` (`common.telemetry.mcp_middleware.call_meta`)
+    asks for a background mint and the harness sent it, in process
     (`common.service.supplied_call.in_process_call`). `None` for any other value, no
     value, or a call over HTTP."""
     if not in_process_call():
