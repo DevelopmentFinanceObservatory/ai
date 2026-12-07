@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from common.mcp.refusal import (
+    RefusalEnvelope,
     RetryMode,
     detail_sentence,
     internal_error_message,
@@ -140,11 +141,13 @@ def _refusal_result(
         else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
     )
     return refusal_result(
-        code=refusal.error,
-        retry_mode=refusal.retry,
-        message=message,
-        fix=fix,
-        retry_after_s=refusal.retry_after_s,
+        RefusalEnvelope(
+            code=refusal.error,
+            retry_mode=refusal.retry,
+            message=message,
+            fix=fix,
+            retry_after_s=refusal.retry_after_s,
+        ),
         structured_content=view,
         meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
         | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})

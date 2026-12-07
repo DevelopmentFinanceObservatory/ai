@@ -43,7 +43,7 @@ from analysis_mcp.errors.codes import ToolErrorCode as AnalysisCode
 from analysis_mcp.errors.refusal import ToolRefusal as AnalysisRefusal
 from analysis_mcp.errors.refusal import to_tool_result as analysis_result
 from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
-from common.mcp.refusal import REFUSAL_META_KEY, RetryMode
+from common.mcp.refusal import REFUSAL_META_KEY, RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
@@ -437,11 +437,13 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     `structuredContent`; the refusal is read from its envelope line and `_meta`."""
     view = {"view": "notice", "text": "The request was refused: use write_component."}
     refused = refusal_result(
-        code="edit_conflict",
-        retry_mode=RetryMode.REFRESH_THEN_RETRY,
-        message="The select names no donor; call write_component again.",
-        fix={"pointer": "/intent/select"},
-        upstream_code="revision_stale",
+        RefusalEnvelope(
+            code="edit_conflict",
+            retry_mode=RetryMode.REFRESH_THEN_RETRY,
+            message="The select names no donor; call write_component again.",
+            fix={"pointer": "/intent/select"},
+            upstream_code="revision_stale",
+        ),
         structured_content=view,
     )
 
@@ -493,17 +495,19 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     refused = op_result(
         "rank",
         refusal_result(
-            code="unit_heterogeneous",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message="Call describe_frame for the units.",
-            fix={
-                "tool": "rank",
-                "detail": "call describe_frame first",
-                "units": units,
-                "pinned_unit": "CurrencyUSD",
-                "disambiguation": {"candidates": [{"id": "CurrencyUSD", "label": "US dollar"}]},
-                "next_step": "describe_frame",
-            },
+            RefusalEnvelope(
+                code="unit_heterogeneous",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message="Call describe_frame for the units.",
+                fix={
+                    "tool": "rank",
+                    "detail": "call describe_frame first",
+                    "units": units,
+                    "pinned_unit": "CurrencyUSD",
+                    "disambiguation": {"candidates": [{"id": "CurrencyUSD", "label": "US dollar"}]},
+                    "next_step": "describe_frame",
+                },
+            )
         ),
     )
 
@@ -548,10 +552,12 @@ def _ambiguous(count: int | None) -> ToolResult:
             k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
         }
         result = refusal_result(
-            code=envelope["code"],
-            retry_mode=RetryMode(envelope["retry_mode"]),
-            message=envelope["message"],
-            fix=fix,
+            RefusalEnvelope(
+                code=envelope["code"],
+                retry_mode=RetryMode(envelope["retry_mode"]),
+                message=envelope["message"],
+                fix=fix,
+            )
         )
     return result
 
@@ -582,10 +588,12 @@ def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
     refused = op_result(
         "rank",
         refusal_result(
-            code="new_runner_code",
-            retry_mode=RetryMode.DO_NOT_RETRY,
-            message="rank refused.",
-            fix={},
+            RefusalEnvelope(
+                code="new_runner_code",
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                message="rank refused.",
+                fix={},
+            )
         ),
     )
 
@@ -601,7 +609,11 @@ def test_a_prevalidated_code_from_a_child_is_logged_as_a_seam_gap(
 ) -> None:
     refused = op_result(
         "rank",
-        refusal_result(code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}),
+        refusal_result(
+            RefusalEnvelope(
+                code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}
+            )
+        ),
     )
 
     with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
@@ -929,12 +941,14 @@ def _child_refusal(
         )
     else:
         refused = refusal_result(
-            code=code,
-            retry_mode=mode,
-            message=f"{noise}.",
-            fix=fix,
-            retry_after_s=retry_after_s,
-            upstream_code="upstream_gone",
+            RefusalEnvelope(
+                code=code,
+                retry_mode=mode,
+                message=f"{noise}.",
+                fix=fix,
+                retry_after_s=retry_after_s,
+                upstream_code="upstream_gone",
+            ),
             preamble=noise if variant else None,
             meta_extra=meta_extra,
             structured_content={"view": "notice", "text": noise} if shape == "view" else None,
@@ -1039,10 +1053,12 @@ class _OneRefusing:
         try:
             if tool == "aggregate":
                 refused = refusal_result(
-                    code="frame_not_held",
-                    retry_mode=RetryMode.CORRECT_AND_RETRY,
-                    message="Not held.",
-                    fix={},
+                    RefusalEnvelope(
+                        code="frame_not_held",
+                        retry_mode=RetryMode.CORRECT_AND_RETRY,
+                        message="Not held.",
+                        fix={},
+                    )
                 )
                 return op_result(tool, refused)
             return op_result(tool, _verb_frame(_RANKED))

@@ -12,9 +12,10 @@ Every refusal also carries its code in `_meta` under `REFUSAL_META_KEY`
 serve, since presentation-mcp answers an MCP Apps host with a view there, and hosts keep
 `_meta` out of the model's context.
 
-`RetryMode` is the closed set of ways a caller reacts. This module imports no MCP
-library, so `harness.wire` and `harness.pipeline.contracts` stay leaves;
-`common.mcp.refusal_result.refusal_result` builds the tool result.
+`RetryMode` is the closed set of ways a caller reacts, and `RefusalEnvelope` is one
+refusal's fields. This module imports no MCP library, so `harness.wire` and
+`harness.pipeline.contracts` stay leaves; `common.mcp.refusal_result.refusal_result`
+builds the tool result.
 
 An exception no typed handling anticipated answers `internal_error`. Its text can hold
 a bucket path, a URL or a service account, so the reply carries none of it:
@@ -27,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, MutableMapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, reduce
 from operator import or_
@@ -47,6 +49,43 @@ class RetryMode(StrEnum):
     REFRESH_THEN_RETRY = "refresh_then_retry"
     RETRY_AFTER_DELAY = "retry_after_delay"
     DO_NOT_RETRY = "do_not_retry"
+
+
+@dataclass(frozen=True, kw_only=True)
+class RefusalEnvelope:
+    """The refusal a DFO MCP tool answers with. `structured` is its
+    `structuredContent`; `common.mcp.refusal_result.refusal_result` renders the result."""
+
+    code: str
+    retry_mode: RetryMode
+    message: str
+    fix: dict[str, Any]
+    retry_after_s: float | None = None
+    upstream_code: str | None = None
+
+    def structured(self) -> dict[str, Any]:
+        """`code`, `retry_mode`'s value, `message` and `fix`, then `retry_after_s` and
+        `upstream_code` when not `None`."""
+        return (
+            {
+                "code": self.code,
+                "retry_mode": self.retry_mode.value,
+                "message": self.message,
+                "fix": self.fix,
+            }
+            | ({} if self.retry_after_s is None else {"retry_after_s": self.retry_after_s})
+            | ({} if self.upstream_code is None else {"upstream_code": self.upstream_code})
+        )
+
+
+UPSTREAM_ERROR = "upstream_error"
+
+
+def is_upstream_error_without_wait(code: str, retry_after_s: float | None) -> bool:
+    """Whether a refusal under `code` is an `upstream_error` naming no wait, which is
+    `do_not_retry` whatever a code table says: the upstream marked it non-retryable or
+    answered with nothing usable, and its message says a repeat is unlikely to help."""
+    return code == UPSTREAM_ERROR and retry_after_s is None
 
 
 REFUSAL_META_KEY = "org.one.dfo/refusal"
@@ -93,6 +132,16 @@ def refusal_text(
         envelope["retry_after_s"] = retry_after_s
     text = f"{message}\n\n{json.dumps(envelope, separators=(',', ':'))}"
     return f"{preamble}\n\n{text}" if preamble else text
+
+
+def envelope_in_text(text: str) -> dict[str, Any] | None:
+    """The refusal envelope `text`'s last paragraph holds, the line `refusal_text`
+    ends with, `None` when it holds none."""
+    try:
+        line = json.loads(text.rpartition("\n\n")[2])
+    except ValueError:
+        return None
+    return line if isinstance(line, dict) and "code" in line else None
 
 
 _MAX_RENDERED_VALIDATION_ERRORS = 5
