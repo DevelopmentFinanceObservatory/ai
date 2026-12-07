@@ -10,7 +10,7 @@ reaches their work through `run_steps` and `chart`.
 
 `run_steps` (`harness.public_mcp.tools.steps`), `chart` (`harness.public_mcp.tools.chart`)
 and `describe` (`harness.public_mcp.tools.describe`) run their child calls in process on
-the mounted children through a `harness.public_mcp.ops.ops.ChildExecutor`. The parent's
+the mounted children through a `harness.public_mcp.ops.executor.ChildExecutor`. The parent's
 `describe` takes the place of data-mcp's, which the parent's mount renames out of the
 listing.
 `run_steps`' listing reads the catalogue (`harness.public_mcp.catalogue`) over the
@@ -80,9 +80,9 @@ from harness.public_mcp.catalogue import (
     read_catalogue,
     trim_descriptions,
 )
+from harness.public_mcp.ops.executor import ChildExecutor, OpHandler, verb_handler
 from harness.public_mcp.ops.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops.next_projection import fetched_offer, step_line
-from harness.public_mcp.ops.ops import ChildExecutor, OpHandler, verb_handler
 from harness.public_mcp.server.admission import (
     UNIT_TOOL_COST,
     PublicLimits,

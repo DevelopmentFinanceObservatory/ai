@@ -98,13 +98,9 @@ from harness.public_mcp.catalogue import (
     read_catalogue,
     recipe_caps,
 )
-from harness.public_mcp.ops import ops
-from harness.public_mcp.ops.ops import (
-    OpResult,
-    op_result,
-    public_refusal,
-    refused_op,
-)
+from harness.public_mcp.ops import answers as answers_
+from harness.public_mcp.ops.answers import public_refusal, refused_op
+from harness.public_mcp.ops.executor import OpResult, op_result
 from harness.public_mcp.ops.refusals import UNMAPPED, ChildRefusal
 from harness.public_mcp.server import combined as combined_mcp
 from harness.public_mcp.server.admission import ExternalCallBudget, external_deadline_s
@@ -1226,7 +1222,7 @@ def test_a_logged_value_is_cut_to_its_limit(limit: int) -> None:
     included."""
     text = "x" * 5_000
 
-    assert len(ops._clipped(text, limit=limit)) == limit
+    assert len(answers_._clipped(text, limit=limit)) == limit
 
 
 @pytest.mark.parametrize(
@@ -1262,7 +1258,7 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
     )
 
-    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.ops"):
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
         result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
 
     refusal = result.refusal or {}
@@ -1277,10 +1273,10 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
         ("pointer", repr(pointer)),
     ):
         assert f" {key}={value}" in f" {line}", key
-    assert len(logged) <= ops._LOGGED_CHARS
+    assert len(logged) <= answers_._LOGGED_CHARS
     assert logged.startswith(repr(detail)[:100])
     assert logged.endswith(repr(detail)[-20:])
-    assert (logged == repr(detail)) is (len(repr(detail)) <= ops._LOGGED_CHARS)
+    assert (logged == repr(detail)) is (len(repr(detail)) <= answers_._LOGGED_CHARS)
 
 
 _SECRET = "s3cr3t-pass"
@@ -1371,7 +1367,7 @@ async def test_a_schema_invalid_write_is_the_callers_only_where_its_arguments_se
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
     )
 
-    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.ops"):
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops.answers"):
         result = await run_chart(arguments, executor)
 
     # Each derived value the pointer names was written, so the row tests the rule.

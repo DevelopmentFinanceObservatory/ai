@@ -32,9 +32,9 @@ from common.service.logging import JSON_FIELDS
 from fastmcp import Client
 from harness.public_mcp.catalogue import MACROS, OPS, Catalogue, read_catalogue
 from harness.public_mcp.ops import next_projection
+from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.ops.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops.next_projection import fetched_offer, offered_moves, step_line
-from harness.public_mcp.ops.ops import OpExecutor, OpResult
 from harness.public_mcp.server.combined import CHILDREN, build_combined_mcp
 from harness.public_mcp.server.middleware import public_tool
 from harness.public_mcp.tools.steps.run import run_steps

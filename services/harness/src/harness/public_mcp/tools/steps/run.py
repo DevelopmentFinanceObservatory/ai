@@ -48,7 +48,7 @@ handle: a chart's `{component_id, write_token}`, another step's frame, null for 
 that returned neither.
 
 The executor notes each write as it goes to the child
-(`harness.public_mcp.ops.ops.note_write`): a create, or a patch of the component it
+(`harness.public_mcp.ops.executor.note_write`): a create, or a patch of the component it
 names. A step whose write's outcome nobody saw, cut by the deadline or refused with a
 code other than those answered before a write is stored (`_PRE_WRITE_CODES`), says so: a
 create `may_have_written`, since a create is idempotent only within one presentation-mcp
@@ -76,7 +76,7 @@ and the eval, `expansion` naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
-`harness.public_mcp.ops.ops.OpExecutor`, so none is charged again.
+`harness.public_mcp.ops.executor.OpExecutor`, so none is charged again.
 """
 
 from __future__ import annotations
@@ -112,14 +112,13 @@ from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import VERBS, Catalogue
-from harness.public_mcp.ops.ops import (
+from harness.public_mcp.ops.answers import public_refusal, refused_op
+from harness.public_mcp.ops.executor import (
     OpExecutor,
     OpHandler,
     OpResult,
     WriteKind,
-    public_refusal,
     recording_writes,
-    refused_op,
 )
 from harness.public_mcp.ops.refusals import stamped
 from harness.public_mcp.server.admission import AdmissionCost, ToolCost
@@ -300,7 +299,7 @@ class StepResult:
     result: OpResult | None = None
     reason: str = ""
     started: bool = False
-    # The write the step's op sent (`harness.public_mcp.ops.ops.note_write`), noted as it
+    # The write the step's op sent (`harness.public_mcp.ops.executor.note_write`), noted as it
     # is sent, and the component a patch names.
     write: WriteKind | None = None
     write_component: str | None = None
@@ -698,7 +697,7 @@ async def next_lines(
 
 def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
     """The refusal a step that refused answers: its op's own, a child's converted
-    (`harness.public_mcp.ops.ops.public_refusal`), naming the op and its arguments
+    (`harness.public_mcp.ops.answers.public_refusal`), naming the op and its arguments
     (`harness.public_mcp.ops.refusals.stamped`); `None` for a step that did not refuse."""
     outcome = result.result
     if outcome is None or outcome.ok:
@@ -734,7 +733,7 @@ def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returne
 
 def _lead(outcome: OpResult) -> str:
     """A finished step's line: its digest's first line, its frame, and the codes of its
-    warnings (`harness.public_mcp.ops.ops.OpResult.warnings`)."""
+    warnings (`harness.public_mcp.ops.executor.OpResult.warnings`)."""
     text = outcome.text
     parts = [text.strip().split("\n", 1)[0][:LEAD_CHARS]]
     if outcome.frame_ref is not None:

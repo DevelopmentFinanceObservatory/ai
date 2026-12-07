@@ -96,7 +96,7 @@ from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
-from harness.public_mcp.ops.ops import ChildExecutor
+from harness.public_mcp.ops.executor import ChildExecutor
 from harness.public_mcp.ops.refusals import public_message
 from harness.public_mcp.server import admission, middleware, request_log
 from harness.public_mcp.server import combined as combined_mcp

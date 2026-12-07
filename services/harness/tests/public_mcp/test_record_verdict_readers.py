@@ -41,8 +41,8 @@ from data_mcp.upstream.client import UpstreamClient
 from harness.cards.frames import rows as frame_rows
 from harness.cards.frames.rows import KindsUnread
 from harness.cards.rolling.cards import RollingCards, WindowUnread
+from harness.public_mcp.ops.executor import OpResult
 from harness.public_mcp.ops.macros import macro_handlers, stated_facts
-from harness.public_mcp.ops.ops import OpResult
 from harness.public_mcp.tools.chart.run import run_chart
 from harness.public_mcp.tools.steps import run as steps
 from harness.tools import charts

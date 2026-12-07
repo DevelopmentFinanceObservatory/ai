@@ -38,7 +38,7 @@ Only `share_of_total` runs tools first, to find the frame that divides.
   read. The digest's last line names the divisor.
 
 Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
-in the expansion is the macro's own (`harness.public_mcp.ops.ops.public_refusal`): the
+in the expansion is the macro's own (`harness.public_mcp.ops.answers.public_refusal`): the
 called tool's code, retry mode and the data its row names, a message naming the macro,
 and `fix.verb`, the verb to call directly for the call the macro states (`share_of` for
 `share_of_total`). The macro's own refusals, before any call, name that verb the same
@@ -64,15 +64,13 @@ from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError
 
 from harness.public_mcp.catalogue import TopN
-from harness.public_mcp.ops.ops import (
+from harness.public_mcp.ops.answers import (
     REFUSING_VERDICTS,
-    OpExecutor,
-    OpHandler,
-    OpResult,
     public_refusal,
     record_refusal,
     refused_op,
 )
+from harness.public_mcp.ops.executor import OpExecutor, OpHandler, OpResult
 from harness.public_mcp.ops.stated import (
     PickedCall,
     PickRefusal,
@@ -109,7 +107,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | 
       stored, so its record names the version and the file.
 
     The verdict of a `spec_` frame's record read when it refuses
-    (`harness.public_mcp.ops.ops.REFUSING_VERDICTS`): a record naming an option no read
+    (`harness.public_mcp.ops.answers.REFUSING_VERDICTS`): a record naming an option no read
     carries, a read that failed, or a file or version dfo-apis no longer serves, which
     reads no snapshot. Only a record that reads (`Verdict.READ`) reads facts. `None` for
     any other frame, for a `spec_` frame with no mint record, whose record does not
@@ -259,7 +257,7 @@ def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
 
 def _frame_refusal(frame: Mapping[str, str], read: RecordVerdict, exp: _Expansion) -> _RefusedError:
     """The refusal of the frame `frame` whose record read gave the refusing verdict
-    `read` (`harness.public_mcp.ops.ops.record_refusal`)."""
+    `read` (`harness.public_mcp.ops.answers.record_refusal`)."""
     return _RefusedError(replace(record_refusal(exp.op, frame, read), expansion=tuple(exp.ran)))
 
 

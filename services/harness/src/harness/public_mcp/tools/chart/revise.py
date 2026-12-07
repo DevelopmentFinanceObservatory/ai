@@ -21,7 +21,7 @@ from harness.cards.charts.read_protocol import PLACEMENT_FAULT
 from harness.cards.charts.revise import CLEARED, DERIVED_SUFFIXES, Edit, Named
 from harness.pipeline.contracts import HarnessCode, harness_refusal
 from harness.public_mcp.catalogue import frame_pair
-from harness.public_mcp.ops.ops import OpExecutor, OpResult
+from harness.public_mcp.ops.executor import OpExecutor, OpResult
 from harness.public_mcp.ops.stated import PickRefusal, resolve
 from harness.public_mcp.tools.chart.words import (
     MEMBER,

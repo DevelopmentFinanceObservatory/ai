@@ -1,7 +1,7 @@
 """The refusal a public tool answers when a child tool it called refuses.
 
 `chart`, `describe` and the ops of a `run_steps` step reach the children's tools
-through an `harness.public_mcp.ops.ops.OpExecutor`. A child writes its refusal for its own
+through an `harness.public_mcp.ops.executor.OpExecutor`. A child writes its refusal for its own
 callers, so its message, its `fix` and its `_meta` can name tools `/mcp` does not list.
 The executor narrows a child's refusal to a `ChildRefusal` (`narrowed`), which holds a
 code, a retry mode, `retry_after_s`, `upstream_code`, the data the code's row names and
@@ -29,7 +29,7 @@ The public refusal is built from that value alone (`public_envelope`):
 
 A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
 to refuse before any child call. When one arrives from a child,
-`harness.public_mcp.ops.ops.public_refusal` logs it as a public seam gap. A row whose fault
+`harness.public_mcp.ops.answers.public_refusal` logs it as a public seam gap. A row whose fault
 no corrected call mends states its own retry mode (`Row.retry_mode`) in place of the
 child's. A row with a `Row.minted` answers a child pointing at a value of the payload the
 caller's arguments set with itself, naming that argument, and a child pointing anywhere
@@ -185,7 +185,7 @@ def _common(*codes: str) -> dict[str, str | Row]:
     return {code: _COMMON[code] for code in codes}
 
 
-# The codes `harness.public_mcp.ops.ops.ChildExecutor` answers any child tool with.
+# The codes `harness.public_mcp.ops.executor.ChildExecutor` answers any child tool with.
 _EXECUTOR = _common("request_invalid", "internal_error", "capability_unavailable")
 
 _DATA_MESSAGES: dict[str, str | Row] = {
@@ -874,9 +874,9 @@ class ChildRefusal:
         diagnostics: What the child states to diagnose the refusal, each where it states
             it: `pointer`, its `fix.pointer`; `detail`, its `_meta` `detail`, or else its
             `fix.detail` when that one is empty or absent. It is never shown:
-            `harness.public_mcp.ops.ops.public_refusal` logs it beside a seam gap, each value
-            quoted and cut to `harness.public_mcp.ops.ops._LOGGED_CHARS` (4,000 characters)
-            by `harness.public_mcp.ops.ops._clipped`.
+            `harness.public_mcp.ops.answers.public_refusal` logs it beside a seam gap, each value
+            quoted and cut to `harness.public_mcp.ops.answers._LOGGED_CHARS` (4,000 characters)
+            by `harness.public_mcp.ops.answers._clipped`.
     """
 
     tool: str

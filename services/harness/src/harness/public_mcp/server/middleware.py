@@ -237,7 +237,7 @@ class RegisterBareSpecs(Middleware):
     the parent lists. A registration dfo-apis refuses with a 4xx answers the call. A name
     outside them, disabled or misspelt, never reaches dfo-apis. The parent's own tools,
     such as `run_steps`, `chart` and `describe`, check their arguments first, and their
-    `harness.public_mcp.ops.ops.ChildExecutor` registers before each child call it sends.
+    `harness.public_mcp.ops.executor.ChildExecutor` registers before each child call it sends.
     """
 
     def __init__(self, *, tools: frozenset[str]) -> None:

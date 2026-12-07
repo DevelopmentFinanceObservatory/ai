@@ -6,7 +6,7 @@ Studio calls data-mcp, analysis-mcp and presentation-mcp in process through a
 `harness.studio.clients`), which sends its arguments as the child takes them and answers
 with the child's whole result. It implements `harness.pipeline.surface.parent.ChildCaller`.
 The public `/mcp` surface runs its ops through its own executor
-(`harness.public_mcp.ops.ops.ChildExecutor`), which applies the public call helpers.
+(`harness.public_mcp.ops.executor.ChildExecutor`), which applies the public call helpers.
 """
 
 from __future__ import annotations
