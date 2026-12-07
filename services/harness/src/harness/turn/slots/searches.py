@@ -190,7 +190,7 @@ def readable_plan(ctx: NodeCtx[Any], raw: str | None) -> PlannerPlan | None:
 
 
 # The measure axis that holds a reading's price basis.
-_PRICE_AXIS = "measurementQualifier"
+PRICE_AXIS = "measurementQualifier"
 
 
 @dataclass(frozen=True)
@@ -204,7 +204,7 @@ class _Offer:
     values: dict[str, Any]
 
 
-def _offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
+def offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
     """Each spec_id the turn's search blocks offer, by the first block in
     stored order to offer it. A search's block precedes the block a later
     `fetch` of one of its siblings stores, so a sibling reads as the
@@ -235,7 +235,7 @@ def _offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
     return offers
 
 
-def _block_picks(picked: Sequence[str], offers: Mapping[str, _Offer]) -> dict[str, dict[str, str]]:
+def block_picks(picked: Sequence[str], offers: Mapping[str, _Offer]) -> dict[str, dict[str, str]]:
     """`picked` by the block that offered each, then by axis ("what" for a
     count, the block's own reading included, "unit" for other prices), each
     axis holding its first pick in `picked` order."""
@@ -246,16 +246,16 @@ def _block_picks(picked: Sequence[str], offers: Mapping[str, _Offer]) -> dict[st
     return by_block
 
 
-def _paired(picks: Mapping[str, str], offers: Mapping[str, _Offer]) -> tuple[str, str | None]:
+def paired(picks: Mapping[str, str], offers: Mapping[str, _Offer]) -> tuple[str, str | None]:
     """The reading a count pick and a prices pick of one block name together,
     in words, and the spec_id of the block's offer measuring exactly that,
     None when the block lists none. `picks` holds both axes."""
     count, prices = offers[picks["what"]], offers[picks["unit"]]
     reading = f"{count.label or picks['what']} in {prices.label or picks['unit']}"
-    basis = prices.values.get(_PRICE_AXIS)
+    basis = prices.values.get(PRICE_AXIS)
     if not (count.values and basis):
         return reading, None
-    wanted = {**count.values, _PRICE_AXIS: basis}
+    wanted = {**count.values, PRICE_AXIS: basis}
     listed = next(
         (
             spec_id
@@ -276,9 +276,9 @@ def counts_chosen(picked: Sequence[str], specs: Mapping[str, Any]) -> frozenset[
     beside a pick of the reading that offered it. A count picked with other
     prices of the same block adds the listed reading measuring both, the
     one the agent is told to fetch. Every other pick counts as it stands."""
-    offers = _offers(specs)
+    offered = offers(specs)
     chosen = set(picked)
-    for block, picks in _block_picks(picked, offers).items():
+    for block, picks in block_picks(picked, offered).items():
         prices = picks.get("unit")
         if prices is None:
             continue
@@ -287,7 +287,7 @@ def counts_chosen(picked: Sequence[str], specs: Mapping[str, Any]) -> frozenset[
             continue
         if picks["what"] != block:
             chosen.discard(prices)
-        if (listed := _paired(picks, offers)[1]) is not None:
+        if (listed := paired(picks, offered)[1]) is not None:
             chosen.add(listed)
     return frozenset(chosen)
 

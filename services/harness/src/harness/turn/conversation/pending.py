@@ -14,7 +14,7 @@ from harness.wire.units import UnitOffer
 
 
 @dataclass(frozen=True)
-class _CanvasRank:
+class CanvasRank:
     """The conversation's cards as `ConversationState._canvas_rank` ranks them
     for the canvas views. `this_turn` holds the cards on the canvas the open
     turn drew, in the order it drew them; `pinned` the other pinned cards,
@@ -37,7 +37,7 @@ class _CanvasRank:
 
 
 @dataclass(frozen=True)
-class _PendingQuestion:
+class PendingQuestion:
     """One question of a pending elicitation, as `/interrupt` checks an
     answer against it and writes it into the turn's record."""
 
@@ -61,7 +61,7 @@ class _PendingQuestion:
 
 
 @dataclass(frozen=True)
-class _PendingOption:
+class PendingOption:
     """One option of a scope choice the plan card shows, as `/interrupt`
     checks a switch against it: its label and whether it can be served
     (`available`, `partial`, `unavailable`)."""
@@ -71,16 +71,16 @@ class _PendingOption:
 
 
 @dataclass(frozen=True)
-class _PendingChoice:
+class PendingChoice:
     """A scope choice the plan card shows, as `/interrupt` checks a switch
     against it: its active option and each option by id."""
 
     active: str
-    options: dict[str, _PendingOption] = field(default_factory=dict)
+    options: dict[str, PendingOption] = field(default_factory=dict)
 
 
 @dataclass
-class _PendingInterrupt:
+class PendingInterrupt:
     """One wire interrupt the conversation is paused on, with what
     `/interrupt` checks an answer to it against. `adk_id` is the wire
     interrupt id, under the key stored conversations hold it by."""
@@ -93,7 +93,7 @@ class _PendingInterrupt:
     # plan card cannot approve a later plan sharing its version number.
     plan_revision: str | None = None
     # An elicitation's questions, in frame order. Empty for a plan.
-    questions: tuple[_PendingQuestion, ...] = ()
+    questions: tuple[PendingQuestion, ...] = ()
     # The elicitation frame's top-level `skippable`. When true, the whole
     # pause may be dismissed with `decision: "skip"`.
     skippable: bool = False
@@ -125,7 +125,7 @@ class _PendingInterrupt:
     # A plan's scope choices the card shows, by choice id: what a switch on
     # this card may name. Empty for an elicitation, a plan with none, and a
     # plan paused before choices were kept.
-    choices: dict[str, _PendingChoice] = field(default_factory=dict)
+    choices: dict[str, PendingChoice] = field(default_factory=dict)
     # A plan's `plan.proposed` frame as the stream sent it: the card a
     # refused stale answer gets back (`PlanRevisionStaleError.current_plan`).
     # None for an elicitation and a plan paused before cards were kept.

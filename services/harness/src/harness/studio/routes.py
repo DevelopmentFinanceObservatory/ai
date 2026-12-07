@@ -139,17 +139,17 @@ from harness.turn import transcript as entries
 from harness.turn.budget import start_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
 from harness.turn.conversation.digest import PLAN_LINK_KEY, REPLACED_CARD_KEY
-from harness.turn.conversation.pending import _PendingInterrupt
-from harness.turn.conversation.segment import SegmentBusy, SegmentLost, _wire_id
+from harness.turn.conversation.pending import PendingInterrupt
+from harness.turn.conversation.segment import SegmentBusy, SegmentLost, wire_id
 from harness.turn.conversation.state import (
     ConversationState,
     UnstreamedStatus,
-    _apply_operations,
-    _next_manifest,
-    _recorded_reply,
-    _tool_error_response,
+    apply_operations,
+    next_manifest,
     record_unstreamed_span,
+    recorded_reply,
     renew_lease_now,
+    tool_error_response,
 )
 from harness.turn.conversation.usage import TurnUsage
 from harness.turn.ledger import ApprovedRun
@@ -281,7 +281,7 @@ def _turn_moved_response(*, after_turn: int | None, latest: int) -> JSONResponse
     """The 409 `edit_conflict` (`constraint_id` `turn_moved`) for a `/turn`
     whose `after_turn` is not the conversation's latest turn, `latest`: a
     request on another page began a turn since the page read the state."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.EDIT_CONFLICT,
             retry=RetryMode.REFRESH_THEN_RETRY,
@@ -303,7 +303,7 @@ def _streaming_conflict_response(detail: str, *, retry_after_seconds: int = 5) -
     `retry_after_seconds` defaults to a flat 5s for the process-local and
     claim guards, which carry no TTL of their own to report. A `SegmentBusy`
     conflict passes its own remaining TTL."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
             retry=RetryMode.RETRY_AFTER_DELAY,
@@ -368,7 +368,7 @@ class _BoundedRoute(APIRoute):
             try:
                 return await handler(_BoundedRequest(request.scope, request.receive, cap=cap))
             except _BodyTooLarge as exc:
-                return _tool_error_response(
+                return tool_error_response(
                     ToolError(
                         error=ErrorCode.RESOURCE_EXHAUSTED,
                         retry=RetryMode.DO_NOT_RETRY,
@@ -500,7 +500,7 @@ def _not_open_turn_response(turn_index: int) -> JSONResponse:
 
 def _resume_conflict(detail: str) -> JSONResponse:
     """A `/resume` refused for the turn it names: 409 `edit_conflict`."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.EDIT_CONFLICT,
             retry=RetryMode.REFRESH_THEN_RETRY,
@@ -603,7 +603,7 @@ def _closed_turn(turn_index: int, state: ConversationState, *, places: bool = Fa
     The user's message is the record's display line where it keeps one
     (`user_display`), else its `user` line."""
     record = state.turns[turn_index - 1]
-    reply = "" if record.get("reply_shown") is False else _recorded_reply(record)
+    reply = "" if record.get("reply_shown") is False else recorded_reply(record)
     listed = [
         card
         for card in record.get("cards") or []
@@ -687,7 +687,7 @@ def _approved_plans(stored: Any) -> list[PlanApproved] | None:
 
 
 def _answer_again(
-    conversation_id: str, interrupt_id: str, pending: _PendingInterrupt
+    conversation_id: str, interrupt_id: str, pending: PendingInterrupt
 ) -> InterruptResponse:
     """The `interrupt.response` that recorded `pending`'s answer, rebuilt
     from what `/interrupt` stored (`_PendingInterrupt.answer`), so a retry
@@ -790,7 +790,7 @@ def _conversation_read(
 def _no_pending_interrupt_response(interrupt_id: str) -> JSONResponse:
     """The 404 for an answer to an interrupt the conversation does not hold
     pending."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.NOT_FOUND,
             retry=RetryMode.DO_NOT_RETRY,
@@ -805,7 +805,7 @@ def _unknown_conversation_response(conversation_id: str) -> JSONResponse:
     does not hold. The wire has no "new conversation" signal, so this is
     what tells a lost or mistyped id apart from a fresh one (`/turn` is the
     only route that creates)."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.NOT_FOUND,
             retry=RetryMode.DO_NOT_RETRY,
@@ -1080,7 +1080,7 @@ async def _stop_turn_at(
                 "studio stop: conversation %s's turn could not be closed; its Stop stays live",
                 conversation_id,
             )
-            return _tool_error_response(
+            return tool_error_response(
                 ToolError(
                     error=ErrorCode.TRANSIENT_UNAVAILABLE,
                     retry=RetryMode.RETRY_AFTER_DELAY,
@@ -1172,7 +1172,7 @@ def _same_open_pause(before: Cursor | None, after: Cursor | None) -> bool:
 def _approval_admission(
     studio: StudioRunner,
     state: Mapping[str, Any],
-    pending: _PendingInterrupt,
+    pending: PendingInterrupt,
     *,
     at: datetime,
     principal: str,
@@ -1382,7 +1382,7 @@ async def _replay_pause(
         await _release_claim(studio.store, principal, conversation_id, hold, segment_id, turn=turn)
         if stale is not None:
             return stale
-        return _tool_error_response(
+        return tool_error_response(
             ToolError(
                 error=ErrorCode.EDIT_CONFLICT,
                 retry=RetryMode.REFRESH_THEN_RETRY,
@@ -1651,11 +1651,11 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             # would have had (`_release_claim`).
             begun = ConversationState(
                 conversation_id=body.conversation_id,
-                trace_id=_wire_id("tr"),
+                trace_id=wire_id("tr"),
                 turn_user_message=user_message,
                 turn_usage=usage.copy(),
             )
-            leasing = _wire_id("seg")
+            leasing = wire_id("seg")
             try:
                 lease = await studio.store.claim_turn_lease(
                     principal, body.conversation_id, segment_id=leasing, after_turn=body.after_turn
@@ -2050,7 +2050,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
         lock = studio.store.lock_for(principal, body.conversation_id)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CANCEL_LOCK_WAIT_S
-        busy = _tool_error_response(
+        busy = tool_error_response(
             ToolError(
                 error=ErrorCode.TRANSIENT_UNAVAILABLE,
                 retry=RetryMode.RETRY_AFTER_DELAY,
@@ -2250,7 +2250,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     principal,
                     body.conversation_id,
                     hold,
-                    _tool_error_response(
+                    tool_error_response(
                         ToolError(
                             error=ErrorCode.EDIT_CONFLICT,
                             retry=RetryMode.REFRESH_THEN_RETRY,
@@ -2348,7 +2348,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 await _release_claim(
                     studio.store, principal, body.conversation_id, hold, segment_id, turn=claiming
                 )
-                return _tool_error_response(
+                return tool_error_response(
                     ToolError(
                         error=ErrorCode.EDIT_CONFLICT,
                         retry=RetryMode.REFRESH_THEN_RETRY,
@@ -2454,7 +2454,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 await _release_claim(
                     studio.store, principal, body.conversation_id, hold, segment_id, turn=claiming
                 )
-                return _tool_error_response(
+                return tool_error_response(
                     ToolError(
                         error=ErrorCode.EDIT_CONFLICT,
                         retry=RetryMode.REFRESH_THEN_RETRY,
@@ -2467,7 +2467,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
             assert conversation is not None
             pending = conversation.pending[body.interrupt_id]
             # The plan's step labels name its steps' Activity lines
-            # (`_PendingInterrupt.step_labels`). They and the spec-use sink
+            # (`PendingInterrupt.step_labels`). They and the spec-use sink
             # are set before anything below can run the graph or close the
             # turn.
             _set_turn_sinks(studio.store, principal, body.conversation_id, conversation)
@@ -2893,7 +2893,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                 # after every operation validated. A refused op must not
                 # leave a half-applied canvas behind (mutations are
                 # transactional).
-                applied = _apply_operations(components, manifest, body.operations)
+                applied = apply_operations(components, manifest, body.operations)
                 if isinstance(applied, JSONResponse):
                     return applied
                 blocks, layout_hints = applied
@@ -2908,7 +2908,7 @@ def create_studio_router(studio: StudioRunner, *, settings: Settings) -> APIRout
                     # conflict. Returning the same object back signals the
                     # no-op to `mutate_composition`.
                     return manifest
-                return _next_manifest(
+                return next_manifest(
                     manifest, blocks, actor=CompositionActor.USER, layout_hints=layout_hints
                 )
 

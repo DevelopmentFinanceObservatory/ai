@@ -283,8 +283,8 @@ from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.tools.search import _search_context
 from harness.turn import transcript
-from harness.turn.conversation.digest import _turn_identities
-from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.digest import turn_identities
+from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import ConversationState
 from harness.turn.events import Paused
 from harness.turn.slots.keys import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_UNIT_READ_KEY
@@ -3717,7 +3717,7 @@ async def test_an_amendment_re_pins_an_aid_requirement_to_the_measure_offered_be
         entities=[Entity(name="France", role="donor"), Entity(name="Kenya", role="recipient")],
         period=Period(start=2015, end=2024),
     )
-    identities = _turn_identities({_GROSS: _FRANCE_KENYA}, ())
+    identities = turn_identities({_GROSS: _FRANCE_KENYA}, ())
     if from_translator:
         dataset = dataset.model_copy(update={"unit": Unit(currency="USD", prices="current")})
         save_log(
@@ -4053,7 +4053,7 @@ def test_a_windowed_pin_takes_its_scope_decisions_to_the_copy(
         period=Period(start=2015, end=2024),
         source_spec_id=_GROSS,
     )
-    token = current_recorded_identity.set(_turn_identities({_GROSS: block}, ()).get)
+    token = current_recorded_identity.set(turn_identities({_GROSS: block}, ()).get)
     try:
         result = _propose_one(tools, ctx, decision(), [dataset], answer_mode=AnswerMode.SERIES)
     finally:
@@ -15035,7 +15035,7 @@ def test_the_card_after_an_amendment_shows_no_decision_the_plan_contradicts(
                 assert fix_disagreements(requirement, cited_decision) == []
         card = [(d.slot, d.chosen, d.resolved_by) for d in shown_decisions(plan)]
         payload = {**plan.model_dump(mode="json"), "summary": "", "revision": plan_revision(plan)}
-        offered = Paused(kind="approve", interrupt_id=_wire_id("int"), round=1, payload=payload)
+        offered = Paused(kind="approve", interrupt_id=wire_id("int"), round=1, payload=payload)
         (frame,) = _studio_translator()._interrupt_frames(offered)
         wire = {"user": ResolvedBy.USER, "default": ResolvedBy.PLANNER_DEFAULT}
         assert [(d.id, d.chosen, wire[d.resolved_by]) for d in frame.decisions] == card

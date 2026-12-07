@@ -26,7 +26,7 @@ from harness.plan.model.phrasing import entities_phrase
 from harness.plan.model.plan import Plan as PlannerPlan
 from harness.plan.model.requirements import DatasetRequirement
 from harness.studio.translate.fatal import failure_detail
-from harness.turn.conversation.pending import _PendingChoice, _PendingOption
+from harness.turn.conversation.pending import PendingChoice, PendingOption
 from harness.wire.frames import (
     ComingCard,
     PlanApproved,
@@ -362,7 +362,7 @@ def search_default(decision: Decision | None) -> bool:
     )
 
 
-def switchable(decisions: Sequence[PlanDecision]) -> dict[str, _PendingChoice]:
+def switchable(decisions: Sequence[PlanDecision]) -> dict[str, PendingChoice]:
     """The choices of the card's `decisions` a switch may name, by choice id:
     scope choices and switchable planner decisions (`_choice_members`).
 
@@ -374,7 +374,7 @@ def switchable(decisions: Sequence[PlanDecision]) -> dict[str, _PendingChoice]:
     `PlanAction.SWITCH` only when one is, and `/interrupt` checks a switch
     against what is kept.
     """
-    choices: dict[str, _PendingChoice] = {}
+    choices: dict[str, PendingChoice] = {}
     for decision in decisions:
         if decision.choice_id is None or decision.options is None:
             continue
@@ -384,10 +384,10 @@ def switchable(decisions: Sequence[PlanDecision]) -> dict[str, _PendingChoice]:
             for option in decision.options
         ) and (decision.unit is None or not offers_another_unit(decision.unit)):
             continue
-        choices[decision.choice_id] = _PendingChoice(
+        choices[decision.choice_id] = PendingChoice(
             active=decision.active_option_id,
             options={
-                option.option_id: _PendingOption(label=option.label, status=option.status)
+                option.option_id: PendingOption(label=option.label, status=option.status)
                 for option in decision.options
             },
         )

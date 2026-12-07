@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from harness.pipeline.contracts import HarnessCode
 from harness.studio.fatal_codes import recorded_code
 from harness.studio.store.serialize import KEY_TURN_INDEX
-from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.store import Cursor, TurnStatus
 from harness.wire.base import ErrorCode
@@ -147,8 +147,8 @@ class TurnStanding:
 
 
 def pause_entry(
-    pending: Mapping[str, _PendingInterrupt], pause_id: str | None
-) -> tuple[str, _PendingInterrupt] | None:
+    pending: Mapping[str, PendingInterrupt], pause_id: str | None
+) -> tuple[str, PendingInterrupt] | None:
     """The conversation's entry for the pause `pause_id` (a paused cursor's
     wire interrupt id), with its key, or `None` when no entry holds it.
     Entries for other pauses, such as an earlier one whose answer the turn
@@ -200,7 +200,7 @@ def turn_standing(
             return TurnStanding(Standing.CLOSED, cursor_status)
 
 
-def _paused_standing(pending: Mapping[str, _PendingInterrupt], pause_id: str | None) -> Standing:
+def _paused_standing(pending: Mapping[str, PendingInterrupt], pause_id: str | None) -> Standing:
     """Where a turn paused on `pause_id` stands, by the pause's entry."""
     found = pause_entry(pending, pause_id)
     if found is None:

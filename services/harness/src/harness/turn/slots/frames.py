@@ -9,11 +9,11 @@ from typing import Any, NamedTuple
 
 from harness.plan.state.plan_slots import SessionState
 from harness.turn.slots.keys import (
-    _PLAN_MEMBERS,
     FRAME_PLAN_REVISION,
     FRAME_PLAN_STEP,
     ORCHESTRATOR_CALLS_KEY,
     ORCHESTRATOR_FRAMES_KEY,
+    PLAN_MEMBERS,
     stored_mapping,
 )
 from harness.turn.store import FrameKey, FrameKeys
@@ -132,14 +132,14 @@ def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
     marked = [
         f
         for f in frame_ids
-        if isinstance(frames.get(f), Mapping) and not _PLAN_MEMBERS.isdisjoint(frames[f])
+        if isinstance(frames.get(f), Mapping) and not PLAN_MEMBERS.isdisjoint(frames[f])
     ]
     if not marked:
         return
     state[ORCHESTRATOR_FRAMES_KEY] = {
         **frames,
         **{
-            frame_id: {k: v for k, v in frames[frame_id].items() if k not in _PLAN_MEMBERS}
+            frame_id: {k: v for k, v in frames[frame_id].items() if k not in PLAN_MEMBERS}
             for frame_id in marked
         },
     }

@@ -35,8 +35,8 @@ from harness.graph.seeds import seeds_slot
 from harness.pipeline.stated_scope import LICENCE_STATE_KEY
 from harness.pipeline.translation.stated_drop import STATED_DROP_OPTION_PREFIX
 from harness.turn.conversation.approval import ApprovalDecision
-from harness.turn.conversation.pending import _PendingInterrupt, _PendingQuestion
-from harness.turn.conversation.state import ConversationState, _tool_error_response
+from harness.turn.conversation.pending import PendingInterrupt, PendingQuestion
+from harness.turn.conversation.state import ConversationState, tool_error_response
 from harness.turn.slots.asks import CarriedRef, TurnInput
 from harness.turn.slots.keys import APPLY_CHOICE_STATE_KEY, ORCHESTRATOR_PRIOR_LEDGER_KEY
 from harness.wire.base import ErrorCode, ToolError
@@ -74,7 +74,7 @@ _ANSWER_KINDS: dict[ElicitationInput, frozenset[str]] = {
 }
 
 
-def _answer_kinds(question: _PendingQuestion) -> frozenset[str]:
+def _answer_kinds(question: PendingQuestion) -> frozenset[str]:
     """The answer kinds `question` takes: those of the input its frame sent
     (`_ANSWER_KINDS`), save free text on a unit question sent as a
     `single_select`, which offers none. A unit question that lists its whole units
@@ -90,7 +90,7 @@ def _answer_kinds(question: _PendingQuestion) -> frozenset[str]:
 
 
 def _answers_refusal(
-    questions: tuple[_PendingQuestion, ...], answers: dict[str, ElicitationAnswer]
+    questions: tuple[PendingQuestion, ...], answers: dict[str, ElicitationAnswer]
 ) -> str | None:
     """What is wrong with `answers` to `questions`, or `None`. Valid answers
     name every question exactly once, each of a kind its question's input
@@ -110,7 +110,7 @@ def _answers_refusal(
     return None
 
 
-def _answer_refusal(question: _PendingQuestion, answer: ElicitationAnswer) -> str | None:
+def _answer_refusal(question: PendingQuestion, answer: ElicitationAnswer) -> str | None:
     """What is wrong with `answer` to `question` (`_answers_refusal`), or `None`."""
     kinds = _answer_kinds(question)
     if answer.kind not in kinds:
@@ -135,7 +135,7 @@ def _answered_unit(answer: UnitAnswer) -> UnitChoice:
     return UnitChoice(currency=answer.currency, prices=answer.prices, base_year=answer.base_year)
 
 
-def _elicitation_refusal(pending: _PendingInterrupt, body: InterruptResponse) -> str | None:
+def _elicitation_refusal(pending: PendingInterrupt, body: InterruptResponse) -> str | None:
     """What is wrong with an `answer` or `skip` to an elicitation, or `None`.
     A skip dismisses a skippable pause and carries nothing. An answer
     carries `answers` (`_answers_refusal`)."""
@@ -151,7 +151,7 @@ def _elicitation_refusal(pending: _PendingInterrupt, body: InterruptResponse) ->
 
 
 def interrupt_refusal(
-    pending_by_id: dict[str, _PendingInterrupt], body: InterruptResponse
+    pending_by_id: dict[str, PendingInterrupt], body: InterruptResponse
 ) -> JSONResponse | None:
     """Everything that can be wrong with an interrupt.response, as one HTTP
     refusal: unknown id, a decision foreign to the interrupt kind, an
@@ -172,7 +172,7 @@ def interrupt_refusal(
             and body.plan_revision != current.plan_revision
         ):
             return _stale_plan_refusal(current)
-        return _tool_error_response(
+        return tool_error_response(
             ToolError(
                 error=ErrorCode.NOT_FOUND,
                 retry=RetryMode.DO_NOT_RETRY,
@@ -210,7 +210,7 @@ def interrupt_refusal(
         return _stale_plan_refusal(pending)
     if detail is None:
         return None
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.BINDING_INVALID,
             retry=RetryMode.CORRECT_AND_RETRY,
@@ -221,7 +221,7 @@ def interrupt_refusal(
     )
 
 
-def _row_unit_offer(pending: _PendingInterrupt, choice_id: str) -> UnitOffer | None:
+def _row_unit_offer(pending: PendingInterrupt, choice_id: str) -> UnitOffer | None:
     """The units the row `choice_id` of `pending`'s plan card offers
     (`PlanDecision.unit`), `None` for a row offering none or a pause stored
     with no card."""
@@ -239,7 +239,7 @@ def switch_answer(body: InterruptResponse) -> dict[str, Any]:
     return switch
 
 
-def _switch_refusal(pending: _PendingInterrupt, body: InterruptResponse) -> JSONResponse | None:
+def _switch_refusal(pending: PendingInterrupt, body: InterruptResponse) -> JSONResponse | None:
     """What is wrong with a `switch` on a plan card, as one HTTP refusal, or `None`.
 
     A switch names the revision of the plan the user saw, or is refused
@@ -280,7 +280,7 @@ def _switch_refusal(pending: _PendingInterrupt, body: InterruptResponse) -> JSON
         detail = f"{option.label} cannot be counted for this plan."
     else:
         return None
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.CONSTRAINT_VIOLATION,
             retry=RetryMode.CORRECT_AND_RETRY,
@@ -326,7 +326,7 @@ def _chip_label(conversation: ConversationState, pick: ApplyChoice) -> str | JSO
     if isinstance(refused, str):
         return refused
     constraint, detail = refused
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.CONSTRAINT_VIOLATION,
             retry=RetryMode.DO_NOT_RETRY,
@@ -434,7 +434,7 @@ async def card_move(
         pointer = "/apply_change"
     else:
         pointer = "/apply_unit/unit" if constraint == "unit_not_offered" else "/apply_unit"
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.CONSTRAINT_VIOLATION,
             retry=RetryMode.DO_NOT_RETRY,
@@ -449,7 +449,7 @@ async def card_move(
 def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
     """The 503 for a read of Search's places door that failed or missed its
     deadline (`harness.place_options.read_role_places`): retry shortly."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.TRANSIENT_UNAVAILABLE,
             retry=RetryMode.RETRY_AFTER_DELAY,
@@ -464,7 +464,7 @@ def places_unavailable_response(detail: str, *, pointer: str) -> JSONResponse:
 
 def places_refusal(constraint: str, detail: str, *, pointer: str) -> JSONResponse:
     """A 422 refusal of `GET /api/studio/places`."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.CONSTRAINT_VIOLATION,
             retry=RetryMode.DO_NOT_RETRY,
@@ -499,7 +499,7 @@ def turn_refusal_or_chip(
         and ref.intent is ComponentRefIntent.FOLLOW_UP
         and ref.component_id not in conversation.components
     ):
-        return _tool_error_response(
+        return tool_error_response(
             ToolError(
                 error=ErrorCode.NOT_FOUND,
                 retry=RetryMode.DO_NOT_RETRY,
@@ -583,7 +583,7 @@ def turn_opening(
     return inputs.model_dump(mode="json"), state, text
 
 
-def _current_plan(pending_by_id: dict[str, _PendingInterrupt]) -> _PendingInterrupt | None:
+def _current_plan(pending_by_id: dict[str, PendingInterrupt]) -> PendingInterrupt | None:
     """The plan pause awaiting an answer, or `None`: the latest plan entry
     no segment is resuming."""
     return next(
@@ -596,11 +596,11 @@ def _current_plan(pending_by_id: dict[str, _PendingInterrupt]) -> _PendingInterr
     )
 
 
-def _stale_plan_refusal(current: _PendingInterrupt) -> JSONResponse:
+def _stale_plan_refusal(current: PendingInterrupt) -> JSONResponse:
     """409 `plan_revision_stale`: the answer names a plan the user is no
     longer being asked about. The body carries `current`'s card as the
     stream sent it, for the client to show in place of the one answered."""
-    return _tool_error_response(
+    return tool_error_response(
         PlanRevisionStaleError(
             error=ErrorCode.EDIT_CONFLICT,
             retry=RetryMode.REFRESH_THEN_RETRY,
@@ -613,7 +613,7 @@ def _stale_plan_refusal(current: _PendingInterrupt) -> JSONResponse:
     )
 
 
-def _native_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> ElicitationAnswer:
+def _native_answer(question: PendingQuestion, answer: ElicitationAnswer) -> ElicitationAnswer:
     """`answer` in the form of `question`'s own input. A pick on a unit question,
     sent as one (`_answer_kinds`) or in another form (`_PendingQuestion.native_input`),
     is the whole unit the option names (`whole_units`), and on a question sent as a
@@ -628,7 +628,7 @@ def _native_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> Eli
     return answer
 
 
-def resume_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
+def resume_answer(question: PendingQuestion, answer: ElicitationAnswer) -> dict[str, Any]:
     """One answer to `question` as the graph reads it
     (`harness.graph.state.resume_answers`): a pick names its candidate id,
     several picks theirs, a unit its parts, each in the form of the
@@ -649,7 +649,7 @@ def resume_answer(question: _PendingQuestion, answer: ElicitationAnswer) -> dict
             return {"kind": "skipped"}
 
 
-def _answered_lines(pending: _PendingInterrupt, answers: dict[str, ElicitationAnswer]) -> list[str]:
+def _answered_lines(pending: PendingInterrupt, answers: dict[str, ElicitationAnswer]) -> list[str]:
     """The answers the turn's record keeps, readable: an option's label, with
     its spec_id when the option carries one, the labels of several picks, a
     unit in words ("Constant 2023 US dollars"), or the user's own words. A
@@ -677,9 +677,7 @@ def _answered_lines(pending: _PendingInterrupt, answers: dict[str, ElicitationAn
     return lines
 
 
-def answer_turn_lines(
-    pending: _PendingInterrupt, body: InterruptResponse
-) -> list[tuple[str, bool]]:
+def answer_turn_lines(pending: PendingInterrupt, body: InterruptResponse) -> list[tuple[str, bool]]:
     """The lines an answer adds to the turn's record, each with whether the
     user wrote it (`ConversationState.add_to_turn`): an elicitation's
     answers, a switch's choice, an amendment. The record must carry them or
@@ -736,7 +734,7 @@ def composition_refusal(
         and manifest.composition_id != body.composition_id
     )
     if no_composition or mismatched:
-        return _tool_error_response(
+        return tool_error_response(
             ToolError(
                 error=ErrorCode.NOT_FOUND,
                 retry=RetryMode.DO_NOT_RETRY,
@@ -746,7 +744,7 @@ def composition_refusal(
         )
     current_revision = manifest.revision if manifest is not None else 0
     if body.expected_revision is not None and body.expected_revision != current_revision:
-        return _tool_error_response(
+        return tool_error_response(
             ToolError(
                 error=ErrorCode.EDIT_CONFLICT,
                 retry=RetryMode.REFRESH_THEN_RETRY,
@@ -761,7 +759,7 @@ def composition_refusal(
 def places_not_served_response() -> JSONResponse:
     """The 503 `capability_unavailable` of a deployment whose cards offer no
     change of places, by its setting or because apis serves no options door."""
-    return _tool_error_response(
+    return tool_error_response(
         ToolError(
             error=ErrorCode.CAPABILITY_UNAVAILABLE,
             retry=RetryMode.DO_NOT_RETRY,

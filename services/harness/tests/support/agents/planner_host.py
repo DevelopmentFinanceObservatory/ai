@@ -51,7 +51,7 @@ from harness.plan.state.plan_slots import (
 from harness.plan.texts import ASK_USER_NAME
 from harness.settings import Settings
 from harness.turn import transcript
-from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.segment import wire_id
 from harness.turn.node import NodeCtx, StopScope, TurnKey
 from harness.turn.store import AgentRecord
 from harness.turn.transcript import Transcript
@@ -169,7 +169,7 @@ class PlannerHarness:
         if isinstance(drafted, dict) and "asked" in drafted:
             paused = planner_ask_pause(drafted["asked"])
             self._rounds += 1
-            self.pause = OpenPause(_wire_id("int"), self._rounds, paused.payload)
+            self.pause = OpenPause(wire_id("int"), self._rounds, paused.payload)
             records.append(
                 transcript.pause(
                     kind=paused.kind,

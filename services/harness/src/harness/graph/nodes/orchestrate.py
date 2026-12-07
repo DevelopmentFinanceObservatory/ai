@@ -69,7 +69,7 @@ from harness.turn.slots.keys import (
     stored_mapping,
     stored_sequence,
 )
-from harness.turn.slots.searches import _PRICE_AXIS, _block_picks, _offers, _paired, store_search
+from harness.turn.slots.searches import PRICE_AXIS, block_picks, offers, paired, store_search
 from harness.turn.slots.units import (
     count_block,
     record_unit_read,
@@ -485,7 +485,7 @@ async def _unit_reply(
         if answer.get("kind") == "unit"
         else f"The user left this to you: go on in {words}."
     )
-    offers = _offers(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    offered = offers(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
     sentences = [lead]
     for part in ask.parts:
         count = next(
@@ -493,7 +493,7 @@ async def _unit_reply(
                 spec_id
                 for spec_id in picked
                 if spec_id != part
-                and (offer := offers.get(spec_id)) is not None
+                and (offer := offered.get(spec_id)) is not None
                 and offer.block == part
                 and offer.axis == "what"
             ),
@@ -823,12 +823,12 @@ def measure_pair_reply(
     line then stands. Blocks in `settled`, the parts a unit question of the
     pause covers, get no line: code has re-read them in the chosen unit.
     """
-    offers = _offers(specs)
-    for block, picks in _block_picks(_picked_spec_ids(questions, answers), offers).items():
+    offered = offers(specs)
+    for block, picks in block_picks(_picked_spec_ids(questions, answers), offered).items():
         if "what" not in picks or block in settled:
             continue
         if "unit" in picks:
-            reading, listed = _paired(picks, offers)
+            reading, listed = paired(picks, offered)
             if listed is not None:
                 return (
                     f"Together the answers ask for {reading}. Fetch {listed}, which this "
@@ -838,9 +838,9 @@ def measure_pair_reply(
                 f"Together the answers ask for {reading}, which this search did not list. "
                 "Search once for that reading."
             )
-        count = offers[picks["what"]]
-        basis = count.values.get(_PRICE_AXIS)
-        if basis and basis != offers[block].values.get(_PRICE_AXIS):
+        count = offered[picks["what"]]
+        basis = count.values.get(PRICE_AXIS)
+        if basis and basis != offered[block].values.get(PRICE_AXIS):
             return (
                 f"This search listed {count.label or picks['what']} only in "
                 f"{_PRICES.get(basis, basis)}. For other prices, search once for that reading."

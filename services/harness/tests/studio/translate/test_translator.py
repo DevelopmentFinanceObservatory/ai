@@ -112,11 +112,11 @@ from harness.studio.translate.recording import (
 )
 from harness.studio.translate.translator import EventRecords, Translator
 from harness.tools.search import _search_context
-from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import (
     ConversationState,
-    _next_manifest,
     land_component,
+    next_manifest,
     remove_cards,
 )
 from harness.turn.events import NodeDone, Paused, TurnFailed
@@ -213,7 +213,7 @@ def _pause(
     committed with `state`."""
     return Paused(
         kind=kind,
-        interrupt_id=_wire_id("int"),
+        interrupt_id=wire_id("int"),
         round=1,
         payload=payload,
         message=message,
@@ -2584,7 +2584,7 @@ async def test_component_frames_lands_and_appends(pg_engine: AsyncEngine) -> Non
     await store.mutate_composition(
         "principal",
         "c1",
-        lambda manifest, _components: _next_manifest(None, [], actor=CompositionActor.MODEL),
+        lambda manifest, _components: next_manifest(None, [], actor=CompositionActor.MODEL),
     )
 
     frames = await _component_frames_of(translator, _written_component("cmp_two"), land=True)
@@ -2953,7 +2953,7 @@ async def test_a_held_removal_shows_a_canvas_edit_made_while_it_was_held(
     def pin(manifest: CompositionManifest | None, _components: object) -> CompositionManifest:
         assert manifest is not None
         blocks = [block.model_copy(update={"pinned": True}) for block in manifest.blocks]
-        return _next_manifest(manifest, blocks, actor=CompositionActor.USER)
+        return next_manifest(manifest, blocks, actor=CompositionActor.USER)
 
     pinned = await store.mutate_composition("principal", "c1", pin)
     assert isinstance(pinned, CompositionManifest)

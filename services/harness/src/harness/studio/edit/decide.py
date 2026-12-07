@@ -65,8 +65,8 @@ from harness.studio.edit.reads import CHART_TYPES, NO_DATA
 from harness.studio.translate.details import cut_sentence
 from harness.studio.translate.recording import RecordingExecutor
 from harness.tools.budgets import served_pairs
-from harness.turn.conversation.digest import _digest_entry, _turn_component_entry, drawn_series_ids
-from harness.turn.conversation.state import ConversationState, _next_manifest
+from harness.turn.conversation.digest import digest_entry, drawn_series_ids, turn_component_entry
+from harness.turn.conversation.state import ConversationState, next_manifest
 from harness.turn.price_gate import turn_time_left
 from harness.turn.slots.frames import frame_store_ref
 from harness.wire.cards import CompositionActor
@@ -1166,7 +1166,7 @@ def record_revision(
     when the edit left it. The
     entry is a new dict, since the store runs this on a one-level copy of the
     live state (`StudioStore.change_canvas`)."""
-    entry = dict(conversation.components.get(component_id) or _digest_entry(component))
+    entry = dict(conversation.components.get(component_id) or digest_entry(component))
     entry["revision"] = revision
     entry["fact_summary"] = component.get("fact_summary") or entry.get("fact_summary")
     entry.update(drawn_series_ids(component))
@@ -1174,7 +1174,7 @@ def record_revision(
         entry["title"] = title
     conversation.components[component_id] = entry
     conversation.turn_components.append(
-        _turn_component_entry(
+        turn_component_entry(
             component_id=component_id,
             type=entry.get("type"),
             title=entry.get("title"),
@@ -1212,5 +1212,5 @@ def refresh_block(
             changed = True
     if not changed:
         return False
-    conversation.composition = _next_manifest(previous, blocks, actor=CompositionActor.MODEL)
+    conversation.composition = next_manifest(previous, blocks, actor=CompositionActor.MODEL)
     return True

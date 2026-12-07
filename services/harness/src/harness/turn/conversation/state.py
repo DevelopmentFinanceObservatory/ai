@@ -55,36 +55,36 @@ from harness.plan.model.decisions import PlanStatus
 from harness.settings import DIGEST_HISTORY, HistorySettings
 from harness.turn.conversation.approval import ApprovalRecord
 from harness.turn.conversation.digest import (
-    _BLOCK_ID_BYTES,
-    _BLOCK_TYPE_BYTES,
-    _DIGEST_NAME_BYTE_CAP,
-    _DIGEST_SHOW_CAP,
-    _DIGEST_TIME_BYTE_CAP,
-    _DRAWN_CARD,
-    _FACT_SUMMARY_BYTE_CAP,
-    _HISTORY_CARD_CAP,
-    _HISTORY_CARD_TITLE_BYTE_CAP,
-    _HISTORY_NEWEST_TEXT_CAP,
-    _INHERIT,
-    _SERIES_IDS,
-    _TITLE_BYTE_CAP,
+    BLOCK_ID_BYTES,
+    BLOCK_TYPE_BYTES,
     CONVERSATION_DIGEST_MAX_BYTES,
+    DIGEST_NAME_BYTE_CAP,
+    DIGEST_SHOW_CAP,
+    DIGEST_TIME_BYTE_CAP,
+    DRAWN_CARD,
+    FACT_SUMMARY_BYTE_CAP,
+    HISTORY_CARD_CAP,
+    HISTORY_CARD_TITLE_BYTE_CAP,
+    HISTORY_NEWEST_TEXT_CAP,
+    INHERIT,
     PLAN_LINK_KEY,
-    _block_title,
-    _copied_sources,
-    _cut_text,
-    _digest_block,
-    _digest_entry,
-    _history_turn,
-    _model_entry,
-    _turn_component_entry,
-    _turn_identities,
-    _validated,
+    SERIES_IDS,
+    TITLE_BYTE_CAP,
+    block_title,
     card_runs,
+    copied_sources,
+    cut_text,
+    digest_block,
+    digest_entry,
+    history_turn,
+    model_entry,
+    turn_component_entry,
+    turn_identities,
+    validated,
 )
-from harness.turn.conversation.pending import _CanvasRank, _PendingInterrupt
-from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentLost, _wire_id
-from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, _loads_as_history, history_arm
+from harness.turn.conversation.pending import CanvasRank, PendingInterrupt
+from harness.turn.conversation.segment import DatabaseUnavailable, Segment, SegmentLost, wire_id
+from harness.turn.conversation.usage import NEW_QUESTION, TurnUsage, history_arm, loads_as_history
 from harness.wire.base import ErrorCode, ToolError
 from harness.wire.cards import (
     ComponentType,
@@ -129,10 +129,10 @@ _BLOCK_FRAME_BYTES = 128
 _SUBSET_LABEL_BYTES = 96
 _BLOCK_SHOWS_BYTES = (
     16
-    + _DIGEST_SHOW_CAP * (_DIGEST_NAME_BYTE_CAP + 2)
+    + DIGEST_SHOW_CAP * (DIGEST_NAME_BYTE_CAP + 2)
     + _SUBSET_LABEL_BYTES
     + 12
-    + _DIGEST_TIME_BYTE_CAP
+    + DIGEST_TIME_BYTE_CAP
 )
 # `recall(part="canvas")`'s listing (`ConversationState.canvas_listing_state`)
 # names cards in the order `ConversationState._canvas_rank` ranks them by the
@@ -162,13 +162,13 @@ _LISTING_WRAPPER_BYTES = 256
 _FULL_ENTRY_BYTES = (
     _BLOCK_FRAME_BYTES
     + _VIEW_FLAG_BYTES
-    + _BLOCK_ID_BYTES
-    + _TITLE_BYTE_CAP
-    + _FACT_SUMMARY_BYTE_CAP
+    + BLOCK_ID_BYTES
+    + TITLE_BYTE_CAP
+    + FACT_SUMMARY_BYTE_CAP
     + _BLOCK_SHOWS_BYTES
 )
 _COMPACT_ENTRY_BYTES = (
-    _COMPACT_FRAME_BYTES + _VIEW_FLAG_BYTES + _BLOCK_ID_BYTES + _BLOCK_TYPE_BYTES + _TITLE_BYTE_CAP
+    _COMPACT_FRAME_BYTES + _VIEW_FLAG_BYTES + BLOCK_ID_BYTES + BLOCK_TYPE_BYTES + TITLE_BYTE_CAP
 )
 CANVAS_LISTING_MAX_BYTES = (
     _LISTING_WRAPPER_BYTES
@@ -180,7 +180,7 @@ CANVAS_LISTING_MAX_BYTES = (
 # three counts and, for a card-scoped follow-up, the focus card's id and the
 # card in full, the counts and keys within `_SUMMARY_WRAPPER_BYTES`.
 _SUMMARY_WRAPPER_BYTES = 192
-CANVAS_SUMMARY_MAX_BYTES = _SUMMARY_WRAPPER_BYTES + _BLOCK_ID_BYTES + _FULL_ENTRY_BYTES
+CANVAS_SUMMARY_MAX_BYTES = _SUMMARY_WRAPPER_BYTES + BLOCK_ID_BYTES + _FULL_ENTRY_BYTES
 # The conversation digest's bounds: newest turns, each with its ask whole,
 # an older turn's answer cut to whole sentences, its plans each as one line
 # cut by characters, its cards by count and title bytes, and its error by
@@ -217,7 +217,7 @@ _COUNT_KEYS: dict[ComponentType, str] = {
 }
 
 
-def _apply_operations(
+def apply_operations(
     components: Mapping[str, dict[str, Any]],
     manifest: CompositionManifest | None,
     operations: list[Any],
@@ -237,7 +237,7 @@ def _apply_operations(
             # already streamed; the server rebuilds it from its digest.
             entry = components.get(operation.component_id)
             if entry is None:
-                return _tool_error_response(
+                return tool_error_response(
                     ToolError(
                         error=ErrorCode.NOT_FOUND,
                         retry=RetryMode.DO_NOT_RETRY,
@@ -269,7 +269,7 @@ def _apply_operations(
             continue
         target = next((b for b in blocks if b.component_id == operation.component_id), None)
         if target is None:
-            return _tool_error_response(
+            return tool_error_response(
                 ToolError(
                     error=ErrorCode.NOT_FOUND,
                     retry=RetryMode.REFRESH_THEN_RETRY,
@@ -289,7 +289,7 @@ def _apply_operations(
     return blocks, layout_hints
 
 
-def _tool_error_response(error: ToolError, *, status_code: int) -> JSONResponse:
+def tool_error_response(error: ToolError, *, status_code: int) -> JSONResponse:
     return JSONResponse(
         status_code=status_code, content=error.model_dump(mode="json", exclude_none=True)
     )
@@ -307,7 +307,7 @@ class ConversationState:
     # writes store it.
     seq: int = 0
     trace_id: str = ""
-    pending: dict[str, _PendingInterrupt] = field(default_factory=dict)
+    pending: dict[str, PendingInterrupt] = field(default_factory=dict)
     plan_version_ids: dict[int, str] = field(default_factory=dict)
     latest_plan_version: int | None = None
     composition: CompositionManifest | None = None
@@ -487,7 +487,7 @@ class ConversationState:
         The next `take_unreported_removal` returns true."""
         self._removal_unreported = True
 
-    def _canvas_rank(self, focus: str | None = None) -> _CanvasRank:
+    def _canvas_rank(self, focus: str | None = None) -> CanvasRank:
         """Rank the conversation's cards for the canvas views by the turn that
         drew each one: a card drawn, recreated or revised in turn n belongs to
         turn n (`turns[n - 1]["cards"]`), and one the open turn touched to the
@@ -531,7 +531,7 @@ class ConversationState:
         for cid in [*drawn_now, *earlier]:
             if cid not in composed:
                 off.setdefault(drawn_in.get(cid), []).append(cid)
-        return _CanvasRank(
+        return CanvasRank(
             focus=focused,
             this_turn=this_turn,
             pinned=[cid for cid in earlier if cid in pinned_ids],
@@ -542,7 +542,7 @@ class ConversationState:
             pinned_ids=pinned_ids,
         )
 
-    def _view_flags(self, rank: _CanvasRank, component_id: str) -> dict[str, Any]:
+    def _view_flags(self, rank: CanvasRank, component_id: str) -> dict[str, Any]:
         """What a canvas view says of a card beside its own fields: pinned, not
         on the canvas, and the turn that drew it, each only when it applies."""
         flags: dict[str, Any] = {}
@@ -554,19 +554,19 @@ class ConversationState:
             flags["turn"] = rank.turn_of[component_id]
         return flags
 
-    def _view_block(self, rank: _CanvasRank, component_id: str) -> dict[str, Any]:
+    def _view_block(self, rank: CanvasRank, component_id: str) -> dict[str, Any]:
         """One card of a canvas view in full, with its flags (`_view_flags`)."""
-        return _digest_block(component_id, self.components[component_id]) | self._view_flags(
+        return digest_block(component_id, self.components[component_id]) | self._view_flags(
             rank, component_id
         )
 
-    def _compact_entry(self, rank: _CanvasRank, component_id: str) -> dict[str, Any]:
+    def _compact_entry(self, rank: CanvasRank, component_id: str) -> dict[str, Any]:
         """One card of a canvas view by id, type and title, with its flags."""
         entry = self.components[component_id]
         return {
-            "component_id": _cut_text(component_id, _BLOCK_ID_BYTES),
-            "type": _cut_text(str(entry.get("type")), _BLOCK_TYPE_BYTES),
-            "title": _cut_text(str(entry.get("title")), _TITLE_BYTE_CAP),
+            "component_id": cut_text(component_id, BLOCK_ID_BYTES),
+            "type": cut_text(str(entry.get("type")), BLOCK_TYPE_BYTES),
+            "title": cut_text(str(entry.get("title")), TITLE_BYTE_CAP),
         } | self._view_flags(rank, component_id)
 
     def canvas_summary_state(self, *, focus: str | None = None) -> dict[str, Any] | None:
@@ -587,7 +587,7 @@ class ConversationState:
         # string that need not name anything, so only a stored component's id
         # is named, and cut like the block that carries it.
         if rank.focus is not None:
-            summary["focus_component_id"] = _cut_text(rank.focus, _BLOCK_ID_BYTES)
+            summary["focus_component_id"] = cut_text(rank.focus, BLOCK_ID_BYTES)
             summary["blocks"] = [self._view_block(rank, rank.focus)]
         return summary
 
@@ -681,16 +681,16 @@ class ConversationState:
 
         window: list[dict[str, Any]] = []
         for answer_cap in _HISTORY_ANSWER_CAPS:
-            window = [_history_turn(turn, answer_cap=answer_cap) for turn in newest[:-1]]
-            window.append(_history_turn(newest[-1]))
+            window = [history_turn(turn, answer_cap=answer_cap) for turn in newest[:-1]]
+            window.append(history_turn(newest[-1]))
             if fits(window):
                 return digest(window)
         while len(window) > 1 and not fits(window):
             window.pop(0)
         shrink = 0
-        while not fits(window) and shrink < _HISTORY_NEWEST_TEXT_CAP.bit_length():
+        while not fits(window) and shrink < HISTORY_NEWEST_TEXT_CAP.bit_length():
             shrink += 1
-            window[-1] = _history_turn(newest[-1], shrink=shrink)
+            window[-1] = history_turn(newest[-1], shrink=shrink)
         return digest(window)
 
     def carried_opening(self, *, model_name: str) -> tuple[str, dict[str, Any]] | None:
@@ -738,7 +738,7 @@ class ConversationState:
             reason = "no_usage"
         elif tokens > CARRIED_HISTORY_TOKEN_CAP:
             reason = "token_cap"
-        elif not _loads_as_history(carried.get("history")):
+        elif not loads_as_history(carried.get("history")):
             reason = "unloadable"
         if reason is not None:
             logger.info(
@@ -769,7 +769,7 @@ class ConversationState:
         ids: list[str] = []
         for block in self.composition.blocks if self.composition is not None else []:
             entry = self.components.get(block.component_id) or {}
-            held = entry.get(_SERIES_IDS)
+            held = entry.get(SERIES_IDS)
             if not isinstance(held, list):
                 summary = entry.get("fact_summary")
                 listed = summary.get("series") if isinstance(summary, dict) else None
@@ -788,7 +788,7 @@ class ConversationState:
         since it was drawn, is not listed."""
         cards: list[dict[str, Any]] = []
         for block in self.composition.blocks if self.composition is not None else []:
-            drawn = (self.components.get(block.component_id) or {}).get(_DRAWN_CARD)
+            drawn = (self.components.get(block.component_id) or {}).get(DRAWN_CARD)
             if isinstance(drawn, dict) and drawn.get("revision") == block.revision:
                 cards.append({"component_id": block.component_id, **drawn})
         return cards
@@ -827,7 +827,7 @@ class ConversationState:
                 "part": part,
                 "component_id": component_id,
                 "on_canvas": composed,
-                **_model_entry(entry),
+                **model_entry(entry),
             }
         key = "plans" if part == "plan" else "readings"
         holding = [number for number, t in enumerate(self.turns, start=1) if t.get(key)]
@@ -843,14 +843,14 @@ class ConversationState:
         if part == "plan":
             plans = [
                 plan.with_run_status(runs or {})
-                for plan in _validated(
+                for plan in validated(
                     PlanRecord, record["plans"], reader="recall", what="plan record"
                 )
             ]
             budget = _RECALL_TEXT_BUDGET // max(len(plans), 1)
             text = [plan.render(budget=budget) for plan in plans]
         else:
-            readings = _validated(
+            readings = validated(
                 SearchReading, record["readings"], reader="recall", what="search reading"
             )
             text = [render_readings(readings, budget=_RECALL_TEXT_BUDGET).text]
@@ -886,11 +886,11 @@ class ConversationState:
         to read."""
         cards = self.turn_cards_shown()
         names = [
-            _cut_text(
+            cut_text(
                 str(card.get("title") or f"a {card.get('type') or 'card'}"),
-                _HISTORY_CARD_TITLE_BYTE_CAP,
+                HISTORY_CARD_TITLE_BYTE_CAP,
             )
-            for card in cards[:_HISTORY_CARD_CAP]
+            for card in cards[:HISTORY_CARD_CAP]
         ]
         more = len(cards) - len(names)
         listed = "; ".join(names) + (f"; and {more} more" if more else "")
@@ -1048,7 +1048,7 @@ class ConversationState:
         # so a later turn's planner is shown it beside the ones a search
         # returned (`prior_ledger_state`).
         observed_at = datetime.now(UTC)
-        plans = _validated(PlanRecord, self.turn_plans, reader="close turn", what="plan record")
+        plans = validated(PlanRecord, self.turn_plans, reader="close turn", what="plan record")
         sourced = [
             reading for plan in plans for reading in plan.source_readings(observed_at=observed_at)
         ]
@@ -1068,8 +1068,8 @@ class ConversationState:
         # conversation, so no other is kept but the block of each retrieval a
         # card change drew (`turn_identities`), and of the part each card's
         # default series stood for.
-        identities = _turn_identities(self.turn_specs, plans, held=self._held_identities())
-        copied = _copied_sources(
+        identities = turn_identities(self.turn_specs, plans, held=self._held_identities())
+        copied = copied_sources(
             [source for plan in plans for source in plan.sources],
             {**self._earlier_identities(), **identities},
         )
@@ -1161,8 +1161,8 @@ class ConversationState:
         spec_id (`_turn_identities`), so which turn recorded it does not
         change it.
         """
-        plans = _validated(PlanRecord, self.turn_plans, reader="identity", what="plan record")
-        recorded = _turn_identities(self.turn_specs, plans, held=self._held_identities()).get(
+        plans = validated(PlanRecord, self.turn_plans, reader="identity", what="plan record")
+        recorded = turn_identities(self.turn_specs, plans, held=self._held_identities()).get(
             spec_id
         )
         if recorded is not None:
@@ -1340,7 +1340,7 @@ class ConversationState:
         warnings: dict[str, list[dict[str, Any]]] = {}
         for turn in self.turns:
             stored = turn.get("specs") or {}
-            for reading in _validated(
+            for reading in validated(
                 SearchReading, turn.get("readings") or (), reader="ledger", what="search reading"
             ):
                 readings.append(reading)
@@ -1425,7 +1425,7 @@ class ConversationState:
             # what was asked, with the error marked as abandoned. It closes
             # before the new trace id is minted, so it names its own.
             self.close_turn(final_text=self.turn_final_text, error="abandoned")
-        self.trace_id = trace_id if trace_id is not None else _wire_id("tr")
+        self.trace_id = trace_id if trace_id is not None else wire_id("tr")
         self.turn_user_message = ""
         self.turn_user_words = ""
         self.turn_final_text = ""
@@ -1618,7 +1618,7 @@ def record_unstreamed_span(
     )
 
 
-def _recorded_reply(record: Mapping[str, Any]) -> str:
+def recorded_reply(record: Mapping[str, Any]) -> str:
     """The reply a turn record holds, as its `message.complete` sent it: the answer
     the user was shown and the text the code appended to it, in that order
     (`ConversationState.close_turn`)."""
@@ -1657,12 +1657,12 @@ def make_remove_cards(store: StudioStore) -> Any:
     return remove
 
 
-def _next_manifest(
+def next_manifest(
     previous: CompositionManifest | None,
     blocks: list[CompositionBlock],
     *,
     actor: CompositionActor,
-    layout_hints: Any = _INHERIT,
+    layout_hints: Any = INHERIT,
 ) -> CompositionManifest:
     """The next composition revision: `previous`'s own id and revision+1
     when there is a previous manifest; otherwise revision 1 under a freshly
@@ -1670,9 +1670,9 @@ def _next_manifest(
     manifest's; pass a value (including None) to overwrite, since the user
     route must distinguish "preserve" from "clear".
     """
-    if layout_hints is _INHERIT:
+    if layout_hints is INHERIT:
         layout_hints = previous.layout_hints if previous else None
-    composition_id = previous.composition_id if previous else _wire_id("cps")
+    composition_id = previous.composition_id if previous else wire_id("cps")
     return CompositionManifest(
         composition_id=composition_id,
         revision=(previous.revision + 1) if previous else 1,
@@ -1687,7 +1687,7 @@ def _block_ids(composition: CompositionManifest | None) -> list[str]:
     return [block.component_id for block in composition.blocks] if composition else []
 
 
-def _block_index(composition: CompositionManifest | None, component_id: str) -> int | None:
+def block_index(composition: CompositionManifest | None, component_id: str) -> int | None:
     """The position of `component_id`'s block in `composition`, or `None`
     when there is no composition or no block there names it. The
     membership check `_replace_block` makes."""
@@ -1737,19 +1737,19 @@ def land_component(
     and the return is `"created"`. `StudioStore.change_canvas` runs it once
     per committed write.
     """
-    entry = _digest_entry(component)
+    entry = digest_entry(component)
     if intent is not None:
-        entry[_DRAWN_CARD] = {"intent": intent, "revision": int(component["revision"])}
+        entry[DRAWN_CARD] = {"intent": intent, "revision": int(component["revision"])}
     if unit_card is not None:
         entry[CARD_UNIT_KEY] = unit_card
     if plan is not None:
         entry[PLAN_LINK_KEY] = dict(plan)
     conversation.components[component["component_id"]] = entry
     conversation.turn_components.append(
-        _turn_component_entry(
+        turn_component_entry(
             component_id=component["component_id"],
             type=component["type"],
-            title=_block_title(component),
+            title=block_title(component),
             action="created",
             window=entry.get("time"),
             runs=card_runs(component, lineage),
@@ -1758,7 +1758,7 @@ def land_component(
     if not conversation.auto_add:
         return "held"
     previous = conversation.composition
-    if _block_index(previous, component["component_id"]) is not None:
+    if block_index(previous, component["component_id"]) is not None:
         return "created"
     blocks = [block.model_copy(deep=True) for block in previous.blocks] if previous else []
     blocks.append(
@@ -1766,11 +1766,11 @@ def land_component(
             component_id=component["component_id"],
             revision=component["revision"],
             type=component["type"],
-            title=_block_title(component),
+            title=block_title(component),
             pinned=False,
         )
     )
-    conversation.composition = _next_manifest(previous, blocks, actor=CompositionActor.MODEL)
+    conversation.composition = next_manifest(previous, blocks, actor=CompositionActor.MODEL)
     return "created"
 
 
@@ -1801,7 +1801,7 @@ def remove_cards(
     targeted = [b for b in blocks_now if all_cards or b.component_id in named]
     removed = [b.component_id for b in targeted if not b.pinned]
     kept_pinned = [b.component_id for b in targeted if b.pinned]
-    titles = {b.component_id: _cut_text(b.title, _TITLE_BYTE_CAP) for b in targeted}
+    titles = {b.component_id: cut_text(b.title, TITLE_BYTE_CAP) for b in targeted}
     present = _block_ids(previous)
     missing = [
         cid
@@ -1814,12 +1814,12 @@ def remove_cards(
             for block in previous.blocks
             if block.component_id not in removed
         ]
-        conversation.composition = _next_manifest(previous, blocks, actor=CompositionActor.MODEL)
+        conversation.composition = next_manifest(previous, blocks, actor=CompositionActor.MODEL)
         conversation._removal_unreported = True
     return CardRemoval(removed, missing, kept_pinned, titles)
 
 
-def _replace_block(
+def replace_block(
     conversation: ConversationState,
     *,
     old_component_id: str,
@@ -1849,10 +1849,10 @@ def _replace_block(
     new component takes over, inside the store's canvas write.
     """
     previous = conversation.composition
-    index = _block_index(previous, old_component_id)
+    index = block_index(previous, old_component_id)
     if previous is None or index is None:
         # A canvas that already shows the new block reads the swap done.
-        return _block_index(previous, component["component_id"]) is not None
+        return block_index(previous, component["component_id"]) is not None
     new_id = component["component_id"]
     blocks = [block.model_copy(deep=True) for block in previous.blocks]
     meta = blocks[index].meta
@@ -1868,7 +1868,7 @@ def _replace_block(
         component_id=new_id,
         revision=int(component["revision"]),
         type=component["type"],
-        title=_block_title(component),
+        title=block_title(component),
         pinned=blocks[index].pinned,
         meta=meta,
     )
@@ -1879,7 +1879,7 @@ def _replace_block(
             for hint in hints
             if len(members := _swapped_members(hint, old_component_id, new_id, unit=unit)) >= 2
         ]
-    conversation.composition = _next_manifest(
+    conversation.composition = next_manifest(
         previous, blocks, actor=CompositionActor.MODEL, layout_hints=hints
     )
     return True

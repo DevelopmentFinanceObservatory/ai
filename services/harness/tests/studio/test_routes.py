@@ -138,10 +138,10 @@ from harness.studio.translate.fatal import STREAM_RETRY_AFTER_S, failure_detail,
 from harness.studio.translate.recording import RecordingExecutor
 from harness.turn.conversation import segment, usage
 from harness.turn.conversation.pending import (
-    _PendingChoice,
-    _PendingInterrupt,
-    _PendingOption,
-    _PendingQuestion,
+    PendingChoice,
+    PendingInterrupt,
+    PendingOption,
+    PendingQuestion,
 )
 from harness.turn.conversation.segment import DatabaseUnavailable, SegmentLost
 from harness.turn.conversation.state import ConversationState
@@ -3527,7 +3527,7 @@ async def test_a_new_question_typed_on_the_plan_card_ends_the_turn_and_hands_it_
     history = _digest(_model(app).requests[-1], "Earlier turns in this conversation")
     assert history is not None
     (record,) = history["turns"]
-    assert record["ended"] == usage._SET_ASIDE
+    assert record["ended"] == usage.SET_ASIDE
     assert record["assistant"] == usage.SET_ASIDE_REPLY
     assert "error" not in record
     reloaded = await StudioStore(shared_engine()).load(PRINCIPAL, CONVERSATION)
@@ -7066,7 +7066,7 @@ def test_the_conversation_is_behind_a_head_its_entry_or_block_is_below(
             type=ComponentType.STAT_CARD,
             title="Aid",
         )
-        conversation.composition = studio_state_module._next_manifest(
+        conversation.composition = studio_state_module.next_manifest(
             None, [block], actor=CompositionActor.MODEL
         )
 
@@ -9279,12 +9279,12 @@ async def test_approve_with_a_payload_is_refused() -> None:
 # A scope choice a plan card shows: health counted as CRS 120 alone, with
 # CRS 120 and 130 to switch to and a third option out of reach.
 _CHOICE_ID = "spec_" + "b" * 32 + ":sector"
-_SHOWN_CHOICE = _PendingChoice(
+_SHOWN_CHOICE = PendingChoice(
     active="sector:120",
     options={
-        "sector:120": _PendingOption(label="health (CRS 120)", status="available"),
-        "sector:120+130": _PendingOption(label="health and population", status="available"),
-        "sector:130": _PendingOption(label="population (CRS 130)", status="unavailable"),
+        "sector:120": PendingOption(label="health (CRS 120)", status="available"),
+        "sector:120+130": PendingOption(label="health and population", status="available"),
+        "sector:130": PendingOption(label="population (CRS 130)", status="unavailable"),
     },
 )
 
@@ -9293,7 +9293,7 @@ async def _plan_with_a_choice(
     app: FastAPI,
     client: httpx2.AsyncClient,
     *,
-    choices: dict[str, _PendingChoice] | None = None,
+    choices: dict[str, PendingChoice] | None = None,
 ) -> dict[str, Any]:
     """Open a turn pausing on its plan card, and keep `choices`
     (`_SHOWN_CHOICE` by default) on the pause as a card showing them would;
@@ -9355,11 +9355,11 @@ async def test_a_switch_the_card_cannot_take_is_refused_with_its_constraint() ->
 _DECISION_ID = "decision/donor_scope"
 _DAC_TOTAL = decision_option_id("the DAC total")
 _TOP_TEN = decision_option_id("the top 10 donors")
-_SHOWN_DECISION = _PendingChoice(
+_SHOWN_DECISION = PendingChoice(
     active=_DAC_TOTAL,
     options={
-        _DAC_TOTAL: _PendingOption(label="the DAC total", status="available"),
-        _TOP_TEN: _PendingOption(label="the top 10 donors", status="available"),
+        _DAC_TOTAL: PendingOption(label="the DAC total", status="available"),
+        _TOP_TEN: PendingOption(label="the top 10 donors", status="available"),
     },
 )
 
@@ -9454,10 +9454,10 @@ async def test_a_unit_row_switch_takes_any_unit_its_offer_holds_and_hands_it_on(
             client,
             choices={
                 _CHOICE_ID: _SHOWN_CHOICE,
-                _UNIT_ROW: _PendingChoice(
+                _UNIT_ROW: PendingChoice(
                     active=_UNIT_DECISION.active_option_id or "",
                     options={
-                        option.option_id: _PendingOption(label=option.label, status=option.status)
+                        option.option_id: PendingOption(label=option.label, status=option.status)
                         for option in _UNIT_DECISION.options
                     },
                 ),
@@ -10962,10 +10962,10 @@ async def test_an_approved_plan_names_what_a_choice_held_before_the_turns_first_
         assert pending.card is not None
         pending.card = pending.card.model_copy(update={"decisions": [decision]})
         pending.choices = {
-            choice_id: _PendingChoice(
+            choice_id: PendingChoice(
                 active=active,
                 options={
-                    o: _PendingOption(label=lb, status="available") for o, lb in labels.items()
+                    o: PendingOption(label=lb, status="available") for o, lb in labels.items()
                 },
             )
         }
@@ -11029,11 +11029,11 @@ async def test_a_switch_leaves_its_label_out_of_the_words_later_searches_send() 
     runs sends the user's own words alone, so Search reads no basis the user
     did not state."""
     basis_id = "spec_" + "b" * 32 + ":measure_basis"
-    basis = _PendingChoice(
+    basis = PendingChoice(
         active="measure_basis:gross",
         options={
-            "measure_basis:gross": _PendingOption(label="gross disbursements", status="available"),
-            "measure_basis:grant_equivalent": _PendingOption(
+            "measure_basis:gross": PendingOption(label="gross disbursements", status="available"),
+            "measure_basis:grant_equivalent": PendingOption(
                 label="grant equivalents", status="available"
             ),
         },
@@ -13203,7 +13203,7 @@ async def test_composition_after_a_heartbeat_renewal_still_sees_a_remote_write(
         await store_b.mutate_composition(
             PRINCIPAL,
             CONVERSATION,
-            lambda manifest, _components: studio_state_module._next_manifest(
+            lambda manifest, _components: studio_state_module.next_manifest(
                 manifest, [block], actor=CompositionActor.USER
             ),
         )
@@ -14558,7 +14558,7 @@ async def test_a_turn_whose_record_cannot_be_built_does_not_block_the_next(
     def fail(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("bad plan record")
 
-    monkeypatch.setattr(studio_state_module, "_turn_identities", fail)
+    monkeypatch.setattr(studio_state_module, "turn_identities", fail)
     app = build_app(*_plan(), *_plan())
     store = app.state.studio.store
     async with app_client(app) as client:
@@ -15604,13 +15604,11 @@ def test_a_pick_of_a_code_written_reading_adds_no_words_of_the_users(
     reading of the question about a stated choice Search left out names a label code
     wrote, which Search would read as scope the user stated, so it is none."""
     label = "bilateral flows to countries and regions, in constant 2024 USD"
-    pending = _PendingInterrupt(
+    pending = PendingInterrupt(
         adk_id="int_1",
         kind="elicitation",
         questions=(
-            _PendingQuestion(
-                id="q1", question="Which should this use?", options={option_id: label}
-            ),
+            PendingQuestion(id="q1", question="Which should this use?", options={option_id: label}),
         ),
     )
     body = InterruptResponse.model_validate(

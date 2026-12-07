@@ -65,7 +65,7 @@ from harness.studio.stream.stream import (
 )
 from harness.studio.translate.fatal import recorded_fatal
 from harness.studio.translate.recording import RecordingExecutor
-from harness.turn.conversation.pending import _PendingInterrupt
+from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.segment import SegmentLost
 from harness.turn.conversation.state import ConversationState, land_component, remove_cards
 from harness.turn.loop import Outcome, Segment
@@ -585,7 +585,7 @@ class FakeWork:
                 w.cursor = "paused"
 
                 def pause() -> list[BaseModel]:
-                    c.pending["i1"] = _PendingInterrupt(adk_id="i1", kind="plan")
+                    c.pending["i1"] = PendingInterrupt(adk_id="i1", kind="plan")
                     return [_PAUSE.model_copy(update={"seq": c.next_seq()})]
 
                 self._send(pause)

@@ -40,11 +40,11 @@ from harness.studio.translate.recording import (
 from harness.studio.translate.translator import _RECOVERED, Translator
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
-from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import (
     ConversationState,
-    _next_manifest,
     land_component,
+    next_manifest,
     remove_cards,
 )
 from harness.turn.events import NodeDone, Paused
@@ -667,7 +667,7 @@ def _plan_card() -> Paused:
     """The approval pause a planner that made a plan leads to."""
     plan = scripted_plan("kenya life expectancy", spec_id=None)
     payload = {**plan.model_dump(mode="json"), "revision": plan_revision(plan)}
-    return Paused(kind="approve", interrupt_id=_wire_id("int"), round=1, payload=payload)
+    return Paused(kind="approve", interrupt_id=wire_id("int"), round=1, payload=payload)
 
 
 def _no_plan() -> AgentStatus:
@@ -2297,7 +2297,7 @@ async def test_a_removal_reported_after_a_newer_canvas_edit_carries_that_edit(
     def pin(manifest: CompositionManifest | None, _components: object) -> CompositionManifest:
         assert manifest is not None
         blocks = [block.model_copy(update={"pinned": True}) for block in manifest.blocks]
-        return _next_manifest(manifest, blocks, actor=CompositionActor.USER)
+        return next_manifest(manifest, blocks, actor=CompositionActor.USER)
 
     pinned = await store.mutate_composition("principal", "c1", pin)
     assert isinstance(pinned, CompositionManifest)

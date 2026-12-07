@@ -61,7 +61,7 @@ from harness.studio.store.serialize import (
     serialize_segment,
 )
 from harness.studio.store.standing import STAMP_STOP, TURN_INDEX_SQL, closed_turn_error
-from harness.turn.conversation.segment import SEGMENT_TTL_S, Segment, _wire_id
+from harness.turn.conversation.segment import SEGMENT_TTL_S, Segment, wire_id
 from harness.turn.conversation.state import CHAIN_RESET_CLOSE_FAILED, ConversationState
 from harness.turn.slots.keys import (
     NEW_QUESTION_KEY,
@@ -259,7 +259,7 @@ def _delta_write(delta: dict[str, Any], *, lease_clock: str | None = None) -> _D
             f"lease_expires_at = {expires}, {STAMP_STOP}"
         )
         params |= {
-            "minted": _wire_id("stop"),
+            "minted": wire_id("stop"),
             "segment_id": segment.id if segment else None,
             "owner": segment.owner if segment else None,
         }

@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 
 
-def _wire_id(prefix: str) -> str:
+def wire_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 

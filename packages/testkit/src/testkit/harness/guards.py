@@ -290,7 +290,7 @@ def _no_owed_work_left() -> Iterator[None]:
         # The test's loop may be closed by now; the task then never runs on.
         with contextlib.suppress(RuntimeError):
             task.cancel()
-    turn_loop._OWED_WORK.clear()
+    turn_loop.OWED_WORK.clear()
 
 
 @pytest.fixture(autouse=True)

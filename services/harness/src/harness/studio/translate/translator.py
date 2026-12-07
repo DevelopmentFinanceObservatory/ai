@@ -156,8 +156,8 @@ from harness.studio.translate.recording import (
 )
 from harness.tools.call import HANDED_OFF
 from harness.tools.charts import cut_cards
-from harness.turn.conversation.pending import _PendingInterrupt
-from harness.turn.conversation.segment import _wire_id
+from harness.turn.conversation.pending import PendingInterrupt
+from harness.turn.conversation.segment import wire_id
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.state import (
     land_component as state_land_component,
@@ -1314,9 +1314,9 @@ class Translator:
         keeps a record from being lost the same way)."""
         conversation = self._conversation
         payload = pause.payload
-        wire_id = pause.interrupt_id
+        frame_id = pause.interrupt_id
         self.paused = True
-        shown = conversation.pending.get(wire_id)
+        shown = conversation.pending.get(frame_id)
         if shown is not None and shown.frames:
             # A stream whose client never read this pause translated it and
             # stored what it sent: the replay of the pause
@@ -1386,12 +1386,10 @@ class Translator:
                     version,
                     latest,
                 )
-                plan_version_id = _wire_id("plan")
+                plan_version_id = wire_id("plan")
                 conversation.plan_version_ids[version] = plan_version_id
             else:
-                plan_version_id = conversation.plan_version_ids.setdefault(
-                    version, _wire_id("plan")
-                )
+                plan_version_id = conversation.plan_version_ids.setdefault(version, wire_id("plan"))
                 supersedes = (
                     conversation.plan_version_ids[latest]
                     if latest is not None and version > latest
@@ -1531,7 +1529,7 @@ class Translator:
             card = PlanProposed(
                 event="plan.proposed",
                 seq=conversation.next_seq(),
-                interrupt_id=wire_id,
+                interrupt_id=frame_id,
                 plan_version_id=plan_version_id,
                 version=version,
                 title=titles.card_title(plan),
@@ -1556,8 +1554,8 @@ class Translator:
                 new_plan=True if new_plan else None,
             )
             frames.append(card)
-            conversation.pending[wire_id] = _PendingInterrupt(
-                adk_id=wire_id,
+            conversation.pending[frame_id] = PendingInterrupt(
+                adk_id=frame_id,
                 kind="plan",
                 plan_version=version,
                 plan_revision=revision,
@@ -1589,12 +1587,12 @@ class Translator:
         frame = ElicitationRequest(
             event="elicitation.request",
             seq=conversation.next_seq(),
-            interrupt_id=wire_id,
+            interrupt_id=frame_id,
             questions=questions,
             skippable=skippable,
         )
-        conversation.pending[wire_id] = _PendingInterrupt(
-            adk_id=wire_id,
+        conversation.pending[frame_id] = PendingInterrupt(
+            adk_id=frame_id,
             kind="elicitation",
             questions=tuple(
                 kept_question(question, entry)

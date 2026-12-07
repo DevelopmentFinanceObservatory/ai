@@ -27,48 +27,48 @@ from harness.cards.units.card import CARD_UNIT_KEY
 from harness.plan.model.text import cut_user_text
 from harness.plan.search.envelope import source_from_spec_block
 from harness.plan.search.groups import alternative_definitions
-from harness.turn.conversation.usage import _SET_ASIDE, NEW_QUESTION
+from harness.turn.conversation.usage import NEW_QUESTION, SET_ASIDE
 
 if TYPE_CHECKING:
     from harness.cards.frames.provenance import CardLineage
 
 logger = logging.getLogger(__name__)
-_TITLE_BYTE_CAP = 200
-_FACT_SUMMARY_BYTE_CAP = 4_096
+TITLE_BYTE_CAP = 200
+FACT_SUMMARY_BYTE_CAP = 4_096
 # The wire forwards a unit object whole, so a large one is replaced by
 # `_CUT_MARKER` before any series is cut.
 _UNIT_OBJECT_BYTE_CAP = 512
 _CUT_MARKER = "[cut]"
 # Around its title and fact summary a block carries the keys, a type name of up
-# to `_BLOCK_TYPE_BYTES` (the longest `ComponentType` is 16), the revision (an
+# to `BLOCK_TYPE_BYTES` (the longest `ComponentType` is 16), the revision (an
 # integer the platform mints, taken to be at most ten digits), and a component
-# id of up to `_BLOCK_ID_BYTES` (the platform mints `cmp_` and 16 hex digits).
+# id of up to `BLOCK_ID_BYTES` (the platform mints `cmp_` and 16 hex digits).
 # `_BLOCK_FRAME_BYTES` covers the keys, the type and the revision, and the id
 # adds its own cap. The id and the type are cut to their caps, so the bound
 # holds for any input except a revision of more than ten digits.
-_BLOCK_ID_BYTES = 64
-_BLOCK_TYPE_BYTES = 32
-# What a block shows (`_digest_shows`): up to `_DIGEST_SHOW_CAP` entity names,
+BLOCK_ID_BYTES = 64
+BLOCK_TYPE_BYTES = 32
+# What a block shows (`_digest_shows`): up to `DIGEST_SHOW_CAP` entity names,
 # the widest select a component admits (`line_chart`'s 8 values), each cut to
-# `_DIGEST_NAME_BYTE_CAP`, and a time span cut to `_DIGEST_TIME_BYTE_CAP`.
+# `DIGEST_NAME_BYTE_CAP`, and a time span cut to `DIGEST_TIME_BYTE_CAP`.
 # `_BLOCK_SHOWS_BYTES` covers the list with its key, brackets and separators,
 # and the time span with its key.
 # A list cut to its cap carries an `entities_truncated` label of up to
 # `_SUBSET_LABEL_BYTES`, key included (`_subset_label`).
-_DIGEST_SHOW_CAP = 8
-_DIGEST_NAME_BYTE_CAP = 64
-_DIGEST_TIME_BYTE_CAP = 24
+DIGEST_SHOW_CAP = 8
+DIGEST_NAME_BYTE_CAP = 64
+DIGEST_TIME_BYTE_CAP = 24
 # The rule that chooses which items a cut list keeps: its leading items, in the
 # order the card displays them.
 _SUBSET_RULE = "display order"
 _HISTORY_PLAN_CAP = 1_000
-_HISTORY_CARD_CAP = 8
-_HISTORY_CARD_TITLE_BYTE_CAP = 100
+HISTORY_CARD_CAP = 8
+HISTORY_CARD_TITLE_BYTE_CAP = 100
 _HISTORY_ERROR_BYTE_CAP = 100
 CONVERSATION_DIGEST_MAX_BYTES = 5_000
 # What a newest turn's ask and answer are cut to once the newest turn alone
 # is over the digest's cap, halved each further try.
-_HISTORY_NEWEST_TEXT_CAP = CONVERSATION_DIGEST_MAX_BYTES // 2
+HISTORY_NEWEST_TEXT_CAP = CONVERSATION_DIGEST_MAX_BYTES // 2
 # Where a sentence ends: its closing mark, when whitespace follows.
 _SENTENCE_END = re.compile(r"[.!?](?=\s)")
 
@@ -78,7 +78,7 @@ _SENTENCE_END = re.compile(r"[.!?](?=\s)")
 # ---------------------------------------------------------------------------
 
 
-def _cut_text(text: str, cap: int) -> str:
+def cut_text(text: str, cap: int) -> str:
     """`text` when its serialised form fits `cap` bytes, else a prefix ending
     in `_CUT_MARKER` that does. Empty when `cap` cannot hold the marker."""
     if len(text) < cap and len(json.dumps(text)) <= cap:
@@ -152,7 +152,7 @@ def _bounded_fact_summary(summary: Any) -> Any:
             showing=len(factored["series"]), total=max(platform_total, len(factored["series"]))
         )
     shown = summary if factored is None else factored
-    if len(json.dumps(shown)) <= _FACT_SUMMARY_BYTE_CAP:
+    if len(json.dumps(shown)) <= FACT_SUMMARY_BYTE_CAP:
         return shown
     if (
         isinstance(summary, dict)
@@ -175,47 +175,47 @@ def _bounded_fact_summary(summary: Any) -> Any:
         low, high = -1, len(series) - 1
         while low < high:
             middle = (low + high + 1) // 2
-            if len(json.dumps(leading(middle))) <= _FACT_SUMMARY_BYTE_CAP:
+            if len(json.dumps(leading(middle))) <= FACT_SUMMARY_BYTE_CAP:
                 low = middle
             else:
                 high = middle - 1
         if low >= 0:
             return leading(low)
     size = len(json.dumps(summary))
-    return {"cut": f"a {size}-byte fact summary exceeds the {_FACT_SUMMARY_BYTE_CAP}-byte limit"}
+    return {"cut": f"a {size}-byte fact summary exceeds the {FACT_SUMMARY_BYTE_CAP}-byte limit"}
 
 
-def _digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
+def digest_block(component_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     """One card of a canvas view in full: the stored entry with its id, type,
     title, fact summary and what it shows bounded. An `entities` list
     shorter than the names the card draws carries an `entities_truncated`
     label. The stored entry stays whole for `recall_part`
     and the composition "add" op. The keys `_model_entry` drops are left out."""
     block: dict[str, Any] = {
-        "component_id": _cut_text(component_id, _BLOCK_ID_BYTES),
-        **_model_entry(entry),
+        "component_id": cut_text(component_id, BLOCK_ID_BYTES),
+        **model_entry(entry),
     }
     if isinstance(block.get("type"), str):
-        block["type"] = _cut_text(block["type"], _BLOCK_TYPE_BYTES)
+        block["type"] = cut_text(block["type"], BLOCK_TYPE_BYTES)
     if block.get("title") is not None:
-        block["title"] = _cut_text(str(block["title"]), _TITLE_BYTE_CAP)
+        block["title"] = cut_text(str(block["title"]), TITLE_BYTE_CAP)
     if "fact_summary" in block:
         block["fact_summary"] = _bounded_fact_summary(block["fact_summary"])
     if "entities" in block:
         drawn = _entity_names(entry.get("fact_summary"))
         names = block["entities"] if isinstance(block["entities"], list) else [block["entities"]]
         block["entities"] = [
-            _cut_text(str(name), _DIGEST_NAME_BYTE_CAP) for name in names[:_DIGEST_SHOW_CAP]
+            cut_text(str(name), DIGEST_NAME_BYTE_CAP) for name in names[:DIGEST_SHOW_CAP]
         ]
         total = max(len(names), len(set(drawn)))
         if total > len(block["entities"]):
             block["entities_truncated"] = _subset_label(showing=len(block["entities"]), total=total)
     if "time" in block:
-        block["time"] = _cut_text(str(block["time"]), _DIGEST_TIME_BYTE_CAP)
+        block["time"] = cut_text(str(block["time"]), DIGEST_TIME_BYTE_CAP)
     return block
 
 
-def _history_turn(
+def history_turn(
     turn: dict[str, Any], *, answer_cap: int | None = None, shrink: int = 0
 ) -> dict[str, Any]:
     """One turn of the conversation digest.
@@ -235,23 +235,23 @@ def _history_turn(
                 if key not in (TURN_CARD_RUNS, TURN_CARD_PROJECTED, TURN_CARD_SPECS)
             },
             **(
-                {"title": _cut_text(card["title"], _HISTORY_CARD_TITLE_BYTE_CAP >> shrink)}
+                {"title": cut_text(card["title"], HISTORY_CARD_TITLE_BYTE_CAP >> shrink)}
                 if isinstance(card.get("title"), str)
                 else {}
             ),
         }
-        for card in cards[: _HISTORY_CARD_CAP >> shrink]
+        for card in cards[: HISTORY_CARD_CAP >> shrink]
     ]
     user, assistant = turn["user"], turn["assistant"]
     if answer_cap is not None:
         assistant = _leading_sentences(assistant, answer_cap)
     if shrink:
-        user = _cut_text(user, _HISTORY_NEWEST_TEXT_CAP >> shrink)
-        assistant = _cut_text(assistant, _HISTORY_NEWEST_TEXT_CAP >> shrink)
+        user = cut_text(user, HISTORY_NEWEST_TEXT_CAP >> shrink)
+        assistant = cut_text(assistant, HISTORY_NEWEST_TEXT_CAP >> shrink)
     record: dict[str, Any] = {"user": user, "assistant": assistant}
     plans = [
-        _cut_text(plan.digest_line(), _HISTORY_PLAN_CAP >> shrink)
-        for plan in _validated(
+        cut_text(plan.digest_line(), _HISTORY_PLAN_CAP >> shrink)
+        for plan in validated(
             PlanRecord, turn.get("plans") or (), reader="conversation digest", what="plan record"
         )
     ]
@@ -262,13 +262,13 @@ def _history_turn(
     if len(cards) > len(kept):
         record["cards_omitted"] = len(cards) - len(kept)
     if turn.get("error"):
-        record["error"] = _cut_text(turn["error"], _HISTORY_ERROR_BYTE_CAP >> shrink)
+        record["error"] = cut_text(turn["error"], _HISTORY_ERROR_BYTE_CAP >> shrink)
     if turn.get("ended_by") == NEW_QUESTION:
-        record["ended"] = _SET_ASIDE
+        record["ended"] = SET_ASIDE
     return record
 
 
-def _turn_identities(
+def turn_identities(
     specs: dict[str, Any],
     plans: Iterable[PlanRecord],
     *,
@@ -344,7 +344,7 @@ def _turn_identities(
     return identities
 
 
-def _copied_sources(
+def copied_sources(
     sources: Iterable[PlanSource], candidates: dict[str, RecordedIdentity]
 ) -> set[str]:
     """The spec_ids of `candidates` that one of `sources` copies over another window.
@@ -369,7 +369,7 @@ def _copied_sources(
     return copied
 
 
-def _validated[M: BaseModel](
+def validated[M: BaseModel](
     model: type[M], stored: Iterable[Any], *, reader: str, what: str
 ) -> list[M]:
     """Each of `stored` as a `model`. A record that fails validation is logged
@@ -396,13 +396,13 @@ def _leading_sentences(text: str, cap: int) -> str:
 
 # The key of a stored component entry holding the id of every series the card
 # draws. No digest, listing or recall states it, and `canvas_series_ids` reads it.
-_SERIES_IDS = "series_ids"
+SERIES_IDS = "series_ids"
 # The key of a stored entry holding, for a card `make_charts` drew, the intent
 # it was written from and the revision it was drawn as, so a later turn's
 # `make_charts` of the same intent reads the card's figures rather than
 # drawing it again while the canvas holds that revision (`canvas_cards`). No
 # digest, listing or recall states it either.
-_DRAWN_CARD = "drawn_card"
+DRAWN_CARD = "drawn_card"
 # The key of a stored entry holding the id of the card whose canvas slot this
 # card took (`ComponentCreated.replaces`), set by the swap that landed it
 # (`harness.studio.edit.change._swapped`). The state read gives it on the card's
@@ -415,7 +415,7 @@ REPLACED_CARD_KEY = "replaces"
 PLAN_LINK_KEY = "plan_link"
 
 
-def _digest_entry(component: dict[str, Any]) -> dict[str, Any]:
+def digest_entry(component: dict[str, Any]) -> dict[str, Any]:
     """The stored entry of a component: the per-component slice of the
     models' canvas views, and the ids of the series it draws
     (`drawn_series_ids`). The digest slice states what the card is and what
@@ -425,7 +425,7 @@ def _digest_entry(component: dict[str, Any]) -> dict[str, Any]:
     it."""
     return {
         "type": str(component.get("type", "")),
-        "title": _block_title(component),
+        "title": block_title(component),
         "revision": int(component.get("revision") or 1),
         "fact_summary": component.get("fact_summary"),
         **_digest_shows(component),
@@ -442,20 +442,20 @@ def drawn_series_ids(component: dict[str, Any]) -> dict[str, list[str]]:
     if not isinstance(drawn, dict):
         return {}
     series = drawn_series(drawn, component.get("fact_summary") or {})
-    return {_SERIES_IDS: [one.id for one in series if one.id]}
+    return {SERIES_IDS: [one.id for one in series if one.id]}
 
 
-def _model_entry(entry: dict[str, Any]) -> dict[str, Any]:
+def model_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """A stored entry as a model may read it, without its `_SERIES_IDS`,
     `_DRAWN_CARD`, `CARD_UNIT_KEY`, `REPLACED_CARD_KEY` and `PLAN_LINK_KEY`."""
     return {
         key: value
         for key, value in entry.items()
-        if key not in {_SERIES_IDS, _DRAWN_CARD, CARD_UNIT_KEY, REPLACED_CARD_KEY, PLAN_LINK_KEY}
+        if key not in {SERIES_IDS, DRAWN_CARD, CARD_UNIT_KEY, REPLACED_CARD_KEY, PLAN_LINK_KEY}
     }
 
 
-def _turn_component_entry(
+def turn_component_entry(
     *,
     component_id: str,
     type: str | None,
@@ -593,10 +593,10 @@ def _bounded_names(names: list[str]) -> list[str]:
     that share a long prefix both survive; `_digest_block` cuts each name to
     its byte cap."""
     unique = list(dict.fromkeys(names))
-    return unique[:_DIGEST_SHOW_CAP]
+    return unique[:DIGEST_SHOW_CAP]
 
 
-def _block_title(component: dict[str, Any]) -> str:
+def block_title(component: dict[str, Any]) -> str:
     """A block's display title, from the resolved revision's
     `component.title.text`, or the component type when that member carries
     no title (a note or a source card)."""
@@ -606,4 +606,4 @@ def _block_title(component: dict[str, Any]) -> str:
     return component.get("type", "component")
 
 
-_INHERIT: Any = object()
+INHERIT: Any = object()
