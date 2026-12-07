@@ -23,7 +23,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import common.telemetry.tracing as telemetry_module
-import harness.studio.routes.router as studio_module
 import harness.studio.stream.stream as studio_stream_module
 import httpx2
 import pytest
@@ -37,6 +36,7 @@ from harness.pipeline.surface.tool_surface import record_tool_result
 from harness.settings import Settings
 from harness.studio.clients import resolver as resolver_
 from harness.studio.clients.executor import McpExecutor
+from harness.studio.routes import turn as turn_module
 from harness.studio.runner import StudioRunner
 from harness.studio.stream.relay import Channel
 from harness.studio.stream.stream import Emit, LockHold, own_segment
@@ -358,7 +358,7 @@ async def test_a_resumed_turn_that_recorded_no_usage_takes_it_from_the_interrupt
     `TurnUsage` was stored, takes the `/interrupt` request's account and visitor,
     the caller its MCP calls name, and the surface, and still hears the spec
     each `get_data` of the resumed plan fetched."""
-    monkeypatch.setattr(studio_module, "TurnUsage", lambda **_: TurnUsage())
+    monkeypatch.setattr(turn_module, "TurnUsage", lambda **_: TurnUsage())
     init_telemetry(service_name="harness")
     surface = _ProbedSurface()
     with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):

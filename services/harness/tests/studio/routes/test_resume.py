@@ -23,14 +23,11 @@ from fastapi.responses import JSONResponse
 from google.genai import types
 from harness.cards.units.moves import unit_move
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
-from harness.studio.routes import router as studio_module
-from harness.studio.routes.router import (
-    _answer_again,
-    _carried_answer,
-    _conversation_read,
-    _read_status,
-    _resume_refusal,
-)
+from harness.studio.routes import claim as claim_module
+from harness.studio.routes import reads as reads_module
+from harness.studio.routes import turn as turn_module
+from harness.studio.routes.reads import _conversation_read, _read_status
+from harness.studio.routes.resume import _answer_again, _carried_answer, _resume_refusal
 from harness.turn.conversation.pending import PendingInterrupt
 from harness.turn.conversation.state import ConversationState
 from harness.turn.conversation.store.standing import (
@@ -1104,18 +1101,20 @@ async def test_a_stop_records_its_turn_cancelled_only_with_the_cursor_closed(
     the cursor fails, the record is not stored either, so the turn stays
     open, record and cursor, for the retried Stop, which closes both."""
     app, _ = orchestrator_app(plan_call("q with forks"), engine=pg_engine)
-    real_stop = studio_module.stop_turn_on
+    real_stop = claim_module.stop_turn_on
 
     async def close_fails(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("the cursor's close failed")
 
     async with studio_client(app) as client:
         await stream(client, "/api/studio/turn", turn_body("q with forks"))
-        monkeypatch.setattr(studio_module, "stop_turn_on", close_fails)
+        for module in (turn_module, claim_module):
+            monkeypatch.setattr(module, "stop_turn_on", close_fails)
         failed = await client.post("/api/studio/cancel", json=_CANCEL, headers=AUTH)
         after_failure = await StudioStore(pg_engine).load(PRINCIPAL, CONVERSATION)
         cursors_after_failure = await _cursor_statuses(pg_engine)
-        monkeypatch.setattr(studio_module, "stop_turn_on", real_stop)
+        for module in (turn_module, claim_module):
+            monkeypatch.setattr(module, "stop_turn_on", real_stop)
         stopped = await client.post("/api/studio/cancel", json=_CANCEL, headers=AUTH)
 
     assert failed.status_code == 503
@@ -1300,7 +1299,7 @@ def test_a_stored_card_on_the_canvas_offers_its_unit_change() -> None:
     )
     state.turn_specs = {"spec_1": _converted_block()}
 
-    (card,) = studio_module._closed_turn(1, state).cards
+    (card,) = reads_module._closed_turn(1, state).cards
 
     assert card.unit_change is not None
     assert card.unit_change.spec_id == "spec_1"
@@ -1319,7 +1318,7 @@ def test_a_card_names_the_card_it_replaced_only_on_the_turn_that_swapped_it() ->
         entry={"replaces": "cmp_old"},
     )
 
-    swapped, revised = (studio_module._closed_turn(index, state) for index in (1, 2))
+    swapped, revised = (reads_module._closed_turn(index, state) for index in (1, 2))
 
     assert [card.replaces for card in swapped.cards] == ["cmp_old"]
     assert [card.replaces for card in revised.cards] == [None]
@@ -1349,7 +1348,7 @@ def test_a_stored_card_offers_no_unit_change_it_cannot_make(
     )
     state.turn_specs = {"spec_1": block if block is not None else _converted_block()}
 
-    (card,) = studio_module._closed_turn(1, state).cards
+    (card,) = reads_module._closed_turn(1, state).cards
     pick = ApplyUnit(component_id="cmp_new", spec_id="spec_1", turn=1, unit=_CURRENT_USD)
 
     assert (card.component_id, card.unit_change) == ("cmp_new", None)

@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-import harness.studio.routes.router as studio_module
 import harness.turn.ledger as run_ledger_module
 import harness.turn.store as turn_store_module
 import httpx2
@@ -34,6 +33,7 @@ from harness.pipeline.execution.ledger import (
 )
 from harness.pipeline.surface.context import current_conversation_key
 from harness.pipeline.surface.tool_surface import ProgressCallback, ToolCallResult
+from harness.studio.routes import approvals as approvals_module
 from harness.turn import run_tables
 from harness.turn.conversation.store.standing import SegmentClose
 from harness.turn.conversation.store.store import StudioStore
@@ -765,7 +765,7 @@ async def test_an_admission_refused_at_the_approval_leaves_the_approval_for_exec
             if where == "admit_on":
                 patched.setattr(run_ledger_module, "admit_on", admits_then_refuses)
             else:
-                patched.setattr(studio_module, "submission_content", unreadable)
+                patched.setattr(approvals_module, "submission_content", unreadable)
             await _leaves_when(
                 app, "/api/studio/interrupt", _approve_body(interrupt_id), leave=hang.entered
             )
@@ -945,7 +945,7 @@ async def test_an_approval_of_a_plan_no_longer_awaiting_it_admits_nothing_and_fa
     `decide`, reading the same plan, raises and fails the turn."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store)
-    read = studio_module.stored_plan
+    read = approvals_module.stored_plan
 
     def answered(raw: str | None, *, state_key: str) -> Any:
         plan = read(raw, state_key=state_key)
@@ -956,7 +956,7 @@ async def test_an_approval_of_a_plan_no_longer_awaiting_it_admits_nothing_and_fa
     def readable(ctx: Any, raw: str | None) -> Any:
         return answered(raw, state_key="plan")
 
-    monkeypatch.setattr(studio_module, "stored_plan", answered)
+    monkeypatch.setattr(approvals_module, "stored_plan", answered)
     monkeypatch.setattr(approve_module, "readable_plan", readable)
     async with studio_client(app) as client:
         first = await stream(client, "/api/studio/turn", turn_body("Kenya's debt service?"))
@@ -976,14 +976,14 @@ async def test_an_answer_the_approval_rule_refuses_admits_nothing_at_the_route(
     no run, and `execute` admits the run of the plan `decide` approves."""
     store = StudioStore(pg_engine)
     app, _, ledger = _studio_app(store, *_charts_the_plan())
-    read = studio_module.stored_plan
+    read = approvals_module.stored_plan
 
     def revised(raw: str | None, *, state_key: str) -> Any:
         plan = read(raw, state_key=state_key)
         assert plan is not None
         return plan.model_copy(update={"version": plan.version + 1})
 
-    monkeypatch.setattr(studio_module, "stored_plan", revised)
+    monkeypatch.setattr(approvals_module, "stored_plan", revised)
     hang = _hang_at(app, monkeypatch, "record_answer")
     async with studio_client(app) as client:
         first = await stream(client, "/api/studio/turn", turn_body("Kenya's debt service?"))

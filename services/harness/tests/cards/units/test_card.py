@@ -30,7 +30,7 @@ from harness.cards.units import card as card_unit
 from harness.cards.units import changes, moves, place_options
 from harness.cards.units.card import unit_card
 from harness.cards.units.moves import retitled
-from harness.studio.routes.router import _read_card_change
+from harness.studio.routes.reads import _read_card_change
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.turn.conversation.state import ConversationState

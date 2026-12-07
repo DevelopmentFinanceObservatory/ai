@@ -814,7 +814,7 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
     module names no frame a turn pauses on. So no card the agent removed
     before a pause is replaced once the turn resumes, and the client holds
     no removal across a pause. `swapped` also stores the replaced id with
-    the new card, and the state read's `harness.studio.routes.router._stored_card` gives
+    the new card, and the state read's `harness.studio.routes.reads._stored_card` gives
     that stored id back, setting nothing new."""
     setting = {
         f"{path.relative_to(_SRC)}:{name}"
@@ -839,7 +839,7 @@ def test_a_card_replaces_another_only_on_the_edit_routes_which_never_pause() -> 
     }
 
     assert setting == {
-        "harness/studio/routes/router.py:_stored_card",
+        "harness/studio/routes/reads.py:_stored_card",
         "harness/studio/edit/events.py:_swap_frames",
         "harness/studio/edit/reads.py:swapped",
     }
