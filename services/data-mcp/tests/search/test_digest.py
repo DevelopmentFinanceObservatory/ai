@@ -1211,23 +1211,49 @@ def test_no_data_counts_the_indicators_it_checked_naming_none(checked: int, line
     assert line in render_digest(envelope).split("\n\n")
 
 
-def test_no_data_flagged_match_with_gate_renders_the_gate_sentence() -> None:
+@pytest.mark.parametrize(
+    ("gate", "sentence"),
+    [
+        (
+            "no_member_has_data_at_place",
+            "but it has no data for the places, providers or recipients this ask names. Search again "
+            "without them, or name others.",
+        ),
+        (
+            "no_member_asserts_bound_properties",
+            "but none of its series records the detail this ask names, such as a sector or "
+            "a type of flow. Search again without that detail, or name another.",
+        ),
+        (
+            "only_alternate_has_data",
+            "but it has no data for this ask; only a different indicator does. Search again "
+            "naming another indicator.",
+        ),
+        (
+            "min_countries_5",
+            "but its data did not pass a check for this ask. Search again with a different "
+            "place, period or indicator.",
+        ),
+    ],
+)
+def test_no_data_flagged_match_with_gate_states_the_gate_in_words(gate: str, sentence: str) -> None:
+    """The gate code reaches the model as what failed and what to change; dfo-apis'
+    "failed quality gate no_member_has_data_at_place" left a model without either."""
     envelope = _envelope(
         "no_data",
         no_data={
             "reason": "no_observations",
             "category": "absent",
             "flagged_match": _spec(spec_id="spec_flagged"),
-            "gate": "min_countries_5",
+            "gate": gate,
         },
     )
 
     digest = render_digest(envelope)
 
-    assert "spec_flagged" in digest
-    assert "min_countries_5" in digest
-    assert "same-variable match exists" in digest
-    assert "failed quality gate" in digest
+    assert f"A same-variable match exists [spec_flagged] {sentence}" in digest.split("\n\n")
+    assert gate not in digest
+    assert "quality gate" not in digest
     assert "If no wording fits" not in digest
 
 

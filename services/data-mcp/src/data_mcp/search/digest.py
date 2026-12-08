@@ -757,6 +757,30 @@ def _nearest_real_line(spec: Mapping[str, Any]) -> str:
     return f"{line}\n{measure}" if measure else line
 
 
+# What each `NoData.gate` code dfo-apis sends says of the flagged match, and what the
+# model can change, in words: the code itself means nothing to a model. The codes are
+# dfo-apis' gate vocabulary (`search.engine.codes`).
+_GATE_SENTENCES = {
+    "no_member_has_data_at_place": (
+        "but it has no data for the places, providers or recipients this ask names. "
+        "Search again without them, or name others."
+    ),
+    "no_member_asserts_bound_properties": (
+        "but none of its series records the detail this ask names, such as a sector or a "
+        "type of flow. Search again without that detail, or name another."
+    ),
+    "only_alternate_has_data": (
+        "but it has no data for this ask; only a different indicator does. Search again "
+        "naming another indicator."
+    ),
+}
+# What a gate code outside `_GATE_SENTENCES` says, so a new code still reads in words.
+_UNKNOWN_GATE_SENTENCE = (
+    "but its data did not pass a check for this ask. Search again with a different place, "
+    "period or indicator."
+)
+
+
 def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> str:
     """One line naming the elected variable a no_data outcome flagged as its nearest match.
 
@@ -765,7 +789,8 @@ def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> s
     own. `role_incompatible` and `qualifier_not_bound` each carry their own
     wording and no gate (the refusal fires before an availability verdict);
     every other reason that flags a match fires because a quality gate
-    rejected it, so the gate sentence only renders when `gate` is set.
+    rejected it, so the gate's sentence (`_GATE_SENTENCES`) only renders when
+    `gate` is set, and an unknown gate reads `_UNKNOWN_GATE_SENTENCE`.
     """
     spec_id = spec.get("spec_id", "")
     prefix = f"A same-variable match exists [{spec_id}]"
@@ -776,7 +801,7 @@ def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> s
         sentence = (spec.get("resolved") or {}).get("rendered_sentence")
         return f'{line} It shows: "{sentence}"' if sentence else line
     if gate:
-        return f"{prefix} but failed quality gate {gate}."
+        return f"{prefix} {_GATE_SENTENCES.get(str(gate), _UNKNOWN_GATE_SENTENCE)}"
     return f"{prefix}."
 
 
