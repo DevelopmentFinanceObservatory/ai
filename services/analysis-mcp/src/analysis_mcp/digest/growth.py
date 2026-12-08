@@ -13,7 +13,6 @@ from common.reading.figures import (
     unit_reading,
 )
 from dfo_analysis_engine.artifact import Exclusion, Time
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 
 from analysis_mcp.digest.shared import (
     column_nouns,
@@ -27,7 +26,6 @@ from analysis_mcp.digest.shared import (
 )
 from analysis_mcp.summary.models import EntityGrowth, GrowthFacts
 
-_RATE = unit_reading(RELATIVE_CHANGE_UNIT)
 _PLAIN = unit_reading(None)
 
 
@@ -109,18 +107,23 @@ def _one_sentence(
     return f"{went}, a change of {moved}."
 
 
-# The rate the scale sentence reads, fixed so it stays apart from the rates the digest
-# lists, and states no rate of an entity the digest leaves unnamed.
-_SCALE_EXAMPLE = 0.78
-
-
-def _scale_sentence() -> str:
-    """How a relative change is held: `Rates are held as fractions, so +78.0% is 0.780.`"""
-    rate = _SCALE_EXAMPLE
-    return (
-        f"Rates are held as fractions, so {printed(rate, unit=_RATE).signed} is "
-        f"{printed(rate, unit=_PLAIN).text}."
-    )
+def _scale_sentence(printed_growths: Sequence[EntityGrowth], *, unit: UnitReading) -> str:
+    """How a relative change is held, shown on the first nonzero rate the digest prints:
+    `Rates are held as fractions, so +77.9% is 0.779.` With no such rate printed it
+    states the scale alone, since an example rate the digest does not print reads as one
+    of its figures."""
+    for growth in printed_growths:
+        first, latest = printed_operands(
+            [growth.value_start, growth.value_end], unit=unit, toward="difference"
+        ).operands
+        if not first.sign:
+            continue
+        rate = relative_change(first, latest)
+        if rate.amount:
+            fraction = printed(float(rate.amount) / 100, unit=_PLAIN)
+            held = fraction.text if rate.amount > 0 else fraction.signed
+            return f"Rates are held as fractions, so {rate.signed} is {held}."
+    return "Rates are held as fractions of the start value."
 
 
 def render_growth_digest(
@@ -151,10 +154,12 @@ def render_growth_digest(
     span = span_text(window_start, window_end)
     kind = "Relative change" if result.change == "relative" else "Change"
     sections: list[str] = []
+    printed_growths: Sequence[EntityGrowth] = ()
     if not entity_by and len(shown) == 1 and growths.count == 1:
         sections.append(
             _one_sentence(shown[0], change=result.change, ordinal=ordinal, unit=unit, window=window)
         )
+        printed_growths = shown
     else:
         nouns = column_nouns(entity_by[0]) if len(entity_by) == 1 else ("entity", "entities")
         if list_prints(growths):
@@ -164,11 +169,12 @@ def render_growth_digest(
                 _growth_line(growth, change=result.change, ordinal=ordinal, unit=unit)
                 for growth in shown
             )
+            printed_growths = shown
         else:
             sections.append(f"{kind} from {span}.")
             sections.append(cut_list_sentence(growths.count, nouns, columns=entity_by))
     if result.change == "relative" and shown and not ordinal:
-        sections.append(_scale_sentence())
+        sections.append(_scale_sentence(printed_growths, unit=unit))
     if result.warnings:
         sections.append(result_warnings_block(result.warnings))
     return finish_sections(

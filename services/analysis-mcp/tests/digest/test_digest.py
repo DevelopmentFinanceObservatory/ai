@@ -308,9 +308,9 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
     assert "%" not in digest
 
 
-# How every relative growth digest says its rates are held, by a fixed example rather
-# than a rate the digest may leave unnamed.
-_SCALE_LINE = "Rates are held as fractions, so +78.0% is 0.780."
+# How a relative growth digest says its rates are held: on the first nonzero rate it
+# prints, or with no example when every printed rate reads zero.
+_SCALE_LINE = "Rates are held as fractions, so +31.6% is 0.316."
 
 
 @pytest.mark.parametrize(
@@ -408,7 +408,7 @@ _SCALE_LINE = "Rates are held as fractions, so +78.0% is 0.780."
             None,
             100.35,
             "  dcid:USA: +0.350%, from US$100.00 to US$100.35",
-            _SCALE_LINE,
+            "Rates are held as fractions, so +0.350% is 0.00350.",
             0.0035,
             id="relative-growth-small-rise",
         ),
@@ -418,7 +418,7 @@ _SCALE_LINE = "Rates are held as fractions, so +78.0% is 0.780."
             None,
             99.65,
             "  dcid:USA: -0.350%, from US$100.00 to US$99.65",
-            _SCALE_LINE,
+            "Rates are held as fractions, so -0.350% is -0.00350.",
             -0.0035,
             id="relative-growth-small-drop",
         ),
@@ -429,7 +429,7 @@ _SCALE_LINE = "Rates are held as fractions, so +78.0% is 0.780."
             None,
             100.0,
             "  dcid:USA: 0%, from US$100 to US$100",
-            _SCALE_LINE,
+            "Rates are held as fractions of the start value.",
             -7e-15,
             id="relative-growth-float-noise",
         ),
@@ -472,6 +472,38 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     lines = digest.splitlines()
     assert lines[1] == entity_line
     assert lines[2:] == ([] if scale_line is None else [scale_line])
+
+
+def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
+    """The scale sentence's example is a rate the digest prints, so it never reads as a
+    figure of its own."""
+    growths = tuple(
+        EntityGrowth(
+            entity_key=(("place", place),),
+            value_start=start,
+            value_end=end,
+            growth_rate=end / start - 1,
+            realised_coverage_fraction=1.0,
+        )
+        for place, start, end in (("Kenya", 1186.0, 2105.0), ("Tanzania", 821.0, 1364.0))
+    )
+    result = facts(
+        GrowthFacts,
+        frame=None,
+        resolved_unit="CurrencyUSD",
+        facet_selections=(),
+        warnings=(),
+        window_start="2010",
+        window_end="2023",
+        change="relative",
+        entity_growths=growths,
+    )
+    digest = render_growth_digest(
+        window_start="2010", window_end="2023", entity_by=("place",), result=result
+    )
+    lines = digest.splitlines()
+    assert lines[1].startswith("  Kenya: +77.5%")
+    assert "Rates are held as fractions, so +77.5% is 0.775." in lines
 
 
 @pytest.mark.parametrize(

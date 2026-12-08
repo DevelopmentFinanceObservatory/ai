@@ -389,7 +389,7 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
     # at, so a filter written from the digest compares against the stored fraction.
     lines = answered.text.splitlines()
     assert "  dcid:FRA: +31.6%, from US$100.0 to US$131.6" in lines
-    assert "Rates are held as fractions, so +78.0% is 0.780." in lines
+    assert "Rates are held as fractions, so +31.6% is 0.316." in lines
 
     kept, recipe = await services.published(
         await services.call(
