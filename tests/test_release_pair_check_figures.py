@@ -196,6 +196,7 @@ def test_a_long_series_needs_more_than_20_sums(text: str, faulty: bool) -> None:
             "lowest US$12.4 billion in 2019, highest US$19.9 billion in 2022",
             [],
         ),
+        ("first 12.4% (2019), latest 19.9% (2022), lowest 12.4% (2019), highest 19.9% (2022)", []),
         (_SERIES_LINE.replace("lowest US$3.3 billion (1990), ", ""), ["lowest"]),
         (
             _SERIES_LINE.replace("highest US$15.1 billion (2019)", "highest US$15.1 billion"),
@@ -207,7 +208,15 @@ def test_a_long_series_needs_more_than_20_sums(text: str, faulty: bool) -> None:
             list(pair_check.SERIES_POINTS),
         ),
     ],
-    ids=["current", "in-year wording", "no lowest", "no year", "no value", "count only"],
+    ids=[
+        "current",
+        "in-year wording",
+        "per cent",
+        "no lowest",
+        "no year",
+        "no value",
+        "count only",
+    ],
 )
 def test_a_long_series_line_needs_all_four_points(text: str, missing: list[str]) -> None:
     assert pair_check.missing_series_points(text) == missing

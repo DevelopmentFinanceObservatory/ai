@@ -850,7 +850,7 @@ def missing_series_points(text: str) -> list[str]:
     return [
         point
         for point in SERIES_POINTS
-        if not re.search(rf"\b{point}\s+{_MONEY}\s*(?:\(\d{{4}}\)|in\s+\d{{4}})", text)
+        if not re.search(rf"\b{point}\s+{_MONEY}%?\s*(?:\(\d{{4}}\)|in\s+\d{{4}})", text)
     ]
 
 

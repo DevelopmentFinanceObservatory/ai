@@ -785,7 +785,9 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
         check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
-        check_wholes_span_their_totals(stated, refs=entity_refs(view, sources))
+        check_wholes_span_their_totals(
+            stated, refs=entity_refs(view, sources), admitting=True, previous=previous
+        )
         split = split_of(stated)
         # The recorded plan carries the copies, and `Plan` validation checks
         # they are the split of `stated` before `_window_pins` gives each pin
@@ -1245,9 +1247,9 @@ def _share_whole_unstated(exc: ShareWholeUnstatedError) -> dict[str, object]:
     """
     return problem(
         ProblemCode.SHARE_WHOLE_UNSTATED,
-        f"{exc}. State them in its `over`: the party its denominator totals across, as "
-        '["donor"] for one donor\'s share of the aid every donor gives a recipient, which '
-        "holds the denominator to every donor; or [] where it totals across no party, as a "
+        f"{exc}. State them in its `over`: name the side its denominator totals across, "
+        "such as donor for one donor's share of the aid every donor gives a recipient, which "
+        "holds the denominator to every donor; or none where it totals across no side, as a "
         "sector's share of all aid to one recipient from one donor.",
         outcome=Outcome.INVALID_INPUT,
         detail={"requirement_id": exc.requirement_id, "ask": exc.ask},

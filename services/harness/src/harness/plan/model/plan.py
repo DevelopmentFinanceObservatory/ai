@@ -288,6 +288,8 @@ def check_wholes_span_their_totals(
     plan: Plan,
     *,
     refs: Callable[[DatasetRequirement | None, Entity], frozenset[str]] = no_refs,
+    admitting: bool = False,
+    previous: Plan | None = None,
 ) -> None:
     """Reject a share or quotient whose denominator, on a party its ask totals across, names the numerator's members alone.
 
@@ -319,6 +321,13 @@ def check_wholes_span_their_totals(
     its ask was handed with no party totalled across. Admission requires
     that statement wherever the ask's `over` is empty
     (`check_shares_state_their_whole`).
+
+    The share's own `over` and its pooled `axis` are checked only when
+    `admitting`, and only for the shares and quotients the plan adds or
+    changes against `previous`, the plan it amends. `Plan` validation checks
+    the ask's `over` alone, so a plan stored before these checks, such as a
+    donor-keyed pool of one under an ask over no party, still loads, and an
+    amendment leaving its shares as stored is admitted.
     An ask listing a party in `by` is answered by an output keeping it
     (`_check_asks_keep_their_parties`), which an unkeyed share does not.
 
@@ -337,19 +346,19 @@ def check_wholes_span_their_totals(
         WholeIsItsMemberError: For the first such share or quotient.
     """
     over = _asks_over(plan)
+    if not over and not admitting:
+        return
     written = authored(plan).evidence_requirements
     by_id = {requirement.id: requirement for requirement in written}
+    stored = _stored_requirements(previous)
     for answer in plan.answered:
         for requirement in _answering_shares(answer, by_id):
-            words = tuple(
-                dict.fromkeys(
-                    (
-                        *over.get(answer.ask, ()),
-                        *(requirement.over or ()),
-                        *_pooled_axis(requirement),
-                    )
-                )
+            own = (
+                (*(requirement.over or ()), *_pooled_axis(requirement))
+                if admitting and stored.get(requirement.id) != requirement
+                else ()
             )
+            words = tuple(dict.fromkeys((*over.get(answer.ask, ()), *own)))
             if not words:
                 continue
             numerator = side_entities(by_id, requirement.numerator)
@@ -410,13 +419,7 @@ def check_shares_state_their_whole(plan: Plan, *, previous: Plan | None = None) 
     """
     over = _asks_over(plan)
     by_id = {requirement.id: requirement for requirement in authored(plan).evidence_requirements}
-    stored = (
-        {}
-        if previous is None
-        else {
-            requirement.id: requirement for requirement in authored(previous).evidence_requirements
-        }
-    )
+    stored = _stored_requirements(previous)
     for answer in plan.answered:
         if over.get(answer.ask):
             continue
@@ -429,6 +432,13 @@ def check_shares_state_their_whole(plan: Plan, *, previous: Plan | None = None) 
                 raise ShareWholeUnstatedError(
                     requirement_id=requirement.id, ask=answer.ask, ask_text=plan.asks[answer.ask]
                 )
+
+
+def _stored_requirements(previous: Plan | None) -> dict[str, EvidenceRequirement]:
+    """The requirements the model wrote in `previous`, the plan an amendment changes, by id; empty without one."""
+    if previous is None:
+        return {}
+    return {requirement.id: requirement for requirement in authored(previous).evidence_requirements}
 
 
 def _asks_over(plan: Plan) -> dict[int, tuple[PartyRole, ...]]:
@@ -1377,8 +1387,9 @@ class Plan(StrictModel):
         party its ask breaks down by unless that part is declined
         (`_check_asks_keep_their_parties`), and a share or quotient answering
         an ask that totals across a party divides by a whole spanning more
-        than the numerator's own members of it, on the parties the ask or the
-        share's own `over` names (`check_wholes_span_their_totals`).
+        than the numerator's own members of it, on the parties the ask's
+        `over` names (`check_wholes_span_their_totals`; admission also checks
+        the share's own `over` and pooled `axis`).
 
         The requirements are judged as they run: split so each dataset read
         from its first year serves only its rolling-start readers

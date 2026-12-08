@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 
 import pytest
 from data_mcp.search.tool import SearchSource
@@ -48,6 +48,7 @@ from harness.plan.model.plan import (
     _build_shapes,
     authored,
     check_shares_state_their_whole,
+    check_wholes_span_their_totals,
     frame_shapes,
     plan_revision,
     ranks_among_settled,
@@ -6337,6 +6338,25 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
 _BY_DONOR = AskBreakdown(ask=0, by=("donor",))
 
 
+def _whole_refusal(
+    build: Callable[[], Plan],
+) -> tuple[Literal["validation", "admission"], WholeIsItsMemberError] | None:
+    """Where the plan `build` returns divides a member by itself: in `Plan` validation, or
+    only in the admission check of a new plan; `None` where neither refuses it."""
+    try:
+        plan = build()
+    except ValidationError as error:
+        causes = [e.get("ctx", {}).get("error") for e in error.errors()]
+        refusals = [cause for cause in causes if isinstance(cause, WholeIsItsMemberError)]
+        assert len(refusals) == 1, error
+        return "validation", refusals[0]
+    try:
+        check_wholes_span_their_totals(plan, admitting=True)
+    except WholeIsItsMemberError as error:
+        return "admission", error
+    return None
+
+
 @pytest.mark.parametrize(
     ("numerator", "denominator", "across", "breakdown", "kind", "over", "refused"),
     [
@@ -6465,18 +6485,23 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
             over=over,
         )
 
+    refusal = _whole_refusal(build)
     if not refused:
+        assert refusal is None
         assert build().requirement("share").kind == kind.model_fields["kind"].default
         return
-    with pytest.raises(ValidationError) as raised:
-        build()
-    causes = [error.get("ctx", {}).get("error") for error in raised.value.errors()]
+    assert refusal is not None
+    stage, cause = refusal
+    # `Plan` validation holds a share to its ask's `over` alone, so a stored
+    # plan keeps loading; admission holds a new share to its own `over` too.
     party = (breakdown.over if breakdown is not None else over or ())[0]
-    assert [
-        (cause.requirement_id, cause.ask, cause.party, cause.denominator_id)
-        for cause in causes
-        if isinstance(cause, WholeIsItsMemberError)
-    ] == [("share", 0, party, "whole")]
+    assert (stage, cause.requirement_id, cause.ask, cause.party, cause.denominator_id) == (
+        "validation" if breakdown is not None else "admission",
+        "share",
+        0,
+        party,
+        "whole",
+    )
 
 
 @pytest.mark.parametrize(
@@ -6681,19 +6706,84 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
             answered=[AskAnswer(ask=0, outputs=("share",))],
         )
 
+    refusal = _whole_refusal(build)
     if not refused:
+        assert refusal is None
         plan = build()
         assert [role.role for role in frame_shapes(plan)["share"].roles] == ["donor"]
         check_shares_state_their_whole(plan)
         return
-    with pytest.raises(ValidationError) as raised:
-        build()
-    causes = [error.get("ctx", {}).get("error") for error in raised.value.errors()]
-    assert [
-        (cause.requirement_id, cause.party, cause.named)
-        for cause in causes
-        if isinstance(cause, WholeIsItsMemberError)
-    ] == [("share", "donor", ("United States",))]
+    assert refusal is not None
+    stage, cause = refusal
+    assert (stage, cause.requirement_id, cause.party, cause.named) == (
+        "validation" if breakdown.over else "admission",
+        "share",
+        "donor",
+        ("United States",),
+    )
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["period-only", "share-changed"])
+def test_a_stored_pool_of_one_loads_and_an_amendment_changing_it_is_refused(
+    decision: DecisionFactory, changed: bool
+) -> None:
+    # A plan stored before keyed shares were held to their axis pools the
+    # United States alone under an ask over no party. It loads, and an
+    # amendment is held to the pool only where it adds or changes the share.
+    period = Period(start=2015, end=2024)
+    stored = Plan(
+        question="Each donor's share of ODA to Kenya, each year since 2015",
+        decisions=[decision(fixes=DecisionFixes(denominator_scope=DenominatorScope.POOLED))],
+        evidence_requirements=[
+            DatasetRequirement(
+                id="part",
+                decision_ids=["measure"],
+                measure="ODA",
+                entities=(_US, _KENYA_RECIPIENT),
+                period=period,
+            ),
+            DatasetRequirement(
+                id="whole",
+                decision_ids=["measure"],
+                measure="total ODA",
+                entities=(_KENYA_RECIPIENT, _US),
+                period=period,
+            ),
+            aggregate_of("whole_by_year", "whole", group_by=(GroupBy.PERIOD,)),
+            share_of(
+                "share",
+                "part",
+                "whole_by_year",
+                axis="donor",
+                denominator_scope=DenominatorScope.POOLED,
+            ),
+        ],
+        asks=["Each donor's share of ODA to Kenya, each year since 2015"],
+        ask_breakdowns=(_BY_DONOR,),
+        answered=[AskAnswer(ask=0, outputs=("share",))],
+    )
+    assert Plan.model_validate(stored.model_dump()) == stored
+    part = stored.requirement("part")
+    share = stored.requirement("share")
+    assert isinstance(part, DatasetRequirement)
+    assert isinstance(share, ShareOfRequirement)
+    patch: list[EvidenceRequirement] = [
+        part.model_copy(update={"period": Period(start=2018, end=2024)})
+    ]
+    if changed:
+        patch.append(share.model_copy(update={"over": ()}))
+    amended = stored.amend(evidence_requirements=patch)
+
+    if not changed:
+        check_wholes_span_their_totals(amended, admitting=True, previous=stored)
+        return
+    with pytest.raises(WholeIsItsMemberError) as raised:
+        check_wholes_span_their_totals(amended, admitting=True, previous=stored)
+    assert (raised.value.requirement_id, raised.value.party, raised.value.named) == (
+        "share",
+        "donor",
+        ("United States",),
+    )
 
 
 def test_a_pooled_share_answering_an_ask_over_another_party_is_left_to_its_own_check(

@@ -582,9 +582,9 @@ async def search(
     population, search binds the source's published total. Where the source
     publishes none, search says so and returns the members, whose sum is the
     total. A party whose members several reporting organisations file comes
-    back as those members, not as one total: sum them from `get_data`. Where the source holds no series of that
-    total, such as "official donors" on the CRS, search finds no data.
-    Search lists "official donors"
+    back as those members; sum them from `get_data`. Where the source holds
+    no series of that total, such as "official donors" on the CRS, search
+    finds no data. Search lists "official donors"
     member by member only where the dataset holds no private donors, and
     otherwise refuses `entity_role_not_admitted`: open the donor side, read it
     with get_data and its party columns, and keep the rows whose
