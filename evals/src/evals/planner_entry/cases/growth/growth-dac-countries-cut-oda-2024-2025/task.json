@@ -8,12 +8,6 @@
       "parts": [
         {
           "variable": "ODA",
-          "operations": [
-            {
-              "verb": "growth",
-              "phrase": "cut ODA from 2024 to 2025"
-            }
-          ],
           "time": "2024 to 2025",
           "entities": [
             {

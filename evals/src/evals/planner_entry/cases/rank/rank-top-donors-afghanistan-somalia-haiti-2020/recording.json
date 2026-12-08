@@ -1,24 +1,24 @@
 {
   "answers": [
-    "0d12ae616f0c84c0",
-    "89226df12e7ba677",
-    "9099e045960c63ae",
-    "b076e9ccad77d481",
-    "e5be04c91b25e53f"
+    "1b41b09bf1c33bf0",
+    "2a2b9387d8078e6f",
+    "41f4a42766ed094c",
+    "e5be04c91b25e53f",
+    "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-02T10:53:48+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:42+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 4469,
-            "jev_output_tokens": 849,
+            "jev_input_tokens": 5147,
+            "jev_output_tokens": 910,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -26,16 +26,78 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0
+              "interpret_parts": 0,
+              "sources": 91
             },
-            "total": 1287
+            "total": 2830
           },
-          "trace_id": "80c0aaebdefa41f98510d1ee0ba02233",
-          "warnings": []
+          "trace_id": "c8c1ee7b33cf4da5b0b06accd2caf45a",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Net"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC2A",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "aid"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "slot_defaulted",
+                  "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                  "message": "The answer covers official development assistance of every aid type.",
+                  "on": "part",
+                  "severity": "warn"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:dac2aAidType",
@@ -46,121 +108,12 @@
                 "text": "official development assistance"
               }
             ],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Afghanistan"
-                          },
-                          {
-                            "role_text": "to",
-                            "text": "Somalia"
-                          },
-                          {
-                            "role_text": "to",
-                            "text": "Haiti"
-                          }
-                        ],
-                        "open_roles": [
-                          "donor"
-                        ],
-                        "operations": [
-                          {
-                            "over": "origin",
-                            "phrase": "top 6 donors",
-                            "verb": "rank"
-                          }
-                        ],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
-                          }
-                        ],
-                        "time_text": "2020",
-                        "variable_text": "aid"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2020
-                ]
-              },
-              {
-                "dataset": {
-                  "label": "OECD DAC2b",
-                  "ref": "provenance/OECDDAC2B"
-                },
-                "input": {
-                  "entries": [
-                    {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "to",
-                            "text": "Afghanistan"
-                          },
-                          {
-                            "role_text": "to",
-                            "text": "Somalia"
-                          },
-                          {
-                            "role_text": "to",
-                            "text": "Haiti"
-                          }
-                        ],
-                        "open_roles": [
-                          "donor"
-                        ],
-                        "operations": [
-                          {
-                            "over": "origin",
-                            "phrase": "top 6 donors",
-                            "verb": "rank"
-                          }
-                        ],
-                        "sources": [
-                          {
-                            "polarity": "include",
-                            "ref": "provenance/OECDDAC2B",
-                            "text": "OECD DAC2b"
-                          }
-                        ],
-                        "time_text": "2020",
-                        "variable_text": "aid"
-                      }
-                    }
-                  ],
-                  "kind": "dataset_resubmit"
-                },
-                "measure_differs": false,
-                "measure_label": "net disbursements",
-                "years": [
-                  2020
-                ]
-              }
-            ],
             "departures": [
               {
-                "asked": "top 6 donors",
-                "code": "operation_not_applied",
-                "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
+                "binding_ref": "origin:",
+                "code": "official_donors_read",
+                "shown": "OECD DAC2a",
+                "text": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "entity_refs": [
@@ -183,13 +136,137 @@
                 "text": "Haiti"
               }
             ],
-            "operations": [
-              {
-                "over": "origin",
-                "phrase": "top 6 donors",
-                "verb": "rank"
-              }
-            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Net"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC2A",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "aid"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "slot_defaulted",
+                    "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                    "message": "The answer covers official development assistance of every aid type.",
+                    "on": "part",
+                    "severity": "warn"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:dac2aAidType",
+                  "kind": "declared_default",
+                  "refs": [
+                    "DAC2aAidType206"
+                  ],
+                  "text": "official development assistance"
+                }
+              ],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/AFG",
+                    "country/HTI",
+                    "country/SOM"
+                  ]
+                },
+                "facets": {
+                  "provenance": {
+                    "ref": "provenance/ONEDAC2aBilateral",
+                    "state": "value"
+                  }
+                },
+                "identity_version": "spec1",
+                "open_roles": [
+                  "origin"
+                ],
+                "requested_window": {
+                  "end_year": 2020,
+                  "kind": "range",
+                  "start_year": 2020
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "aid"
+            },
+            "operations": [],
             "restatement": {
               "entities": [
                 {
@@ -208,17 +285,284 @@
               "open_roles": [
                 "donor"
               ],
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "top 6 donors",
-                  "verb": "rank"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "2020",
               "variable_text": "aid"
             },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "net disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/AFG",
+                            "country/HTI",
+                            "country/SOM"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "open_roles": [
+                          "origin"
+                        ],
+                        "requested_window": {
+                          "end_year": 2020,
+                          "kind": "range",
+                          "start_year": 2020
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Net",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Net"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC2A",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "slot_defaulted",
+                              "measure": "measure_846999976ffa2a0a3299b323514f5152",
+                              "message": "The answer covers official development assistance of every aid type.",
+                              "on": "part",
+                              "severity": "warn"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:dac2aAidType",
+                            "kind": "declared_default",
+                            "refs": [
+                              "DAC2aAidType206"
+                            ],
+                            "text": "official development assistance"
+                          }
+                        ],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/AFG",
+                              "country/HTI",
+                              "country/SOM"
+                            ]
+                          },
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/ONEDAC2aBilateral",
+                              "state": "value"
+                            }
+                          },
+                          "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
+                          "requested_window": {
+                            "end_year": 2020,
+                            "kind": "range",
+                            "start_year": 2020
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC2aAidType206",
+                                "state": "value"
+                              },
+                              "property": "dac2aAidType"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "dacTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Net",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_390f5465a0dcac8ec43f229a5fd0c671",
+                          "spec_af7c9a5668f570f984e218cd0def814d"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC2A",
+                            "ref": "provenance/OECDDAC2A"
+                          }
+                        ]
+                      },
+                      "variable_text": "aid"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 2614,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "net disbursements (bilateral flows)",
+                "series": 204,
+                "status": "offered",
+                "years": {
+                  "first": 2020,
+                  "last": 2020
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -304,20 +648,20 @@
                     }
                   ],
                   "kind": "exact",
-                  "observation_count": 223,
+                  "observation_count": 204,
                   "window": {
                     "end_year": 2020,
                     "start_year": 2020
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
                   },
-                  "rows": 223,
+                  "rows": 204,
                   "rows_exact": false,
-                  "series": 223,
+                  "series": 204,
                   "window": {
                     "end_year": 2020,
                     "start_year": 2020
@@ -424,23 +768,23 @@
                     "end_year": 2020,
                     "start_year": 2020
                   },
-                  "observations": 223,
+                  "observations": 204,
                   "recent_years": [
                     {
-                      "observations": 223,
+                      "observations": 204,
                       "role_counts": {
-                        "financingProvider": 102,
+                        "financingProvider": 89,
                         "financingRecipient": 3
                       },
-                      "series": 223,
+                      "series": 204,
                       "year": 2020
                     }
                   ],
                   "role_counts": {
-                    "financingProvider": 102,
+                    "financingProvider": 89,
                     "financingRecipient": 3
                   },
-                  "series": 223,
+                  "series": 204,
                   "year": 2020,
                   "year_named": true
                 },
@@ -504,11 +848,11 @@
                   }
                 ],
                 "published_tables": "OECD DAC2a",
-                "rendered_sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 85 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
+                "rendered_sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a.",
                 "role_axis_facts": [
                   {
                     "holds_multilaterals": true,
-                    "member_count": 85,
+                    "member_count": 74,
                     "members_available": true,
                     "role": "origin"
                   }
@@ -836,7 +1180,7 @@
                     "states": [
                       "origin:"
                     ],
-                    "text": "85 providers"
+                    "text": "74 providers"
                   },
                   {
                     "entity_refs": [],
@@ -1090,7 +1434,7 @@
                       {
                         "member_count": 1,
                         "relation": "root",
-                        "served_rows": 223,
+                        "served_rows": 204,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1268,7 +1612,7 @@
                   "sums_components": true
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -3382,36 +3726,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 20,
-                "bind": 94,
+                "answer": 19,
+                "bind": 16,
                 "composite_plans": 1,
-                "dataset_offers": 202,
-                "materialise": 27,
-                "options": 49,
-                "phase_bind": 19,
+                "jev_bind": 174,
+                "materialise": 104,
+                "options": 74,
+                "phase_bind": 313,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 98,
-                "phase_place_bindings": 23,
+                "phase_materialise": 4,
+                "phase_outcome": 142,
+                "phase_place_bindings": 51,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 8,
+                "phase_resolve_places": 0,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 489,
-                "shape": 246,
-                "shape_admission": 4,
-                "shape_arcs": 4,
-                "shape_denominators": 1,
-                "shape_groups": 7,
+                "recall": 459,
+                "shape": 1270,
+                "shape_admission": 106,
+                "shape_arcs": 3,
+                "shape_denominators": 15,
+                "shape_groups": 5,
                 "shape_labels": 0,
-                "shape_probe": 109,
-                "shape_probe_coverage": 10,
-                "shape_quantity": 89,
-                "shape_rank": 22
+                "shape_probe": 143,
+                "shape_probe_coverage": 25,
+                "shape_quantity": 175,
+                "shape_rank": 530
               },
-              "total": 1282
+              "total": 2640
             },
             "variable_text": "aid",
             "warnings": [
@@ -3422,7 +3766,7 @@
               },
               {
                 "code": "role_scope_defaulted",
-                "message": "No provider was named, so the answer covers all 85 providers with data to Afghanistan, Haiti, or Somalia.",
+                "message": "No provider was named, so the answer covers all 74 providers with data to Afghanistan, Haiti, or Somalia.",
                 "params": {
                   "axis": "origin"
                 },
@@ -3430,7 +3774,7 @@
               },
               {
                 "code": "whole_total_available",
-                "message": "The source publishes the total of every official donor as official donors (DAC); a sum of the listed donors includes private donors and differs from it.",
+                "message": "The source also publishes a total for all official donors, \"official donors (DAC)\". Adding up the listed donors gives a different figure.",
                 "params": {
                   "total": "DACOfficialDonors",
                   "total_label": "official donors (DAC)",
@@ -3446,7 +3790,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 85 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings. Assumed: official development assistance.",
+        "rendered_sentence": "Net disbursements (bilateral flows) to Afghanistan, Haiti, and Somalia from 74 providers for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance. Assumed: official development assistance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -3506,7 +3850,7 @@
             "states": [
               "origin:"
             ],
-            "text": "85 providers"
+            "text": "74 providers"
           },
           {
             "entity_refs": [],
@@ -3644,7 +3988,7 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
+            "text": "This lists the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
           },
           {
             "entity_refs": [],
@@ -3708,13 +4052,6 @@
           "open_roles": [
             "donor"
           ],
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "top 6 donors",
-              "verb": "rank"
-            }
-          ],
           "time": "2020",
           "variable": "aid"
         }
@@ -3724,7 +4061,7 @@
   "task": "rank-top-donors-afghanistan-somalia-haiti-2020",
   "translation": {
     "answers": [
-      "61433afc956fafc6"
+      "513dc609e1c5977b"
     ],
     "resolved": {}
   }

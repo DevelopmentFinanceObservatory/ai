@@ -167,12 +167,7 @@ def breakdowns_missing(
 
     A party a settled reading asked to hold open (`SearchReading.open_roles`)
     is one the user asked to see one by one or to total across, so some ask
-    names it in `by` or in `over`. The side a reading's `share_of` runs over
-    (`SearchReading.share_over`) is one the share's whole totals across, so
-    some ask names it in `over`, which holds the plan's whole to every
-    member of it (`harness.plan.checks.references.WholeIsItsMemberError`); a reading that also
-    held that side open, as each donor's share of every donor's total does,
-    is answered by `by` too. The turn's readings are of different
+    names it in `by` or in `over`. The turn's readings are of different
     sources, so a `PARTY_ROLES` word keeps its kind of flow: only that word
     names it, and a turn that held "donor" open for aid and "creditor" open
     for debt needs an ask naming each. A role column, held open by a word
@@ -185,18 +180,13 @@ def breakdowns_missing(
     cannot call again without end.
     """
     named = [role for ask in asks for role in (*ask.by, *ask.over)]
-    totalled = [role for ask in asks for role in ask.over]
     held: dict[str, str] = {}
-    shared: dict[str, str] = {}
     for stored in ORCHESTRATOR_SEARCHES_SLOT.read(call.state):
         reading = SearchReading.model_validate(stored)
         if reading.status in SETTLED_STATUSES and reading.spec_id:
             text = reading.text or reading.spec_id
             for role in reading.open_roles:
                 held.setdefault(role, text)
-            for column in reading.share_over:
-                if not party_among(column, reading.open_roles):
-                    shared.setdefault(column, text)
     problems = [
         (
             {"loc": "asks", "type": "breakdown_missing", "party": column_party_roles(role)},
@@ -206,26 +196,7 @@ def breakdowns_missing(
         for role, text in held.items()
         if not (role in named if party_role(role) == role else party_among(role, named))
     ]
-    problems += [
-        (
-            {"loc": "asks", "type": "share_whole_unstated", "party": column_party_roles(column)},
-            f"asks: the whole of this turn's share for {text!r} spans every "
-            f"{column_party_roles(column)}, and no ask totals across it; {_share_repair(column)}",
-        )
-        for column, text in shared.items()
-        if not party_among(column, totalled)
-    ]
     return invalid_arguments(call, "plan", problems) if problems else None
-
-
-def _share_repair(column: str) -> str:
-    """What a `plan` call adds to its asks for a share whose whole spans the side `column` names."""
-    parties = ", ".join(f'"{party}"' for party in column_party_roles(column).split("/"))
-    return (
-        f"add the one of {parties} this flow has to the `over` of the ask the share answers, "
-        "since its whole totals across them; a share of named members lists them as "
-        "entities, not in `by`"
-    )
 
 
 def _held_party_repair(role: str) -> str:

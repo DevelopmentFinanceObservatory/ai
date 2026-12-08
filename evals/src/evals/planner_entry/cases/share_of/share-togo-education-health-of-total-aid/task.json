@@ -8,12 +8,6 @@
       "parts": [
         {
           "variable": "education aid",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of total aid"
-            }
-          ],
           "entities": [
             {
               "role": "to",
@@ -32,12 +26,6 @@
             }
           ],
           "time": "2016 to 2025",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of total aid"
-            }
-          ],
           "variable": "health aid"
         },
         {

@@ -18,13 +18,6 @@
               "role": "to"
             }
           ],
-          "operations": [
-            {
-              "verb": "share_of",
-              "over": "destination",
-              "phrase": "share of its total aid"
-            }
-          ],
           "time": "since the earliest available year"
         }
       ]

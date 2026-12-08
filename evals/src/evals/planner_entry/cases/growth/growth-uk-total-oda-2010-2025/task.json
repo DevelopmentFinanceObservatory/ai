@@ -8,13 +8,6 @@
       "parts": [
         {
           "time": "since 2010",
-          "operations": [
-            {
-              "verb": "growth",
-              "phrase": "changed",
-              "over": "year"
-            }
-          ],
           "variable": "total ODA",
           "entities": [
             {

@@ -1,39 +1,197 @@
 {
   "answers": [
-    "0d12ae616f0c84c0",
-    "2c1e88578225acbd",
-    "89226df12e7ba677",
+    "109f8777e471875e",
+    "15375848c191ea59",
+    "1b41b09bf1c33bf0",
     "99f86bf9a84041c5",
-    "f5d8796b4abe2da9"
+    "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-11-21T16:51:03+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:32+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "92e83a3ba99289e8648717b8e85974341f717c81",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 10181,
-            "jev_output_tokens": 2307,
+            "jev_input_tokens": 10727,
+            "jev_output_tokens": 2174,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "coverage": 0
+              "confirm_pins": 0,
+              "coverage": 0,
+              "interpret_parts": 0,
+              "sources": 14
             },
-            "total": 6741
+            "total": 12323
           },
-          "trace_id": "d6b3ab12412c4fde82efd1e518f4f330",
-          "warnings": []
+          "trace_id": "042396e7e3134716880b470c066fbe63",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDCreditorReportingSystem",
+                "entity_readings": {
+                  "OECD Development Assistance Committee": {
+                    "group_id": "groups/OECD.DAC",
+                    "reading": "node",
+                    "ref": "groups/OECD.DAC",
+                    "total": "DACCountriesTotal"
+                  }
+                },
+                "entity_words": {
+                  "OECD Development Assistance Committee": "DAC countries"
+                },
+                "members_in_words": false,
+                "named_sets": [
+                  {
+                    "group": {
+                      "group_id": "groups/OECD.DAC",
+                      "label": "OECD Development Assistance Committee"
+                    },
+                    "members": [
+                      "country/AUS",
+                      "country/AUT",
+                      "country/BEL",
+                      "country/CAN",
+                      "country/CHE",
+                      "country/CZE",
+                      "country/DEU",
+                      "country/DNK",
+                      "country/ESP",
+                      "country/EST",
+                      "country/FIN",
+                      "country/FRA",
+                      "country/GBR",
+                      "country/GRC",
+                      "country/HUN",
+                      "country/IRL",
+                      "country/ISL",
+                      "country/ITA",
+                      "country/JPN",
+                      "country/KOR",
+                      "country/LTU",
+                      "country/LUX",
+                      "country/LVA",
+                      "country/NLD",
+                      "country/NOR",
+                      "country/NZL",
+                      "country/POL",
+                      "country/PRT",
+                      "country/SVK",
+                      "country/SVN",
+                      "country/SWE",
+                      "country/USA"
+                    ],
+                    "named_alone": [],
+                    "role": "origin"
+                  }
+                ],
+                "named_sides": [
+                  "origin"
+                ],
+                "noted_words": [
+                  "aid"
+                ],
+                "undirected": {
+                  "axis": "origin",
+                  "listed_by": [],
+                  "places": [
+                    "DACCountriesTotal",
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ],
+                  "read_by": "coverage",
+                  "words": "DAC countries"
+                },
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_875986dbd89365c346960db904fa3515",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [
               {
                 "binding_ref": "how:crsTypeOfFlow",
@@ -51,11 +209,6 @@
               }
             ],
             "departures": [
-              {
-                "asked": "most humanitarian aid",
-                "code": "operation_not_applied",
-                "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
-              },
               {
                 "asked": "DAC countries",
                 "binding_ref": "origin:",
@@ -109,13 +262,280 @@
                 "text": "DAC countries"
               }
             ],
-            "operations": [
-              {
-                "over": "origin",
-                "phrase": "most humanitarian aid",
-                "verb": "rank"
-              }
-            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDCreditorReportingSystem",
+                  "entity_readings": {
+                    "OECD Development Assistance Committee": {
+                      "group_id": "groups/OECD.DAC",
+                      "reading": "node",
+                      "ref": "groups/OECD.DAC",
+                      "total": "DACCountriesTotal"
+                    }
+                  },
+                  "entity_words": {
+                    "OECD Development Assistance Committee": "DAC countries"
+                  },
+                  "members_in_words": false,
+                  "named_sets": [
+                    {
+                      "group": {
+                        "group_id": "groups/OECD.DAC",
+                        "label": "OECD Development Assistance Committee"
+                      },
+                      "members": [
+                        "country/AUS",
+                        "country/AUT",
+                        "country/BEL",
+                        "country/CAN",
+                        "country/CHE",
+                        "country/CZE",
+                        "country/DEU",
+                        "country/DNK",
+                        "country/ESP",
+                        "country/EST",
+                        "country/FIN",
+                        "country/FRA",
+                        "country/GBR",
+                        "country/GRC",
+                        "country/HUN",
+                        "country/IRL",
+                        "country/ISL",
+                        "country/ITA",
+                        "country/JPN",
+                        "country/KOR",
+                        "country/LTU",
+                        "country/LUX",
+                        "country/LVA",
+                        "country/NLD",
+                        "country/NOR",
+                        "country/NZL",
+                        "country/POL",
+                        "country/PRT",
+                        "country/SVK",
+                        "country/SVN",
+                        "country/SWE",
+                        "country/USA"
+                      ],
+                      "named_alone": [],
+                      "role": "origin"
+                    }
+                  ],
+                  "named_sides": [
+                    "origin"
+                  ],
+                  "noted_words": [
+                    "aid"
+                  ],
+                  "undirected": {
+                    "axis": "origin",
+                    "listed_by": [],
+                    "places": [
+                      "DACCountriesTotal",
+                      "country/AUS",
+                      "country/AUT",
+                      "country/BEL",
+                      "country/CAN",
+                      "country/CHE",
+                      "country/CZE",
+                      "country/DEU",
+                      "country/DNK",
+                      "country/ESP",
+                      "country/EST",
+                      "country/FIN",
+                      "country/FRA",
+                      "country/GBR",
+                      "country/GRC",
+                      "country/HUN",
+                      "country/IRL",
+                      "country/ISL",
+                      "country/ITA",
+                      "country/JPN",
+                      "country/KOR",
+                      "country/LTU",
+                      "country/LUX",
+                      "country/LVA",
+                      "country/NLD",
+                      "country/NOR",
+                      "country/NZL",
+                      "country/POL",
+                      "country/PRT",
+                      "country/SVK",
+                      "country/SVN",
+                      "country/SWE",
+                      "country/USA"
+                    ],
+                    "read_by": "coverage",
+                    "words": "DAC countries"
+                  },
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_875986dbd89365c346960db904fa3515",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [
+                {
+                  "binding_ref": "how:crsTypeOfFlow",
+                  "kind": "declared_default",
+                  "refs": [
+                    "CRSTypeOfFlow10"
+                  ],
+                  "text": "official development assistance"
+                },
+                {
+                  "binding_ref": "where:",
+                  "kind": "open_role",
+                  "refs": [],
+                  "text": "every recipient"
+                }
+              ],
+              "entity_groups": {
+                "origin": {
+                  "group_id": "groups/OECD.DAC",
+                  "label": "OECD Development Assistance Committee"
+                }
+              },
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "origin": [
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2023,
+                  "kind": "range",
+                  "start_year": 2023
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsCooperationModality"
+                  },
+                  {
+                    "binding": {
+                      "refs": [
+                        "CRSPurposeCode720",
+                        "CRSPurposeCode730",
+                        "CRSPurposeCode740"
+                      ],
+                      "state": "set"
+                    },
+                    "property": "crsPurpose"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSTypeOfFlow10",
+                      "state": "value"
+                    },
+                    "property": "crsTypeOfFlow"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "humanitarian aid"
+            },
+            "operations": [],
             "restatement": {
               "entities": [
                 {
@@ -126,17 +546,852 @@
               "open_roles": [
                 "donor"
               ],
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "most humanitarian aid",
-                  "verb": "rank"
-                }
-              ],
+              "operations": [],
               "sources": [],
               "time_text": "2023",
               "variable_text": "humanitarian aid"
             },
+            "sources": [
+              {
+                "current": true,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "series": 3866,
+                "status": "offered",
+                "years": {
+                  "first": 2023,
+                  "last": 2023
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entity_groups": {
+                        "origin": {
+                          "group_id": "groups/OECD.DAC",
+                          "label": "OECD Development Assistance Committee"
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "country/AUS",
+                            "country/AUT",
+                            "country/BEL",
+                            "country/CAN",
+                            "country/CHE",
+                            "country/CZE",
+                            "country/DEU",
+                            "country/DNK",
+                            "country/ESP",
+                            "country/EST",
+                            "country/FIN",
+                            "country/FRA",
+                            "country/GBR",
+                            "country/GRC",
+                            "country/HUN",
+                            "country/IRL",
+                            "country/ISL",
+                            "country/ITA",
+                            "country/JPN",
+                            "country/KOR",
+                            "country/LTU",
+                            "country/LUX",
+                            "country/LVA",
+                            "country/NLD",
+                            "country/NOR",
+                            "country/NZL",
+                            "country/POL",
+                            "country/PRT",
+                            "country/SVK",
+                            "country/SVN",
+                            "country/SWE",
+                            "country/USA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2023
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType216",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_readings": {
+                              "OECD Development Assistance Committee": {
+                                "group_id": "groups/OECD.DAC",
+                                "reading": "node",
+                                "ref": "groups/OECD.DAC",
+                                "total": "DACCountriesTotal"
+                              }
+                            },
+                            "entity_words": {
+                              "OECD Development Assistance Committee": "DAC countries"
+                            },
+                            "members_in_words": false,
+                            "named_sets": [
+                              {
+                                "group": {
+                                  "group_id": "groups/OECD.DAC",
+                                  "label": "OECD Development Assistance Committee"
+                                },
+                                "members": [
+                                  "country/AUS",
+                                  "country/AUT",
+                                  "country/BEL",
+                                  "country/CAN",
+                                  "country/CHE",
+                                  "country/CZE",
+                                  "country/DEU",
+                                  "country/DNK",
+                                  "country/ESP",
+                                  "country/EST",
+                                  "country/FIN",
+                                  "country/FRA",
+                                  "country/GBR",
+                                  "country/GRC",
+                                  "country/HUN",
+                                  "country/IRL",
+                                  "country/ISL",
+                                  "country/ITA",
+                                  "country/JPN",
+                                  "country/KOR",
+                                  "country/LTU",
+                                  "country/LUX",
+                                  "country/LVA",
+                                  "country/NLD",
+                                  "country/NOR",
+                                  "country/NZL",
+                                  "country/POL",
+                                  "country/PRT",
+                                  "country/SVK",
+                                  "country/SVN",
+                                  "country/SWE",
+                                  "country/USA"
+                                ],
+                                "named_alone": [],
+                                "role": "origin"
+                              }
+                            ],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "undirected": {
+                              "axis": "origin",
+                              "listed_by": [],
+                              "places": [
+                                "DACCountriesTotal",
+                                "country/AUS",
+                                "country/AUT",
+                                "country/BEL",
+                                "country/CAN",
+                                "country/CHE",
+                                "country/CZE",
+                                "country/DEU",
+                                "country/DNK",
+                                "country/ESP",
+                                "country/EST",
+                                "country/FIN",
+                                "country/FRA",
+                                "country/GBR",
+                                "country/GRC",
+                                "country/HUN",
+                                "country/IRL",
+                                "country/ISL",
+                                "country/ITA",
+                                "country/JPN",
+                                "country/KOR",
+                                "country/LTU",
+                                "country/LUX",
+                                "country/LVA",
+                                "country/NLD",
+                                "country/NOR",
+                                "country/NZL",
+                                "country/POL",
+                                "country/PRT",
+                                "country/SVK",
+                                "country/SVN",
+                                "country/SWE",
+                                "country/USA"
+                              ],
+                              "read_by": "coverage",
+                              "words": "DAC countries"
+                            },
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_875986dbd89365c346960db904fa3515",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:crsTypeOfFlow",
+                            "kind": "declared_default",
+                            "refs": [
+                              "CRSTypeOfFlow10"
+                            ],
+                            "text": "official development assistance"
+                          },
+                          {
+                            "binding_ref": "where:",
+                            "kind": "open_role",
+                            "refs": [],
+                            "text": "every recipient"
+                          }
+                        ],
+                        "entity_groups": {
+                          "origin": {
+                            "group_id": "groups/OECD.DAC",
+                            "label": "OECD Development Assistance Committee"
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/AUS",
+                              "country/AUT",
+                              "country/BEL",
+                              "country/CAN",
+                              "country/CHE",
+                              "country/CZE",
+                              "country/DEU",
+                              "country/DNK",
+                              "country/ESP",
+                              "country/EST",
+                              "country/FIN",
+                              "country/FRA",
+                              "country/GBR",
+                              "country/GRC",
+                              "country/HUN",
+                              "country/IRL",
+                              "country/ISL",
+                              "country/ITA",
+                              "country/JPN",
+                              "country/KOR",
+                              "country/LTU",
+                              "country/LUX",
+                              "country/LVA",
+                              "country/NLD",
+                              "country/NOR",
+                              "country/NZL",
+                              "country/POL",
+                              "country/PRT",
+                              "country/SVK",
+                              "country/SVN",
+                              "country/SWE",
+                              "country/USA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2023,
+                            "kind": "range",
+                            "start_year": 2023
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "refs": [
+                                  "CRSPurposeCode720",
+                                  "CRSPurposeCode730",
+                                  "CRSPurposeCode740"
+                                ],
+                                "state": "set"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_e6ac44dbc7a8cd72cecfa35da7b5c1ac",
+                          "spec_ec8bb30e95f9dd9e3299b2cbe9cee280"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
+                          }
+                        ]
+                      },
+                      "variable_text": "humanitarian aid"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 2306,
+                "status": "offered",
+                "years": {
+                  "first": 2023,
+                  "last": 2023
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entity_groups": {
+                        "origin": {
+                          "group_id": "groups/OECD.DAC",
+                          "label": "OECD Development Assistance Committee"
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "BelgianDevelopmentCooperation",
+                            "ForeignCommonwealthAndDevelopmentOffice",
+                            "GlobalAffairsCanada",
+                            "IrelandDepartmentOfForeignAffairs",
+                            "SwedishInternationalDevelopmentCooperationAgency",
+                            "country/AUS",
+                            "country/AUT",
+                            "country/CHE",
+                            "country/CZE",
+                            "country/DEU",
+                            "country/DNK",
+                            "country/ESP",
+                            "country/EST",
+                            "country/FIN",
+                            "country/FRA",
+                            "country/GRC",
+                            "country/HUN",
+                            "country/ISL",
+                            "country/ITA",
+                            "country/JPN",
+                            "country/KOR",
+                            "country/LTU",
+                            "country/LUX",
+                            "country/LVA",
+                            "country/NLD",
+                            "country/NOR",
+                            "country/NZL",
+                            "country/POL",
+                            "country/PRT",
+                            "country/SVK",
+                            "country/SVN",
+                            "country/USA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2023,
+                          "kind": "range",
+                          "start_year": 2023
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSPurposeCode720",
+                                "CRSPurposeCode730",
+                                "CRSPurposeCode740"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_readings": {
+                              "OECD Development Assistance Committee": {
+                                "group_id": "groups/OECD.DAC",
+                                "reading": "node",
+                                "ref": "groups/OECD.DAC",
+                                "total": "DACCountriesTotal"
+                              }
+                            },
+                            "entity_words": {
+                              "OECD Development Assistance Committee": "DAC countries"
+                            },
+                            "members_in_words": false,
+                            "named_sets": [
+                              {
+                                "group": {
+                                  "group_id": "groups/OECD.DAC",
+                                  "label": "OECD Development Assistance Committee"
+                                },
+                                "members": [
+                                  "country/AUS",
+                                  "country/AUT",
+                                  "country/BEL",
+                                  "country/CAN",
+                                  "country/CHE",
+                                  "country/CZE",
+                                  "country/DEU",
+                                  "country/DNK",
+                                  "country/ESP",
+                                  "country/EST",
+                                  "country/FIN",
+                                  "country/FRA",
+                                  "country/GBR",
+                                  "country/GRC",
+                                  "country/HUN",
+                                  "country/IRL",
+                                  "country/ISL",
+                                  "country/ITA",
+                                  "country/JPN",
+                                  "country/KOR",
+                                  "country/LTU",
+                                  "country/LUX",
+                                  "country/LVA",
+                                  "country/NLD",
+                                  "country/NOR",
+                                  "country/NZL",
+                                  "country/POL",
+                                  "country/PRT",
+                                  "country/SVK",
+                                  "country/SVN",
+                                  "country/SWE",
+                                  "country/USA"
+                                ],
+                                "named_alone": [],
+                                "role": "origin"
+                              }
+                            ],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "aid"
+                            ],
+                            "undirected": {
+                              "axis": "origin",
+                              "listed_by": [],
+                              "places": [
+                                "DACCountriesTotal",
+                                "country/AUS",
+                                "country/AUT",
+                                "country/BEL",
+                                "country/CAN",
+                                "country/CHE",
+                                "country/CZE",
+                                "country/DEU",
+                                "country/DNK",
+                                "country/ESP",
+                                "country/EST",
+                                "country/FIN",
+                                "country/FRA",
+                                "country/GBR",
+                                "country/GRC",
+                                "country/HUN",
+                                "country/IRL",
+                                "country/ISL",
+                                "country/ITA",
+                                "country/JPN",
+                                "country/KOR",
+                                "country/LTU",
+                                "country/LUX",
+                                "country/LVA",
+                                "country/NLD",
+                                "country/NOR",
+                                "country/NZL",
+                                "country/POL",
+                                "country/PRT",
+                                "country/SVK",
+                                "country/SVN",
+                                "country/SWE",
+                                "country/USA"
+                              ],
+                              "read_by": "coverage",
+                              "words": "DAC countries"
+                            },
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_875986dbd89365c346960db904fa3515",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [
+                          {
+                            "binding_ref": "how:crsTypeOfFlow",
+                            "kind": "declared_default",
+                            "refs": [
+                              "CRSTypeOfFlow10"
+                            ],
+                            "text": "official development assistance"
+                          },
+                          {
+                            "binding_ref": "where:",
+                            "kind": "open_role",
+                            "refs": [],
+                            "text": "every recipient"
+                          }
+                        ],
+                        "entity_groups": {
+                          "origin": {
+                            "group_id": "groups/OECD.DAC",
+                            "label": "OECD Development Assistance Committee"
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/AUS",
+                              "country/AUT",
+                              "country/BEL",
+                              "country/CAN",
+                              "country/CHE",
+                              "country/CZE",
+                              "country/DEU",
+                              "country/DNK",
+                              "country/ESP",
+                              "country/EST",
+                              "country/FIN",
+                              "country/FRA",
+                              "country/GBR",
+                              "country/GRC",
+                              "country/HUN",
+                              "country/IRL",
+                              "country/ISL",
+                              "country/ITA",
+                              "country/JPN",
+                              "country/KOR",
+                              "country/LTU",
+                              "country/LUX",
+                              "country/LVA",
+                              "country/NLD",
+                              "country/NOR",
+                              "country/NZL",
+                              "country/POL",
+                              "country/PRT",
+                              "country/SVK",
+                              "country/SVN",
+                              "country/SWE",
+                              "country/USA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2023,
+                            "kind": "range",
+                            "start_year": 2023
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "refs": [
+                                  "CRSPurposeCode720",
+                                  "CRSPurposeCode730",
+                                  "CRSPurposeCode740"
+                                ],
+                                "state": "set"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_e6ac44dbc7a8cd72cecfa35da7b5c1ac",
+                          "spec_ec8bb30e95f9dd9e3299b2cbe9cee280"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
+                          }
+                        ]
+                      },
+                      "variable_text": "humanitarian aid"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 729,
+                "status": "offered",
+                "years": {
+                  "first": 2023,
+                  "last": 2023
+                }
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -248,7 +1503,8 @@
                   "dimensions": [
                     {
                       "count": 152,
-                      "label": "recipients"
+                      "label": "recipients",
+                      "residual_count": 23
                     },
                     {
                       "count": 1,
@@ -260,13 +1516,24 @@
                     }
                   ],
                   "has_data": true,
+                  "held_back": [
+                    {
+                      "end_year": 2025,
+                      "kind": "partial",
+                      "reported_share": null,
+                      "served": false,
+                      "source": "provenance/OECDCreditorReportingSystem",
+                      "source_name": "OECD Creditor Reporting System (CRS)",
+                      "start_year": 2025
+                    }
+                  ],
                   "kind": "breadth",
                   "window": {
                     "end_year": 2023,
                     "start_year": 2023
                   }
                 },
-                "coverage_stamp": "860f403d263f3638d66bddbac61c88a64e4547fde8d831505d582ff18781ffad",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -572,7 +1839,7 @@
                 "entity_groups": {
                   "origin": {
                     "group_id": "groups/OECD.DAC",
-                    "label": "DAC countries"
+                    "label": "OECD Development Assistance Committee"
                   }
                 },
                 "entity_options": [
@@ -637,7 +1904,13 @@
                     "basis": "fallback",
                     "currency": "USD",
                     "label": "US Dollar",
-                    "ref": "CurrencyUSD"
+                    "prices": [
+                      "current"
+                    ],
+                    "ref": "CurrencyUSD",
+                    "stated_prices": [
+                      "current"
+                    ]
                   }
                 },
                 "headline": {
@@ -847,12 +2120,23 @@
                     "varies": true
                   }
                 ],
+                "price_bases": [
+                  {
+                    "prices": "current",
+                    "via": "served"
+                  },
+                  {
+                    "prices": "constant",
+                    "via": "unit_request"
+                  }
+                ],
                 "published_tables": "OECD Creditor Reporting System (CRS)",
-                "rendered_sentence": "Gross ODA disbursements to 152 recipients from the 32 DAC countries for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+                "rendered_sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
                 "role_axis_facts": [
                   {
                     "member_count": 152,
                     "members_available": true,
+                    "residual_count": 23,
                     "role": "destination"
                   }
                 ],
@@ -1992,7 +3276,7 @@
                             "measured_property": "grantEquivalent",
                             "netting_basis": null
                           },
-                          "label": "grant equivalents (OECD headline), current USD",
+                          "label": "grant equivalents, current USD",
                           "option_id": "measure_basis:grant_equivalent"
                         },
                         {
@@ -2253,7 +3537,7 @@
                   "entries": [],
                   "id": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
                   "ledger": [],
-                  "rule_version": "scope1:8fa547c2d7d0eaa55e822a30541be40b"
+                  "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
                 },
                 "sentence_plan": [
                   {
@@ -2287,7 +3571,7 @@
                     "states": [
                       "where:"
                     ],
-                    "text": "152 recipients"
+                    "text": "129 recipients and 23 unallocated amounts"
                   },
                   {
                     "entity_refs": [],
@@ -2338,7 +3622,7 @@
                     "states": [
                       "origin:"
                     ],
-                    "text": "the 32 DAC countries"
+                    "text": "the 32 OECD Development Assistance Committee members"
                   },
                   {
                     "entity_refs": [],
@@ -2598,7 +3882,7 @@
                         }
                       },
                       {
-                        "member_count": 255,
+                        "member_count": 344,
                         "parent": "CRSPurposeCode998",
                         "relation": "child",
                         "served_rows": 915,
@@ -2612,7 +3896,7 @@
                         }
                       },
                       {
-                        "member_count": 77,
+                        "member_count": 95,
                         "parent": "CRSPurposeCode998",
                         "relation": "child",
                         "served_rows": 191,
@@ -2639,7 +3923,7 @@
                         }
                       },
                       {
-                        "member_count": 83,
+                        "member_count": 87,
                         "parent": "CRSPurposeCode600",
                         "relation": "child",
                         "served_rows": 3,
@@ -2695,7 +3979,7 @@
                         }
                       },
                       {
-                        "member_count": 41,
+                        "member_count": 44,
                         "parent": "CRSPurposeCode600",
                         "relation": "child",
                         "served_rows": 8,
@@ -3136,7 +4420,7 @@
                         }
                       },
                       {
-                        "member_count": 77,
+                        "member_count": 114,
                         "parent": "CRSPurposeCode910",
                         "relation": "child",
                         "served_rows": 462,
@@ -3163,7 +4447,7 @@
                         }
                       },
                       {
-                        "member_count": 57,
+                        "member_count": 66,
                         "parent": "CRSPurposeCode930",
                         "relation": "child",
                         "served_rows": 68,
@@ -3204,7 +4488,7 @@
                         }
                       },
                       {
-                        "member_count": 12745,
+                        "member_count": 16978,
                         "parent": "CRSTypeOfFinance100",
                         "relation": "child",
                         "served_rows": 3856,
@@ -3231,7 +4515,7 @@
                         }
                       },
                       {
-                        "member_count": 4620,
+                        "member_count": 4760,
                         "parent": "CRSTypeOfFinance420",
                         "relation": "child",
                         "served_rows": 10,
@@ -3259,7 +4543,7 @@
                     },
                     "options": [
                       {
-                        "member_count": 14146,
+                        "member_count": 16879,
                         "relation": "root",
                         "served_rows": 3866,
                         "served_rows_exact": true,
@@ -3312,7 +4596,7 @@
                         }
                       },
                       {
-                        "member_count": 1658,
+                        "member_count": 1749,
                         "parent": "CRSCooperationModalityA",
                         "relation": "child",
                         "served_rows": 12,
@@ -3339,7 +4623,7 @@
                         }
                       },
                       {
-                        "member_count": 1614,
+                        "member_count": 2319,
                         "parent": "CRSCooperationModalityB",
                         "relation": "child",
                         "served_rows": 1385,
@@ -3353,7 +4637,7 @@
                         }
                       },
                       {
-                        "member_count": 1337,
+                        "member_count": 1652,
                         "parent": "CRSCooperationModalityB",
                         "relation": "child",
                         "served_rows": 255,
@@ -3367,7 +4651,7 @@
                         }
                       },
                       {
-                        "member_count": 709,
+                        "member_count": 887,
                         "parent": "CRSCooperationModalityB",
                         "relation": "child",
                         "served_rows": 33,
@@ -3394,7 +4678,7 @@
                         }
                       },
                       {
-                        "member_count": 7041,
+                        "member_count": 8552,
                         "parent": "CRSCooperationModalityC",
                         "relation": "child",
                         "served_rows": 1921,
@@ -3421,7 +4705,7 @@
                         }
                       },
                       {
-                        "member_count": 1600,
+                        "member_count": 1986,
                         "parent": "CRSCooperationModalityD",
                         "relation": "child",
                         "served_rows": 115,
@@ -3435,7 +4719,7 @@
                         }
                       },
                       {
-                        "member_count": 980,
+                        "member_count": 1253,
                         "parent": "CRSCooperationModalityD",
                         "relation": "child",
                         "served_rows": 142,
@@ -3462,7 +4746,7 @@
                         }
                       },
                       {
-                        "member_count": 819,
+                        "member_count": 842,
                         "parent": "CRSCooperationModalityE",
                         "relation": "child",
                         "served_rows": 2,
@@ -3489,7 +4773,7 @@
                         }
                       },
                       {
-                        "member_count": 454,
+                        "member_count": 483,
                         "parent": "CRSCooperationModalityG",
                         "relation": "child",
                         "served_rows": 1,
@@ -3542,6 +4826,14 @@
                           "ref": "CRSPurposeCode72010"
                         },
                         {
+                          "label": "basic health care service in emergencies",
+                          "ref": "CRSPurposeCode72011"
+                        },
+                        {
+                          "label": "education in emergencies",
+                          "ref": "CRSPurposeCode72012"
+                        },
+                        {
                           "label": "emergency food assistance",
                           "ref": "CRSPurposeCode72040"
                         },
@@ -3552,6 +4844,10 @@
                         {
                           "label": "immediate post-emergency reconstruction and rehabilitation",
                           "ref": "CRSPurposeCode73010"
+                        },
+                        {
+                          "label": "disaster prevention and preparedness",
+                          "ref": "CRSPurposeCode74010"
                         },
                         {
                           "label": "multi-hazard response preparedness",
@@ -3708,7 +5004,7 @@
                   "served_count": 87
                 },
                 "trace": {
-                  "capability_version": "cap_347c5393b96434eb",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -5971,40 +7267,47 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2024,
+                  "gaps_known": true,
+                  "start_year": 2006
+                }
               },
               "spec_id": "spec_a0bae43fbff80e08f0a6982e2bb88ce5"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 85,
-                "bind": 145,
-                "materialise": 385,
-                "options": 1222,
-                "phase_bind": 789,
+                "answer": 322,
+                "bind": 1155,
+                "jev_bind": 161,
+                "materialise": 239,
+                "options": 762,
+                "phase_bind": 620,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 195,
-                "phase_outcome": 440,
-                "phase_place_bindings": 51,
+                "phase_materialise": 200,
+                "phase_outcome": 774,
+                "phase_place_bindings": 817,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 1118,
-                "recall": 3,
-                "shape": 2281,
-                "shape_admission": 27,
-                "shape_arcs": 1,
-                "shape_availability": 1,
+                "phase_settle": 251,
+                "phase_unit_hold_shape": 0,
+                "recall": 328,
+                "shape": 6683,
+                "shape_admission": 4124,
+                "shape_arcs": 371,
+                "shape_availability": 219,
                 "shape_denominators": 0,
-                "shape_groups": 226,
+                "shape_groups": 214,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 106,
-                "shape_rank": 693
+                "shape_quantity": 0,
+                "shape_rank": 582
               },
-              "total": 6714
+              "total": 12312
             },
             "variable_text": "humanitarian aid",
             "warnings": [
@@ -6015,7 +7318,7 @@
               },
               {
                 "code": "role_scope_defaulted",
-                "message": "No recipient was named, so the answer covers all 152 recipients with data from any of the 32 providers.",
+                "message": "No recipient was named, so the answer covers all 129 recipients and 23 unallocated amounts with data from any of the 32 providers.",
                 "params": {
                   "axis": "destination"
                 },
@@ -6041,7 +7344,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Gross ODA disbursements to 152 recipients from the 32 DAC countries for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings. You asked for DAC countries. This shows its members, each on its own. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider. Assumed: official development assistance; every recipient.",
+        "rendered_sentence": "Gross ODA disbursements to 129 recipients and 23 unallocated amounts from the 32 OECD Development Assistance Committee members for emergency response, reconstruction and rehabilitation, and disaster preparedness in 2023. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for DAC countries. This shows its members, each on its own. You named DAC countries without a direction. Only the data with DAC countries as the provider holds values, so this reads it as the provider. Assumed: official development assistance; every recipient.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -6078,7 +7381,7 @@
             "states": [
               "where:"
             ],
-            "text": "152 recipients"
+            "text": "129 recipients and 23 unallocated amounts"
           },
           {
             "entity_refs": [],
@@ -6131,7 +7434,7 @@
             "states": [
               "origin:"
             ],
-            "text": "the 32 DAC countries"
+            "text": "the 32 OECD Development Assistance Committee members"
           },
           {
             "entity_refs": [],
@@ -6291,22 +7594,6 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "You asked for a ranking. This shows the amounts behind it, because Search does not compute rankings."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
             "text": "You asked for DAC countries. This shows its members, each on its own."
           },
           {
@@ -6395,13 +7682,6 @@
           "open_roles": [
             "donor"
           ],
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "most humanitarian aid",
-              "verb": "rank"
-            }
-          ],
           "time": "2023",
           "variable": "humanitarian aid"
         }
@@ -6411,7 +7691,7 @@
   "task": "rank-dac-humanitarian-2023",
   "translation": {
     "answers": [
-      "baefbafe8a6af717"
+      "8cd5b2112e84af2c"
     ],
     "resolved": {}
   }

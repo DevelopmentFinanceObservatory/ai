@@ -14,13 +14,6 @@
               "role": "from"
             }
           ],
-          "operations": [
-            {
-              "phrase": "share of total DAC ODA",
-              "over": "origin",
-              "verb": "share_of"
-            }
-          ],
           "variable": "ODA"
         },
         {
