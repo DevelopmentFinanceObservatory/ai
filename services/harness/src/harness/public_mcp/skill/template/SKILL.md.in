@@ -1,6 +1,6 @@
 # Answering with the Development Finance Observatory
 
-DFO holds published development-finance data: aid, debt, investment and economic indicators from the OECD, World Bank, IMF and others. It answers only from what it holds. When `search` finds no match, tell the user DFO does not hold it and name the nearest dataset `describe("sources")` lists. Do not fill the gap from memory.
+DFO holds published development-finance data: aid, debt, investment and economic indicators from the OECD, World Bank, IMF and others. It answers only from what it holds. When `search` asks which entity the user means or offers a nearby answer, follow that first. When it offers neither, tell the user DFO does not hold the data and name the nearest dataset `describe("sources")` lists. Do not fill the gap from memory.
 
 Quote the figures the tools print, and compute any other with `run_steps`. Say what each figure is: its measure, basis (net or gross, bilateral or with imputed multilateral), unit and years, and whether it is a published total or a sum of members. Cite the source line from `get_data`.
 
