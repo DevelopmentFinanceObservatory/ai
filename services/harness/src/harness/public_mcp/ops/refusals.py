@@ -21,7 +21,8 @@ The public refusal is built from that value alone (`public_envelope`):
 - `fix` holds the child's values under the keys the row's `Row.data` names, each a list
   of ids, labels, numbers, units or columns a caller corrects a call with. `fix.argument`
   names the caller's own argument the refusal concerns: the public tool's, or the child's
-  when the child is the verb a `run_steps` step names;
+  when the child is the verb a `run_steps` step names. A place type column and its
+  Data Commons types cross as the levels the places sit at, in nouns (`_place_levels`);
 - `/mcp` shows a model the message alone, so the message states each of those values
   after the row's own words, one sentence per group of keys (`_PHRASES`), and the
   argument where the row's words do not name it. No row's message names `fix`;
@@ -53,6 +54,7 @@ from common.mcp.refusal import RefusalEnvelope, RetryMode
 from common.reading.figures import printed, unit_reading
 from common.reading.lists import joined
 from common.reading.waits import wait_words
+from dfo_analysis_engine.place_type import PLACE_ROLE, UNTYPED, levels_of, type_column
 from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 
 from harness.cards.charts.revise import pointer_root
@@ -426,6 +428,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "it."
         ),
         data=(
+            "place_levels",
             "column",
             "types",
             "filters",
@@ -600,6 +603,7 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
         "and its countries, or a group total and its members. Filter the frame to one "
         "place level or one kind of party first{instead}.",
         (
+            "place_levels",
             "column",
             "types",
             "filters",
@@ -1031,10 +1035,13 @@ def public_envelope(
     )
     carried = {key: value for key, value in child.data.items() if row is None or key in row.data}
     fix = _whole_lists(row, dict(carried))
+    # A list `_whole_lists` cut is stated by its count. The types `_place_levels`
+    # replaces are stated by their nouns, so they are not counted as dropped.
+    dropped = frozenset(carried) - frozenset(fix)
+    fix = _place_levels(row, fix)
     if argument is not None:
         fix["argument"] = argument
         message += _argument_sentence(argument, message)
-    dropped = frozenset(carried) - frozenset(fix)
     message += _data_sentences(row, fix, dropped=dropped, name=name)
     # A wait the envelope keeps is stated even where the row's text does not ask for it
     # (`{retry}`): `/mcp` shows a model the message alone. The row's own words say what
@@ -1155,6 +1162,63 @@ def _whole_lists(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
         )
         if not whole:
             del fix[items_key]
+    return fix
+
+
+# The noun each place level reads as, in the order a refusal lists them, then the noun of
+# each place type that names no level, which a place at no level reads as.
+_LEVEL_NOUNS: Mapping[str, str] = MappingProxyType(
+    {
+        "Country": "countries",
+        "Continent": "continents",
+        "AdministrativeArea1": "states or provinces",
+        "AdministrativeArea2": "districts or counties",
+        "City": "cities",
+        "EurostatNUTS1": "NUTS 1 regions",
+        "EurostatNUTS2": "NUTS 2 regions",
+        "EurostatNUTS3": "NUTS 3 regions",
+    }
+)
+_UNLEVELLED_NOUNS: Mapping[str, str] = MappingProxyType(
+    {
+        "UNGeoRegion": "UN regions",
+        "ProvisionalNode": "World Bank groups",
+        "Place": "the world",
+        UNTYPED: "places with no type",
+    }
+)
+_OTHER_PLACES = "other places"
+
+
+def _level_nouns(types: Sequence[str]) -> list[str]:
+    """The nouns of the levels the places of `types`, the distinct cells of a place type
+    column, sit at (`levels_of`): a place at no level reads as the noun of its types
+    that name none."""
+    nouns: set[str] = set()
+    for cell in types:
+        levels = levels_of(cell) & _LEVEL_NOUNS.keys()
+        if levels:
+            nouns.update(_LEVEL_NOUNS[level] for level in levels)
+            continue
+        unlevelled = {_UNLEVELLED_NOUNS[t] for t in cell.split(",") if t in _UNLEVELLED_NOUNS}
+        nouns.update(unlevelled or {_OTHER_PLACES})
+    order = [*_LEVEL_NOUNS.values(), *_UNLEVELLED_NOUNS.values(), _OTHER_PLACES]
+    return [noun for noun in order if noun in nouns]
+
+
+def _place_levels(row: Row | None, fix: dict[str, Any]) -> dict[str, Any]:
+    """`fix` with the place type column and its Data Commons types replaced by the
+    levels the places sit at, in nouns (`place_levels`), where the row names them: a
+    model reads the levels and the `place_level` to keep, and filters on no type."""
+    if row is None or "place_levels" not in row.data:
+        return fix
+    types = fix.get("types")
+    if fix.get("column") != type_column(PLACE_ROLE) or not isinstance(types, list | tuple):
+        return fix
+    if not types:
+        return fix
+    del fix["column"], fix["types"]
+    fix["place_levels"] = _level_nouns([str(cell) for cell in types])
     return fix
 
 
@@ -1432,6 +1496,10 @@ _PHRASES: tuple[tuple[tuple[str, ...], _Writer], ...] = (
     (("unit",), lambda d, _: f" The unit is {_unit(d['unit'])}."),
     (("value", "column", "candidates"), _code_label),
     (("candidates", "candidate_count", "truncated"), _matches),
+    (
+        ("place_levels",),
+        lambda d, _: f" The places sit at several levels: {_listing(d['place_levels'])}.",
+    ),
     (("column", "types"), _levels),
     (
         ("place_level",),

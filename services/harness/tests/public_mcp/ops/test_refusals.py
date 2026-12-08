@@ -228,8 +228,10 @@ async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() ->
         code = (child.structured_content or {})["code"]
         public_fix = (served.refusal or {})["fix"]
         data = PUBLIC_REFUSALS[(op, code)].data
+        # A place type column and its types cross as the levels they name, in nouns.
+        worded = {"column", "types"} if "place_levels" in public_fix else set()
         for key in data:
-            if key in child_fix:
+            if key in child_fix and key not in worded:
                 assert public_fix[key] == child_fix[key], (verb, key)
         left_out.setdefault(code, set()).update(set(child_fix) - set(data))
 
@@ -459,6 +461,7 @@ _DATA_SAMPLES: dict[str, Any] = {
     "numerator": {"currency": "CAD", "prices": "current"},
     "denominator": "dcid:SquareKilometer",
     "unit": {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
+    "place_levels": ["countries", "the world"],
     "column": "financingProvider_party_kind",
     "types": ["party", "total"],
     "filters": [
@@ -757,6 +760,37 @@ def test_a_list_of_members_crosses_whole_or_as_its_count_alone(count: int) -> No
     assert refusal["fix"].get("example_members") == (members if whole else None)
     assert all(member in refusal["message"] for member in members) is whole
     assert "country/C00" in refusal["message"] or f"{count} parties" in refusal["message"]
+
+
+def test_places_at_several_levels_are_named_by_plain_nouns() -> None:
+    """A rank over every place reads its levels in nouns and the level to keep, and
+    names neither the type column nor a Data Commons type."""
+    types = [
+        "AdministrativeArea,Country",
+        "AdministrativeArea1,City,Country,SpecialAdministrativeRegion",
+        "AdministrativeArea1,Country",
+        "Country",
+        "Country,Place",
+        "Place",
+        "UNGeoRegion",
+    ]
+    refused = AnalysisRefusal.place_levels_mixed(column="observationAbout_type", types=types)
+
+    served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
+
+    refusal = served.refusal or {}
+    assert refusal["fix"]["place_levels"] == [
+        "countries",
+        "states or provinces",
+        "cities",
+        "UN regions",
+        "the world",
+    ]
+    assert refusal["fix"]["place_level"] == "Country"
+    assert {"column", "types"}.isdisjoint(refusal["fix"])
+    assert "observationAbout_type" not in refusal["message"]
+    assert "UNGeoRegion" not in refusal["message"]
+    assert _unstated(refusal) == []
 
 
 def _ambiguous(count: int | None) -> ToolResult:
