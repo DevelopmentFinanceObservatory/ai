@@ -264,15 +264,24 @@ _COMPUTES: dict[str, str] = {
 }
 
 
+def _noun(column: str, *, plural: bool) -> str:
+    """The noun of `column`'s role, in the plural when asked, else the column's own key,
+    since a column with no role is not "members"."""
+    nouns = role_nouns(column)
+    if nouns == MEMBER_NOUNS:
+        return column
+    return nouns[1] if plural else nouns[0]
+
+
 def _phrase(verb: Verb, columns: Sequence[str]) -> str:
     """What `verb` over `columns` computes, in words: a ranking of providers, a total by
     recipient and period. An `aggregate` always groups by period (`time_period`), whose
     grain the stated facts do not give, so it reads as "period"."""
     if verb == "aggregate":
-        return f"total by {joined([*(role_nouns(c)[0] for c in columns), 'period'])}"
+        return f"total by {joined([*(_noun(c, plural=False) for c in columns), 'period'])}"
     if not columns:
         return _COMPUTES[verb]
-    return f"{_COMPUTES[verb]} of {joined([role_nouns(c)[1] for c in columns])}"
+    return f"{_COMPUTES[verb]} of {joined([_noun(c, plural=True) for c in columns])}"
 
 
 def columns_of(verb: str, arguments: Mapping[str, object]) -> tuple[str, ...] | None:

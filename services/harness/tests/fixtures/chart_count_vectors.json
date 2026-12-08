@@ -1,5 +1,5 @@
 {
-  "copied_from": "dfo-apis tests/fixtures/chart_count_vectors.json at 54f8e6c20, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes",
+  "copied_from": "dfo-apis tests/fixtures/chart_count_vectors.json at 627c976a9, as tests/assembler/count_vectors.py writes it; copy it again whenever that file changes",
   "format_version": 2,
   "fields": {
     "format_version": "the version of this file's layout",
@@ -162,7 +162,8 @@
           "2023"
         ],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -281,7 +282,8 @@
           "2021"
         ],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -419,7 +421,8 @@
           "2021"
         ],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -537,7 +540,8 @@
           "2021"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -637,7 +641,8 @@
           "2021"
         ],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -772,7 +777,8 @@
           "2021"
         ],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1100,7 +1106,8 @@
           "2021"
         ],
         "series_count": 12,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1300,7 +1307,8 @@
           "2020-03"
         ],
         "series_count": 4,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1438,7 +1446,8 @@
           "2020-01-05"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1569,7 +1578,8 @@
           "2024"
         ],
         "series_count": 5,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -1689,7 +1699,8 @@
           "2025"
         ],
         "series_count": 4,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -2395,7 +2406,8 @@
           "2021"
         ],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -3403,7 +3415,8 @@
           "2021"
         ],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -3574,7 +3587,8 @@
           "2021"
         ],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -4522,7 +4536,8 @@
           "2021"
         ],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -4784,7 +4799,8 @@
           "2021"
         ],
         "series_count": 6,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -4953,7 +4969,8 @@
           "2022"
         ],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -5218,7 +5235,8 @@
           "2021"
         ],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -5483,7 +5501,8 @@
           "2021"
         ],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -6583,7 +6602,8 @@
           "2028-04"
         ],
         "series_count": 24,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -7683,7 +7703,8 @@
           "2028-04"
         ],
         "series_count": 24,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -31769,7 +31790,8 @@
           "2019-12"
         ],
         "series_count": 10,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -51053,7 +51075,8 @@
           "2019-12"
         ],
         "series_count": 8,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -51181,7 +51204,8 @@
           "2024"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -51299,7 +51323,8 @@
           "2024"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -51427,7 +51452,8 @@
           "2024"
         ],
         "series_count": 2,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -76114,7 +76140,8 @@
           "2024-12"
         ],
         "series_count": 11,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -76232,7 +76259,8 @@
           "2024"
         ],
         "series_count": 2,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -88318,7 +88346,8 @@
           "2024-12"
         ],
         "series_count": 10,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -88436,7 +88465,8 @@
           "2020-01-02"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -88554,7 +88584,8 @@
           "2020-08-22"
         ],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -88661,7 +88692,8 @@
           "2023-03-01"
         ],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -88934,7 +88966,8 @@
           "2021"
         ],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     }
   ],

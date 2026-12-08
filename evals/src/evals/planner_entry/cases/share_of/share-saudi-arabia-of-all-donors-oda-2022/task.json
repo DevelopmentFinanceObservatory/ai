@@ -9,12 +9,6 @@
         {
           "variable": "ODA",
           "time": "2022",
-          "operations": [
-            {
-              "phrase": "share of all donors' ODA came from Saudi Arabia",
-              "verb": "share_of"
-            }
-          ],
           "entities": [
             {
               "text": "Saudi Arabia",

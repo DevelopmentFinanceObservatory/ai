@@ -119,7 +119,8 @@
         },
         "denominator": {
           "input_id": "total_period"
-        }
+        },
+        "over": []
       }
     ],
     "answered": [
@@ -197,7 +198,8 @@
             },
             "denominator": {
               "input_id": "total_period"
-            }
+            },
+            "over": []
           }
         ],
         "answered": [

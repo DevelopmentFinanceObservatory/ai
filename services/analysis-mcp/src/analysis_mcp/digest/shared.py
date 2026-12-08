@@ -39,7 +39,14 @@ from typing import Any, Literal
 from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from common.reading.breakdown_labels import NO_LABELS
-from common.reading.figures import Printed, UnitReading, printed_operands, unit_reading
+from common.reading.figures import (
+    Printed,
+    SeriesPoint,
+    UnitReading,
+    printed_operands,
+    series_summary,
+    unit_reading,
+)
 from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
@@ -57,6 +64,7 @@ from analysis_mcp.summary.models import (
     OneSidedPair,
     PooledParties,
     QuotientOfFacts,
+    SeriesPoints,
     ShareOfFacts,
     SidedFacts,
     cell_count,
@@ -282,29 +290,50 @@ def period_range_text(periods: Bounded[str]) -> str:
     return span_text(shown[0], shown[-1])
 
 
+def _axes(columns: Sequence[str], *, by_period: bool) -> list[tuple[str, int | None]]:
+    """Each axis a cut list varies by, with its count from the result's move facts
+    where they state one."""
+    facts = _move_facts.get()
+    roles = {role.column: role.count for role in (facts.roles or ())} if facts is not None else {}
+    axes: list[tuple[str, int | None]] = [
+        (column_nouns(column)[0], roles.get(column))
+        for column in columns
+        if column != _PERIOD_COLUMN
+    ]
+    if by_period or _PERIOD_COLUMN in columns:
+        axes.append(("period", facts.periods.count or None if facts is not None else None))
+    return axes
+
+
+def _axes_phrase(axes: Sequence[tuple[str, int | None]]) -> str:
+    parts = [f"{noun} ({count:,})" if count else noun for noun, count in axes]
+    return f"by {joined(parts)}" if parts else ""
+
+
 def axes_text(columns: Sequence[str], *, by_period: bool = False) -> str:
     """What a cut list varies by: `by provider (29) and year (5)`, each count from the
     result's move facts where it states one."""
-    facts = _move_facts.get()
-    roles = {role.column: role.count for role in (facts.roles or ())} if facts is not None else {}
-    parts = []
-    for column in columns:
-        if column == _PERIOD_COLUMN:
-            continue
-        noun = column_nouns(column)[0]
-        parts.append(f"{noun} ({roles[column]:,})" if column in roles else noun)
-    if by_period or _PERIOD_COLUMN in columns:
-        count = facts.periods.count if facts is not None else None
-        parts.append(f"period ({count:,})" if count else "period")
-    return f"by {joined(parts)}" if parts else ""
+    return _axes_phrase(_axes(columns, by_period=by_period))
 
 
 def cut_list_sentence(
     count: int, nouns: tuple[str, str], *, columns: Sequence[str], by_period: bool = False
 ) -> str:
     """The sentence a list too long to print reads as: its count, what it varies by, and
-    the calls that show it."""
-    axes = axes_text(columns, by_period=by_period)
+    the calls that show it. The sentence states the count once. An axis of one value
+    beside others is left out, since the list does not vary along it. An axis with one
+    value per entry of the list is named without its count (`120 means, by period`), or
+    left out where the list's noun names it (`30 reporter values`, `22 reporter values,
+    by period (3)`)."""
+    axes = _axes(columns, by_period=by_period)
+    if len(axes) > 1:
+        axes = [axis for axis in axes if axis[1] != 1] or axes[:1]
+    axes = [
+        (noun, None if axis_count == count else axis_count)
+        for noun, axis_count in axes
+        if not (axis_count == count and noun == nouns[0])
+    ]
+    axes = _axes_phrase(axes)
     head = f"{counted(count, nouns)}, {axes}" if axes else counted(count, nouns)
     return f"{head}. top_n ranks them and chart draws them."
 
@@ -315,13 +344,38 @@ def list_prints(listed: Bounded[Any]) -> bool:
     return listed.complete and listed.count <= LIST_CAP and not counts_only()
 
 
+def stated_series_text[T](
+    points: SeriesPoints[T],
+    *,
+    point: Callable[[T], SeriesPoint],
+    unit: UnitReading,
+    label: str | None = None,
+    relative: bool = True,
+) -> str:
+    """A series as its stated points read (`series_summary`), whatever the cut of its
+    list keeps: each entry read as a point of the series by `point`, so the four
+    periods are the ones the rule selected on exact values and their figures print as
+    one set at one precision."""
+    return series_summary(
+        first=point(points.first),
+        latest=point(points.latest),
+        lowest=point(points.lowest),
+        highest=point(points.highest),
+        unit=unit,
+        label=label,
+        relative=relative,
+    )
+
+
 # ----------------------------------------------------------------------------
 # Units
 
 
 def unit_of(unit: UnitCell | None, derived: Mapping[str, object] | None = None) -> UnitReading:
     """How a value in `unit` prints. A value with no unit on a `dimensionless` input is
-    a relative change stated without its unit, so it reads as one."""
+    a relative change stated without its unit, so it reads as one. `derived` is the
+    result's marker, which also carries any flag the verb set on its own result, so a
+    caller passes it only for values whose verb sets no `dimensionless` flag itself."""
     if unit is None and derived is not None and derived.get("dimensionless"):
         return unit_reading(RELATIVE_CHANGE_UNIT)
     return unit_reading(unit)

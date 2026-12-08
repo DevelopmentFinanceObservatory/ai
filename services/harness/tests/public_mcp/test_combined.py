@@ -1226,6 +1226,63 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
     assert envelope["fix"]["accepted"] == list(export_data.parameters["properties"])
 
 
+async def test_a_search_part_carrying_operations_is_refused_before_search_runs(
+    exported_spans: InMemorySpanExporter,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """The listed search schema offers no `operations`, and a caller that sends one
+    in a part is told which key to drop, with nothing sent to dfo-apis. The call's span
+    still records the keys and the operation's verb."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    paths: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        return httpx2.Response(404, json={})
+
+    part = {
+        "variable": "aid",
+        "operations": [{"verb": "rank", "phrase": "top 5"}],
+        "jane_doe_passport": 1,
+    }
+
+    async with running_lifespan(app):
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        )
+        try:
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+                listed = {tool.name: tool for tool in await client.list_tools()}
+                result = await client.call_tool("search", {"parts": [part]}, raise_on_error=False)
+        finally:
+            client_holder.set_client(None)
+
+    assert "operations" not in json.dumps(listed["search"].input_schema)
+    assert result.is_error is True
+    envelope = envelope_of(result)
+    assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
+    assert envelope["fix"]["tool"] == "search"
+    assert "parts.0.operations: Extra inputs are not permitted" in envelope["fix"]["problems"]
+    assert "/api/search/resolve" not in paths
+    (span,) = [
+        span
+        for span in exported_spans.get_finished_spans()
+        if span.kind is SpanKind.SERVER
+        and span.attributes is not None
+        and span.attributes.get("gen_ai.tool.name") == "search"
+        and span.attributes.get("mcp.method.name") == "tools/call"
+    ]
+    assert span.attributes is not None
+    assert {k: v for k, v in span.attributes.items() if k.startswith("dfo.search.")} == {
+        "dfo.search.argument_keys": ("parts",),
+        "dfo.search.part_keys": ("?,operations,variable",),
+        "dfo.search.operation_verbs": ("rank",),
+        "dfo.search.operation_overs": ("none",),
+    }
+
+
 @REVISIONS
 async def test_an_operation_outside_the_enum_names_the_values_it_takes(
     mode: str,
@@ -2736,6 +2793,15 @@ async def hold() -> str:
     return "unreachable"
 
 
+_SEARCH_PROBE = FastMCP(name="search_probe")
+
+
+@_SEARCH_PROBE.tool
+def search(parts: list[Any] | None = None) -> str:
+    """Stands in for the search tool, whose arguments the span test sends."""
+    return "done"
+
+
 @_PROBE.tool
 def quick() -> str:
     return "done"
@@ -3035,6 +3101,37 @@ async def test_each_calls_observation_records_its_outcome_under_langfuse(
     ]
 
 
+async def test_a_search_calls_observation_carries_its_argument_keys_in_metadata_under_langfuse(
+    langfuse_observations: list[tuple[str, list[dict[str, Any]]]],
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """Under Langfuse the `dfo.search.*` keys reach the request observation's
+    metadata, since `RequestSpan.set_attributes` writes them there as well as on the span."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    part = {"variable": "aid", "operations": [{"verb": "rank", "phrase": "top 5"}]}
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+    ):
+        await client.call_tool("search", {"parts": [part]}, raise_on_error=False)
+
+    ((name, updates),) = [
+        entry for entry in langfuse_observations if entry[0] == "combined mcp tools/call search"
+    ]
+    assert name == "combined mcp tools/call search"
+    assert {
+        "metadata": {
+            "dfo.search.argument_keys": ("parts",),
+            "dfo.search.part_keys": ("operations,variable",),
+            "dfo.search.operation_verbs": ("rank",),
+            "dfo.search.operation_overs": ("none",),
+        }
+    } in updates
+
+
 async def test_a_refusal_the_server_caused_marks_the_calls_server_span_as_an_error(
     exported_spans: InMemorySpanExporter,
     running_lifespan: Callable[..., Any],
@@ -3064,6 +3161,62 @@ async def test_a_refusal_the_server_caused_marks_the_calls_server_span_as_an_err
         "refuses_release_mismatch": (StatusCode.ERROR, "release_mismatch"),
         "refuses_caller": (StatusCode.UNSET, None),
     }
+
+
+async def test_a_search_calls_span_records_the_argument_names_and_operation_verbs(
+    exported_spans: InMemorySpanExporter,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+) -> None:
+    """The recording happens before any validation and keeps names only. A value outside
+    the verb and `over` vocabularies is `other`, and a key the tool does not declare is `?`, never its name."""
+    limits = _probe_limits()
+    parent = _probe_parent(limits)
+    parent.mount(_SEARCH_PROBE)
+    app = public_http_app(parent)
+    plain = {"entities": ["Kenya"], "variable": "oda"}
+    operated = {
+        "variable": "oda",
+        "operations": [
+            {"verb": "rank", "over": "origin", "phrase": "secret"},
+            {"verb": "invented"},
+            {"verb": "growth", "over": "free text"},
+        ],
+        "jane_doe_passport": 1,
+    }
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client,
+    ):
+        await client.call_tool("search", {"parts": [plain]}, raise_on_error=False)
+        await client.call_tool("search", {"parts": [operated, "text"]}, raise_on_error=False)
+
+    recorded = [
+        dict(span.attributes)
+        for span in exported_spans.get_finished_spans()
+        if span.kind is SpanKind.SERVER
+        and span.attributes is not None
+        and span.attributes.get("gen_ai.tool.name") == "search"
+        and span.attributes.get("mcp.method.name") == "tools/call"
+    ]
+    keyed = [
+        {k: v for k, v in attributes.items() if k.startswith("dfo.search.")}
+        for attributes in recorded
+    ]
+    assert "jane_doe_passport" not in json.dumps(recorded, default=str)
+    assert keyed == [
+        {
+            "dfo.search.argument_keys": ("parts",),
+            "dfo.search.part_keys": ("entities,variable",),
+        },
+        {
+            "dfo.search.argument_keys": ("parts",),
+            "dfo.search.part_keys": ("?,operations,variable", "string"),
+            "dfo.search.operation_verbs": ("rank", "other", "growth"),
+            "dfo.search.operation_overs": ("origin", "none", "other"),
+        },
+    ]
 
 
 @pytest.mark.parametrize("apps_host", [True, False], ids=["apps-host", "plain-host"])

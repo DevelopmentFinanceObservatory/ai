@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "7b845e86370b24f8adc86dbf6a38a462f1aa2e11",
-    "dfo_spec_kit": "536168b82328b623111ab0975000dbc7997dc924"
+    "dfo_apis": "1d232cea2b3a28582bbbe9dae5f9cc6bac9e7b20",
+    "dfo_spec_kit": "d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8"
   },
   "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_176afd2faad2161b261c4f446e024ecc\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_ba4115e9215ab63ab0de4904d4f09366\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,
@@ -58,7 +58,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:c2317819af3b3ec7210d0e5b33806c66cbea27b33ac376406880f9c379fd9a2a",
+              "digest": "sha256:7fb4b6307a752135dfca078d9d7e175cfe15d89b8549b635389b7a7bc9900c4c",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -176,7 +176,37 @@
               "delta": 0.0
             }
           ],
-          "period_comparison_count": 1
+          "period_comparison_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 1,
+              "first": {
+                "time_period": "2015/2024",
+                "left_value": 0.6,
+                "right_value": 0.6,
+                "delta": 0.0
+              },
+              "latest": {
+                "time_period": "2015/2024",
+                "left_value": 0.6,
+                "right_value": 0.6,
+                "delta": 0.0
+              },
+              "lowest": {
+                "time_period": "2015/2024",
+                "left_value": 0.6,
+                "right_value": 0.6,
+                "delta": 0.0
+              },
+              "highest": {
+                "time_period": "2015/2024",
+                "left_value": 0.6,
+                "right_value": 0.6,
+                "delta": 0.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -252,7 +282,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:e1118390c86aae31ebb6de180d91d49f836a7d5b269574c16e1a9ceb7ec06fba",
+              "digest": "sha256:546427a9f50457770c7261ac209235178b22cd4e02041fe22f0602627af626ad",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -410,7 +440,11 @@
           "rank_blocks": [
             {
               "time_period": null,
-              "count": 2
+              "count": 2,
+              "ranked_total": null,
+              "kept_total": null,
+              "negative_count": 0,
+              "ranked_count": 2
             }
           ],
           "rank_block_count": 1,
@@ -495,7 +529,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:174cb3e48d4ee2b772ae2930983ae858b384181229c6edf32518d98a1a8535e8",
+              "digest": "sha256:94dc2d9e3befeb91ff75b7e8969e785c8d856c0211d8ae39acc55deb22e726e0",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -647,7 +681,11 @@
           "rank_blocks": [
             {
               "time_period": null,
-              "count": 2
+              "count": 2,
+              "ranked_total": null,
+              "kept_total": null,
+              "negative_count": 0,
+              "ranked_count": 2
             }
           ],
           "rank_block_count": 1,
@@ -732,7 +770,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:e1118390c86aae31ebb6de180d91d49f836a7d5b269574c16e1a9ceb7ec06fba",
+              "digest": "sha256:546427a9f50457770c7261ac209235178b22cd4e02041fe22f0602627af626ad",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -970,7 +1008,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:174cb3e48d4ee2b772ae2930983ae858b384181229c6edf32518d98a1a8535e8",
+              "digest": "sha256:94dc2d9e3befeb91ff75b7e8969e785c8d856c0211d8ae39acc55deb22e726e0",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -1212,7 +1250,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:44d74d0a7951451f1554ba7a4be779a2d2e4ed837c93548aec1ae72a298dfb64",
+              "digest": "sha256:c1dec35ebf8e4752e3bf88f1780a143403c518557c7e7542cb4bcc661c468c8b",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -1493,7 +1531,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:44d74d0a7951451f1554ba7a4be779a2d2e4ed837c93548aec1ae72a298dfb64",
+              "digest": "sha256:c1dec35ebf8e4752e3bf88f1780a143403c518557c7e7542cb4bcc661c468c8b",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -1723,7 +1761,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6959817d753ec2bd3946c89f1c2f82953081b58dca10aeee6fa10de20c10ce14",
+              "digest": "sha256:6e233bd6890e3bbc2e3a0a691552276ad18c93a9a76af72474e180eb2e78230a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -1960,7 +1998,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f43eb2f4d5267e45d761621fcc867fbed35ba9166e1d3c815f84236986e4d691",
+              "digest": "sha256:f2ac67e2602fed74b7afcf8b5701f039339ac2c81b671d281c0f15b86f010f1a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -2168,8 +2206,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2195,8 +2233,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2219,8 +2257,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2271,8 +2309,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2371,7 +2409,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:97ff68cc6aa162dc41ce2257ffe5ca2a2cfed82434a606b195004a5733b0086c",
+              "digest": "sha256:43c174c2cdbc1614bd8afbdb6157856290737baf79221c2c30976833eafa60eb",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -2624,7 +2662,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:79be14b7fc62bd8ba5e68a1abe4fe7c202558714d47d0e2f315da3ebcc2bdadd",
+              "digest": "sha256:ee101fd6b8f744c4faa7768993bd09a347b31af46980952f252ef77ba33837a9",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -2816,8 +2854,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2863,7 +2901,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:79be14b7fc62bd8ba5e68a1abe4fe7c202558714d47d0e2f315da3ebcc2bdadd",
+              "digest": "sha256:ee101fd6b8f744c4faa7768993bd09a347b31af46980952f252ef77ba33837a9",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -3090,7 +3128,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:63e139323e88f57bd57df2fa4facf6cc9d24bbf0c8291a57bbbc4c10c5172d22",
+              "digest": "sha256:18f8f72d3107415bf444587f00124fc80547fa5aeb80e4f84b67aa445a330fd5",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -3291,7 +3329,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:82e1747c4c4b072d436b55d743f3906e97d0020b13ba9b3c31fd9f9accb7363d",
+              "digest": "sha256:0d1b840b448978e47cf88357b783659a23df981e36dd897c6665324e1118c8e2",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -3535,7 +3573,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6959817d753ec2bd3946c89f1c2f82953081b58dca10aeee6fa10de20c10ce14",
+              "digest": "sha256:6e233bd6890e3bbc2e3a0a691552276ad18c93a9a76af72474e180eb2e78230a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -3742,8 +3780,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, pounds sterling' is not one of the units this frame declares: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -3823,7 +3861,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f43eb2f4d5267e45d761621fcc867fbed35ba9166e1d3c815f84236986e4d691",
+              "digest": "sha256:f2ac67e2602fed74b7afcf8b5701f039339ac2c81b671d281c0f15b86f010f1a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -4026,8 +4064,8 @@
       "status": 422,
       "detail": "unit='dcid:USDollar per dcid:SquareKilometer' is not one of the units this frame declares: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4092,8 +4130,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4119,8 +4157,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4143,8 +4181,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4195,8 +4233,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4282,7 +4320,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:3a30cabf83ad7a2a92c5fd8dbc9c9b5f4e4e6b056a8397659f976eddcc024fd8",
+              "digest": "sha256:9ebbb020bb772c8cc7b17f04b4a471f12667ded6e98b2949da1fb94383648dc9",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -4525,6 +4563,316 @@
             }
           ],
           "group_summary_count": 8,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "Earth"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 105.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 106.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 105.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 106.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/CHN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 18.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 19.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 18.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 19.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/FIN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 0.3,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 1.3,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 0.3,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 1.3,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/USA"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 27.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 28.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 27.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 28.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            }
+          ],
           "collapsed_periods": [
             "2022",
             "2023"
@@ -4605,7 +4953,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:3a30cabf83ad7a2a92c5fd8dbc9c9b5f4e4e6b056a8397659f976eddcc024fd8",
+              "digest": "sha256:9ebbb020bb772c8cc7b17f04b4a471f12667ded6e98b2949da1fb94383648dc9",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -4848,6 +5196,316 @@
             }
           ],
           "group_summary_count": 8,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "Earth"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 105.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 106.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 105.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "Earth"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 106.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/CHN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 18.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 19.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 18.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 19.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/FIN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 0.3,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 1.3,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 0.3,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 1.3,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/USA"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 27.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 28.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 27.0,
+                "row_count": 1,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ],
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 28.0,
+                "row_count": 1,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            }
+          ],
           "collapsed_periods": [
             "2022",
             "2023"
@@ -4903,8 +5561,8 @@
       "status": 422,
       "detail": "Only 33.3% of the expected grid is present (6 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
       "code": "coverage_insufficient",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4952,7 +5610,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:82e1747c4c4b072d436b55d743f3906e97d0020b13ba9b3c31fd9f9accb7363d",
+              "digest": "sha256:0d1b840b448978e47cf88357b783659a23df981e36dd897c6665324e1118c8e2",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -5192,7 +5850,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b16791e7820ae463fd78fe709a4c382268c86d5475f6f1b7c8e620319102d900",
+              "digest": "sha256:5b428d9d39af547003438323ebec0933b81da1a888fd80c739f1ff136ce40687",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -5302,6 +5960,64 @@
             }
           ],
           "group_summary_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 45.3,
+                "row_count": 3,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 48.3,
+                "row_count": 3,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 45.3,
+                "row_count": 3,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 48.3,
+                "row_count": 3,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            }
+          ],
           "collapsed_periods": [
             "2022",
             "2023"
@@ -5354,8 +6070,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -5402,7 +6118,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:79bd596e9e668bbdeaa05d4f488a8115321c5a253fb0e1f27ce5f4ca975c28f8",
+              "digest": "sha256:41bba7a2b46d726e8e88e25c8655a0b69349a1a3bd2802e11cee7ab9ebf0e727",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -5512,6 +6228,64 @@
             }
           ],
           "group_summary_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2021"
+                  ]
+                ],
+                "value": 400.0,
+                "row_count": 2,
+                "time_period_min": "2021",
+                "time_period_max": "2021",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 400.0,
+                "row_count": 2,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2021"
+                  ]
+                ],
+                "value": 400.0,
+                "row_count": 2,
+                "time_period_min": "2021",
+                "time_period_max": "2021",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2021"
+                  ]
+                ],
+                "value": 400.0,
+                "row_count": 2,
+                "time_period_min": "2021",
+                "time_period_max": "2021",
+                "value_period": null
+              }
+            }
+          ],
           "collapsed_periods": [
             "2021",
             "2022"
@@ -5599,7 +6373,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b16791e7820ae463fd78fe709a4c382268c86d5475f6f1b7c8e620319102d900",
+              "digest": "sha256:5b428d9d39af547003438323ebec0933b81da1a888fd80c739f1ff136ce40687",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -5709,6 +6483,64 @@
             }
           ],
           "group_summary_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 45.3,
+                "row_count": 3,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "latest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 48.3,
+                "row_count": 3,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2022"
+                  ]
+                ],
+                "value": 45.3,
+                "row_count": 3,
+                "time_period_min": "2022",
+                "time_period_max": "2022",
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "time_period",
+                    "2023"
+                  ]
+                ],
+                "value": 48.3,
+                "row_count": 3,
+                "time_period_min": "2023",
+                "time_period_max": "2023",
+                "value_period": null
+              }
+            }
+          ],
           "collapsed_periods": [
             "2022",
             "2023"
@@ -5796,7 +6628,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b38390d1f15f362a62aac67dd5b5b33f52b42b37acc52164c983e01ce0ad0ec2",
+              "digest": "sha256:3ec727e1b139826f8cfbdeb2dd92b94469481ce4f70031a3dbff958af713d23e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -5962,7 +6794,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:4d2f357a4a058c838dde0b5261eb5a91c7ffe48f5fb1e9b47893024b551ef5de",
+              "digest": "sha256:f7a8e2c1b955b04ccf3c916a7f80aa07027dab720dd56061ca5dafe2b6f4ee5c",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6108,8 +6940,8 @@
       "status": 422,
       "detail": "rank_by ['reporter'] holds more than one row for an entity in the window, so there is no one value to rank it by. Pass aggregation (how), such as \"sum\", to reduce the rows, or rank by more of ['reporter'].",
       "code": "role_ambiguous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6157,7 +6989,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
+              "digest": "sha256:892f18f46a7de8bce41f32611dad67286dc48463f7b3d6c925e664311de2528a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6377,7 +7209,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
+              "digest": "sha256:892f18f46a7de8bce41f32611dad67286dc48463f7b3d6c925e664311de2528a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6593,7 +7425,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
+              "digest": "sha256:892f18f46a7de8bce41f32611dad67286dc48463f7b3d6c925e664311de2528a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6819,7 +7651,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
+              "digest": "sha256:892f18f46a7de8bce41f32611dad67286dc48463f7b3d6c925e664311de2528a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7014,8 +7846,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7066,8 +7898,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7153,7 +7985,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:9f9fd2e41e52427250c76749a6807d9fcc5543fdac594cee5a518816fffef421",
+              "digest": "sha256:b1d69e6cae997bf700f0ba3f71b1f6d2815d91aa6e0809b8cbe8ae91c75dd78e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7338,8 +8170,8 @@
       "status": 404,
       "detail": "the frame spec_6c09c7172ee773753e041cd711e3de27, cv_72ed3e117dc140e357377ee2717c90c6 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7383,7 +8215,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:9f9fd2e41e52427250c76749a6807d9fcc5543fdac594cee5a518816fffef421",
+              "digest": "sha256:b1d69e6cae997bf700f0ba3f71b1f6d2815d91aa6e0809b8cbe8ae91c75dd78e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7599,7 +8431,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:a6d0cd9ea3c5495849efc42473de2c19a269b8c858447fa3e5d3966696b7aa78",
+              "digest": "sha256:681bc9a8b1ff002abe34065207ffa78a960dc79e8e88245b132511c8dcc5f82f",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7767,7 +8599,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:141f8cb1afdfeb31093b5ab356458b67d3db1653b4489982988fa9003f919c37",
+              "digest": "sha256:8ee86a42339f0fcf660fbd8c882647132101e5b77a3f8d41f6451fb70cd70329",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7998,7 +8830,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:e3e4b3572443ffd5044fda105dc9121af2d7a27845e07031a3515e63bc9bb34f",
+              "digest": "sha256:6d22920a61a4a73c4b3d783db21c5144b709bfcb572f2b9021f8fa8f5d9155b2",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -8216,7 +9048,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:e5b7d2a05888897736d9c8116adf4734141919f3e5797e2593c619b701570eee",
+              "digest": "sha256:2523d647aeb3c1a25acf77d299049bbcfc704c05896b8171bb8d535011eb9fa7",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -8451,6 +9283,40 @@
           ],
           "period_share_count": 2,
           "key_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 10.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 15.0,
+                "denominator_value": 15.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 10.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 10.0,
+                "percent": 100.0,
+                "key": []
+              }
+            }
+          ],
           "first_share": {
             "time_period": "2020",
             "numerator_value": 10.0,
@@ -8568,7 +9434,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:98c2ce2b8a4937cbe519d819c6555b55ad599ce2431d5a05744930cc5ba35b4f",
+              "digest": "sha256:e2923f058621b8087a64b74b08cb020c8c684c23a830d52be64ab2fae037e188",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -8791,6 +9657,40 @@
           ],
           "period_share_count": 2,
           "key_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 20.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 30.0,
+                "denominator_value": 30.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 20.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 20.0,
+                "percent": 100.0,
+                "key": []
+              }
+            }
+          ],
           "first_share": {
             "time_period": "2020",
             "numerator_value": 20.0,
@@ -8908,7 +9808,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:c054fb626dd87466fa9e4f9ab5d07ae598c129dfc0564b13b4b4287643cbba64",
+              "digest": "sha256:276ee2cf8858683b4504fe5b8c49b87db9753211624e38b27d22f4d7d2b6b820",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -9144,6 +10044,40 @@
             }
           ],
           "period_quotient_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 20.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 15.0,
+                "denominator_value": 30.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 20.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 20.0,
+                "quotient": 0.5,
+                "key": []
+              }
+            }
+          ],
           "key_count": 1,
           "keys_with_zero_denominator": [],
           "key_with_zero_denominator_count": 0,
@@ -9252,7 +10186,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:25b2934bf2e3794a8b6088def2c1560cc3fe133d2941c4230cc8370761887dec",
+              "digest": "sha256:418f74f7b318ab8c017738bc8a1fb992e407a94c84824585a2ec430d088b14f5",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -9476,6 +10410,40 @@
             }
           ],
           "period_quotient_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 40.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 30.0,
+                "denominator_value": 60.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 40.0,
+                "quotient": 0.5,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 40.0,
+                "quotient": 0.5,
+                "key": []
+              }
+            }
+          ],
           "key_count": 1,
           "keys_with_zero_denominator": [],
           "key_with_zero_denominator_count": 0,
@@ -9559,8 +10527,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9587,8 +10555,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'dcid:USDollar per Count_Person', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9612,8 +10580,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9664,8 +10632,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9751,7 +10719,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:440991a1ce2e6cce53c2c9a2f0db2d34e2566834e993081077cabf1c2493084a",
+              "digest": "sha256:ffe01f8b10d20f9bc254faa4c37f79fdce9bdf8c189d953ac8b60ed79da7c344",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -9962,6 +10930,40 @@
           ],
           "period_share_count": 2,
           "key_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 30.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 15.0,
+                "denominator_value": 45.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 30.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 10.0,
+                "denominator_value": 30.0,
+                "percent": 33.33333333333333,
+                "key": []
+              }
+            }
+          ],
           "first_share": {
             "time_period": "2020",
             "numerator_value": 10.0,
@@ -10069,7 +11071,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:15727ac9b4dae5faba6d432b2fbc170c2d7f7d5820506a3d5f0cd538ab649586",
+              "digest": "sha256:a112b614acb04491060c163f7ecbeb7f9d2ef21376d618d669cec7ceef152b2a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -10272,6 +11274,40 @@
           ],
           "period_share_count": 2,
           "key_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 60.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2021",
+                "numerator_value": 30.0,
+                "denominator_value": 90.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 60.0,
+                "percent": 33.33333333333333,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2020",
+                "numerator_value": 20.0,
+                "denominator_value": 60.0,
+                "percent": 33.33333333333333,
+                "key": []
+              }
+            }
+          ],
           "first_share": {
             "time_period": "2020",
             "numerator_value": 20.0,
@@ -10354,8 +11390,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10382,8 +11418,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10433,7 +11469,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:26a8a663ab22cb24587db405f8c28f805c8f7f9113385a6ac99ba6d7353e582f",
+              "digest": "sha256:0d7fe4077f771122fc6bb4d9e9be209219bbe6a9e26be6f3dd496ade8058b9cc",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -10650,6 +11686,122 @@
           ],
           "period_share_count": 4,
           "key_count": 2,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "France"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "numerator_value": 100.0,
+                "denominator_value": 400.0,
+                "percent": 25.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "France"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2022",
+                "numerator_value": 100.0,
+                "denominator_value": 400.0,
+                "percent": 25.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "France"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2021",
+                "numerator_value": 100.0,
+                "denominator_value": 400.0,
+                "percent": 25.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "France"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2021",
+                "numerator_value": 100.0,
+                "denominator_value": 400.0,
+                "percent": 25.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "France"
+                  ]
+                ]
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "Germany"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "numerator_value": 300.0,
+                "denominator_value": 400.0,
+                "percent": 75.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "Germany"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2022",
+                "numerator_value": 300.0,
+                "denominator_value": 400.0,
+                "percent": 75.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "Germany"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2021",
+                "numerator_value": 300.0,
+                "denominator_value": 400.0,
+                "percent": 75.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "Germany"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2021",
+                "numerator_value": 300.0,
+                "denominator_value": 400.0,
+                "percent": 75.0,
+                "key": [
+                  [
+                    "financingProvider",
+                    "Germany"
+                  ]
+                ]
+              }
+            }
+          ],
           "key_share_counts": [
             {
               "key": [
@@ -10732,7 +11884,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:c1976c6dfecadf0d7dfc30b502e7125577c9c1b85934f9dadffe5e0fd03e58cf",
+              "digest": "sha256:e34ef7d3db84b7dbd2bc8816a0d629eb261b5a6335021e4ff636aa71c9b96672",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -10968,6 +12120,179 @@
           ],
           "period_share_count": 6,
           "key_count": 3,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/CHN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 18.0,
+                "denominator_value": 45.3,
+                "percent": 39.735099337748345,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 19.0,
+                "denominator_value": 48.3,
+                "percent": 39.33747412008282,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2023",
+                "numerator_value": 19.0,
+                "denominator_value": 48.3,
+                "percent": 39.33747412008282,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2022",
+                "numerator_value": 18.0,
+                "denominator_value": 45.3,
+                "percent": 39.735099337748345,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/FIN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 0.3,
+                "denominator_value": 45.3,
+                "percent": 0.6622516556291391,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 1.3,
+                "denominator_value": 48.3,
+                "percent": 2.691511387163561,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2022",
+                "numerator_value": 0.3,
+                "denominator_value": 45.3,
+                "percent": 0.6622516556291391,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2023",
+                "numerator_value": 1.3,
+                "denominator_value": 48.3,
+                "percent": 2.691511387163561,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/USA"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 27.0,
+                "denominator_value": 45.3,
+                "percent": 59.60264900662252,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 28.0,
+                "denominator_value": 48.3,
+                "percent": 57.971014492753625,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2023",
+                "numerator_value": 28.0,
+                "denominator_value": 48.3,
+                "percent": 57.971014492753625,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2022",
+                "numerator_value": 27.0,
+                "denominator_value": 45.3,
+                "percent": 59.60264900662252,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              }
+            }
+          ],
           "key_share_counts": [
             {
               "key": [
@@ -11032,8 +12357,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11079,7 +12404,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:c1976c6dfecadf0d7dfc30b502e7125577c9c1b85934f9dadffe5e0fd03e58cf",
+              "digest": "sha256:e34ef7d3db84b7dbd2bc8816a0d629eb261b5a6335021e4ff636aa71c9b96672",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -11315,6 +12640,179 @@
           ],
           "period_share_count": 6,
           "key_count": 3,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/CHN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 18.0,
+                "denominator_value": 45.3,
+                "percent": 39.735099337748345,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 19.0,
+                "denominator_value": 48.3,
+                "percent": 39.33747412008282,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2023",
+                "numerator_value": 19.0,
+                "denominator_value": 48.3,
+                "percent": 39.33747412008282,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2022",
+                "numerator_value": 18.0,
+                "denominator_value": 45.3,
+                "percent": 39.735099337748345,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/CHN"
+                  ]
+                ]
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/FIN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 0.3,
+                "denominator_value": 45.3,
+                "percent": 0.6622516556291391,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 1.3,
+                "denominator_value": 48.3,
+                "percent": 2.691511387163561,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2022",
+                "numerator_value": 0.3,
+                "denominator_value": 45.3,
+                "percent": 0.6622516556291391,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2023",
+                "numerator_value": 1.3,
+                "denominator_value": 48.3,
+                "percent": 2.691511387163561,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/FIN"
+                  ]
+                ]
+              }
+            },
+            {
+              "key": [
+                [
+                  "observationAbout",
+                  "country/USA"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "time_period": "2022",
+                "numerator_value": 27.0,
+                "denominator_value": 45.3,
+                "percent": 59.60264900662252,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "latest": {
+                "time_period": "2023",
+                "numerator_value": 28.0,
+                "denominator_value": 48.3,
+                "percent": 57.971014492753625,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "lowest": {
+                "time_period": "2023",
+                "numerator_value": 28.0,
+                "denominator_value": 48.3,
+                "percent": 57.971014492753625,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              },
+              "highest": {
+                "time_period": "2022",
+                "numerator_value": 27.0,
+                "denominator_value": 45.3,
+                "percent": 59.60264900662252,
+                "key": [
+                  [
+                    "observationAbout",
+                    "country/USA"
+                  ]
+                ]
+              }
+            }
+          ],
           "key_share_counts": [
             {
               "key": [
@@ -11379,8 +12877,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11431,8 +12929,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11543,7 +13041,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:cacce626fb2178898becc6a529f1727700694a2465eb75cccb1eb11c26c80166",
+              "digest": "sha256:c18274a735c659a884cd486406e87cb626808a919c65320339abf2d38002c74e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -11717,6 +13215,40 @@
             }
           ],
           "period_quotient_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "quotient": 1.0,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2022",
+                "numerator_value": 12.0,
+                "denominator_value": 12.0,
+                "quotient": 1.0,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "quotient": 1.0,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "quotient": 1.0,
+                "key": []
+              }
+            }
+          ],
           "key_count": 1,
           "keys_with_zero_denominator": [],
           "key_with_zero_denominator_count": 0,
@@ -11817,7 +13349,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:fd8abbb306940e6e9fc93de4cd7a871318b4301e131a80646ffd66459fcabeba",
+              "digest": "sha256:3951bd2c6969aa3a6f7f1c7fc34a418f44942971bbf6a5e95f27e3bb27844b52",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -11988,6 +13520,40 @@
           ],
           "period_share_count": 2,
           "key_count": 1,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "latest": {
+                "time_period": "2022",
+                "numerator_value": 12.0,
+                "denominator_value": 12.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "lowest": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "percent": 100.0,
+                "key": []
+              },
+              "highest": {
+                "time_period": "2021",
+                "numerator_value": 11.0,
+                "denominator_value": 11.0,
+                "percent": 100.0,
+                "key": []
+              }
+            }
+          ],
           "first_share": {
             "time_period": "2021",
             "numerator_value": 11.0,
@@ -12101,7 +13667,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:a02e7461d733a55a5fc2496462cefdb450079f5e06dcd02f2d3ecdf0d49bb377",
+              "digest": "sha256:093216e911bd7f291d12032c36670dfd6e89e7bd262d80e2877db87f7c981702",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -12333,7 +13899,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:28f8c25d46db6958d532f64b3f15a488fad3b222624acbc765fd21b92dd75b7f",
+              "digest": "sha256:b282659c8efa5a07761a690d968734158721d4fc5eaa27ddea05fedc8732d46a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -12633,7 +14199,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:77d8eaad05c49d97d62a67a0d35f3ec1d9ea67c052741f03dfa6bb03fa8a88f4",
+              "digest": "sha256:b3b8dd50fc4575dc886b5ceab2c4a3caab30b11bbdd48b952957c86077548127",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -12925,7 +14491,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:cee280153b037a1ca0434d9a20bae06531ec39113ff90b37f23e9c187f345bd9",
+              "digest": "sha256:83761204e2090ff28d03ad008e29f3bee127584a5e75a26cb2a65781b05e27db",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -13237,7 +14803,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:49fa543db40120fbbb6f32cc47ce5d943459ce9e1d4a165dfa155fcdf0fc9dbd",
+              "digest": "sha256:fa2887dc2907aa314912849038fba71c3db3f6e30d459901e8b9d331a14fe02a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -13503,8 +15069,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13589,7 +15155,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:5ce2af1933285a0ded9333f7ccd551a649e8e169c5bdf57ca61b5fc0f54e59cb",
+              "digest": "sha256:8a9143b000a2bc50d42b361910a63ca2c6199748e84ff85eb225cf65b838908a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -13807,8 +15373,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13894,7 +15460,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:04aed282db1b43cd7e440347447c93aa6a388c8cb27bc0a8974bc9985960cfdc",
+              "digest": "sha256:6cbae426bcf28f38286f6d76aa2ba5f7ce52e0a4c3c714a11d5d82df0d2673b5",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -14094,7 +15660,37 @@
               "delta": 15.0
             }
           ],
-          "period_comparison_count": 2
+          "period_comparison_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "delta": 10.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "delta": 15.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "delta": 10.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "delta": 15.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -14197,7 +15793,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:4cd71923146b13834efc6a2196e4a6d51d11b11117ec0c2597296fe7800bf3be",
+              "digest": "sha256:2e99670cf381bb777fef79997aad0694bb2fe472844c4c54b027ce73cfdead19",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -14394,6 +15990,36 @@
             }
           ],
           "period_sum_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "value": 30.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "value": 45.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "value": 30.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "value": 45.0
+              }
+            }
+          ],
           "left_out": [],
           "left_out_count": 0
         },
@@ -14498,7 +16124,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:ac35917ada8f392e31fe65b53dd7d832cbc33abd597b309e61ba120a74c1a388",
+              "digest": "sha256:532cee72fd6bb1499e99bd6e19a50c9cd865863e57e272adcec0b57a9d343848",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -14690,7 +16316,37 @@
               "delta": 30.0
             }
           ],
-          "period_comparison_count": 2
+          "period_comparison_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "delta": 20.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "delta": 30.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "delta": 20.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "delta": 30.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -14793,7 +16449,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f00dff9a689512e3c83d725d77940763a4cb5f9f5bd7c35eb122d208d75799de",
+              "digest": "sha256:271ade3221f8054fbcbf8aa241dc40ed51f1e0ec565a3c04fe2a3b0ba5302c2e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -14984,6 +16640,36 @@
             }
           ],
           "period_sum_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "value": 60.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "value": 90.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "value": 60.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "value": 90.0
+              }
+            }
+          ],
           "left_out": [],
           "left_out_count": 0
         },
@@ -15088,7 +16774,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b11c0bd1c6b2c8172939244dd0e2afa088ca7cd2e879a487af83c3ea351036dd",
+              "digest": "sha256:7de5f19e8850150c4408e0f733340c2679d2812b501bc3f5127699608276dbc4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -15300,7 +16986,37 @@
               "delta": 15.0
             }
           ],
-          "period_comparison_count": 2
+          "period_comparison_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "delta": 10.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "delta": 15.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 10.0,
+                "right_value": 20.0,
+                "delta": 10.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 15.0,
+                "right_value": 30.0,
+                "delta": 15.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -15378,8 +17094,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15431,7 +17147,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:f8416b3a1114369466f3cd6dc10c6f9c607890f78f44cc3f171bb816df867c3a",
+              "digest": "sha256:70c1ae86a77e439185f3c3082e829da008e839a281698b0f5bac2a813ba48fa7",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -15631,7 +17347,37 @@
               "delta": 30.0
             }
           ],
-          "period_comparison_count": 2
+          "period_comparison_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "delta": 20.0
+              },
+              "latest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "delta": 30.0
+              },
+              "lowest": {
+                "time_period": "2020",
+                "left_value": 20.0,
+                "right_value": 40.0,
+                "delta": 20.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 30.0,
+                "right_value": 60.0,
+                "delta": 30.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -15709,8 +17455,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15734,8 +17480,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15786,8 +17532,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15838,8 +17584,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15900,8 +17646,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "69458ce0a07a408bbe4eecada6bcea07",
-      "capability_version": "dset_c8880e9f19fef787",
+      "trace_id": "3281abf7a913435ca0cb2ef0c5d519b2",
+      "capability_version": "dset_a3131a8b05d77abb",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15987,7 +17733,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:bbd9e53b052b99b51fcfdb15e3f9c6459ac8412491f11e39de71595129e6c08e",
+              "digest": "sha256:d896f9513756481fbbe872ace3ff7917df32213ee9091b885726655845acf978",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -16218,6 +17964,122 @@
             }
           ],
           "cell_count": 4,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/ETH"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 10.0,
+                "right_value": 4.0,
+                "value": -6.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 11.0,
+                "right_value": 5.0,
+                "value": -6.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 10.0,
+                "right_value": 4.0,
+                "value": -6.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 10.0,
+                "right_value": 4.0,
+                "value": -6.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/KEN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 6.0,
+                "right_value": 3.0,
+                "value": -3.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 7.0,
+                "right_value": 4.0,
+                "value": -3.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 6.0,
+                "right_value": 3.0,
+                "value": -3.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 6.0,
+                "right_value": 3.0,
+                "value": -3.0
+              }
+            }
+          ],
           "left_unmatched_keys": [],
           "left_unmatched_key_count": 0,
           "right_unmatched_keys": [],
@@ -16319,7 +18181,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:e4bad48b5047e88ad8a1f76eaef3b0f46f4715d36ca02427e9fff5e1a4d45a5b",
+              "digest": "sha256:0124eb03f7d7dd81a5e14c79f095a2c43f02bb6d3a3d08139d493ec8f2ecfc8a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -16550,6 +18412,122 @@
             }
           ],
           "cell_count": 4,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/ETH"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 10.0,
+                "right_value": 4.0,
+                "value": 14.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 11.0,
+                "right_value": 5.0,
+                "value": 16.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 10.0,
+                "right_value": 4.0,
+                "value": 14.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 11.0,
+                "right_value": 5.0,
+                "value": 16.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/KEN"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 6.0,
+                "right_value": 3.0,
+                "value": 9.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 7.0,
+                "right_value": 4.0,
+                "value": 11.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 6.0,
+                "right_value": 3.0,
+                "value": 9.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 7.0,
+                "right_value": 4.0,
+                "value": 11.0
+              }
+            }
+          ],
           "left_unmatched_keys": [],
           "left_unmatched_key_count": 0,
           "right_unmatched_keys": [],
@@ -16676,7 +18654,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:eba057222c741fa2dc38206eb40cd17eed6537905a0a24ca6f7590845ec7e174",
+              "digest": "sha256:37275be286a2b647d849650b7080068c95bc85756df830393ea3145f3d6e63cd",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -16822,7 +18800,37 @@
               "delta": 0.0
             }
           ],
-          "period_comparison_count": 2
+          "period_comparison_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "left_value": 11.0,
+                "right_value": 11.0,
+                "delta": 0.0
+              },
+              "latest": {
+                "time_period": "2022",
+                "left_value": 12.0,
+                "right_value": 12.0,
+                "delta": 0.0
+              },
+              "lowest": {
+                "time_period": "2021",
+                "left_value": 11.0,
+                "right_value": 11.0,
+                "delta": 0.0
+              },
+              "highest": {
+                "time_period": "2021",
+                "left_value": 11.0,
+                "right_value": 11.0,
+                "delta": 0.0
+              }
+            }
+          ]
         },
         "list_cap": 20,
         "named_cap": 5,
@@ -16917,7 +18925,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:a56cb3f79d0893e3af2fe54317ec8f74734ce99afde45e2162f436dda2b72788",
+              "digest": "sha256:a0a86fa1c50b47a91ae732959b4b5884a958fbbc914675a6409e8c707441955b",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -17065,6 +19073,36 @@
             }
           ],
           "period_sum_count": 2,
+          "series_points": [
+            {
+              "key": [],
+              "count": 2,
+              "first": {
+                "time_period": "2021",
+                "left_value": 11.0,
+                "right_value": 11.0,
+                "value": 22.0
+              },
+              "latest": {
+                "time_period": "2022",
+                "left_value": 12.0,
+                "right_value": 12.0,
+                "value": 24.0
+              },
+              "lowest": {
+                "time_period": "2021",
+                "left_value": 11.0,
+                "right_value": 11.0,
+                "value": 22.0
+              },
+              "highest": {
+                "time_period": "2022",
+                "left_value": 12.0,
+                "right_value": 12.0,
+                "value": 24.0
+              }
+            }
+          ],
           "left_out": [],
           "left_out_count": 0
         },
@@ -17145,7 +19183,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:1657bc3f10d9d3ad403f8da669046d925520b196a76f37092ff82429b7cf78eb",
+              "digest": "sha256:65b307e93dfc5e76d63bf9f424e29ba045ae3ae86a7627e2306cb2a6c389564c",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -17313,6 +19351,179 @@
             }
           ],
           "cell_count": 3,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/ETH"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 27.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 27.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 27.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 27.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/GBR"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 9.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 9.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 9.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 9.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/USA"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 18.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 18.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 18.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 18.0
+              }
+            }
+          ],
           "left_unmatched_keys": [],
           "left_unmatched_key_count": 0,
           "right_unmatched_keys": [],
@@ -17392,7 +19603,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:ebd74abb1577075f31d08750aef5753307eeb1e0c5c7f45df98b1d5c8683c317",
+              "digest": "sha256:c29cdf6f5340ddda977f3991eb8f28d4d6ad48ecc645757ca6d3b1e47441f3bd",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -17560,6 +19771,179 @@
             }
           ],
           "cell_count": 3,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/GBR"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 22.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 22.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 22.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/GBR"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 2.0,
+                "right_value": 20.0,
+                "value": 22.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/KEN"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 33.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 33.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 33.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/KEN"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 3.0,
+                "right_value": 30.0,
+                "value": 33.0
+              }
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/USA"
+                ]
+              ],
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 11.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 11.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 11.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingProvider",
+                    "country/USA"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 1.0,
+                "right_value": 10.0,
+                "value": 11.0
+              }
+            }
+          ],
           "left_unmatched_keys": [],
           "left_unmatched_key_count": 0,
           "right_unmatched_keys": [],
@@ -17639,7 +20023,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b7ae83ca59c216c5ef5d2a6af6a97c5063ae0985b6b4de1fc5f45e08d5830893",
+              "digest": "sha256:af478b87614be0a496f2c7b5ea81acc86bd0448a86476cf877644c26c038ab38",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -17856,6 +20240,65 @@
             }
           ],
           "cell_count": 2,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/ETH"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 100.0,
+                "right_value": 4.0,
+                "value": -96.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 110.0,
+                "right_value": 5.0,
+                "value": -105.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 110.0,
+                "right_value": 5.0,
+                "value": -105.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 100.0,
+                "right_value": 4.0,
+                "value": -96.0
+              }
+            }
+          ],
           "left_unmatched_keys": [
             [
               [
@@ -18014,7 +20457,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:a51ea62125048d415be1627156ee4e03614d636feae1cb5996d8eddb8bb4d0ad",
+              "digest": "sha256:917641f0101310b798547cb9bedce8256ed5bcfdade0a930277650cb14cd982e",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -18231,6 +20674,65 @@
             }
           ],
           "cell_count": 2,
+          "series_points": [
+            {
+              "key": [
+                [
+                  "financingRecipient",
+                  "country/ETH"
+                ]
+              ],
+              "count": 2,
+              "first": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 4.0,
+                "right_value": 100.0,
+                "value": 104.0
+              },
+              "latest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 5.0,
+                "right_value": 110.0,
+                "value": 115.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2021",
+                "left_value": 4.0,
+                "right_value": 100.0,
+                "value": 104.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "financingRecipient",
+                    "country/ETH"
+                  ]
+                ],
+                "time_period": "2022",
+                "left_value": 5.0,
+                "right_value": 110.0,
+                "value": 115.0
+              }
+            }
+          ],
           "left_unmatched_keys": [
             [
               [
@@ -18389,7 +20891,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:ff8983eb11ebba1bd7d099431ee60f8bb82507878c29592958c76a5859719d8b",
+              "digest": "sha256:61443e2d323c99a3481ebdf45060beda95d6c046ba76f413ab3900baf36d2552",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -18885,7 +21387,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:47e2c089e507dccd09d51951618b0f4732918053cc56b65a91b5e9c54fd936c3",
+              "digest": "sha256:2e4780eb3764e0769bb98b8db6446ee98b81797b99eb84765eaf830c258e0ae4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -19381,7 +21883,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:b8139d059b18e2c442198453bbb0c4b288f175450b743daaa672faa921d579b2",
+              "digest": "sha256:d097a29bda6ce780af2425c7030fa491408aa570afbd8accdd01a25b89b9dd81",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -19979,7 +22481,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:5a394548f9e2e7aa16ff5daec64518d292f05a32db5777708a73e276f9fb8cc0",
+              "digest": "sha256:79409f3c4f53f7bcba2fe469eb2afa465c152d01e9a062dbf59e8025b21d8ede",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -20568,7 +23070,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:c4dbd75daa853a46113e97a3f9cd68830fc447099f0320610efc016567c62355",
+              "digest": "sha256:c4f9597a5d5b3ef5d3972319f16f293aed61eaab9c61b9fbbf6597c40506426b",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -20904,7 +23406,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:e8aed95c4d9eaeb61a7287ac546555022f564745437ca1cdfefcfb960cfe22ca",
+              "digest": "sha256:bd1dfb838de668538b05ee0afc9bc32ac43cd675ff7f1d1c4bca69a4efd0bee6",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -21176,7 +23678,7 @@
             "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:c8a7372ed955108c15c57e2e4bb2cae78e3ac2aa9353936de0662eb56a983e0d",
+              "digest": "sha256:3161990338e1027579314a2475377ed5627878aa7e687ab7015abdcb47907336",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,

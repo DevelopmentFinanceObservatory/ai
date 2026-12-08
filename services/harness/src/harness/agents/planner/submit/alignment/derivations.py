@@ -370,9 +370,10 @@ def _share_of_itself(
     wrote them, as is a share alignment would have put on one series, while one
     series over other years, a part over its whole on another row, and two
     series pass. A leaf pinning nothing reads what it searches for
-    (`requirement_revision`) as `Reads` reads it with no source, so two
-    identical unpinned inputs, which Search settles on one series, read one. A
-    leaf the plan does not state reads only itself.
+    (`requirement_revision`, its entities taken in one order) as `Reads` reads
+    it with no source, so two identical unpinned inputs, which Search settles
+    on one series, read one, whatever order each lists its entities in. A leaf
+    the plan does not state reads only itself.
 
     A pooled share (`DenominatorScope.POOLED`) divides each member by the
     members' total, and a quotient keyed by an axis with no `denominator_axis`
@@ -419,7 +420,13 @@ def _share_of_itself(
         if not isinstance(requirement, DatasetRequirement):
             return requirement_id
         if pin is None:
-            return requirement_revision(requirement), Reads.of(requirement, None)
+            # The order the entities are listed in changes the revision and
+            # none of the rows the requirement retrieves.
+            listed = tuple(
+                sorted(requirement.entities, key=lambda entity: entity.model_dump_json())
+            )
+            searched = requirement_revision(requirement.model_copy(update={"entities": listed}))
+            return searched, Reads.of(requirement, None)
         held = moved.get(requirement_id)
         spec_id, block = (
             (held.spec_id, held.block) if held is not None else (pin, sources.block(pin))

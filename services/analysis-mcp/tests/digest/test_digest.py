@@ -52,6 +52,7 @@ from analysis_mcp.summary.models import (
     SumOfFacts,
 )
 from analysis_mcp.summary.result import AnalysisWarning
+from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import ENTITY_CAP, Exclusion, Interval
 from dfo_analysis_engine.engine.join import run_join
@@ -472,6 +473,45 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     lines = digest.splitlines()
     assert lines[1] == entity_line
     assert lines[2:] == ([] if scale_line is None else [scale_line])
+
+
+@pytest.mark.parametrize(
+    ("resolved_unit", "value_start", "value_end", "line"),
+    [
+        # A population count with no unit, under the `dimensionless` marker the
+        # relative growth sets on its own result: the endpoints read as counts.
+        pytest.param(
+            None,
+            5.39e9,
+            8.22e9,
+            "  dcid:USA: +52.5%, from 5.39 billion to 8.22 billion",
+            id="unitless-count",
+        ),
+        # Two relative growth rates: a dimensionless input, its endpoints read as rates.
+        pytest.param(
+            "RelativeChange", 0.3, 0.7, "  dcid:USA: +133%, from 30.0% to 70.0%", id="rates"
+        ),
+    ],
+)
+def test_relative_growth_endpoints_read_in_the_input_unit(
+    resolved_unit: str | None, value_start: float, value_end: float, line: str
+) -> None:
+    """The result's `dimensionless` flag is the relative growth's own, so the endpoints
+    read in the input's resolved unit."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=_growth_result(
+            change="relative",
+            resolved_unit=resolved_unit,
+            growth_rate=value_end / value_start - 1,
+            value_start=value_start,
+            value_end=value_end,
+        ),
+        derived={"dimensionless": True},
+    )
+    assert digest.splitlines()[1] == line
 
 
 def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
@@ -1093,6 +1133,48 @@ def _compare_rows(*rows: tuple[str, float, float]) -> CompareFacts:
             ],
             id="gaps-at-their-own-scale-word",
         ),
+        # The extremes are picked on the stated gaps, and near-equal sides that print
+        # gaps out of that order widen until they keep it: unwidened, the -US$88 gap
+        # reads US$0 as the lowest, beside a first and a latest of US$0.
+        pytest.param(
+            (
+                ("1990", 5e9, 5e9 + 312.5),
+                ("1999", 5e9, 5e9 + 1177.46),
+                ("2006", 5e9, 5e9 - 88.0),
+                ("2019", 5e9, 5e9 + 640.25),
+            ),
+            [
+                "  first US$300 in 1990 "
+                "(A (dcid:FRA) US$5.0000003 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  latest US$600 in 2019 "
+                "(A (dcid:FRA) US$5.0000006 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  lowest -US$100 in 2006, highest US$1,180 in 1999; change +US$300",
+            ],
+            id="extremes-picked-on-stated-gaps",
+        ),
+        # Unwidened, the US$99 gaps read US$0 and the US$40 one US$40, so the highest
+        # would read below the lowest; five digits more keep the order.
+        pytest.param(
+            (("2019", 5e9, 5e9 + 99.0), ("2020", 5e9, 5e9 + 40.0), ("2021", 5e9, 5e9 + 99.0)),
+            [
+                "  first US$100 in 2019 "
+                "(A (dcid:FRA) US$5.0000001 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  latest US$100 in 2021 "
+                "(A (dcid:FRA) US$5.0000001 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  lowest US$40 in 2020, highest US$100 in 2019; change US$0",
+            ],
+            id="gaps-out-of-order-widen-within-the-cap",
+        ),
+        # Past the widening cap the gaps of US$5 trillion sides cannot keep their order,
+        # so the summary reads the stated gaps at one precision, without the sides.
+        pytest.param(
+            (("2019", 5e12, 5e12 - 88.0), ("2020", 5e12, 5e12 + 40.0), ("2021", 5e12, 5e12 + 99.0)),
+            [
+                "  first -US$88.0 (2019), latest US$99.0 (2021), lowest -US$88.0 (2019), "
+                "highest US$99.0 (2021); change +US$187.0",
+            ],
+            id="gaps-out-of-order-past-the-cap-read-as-stated",
+        ),
     ],
 )
 def test_a_compares_gap_is_its_printed_sides_difference(
@@ -1113,6 +1195,10 @@ _PERIOD_LINE = re.compile(
 )
 _SUM_LINE = re.compile(r"^  (?:first|latest) (.+) in \d{4} \(Left (.+), Right (.+)\)$")
 _EXTREMES_LINE = re.compile(r"^  lowest (.+) in \d{4}, highest (.+) in \d{4}; change (.+)$")
+_STATED_LINE = re.compile(
+    r"^  first (.+) \(\d{4}\), latest (.+) \(\d{4}\), lowest (.+) \(\d{4}\), "
+    r"highest (.+) \(\d{4}\); change (.+)$"
+)
 
 
 def _dollars(text: str) -> tuple[Decimal, Decimal, str | None]:
@@ -1170,14 +1256,36 @@ def _derived(exact: Decimal, operands: Sequence[_Read]) -> _Read:
     return rounded, exponent if rounded else None
 
 
-def _check_two_sided(lines: Sequence[str], *, period_line: re.Pattern[str], sign: int) -> int:
+def _check_signs(lines: Sequence[str], *, lowest: Decimal, highest: Decimal) -> None:
+    """Assert a compare's sign sentence follows its printed lowest and highest gaps."""
+    above = any(" is above " in text for text in lines)
+    below = any(" is below " in text for text in lines)
+    assert (above, below) == (lowest > 0, highest < 0), lines
+
+
+def _check_two_sided(
+    lines: Sequence[str], *, period_line: re.Pattern[str], sign: int
+) -> tuple[int, int]:
     """Assert every relation a compare (`sign` -1) or sum_of (`sign` 1) digest states,
     from its printed text alone: each period's figure is its printed sides' difference
     or sum, the change is the latest figure less the first, and the lowest and highest
-    bound them. Returns how many relations it checked."""
+    bound them. A summary past the widening cap reads its stated gaps or sums at one
+    precision: the lowest and highest bound the first and latest, and the change is
+    the latest less the first. Returns how many relations it checked, and how many
+    summaries read as stated."""
     figures: list[_Read] = []
-    checked = 0
+    checked = stated = 0
     for line in lines:
+        if (match := _STATED_LINE.match(line)) is not None:
+            start, end, lowest, highest = (_operand(match[i]) for i in range(1, 5))
+            assert _dollars(match[5])[0] == _derived(end[0] - start[0], (start, end))[0], lines
+            assert lowest[0] <= min(start[0], end[0]), lines
+            assert max(start[0], end[0]) <= highest[0], lines
+            if sign == -1:
+                _check_signs(lines, lowest=lowest[0], highest=highest[0])
+            checked += 3
+            stated += 1
+            continue
         if (match := period_line.match(line)) is not None:
             first, second = _operand(match[2]), _operand(match[3])
             # A compare prints right before left and reads right less left.
@@ -1192,30 +1300,36 @@ def _check_two_sided(lines: Sequence[str], *, period_line: re.Pattern[str], sign
             assert lowest <= min(start, end) and max(start, end) <= highest, lines
             checked += 1
             if sign == -1:
-                above = any(" is above " in text for text in lines)
-                below = any(" is below " in text for text in lines)
-                assert (above, below) == (lowest > 0, highest < 0), lines
-    return checked
+                _check_signs(lines, lowest=lowest, highest=highest)
+    return checked, stated
 
 
 def test_a_compares_printed_figures_are_computed_from_the_printed_ones_beside_them() -> None:
-    """Over random three-period compares, a third with near-equal sides, every figure
-    the digest computes is computed from the printed figures beside it (`_derived`),
-    and the sign sentence follows the printed gaps."""
+    """Over random three-period compares, some with sides near-equal past the widening
+    cap, every figure the digest computes is computed from the printed figures beside
+    it (`_derived`), the extremes bound the first and latest, and the sign sentence
+    follows the printed gaps."""
     draw = random.Random(20261207)
-    checked = 0
+    checked = stated = 0
     for _ in range(1_000):
         rows = []
         for period in ("2019", "2020", "2021"):
             left = 10 ** draw.uniform(3, 9) * draw.choice((1, 1, -1))
             scale = draw.choice(
-                (draw.uniform(0.3, 3), 1 + draw.uniform(-1e-3, 1e-3), draw.uniform(-2, 2))
+                (
+                    draw.uniform(0.3, 3),
+                    1 + draw.uniform(-1e-3, 1e-3),
+                    1 + draw.uniform(-1e-9, 1e-9),
+                    draw.uniform(-2, 2),
+                )
             )
             rows.append((period, left, left * scale))
         lines = render_compare_digest(result=_compare_rows(*rows)).splitlines()
-        checked += _check_two_sided(lines, period_line=_PERIOD_LINE, sign=-1)
+        counts = _check_two_sided(lines, period_line=_PERIOD_LINE, sign=-1)
+        checked, stated = checked + counts[0], stated + counts[1]
 
     assert checked == 3_000
+    assert stated
 
 
 def _sum_rows(*rows: tuple[str, float, float]) -> SumOfFacts:
@@ -1250,23 +1364,27 @@ def test_a_sum_ofs_printed_figures_are_computed_from_the_printed_ones_beside_the
     its printed sides added and the change is the latest printed sum less the first
     (`_derived`)."""
     draw = random.Random(20261208)
-    checked = 0
+    checked = stated = 0
     for _ in range(1_000):
         rows = []
         for period in ("2019", "2020", "2021"):
             left = 10 ** draw.uniform(2, 10) * draw.choice((1, 1, -1))
             mode = draw.random()
-            if mode < 0.3:
+            if mode < 0.2:
                 right = -left * (1 + draw.uniform(-1e-4, 1e-4))
+            elif mode < 0.3:
+                right = -left * (1 + draw.uniform(-1e-10, 1e-10))
             elif mode < 0.6:
                 right = left * draw.uniform(0.15, 1)
             else:
                 right = left * draw.uniform(-1, 1)
             rows.append((period, left, right))
         lines = render_sum_of_digest(result=_sum_rows(*rows)).splitlines()
-        checked += _check_two_sided(lines, period_line=_SUM_LINE, sign=1)
+        counts = _check_two_sided(lines, period_line=_SUM_LINE, sign=1)
+        checked, stated = checked + counts[0], stated + counts[1]
 
     assert checked == 3_000
+    assert stated
 
 
 @pytest.mark.parametrize(
@@ -1302,6 +1420,25 @@ def test_a_sum_ofs_printed_figures_are_computed_from_the_printed_ones_beside_the
                 "  lowest US$147.0 in 2019, highest US$207.0 in 2022; change +US$60.0",
             ],
             id="a-change-at-its-sums-decimals",
+        ),
+        # Unwidened, the sums print alike while the US$40 one is the lowest.
+        pytest.param(
+            (("2019", 5e9, 5e9 + 99.0), ("2020", 5e9, 5e9 + 40.0), ("2021", 5e9, 5e9 + 99.0)),
+            [
+                "  first US$10.0000001 billion in 2019 "
+                "(Left US$5.0000000 billion, Right US$5.0000001 billion)",
+                "  lowest US$10.0000000 billion in 2020, highest US$10.0000001 billion in "
+                "2019; change US$0",
+            ],
+            id="sums-out-of-order-widen-within-the-cap",
+        ),
+        pytest.param(
+            (("2019", 5e12, -5e12 + 99.0), ("2020", 5e12, -5e12 + 40.0), ("2021", 5e12, -5e12)),
+            [
+                "  first US$99.0 (2019), latest US$0 (2021), lowest US$0 (2021), "
+                "highest US$99.0 (2019); change -US$99.0",
+            ],
+            id="sums-out-of-order-past-the-cap-read-as-stated",
         ),
     ],
 )
@@ -1492,7 +1629,8 @@ def test_a_partitioned_rank_digest_past_the_cap_lists_no_partition() -> None:
 
 def test_a_partition_totals_line_counts_every_rank_the_partition_keeps() -> None:
     """A partition showing 1 of its 3 ranks states the total of all 3 it keeps, so its
-    totals line counts the 3."""
+    totals line counts the 3 and names them as every rank, since "these" would read as
+    the one line above."""
     result = _partitioned_ranks(LIST_CAP, 3, limit=None)
     block = result.rank_blocks.shown[0]
     partitions = tuple(
@@ -1513,7 +1651,7 @@ def test_a_partition_totals_line_counts_every_rank_the_partition_keeps() -> None
     ).splitlines()
 
     assert "  country/R0, 1 of 3 shown:" in lines
-    assert "    These 3 total US$297." in lines
+    assert "    All 3 providers total US$297." in lines
 
 
 def test_a_counts_only_partitioned_rank_claims_no_lines() -> None:
@@ -2862,6 +3000,39 @@ _FRANCE_BIODIVERSITY = (
 )  # fmt: skip
 
 
+def test_a_cut_sum_by_period_states_its_first_latest_lowest_and_highest() -> None:
+    """A `total_by` over 33 years, past the list cap, states the four periods the rule
+    picks from the whole list and their figures, before the count of sums."""
+    values = (
+        *_FRANCE_BIODIVERSITY,
+        41522870.0, 58861203.0, 13994412.0, 87420155.0, 66310942.0, 19835574.0, 140772306.0,
+        48219935.0, 9874120.0, 72560388.0, 35108426.0, 101934257.0, 55287613.0,
+    )  # fmt: skip
+    summaries = tuple(
+        GroupSummary(
+            group_key=(("time_period", str(year)),),
+            value=value,
+            row_count=1,
+            time_period_min=str(year),
+            time_period_max=str(year),
+        )
+        for year, value in enumerate(values, start=1990)
+    )
+
+    digest = render_aggregate_digest(
+        group_by=("time_period",),
+        aggregation="sum",
+        result=_result(group_summaries=summaries),
+    )
+
+    assert digest.splitlines() == [
+        "Sum by period, 1990 to 2022: first US$7.16 million (1990), latest US$55.29 million "
+        "(2022), lowest US$6.57 million (2000), highest US$322.86 million (2006); change "
+        "+US$48.13 million (+672%).",
+        "33 sums, by period. top_n ranks them and chart draws them.",
+    ]
+
+
 def test_a_sum_by_period_alone_reads_as_a_series_over_time() -> None:
     """A sum by period is one series, so its first line, the line a `run_steps` step
     line shows, states its endpoints, extremes and change rather than a count of sums."""
@@ -2887,6 +3058,56 @@ def test_a_sum_by_period_alone_reads_as_a_series_over_time() -> None:
         "+US$121.8 million (+1,700%)."
     )
     assert lines[1:4] == ["The 20 sums:", "  2005: US$7.16 million", "  2006: US$11.5 million"]
+
+
+@pytest.mark.parametrize(
+    ("values", "line", "listed"),
+    [
+        # The endpoints widen until their change shows its third figure, and the list
+        # prints them so.
+        (
+            (845.52e6, 845.31e6),
+            "first US$845.52 million (2010), latest US$845.31 million (2011), lowest "
+            "US$845.31 million (2011), highest US$845.52 million (2010); change "
+            "-US$210,000 (-0.0248%)",
+            ["  2010: US$845.52 million", "  2011: US$845.31 million"],
+        ),
+        # A value between them prints beside the endpoints, as the series line prints
+        # the highest.
+        (
+            (100.52, 2400.0, 100.0),
+            "first US$100.52 (2010), latest US$100.00 (2012), lowest US$100.00 (2012), "
+            "highest US$2,400 (2011); change -US$0.52 (-0.517%)",
+            ["  2010: US$100.52", "  2011: US$2,400", "  2012: US$100.00"],
+        ),
+    ],
+    ids=["widened-endpoints", "a-peak-beside-them"],
+)
+def test_a_series_by_period_prints_each_period_one_way(
+    values: tuple[float, ...], line: str, listed: list[str]
+) -> None:
+    """A period the series line names prints there as its list line prints it, so the
+    change is the difference of the figures the list prints."""
+    summaries = tuple(
+        GroupSummary(
+            group_key=(("time_period", str(year)),),
+            value=value,
+            row_count=1,
+            time_period_min=str(year),
+            time_period_max=str(year),
+        )
+        for year, value in enumerate(values, start=2010)
+    )
+    digest = render_aggregate_digest(
+        group_by=("time_period",),
+        aggregation="sum",
+        result=_result(group_summaries=summaries, expected_cell_count=len(values)),
+    )
+
+    lines = digest.splitlines()
+    span = f"2010 to {2009 + len(values)}"
+    assert lines[0] == f"Sum by period, {span}: {line}."
+    assert lines[2:] == listed
 
 
 _DONORS = {
@@ -3401,13 +3622,16 @@ def test_a_per_period_rankings_head_names_what_it_ranks(
 
 
 def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> None:
-    """The sentence counting a share list cut to its first and latest sits under the
-    list, so an answer warning cannot come between them."""
+    """A cut share list keeps its first and latest part and whole under its series
+    line, and the sentence counting it sits under them, so an answer warning cannot
+    come between them."""
     [case] = [case for case in VECTOR_CASES if case.id == "vector_share_of_unkeyed"]
 
     lines = case.render(**case.kwargs).splitlines()
 
-    assert lines[-1].startswith("  40 shares in all, 1990 to 2029; these are the first")
+    assert lines[1].startswith("  first ")
+    assert lines[2] == "  first 1990: US$1.00 of US$1,000; latest 2029: US$1.00 of US$1,000"
+    assert lines[3].startswith("  40 shares in all, 1990 to 2029.")
 
 
 def test_a_join_digest_states_its_count_and_its_dropped_keys_once() -> None:
@@ -3496,6 +3720,49 @@ def test_a_zero_denominator_is_stated_once_for_neither_side() -> None:
     assert shared.exclusions_sentences(records) == [
         "1 recipient had a denominator of zero, so no figure is given for it."
     ]
+
+
+@pytest.mark.parametrize(
+    ("count", "nouns", "columns", "axis_count", "head"),
+    [
+        (30, ("reporter value", "reporter values"), ["reporter"], 30, "30 reporter values."),
+        (32, ("row", "rows"), ["reporter"], 32, "32 rows, by reporter value."),
+        (31, ("row", "rows"), ["reporter"], 32, "31 rows, by reporter value (32)."),
+        (120, ("mean", "means"), ["time_period"], 120, "120 means, by period."),
+    ],
+)
+def test_a_cut_list_of_one_entry_per_value_states_its_count_once(
+    count: int, nouns: tuple[str, str], columns: list[str], axis_count: int, head: str
+) -> None:
+    facts = MoveFacts.model_validate(
+        {
+            "periods": {"count": axis_count},
+            "roles": [{"column": "reporter", "count": axis_count}],
+        }
+    )
+    with shared.stating_move_facts(facts):
+        sentence = shared.cut_list_sentence(count, nouns, columns=columns)
+
+    assert sentence == f"{head} top_n ranks them and chart draws them."
+
+
+@pytest.mark.parametrize(
+    ("case_id", "sentence"),
+    [
+        ("vector_quotient_of_keyed_daily", "102 quotients, by period."),
+        ("vector_share_of_keyed", "22 reporter values, by period (3)."),
+        ("vector_share_of_keyed_ties", "30 reporter values, by period (3)."),
+        ("vector_filter", "32 rows, by reporter value."),
+    ],
+)
+def test_a_cut_list_leaves_out_an_axis_of_one_value_and_a_count_it_repeats(
+    case_id: str, sentence: str
+) -> None:
+    [case] = [case for case in VECTOR_CASES if case.id == case_id]
+
+    lines = case.render(**case.kwargs).splitlines()
+
+    assert f"{sentence} top_n ranks them and chart draws them." in lines
 
 
 def test_a_cut_list_names_the_statvar_column_as_measures() -> None:

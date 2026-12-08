@@ -307,10 +307,12 @@ compares names as the plan writes them. Admission checks again by graph ref,
 each side's names resolved against the source its dataset requirement pins
 (`harness.agents.planner.submit.pins.entity_refs`), so "United States" over a whole naming
 "United States of America" is refused when both resolve to one ref; two
-names are compared as written where either resolves no ref. An ask with no `over` is not checked. The
-orchestrator's `plan` call is refused until an ask names in `over` the side a
-search's `share_of` operation runs over, or in `by` when the search also held
-that side open (`harness.tools.asks.breakdowns_missing`).
+names are compared as written where either resolves no ref. `Plan` validation
+checks the ask's `over` alone, so a stored plan keeps loading; admission also
+checks each share's own `over` and the axis a keyed share pools across, for the
+shares and quotients a plan adds or changes. The
+orchestrator's `plan` call is refused until each party a search held open is named
+in the `by` or `over` of some ask (`harness.tools.asks.breakdowns_missing`).
 
 A dataset requirement whose `across` states the place party, such as
 `'country'`, names no place. When its source

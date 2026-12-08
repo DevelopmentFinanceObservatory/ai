@@ -217,10 +217,8 @@ class SearchReading(StrictModel):
     `open_roles` those of them it asked to hold open, every member listed,
     rather than name: each a `PARTY_ROLES` word, or the role column
     (`origin`, `destination`) for a word that names a side of the flow
-    alone (`harness.plan.terms.parties.open_party`). `share_over` is the role column
-    of each side a `share_of` operation of the part runs over, whose whole
-    spans every member of it. `refusal_code` is the reason code a `no_data`
-    part gave, and `category` its category: `unresolved` when search
+    alone (`harness.plan.terms.parties.open_party`). `refusal_code` is the
+    reason code a `no_data` part gave, and `category` its category: `unresolved` when search
     could not read the words, `absent` when it read them and found nothing.
     `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
@@ -274,7 +272,6 @@ class SearchReading(StrictModel):
     open_axes: tuple[OpenAxisReading, ...] = ()
     asked_roles: tuple[str, ...] = ()
     open_roles: tuple[str, ...] = Field(default=(), exclude_if=lambda roles: not roles)
-    share_over: tuple[str, ...] = Field(default=(), exclude_if=lambda sides: not sides)
     recent_years: tuple[YearCount, ...] = ()
     refusal_code: str | None = None
     category: str | None = Field(default=None, exclude_if=lambda category: category is None)
@@ -314,6 +311,16 @@ class SearchReading(StrictModel):
         if offering is not None and "sibling_of" not in data:
             data["sibling_of"] = {"spec_id": offering, "axis": "what"}
         return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_share_over(cls, data: Any) -> Any:
+        """Drop a stored `share_over`, a field of earlier readings. A
+        conversation can be reopened at any time, and a reading that fails
+        validation is skipped when its ledger is read."""
+        if not isinstance(data, Mapping) or "share_over" not in data:
+            return data
+        return {key: value for key, value in data.items() if key != "share_over"}
 
     @property
     def other_count_of(self) -> str | None:
@@ -389,7 +396,6 @@ class SearchReading(StrictModel):
             ),
             asked_roles=tuple(str(role) for role in part.get("asked_roles") or ()),
             open_roles=tuple(str(role) for role in part.get("open_roles") or ()),
-            share_over=tuple(str(side) for side in part.get("share_over") or ()),
             refusal_code=str_or_none(part.get("reason")),
             category=str_or_none(part.get("category")),
             unbound_qualifiers=tuple(

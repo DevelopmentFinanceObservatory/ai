@@ -593,6 +593,16 @@ def test_a_stored_sibling_reading_names_the_reading_that_offered_it(
     assert SearchReading.model_validate(dumped) == reading
 
 
+def test_a_stored_share_over_is_dropped_on_reading() -> None:
+    """A stored reading that carries `share_over` still validates, and dumps
+    without it."""
+    reading = SearchReading.model_validate(
+        {"text": "aid", "status": "definite", "spec_id": "spec_x", "share_over": ["origin"]}
+    )
+
+    assert "share_over" not in reading.model_dump(mode="json")
+
+
 def test_reading_reads_the_structured_fields_a_part_adds() -> None:
     part = {
         **FIXTURE["searches"]["france_bilateral"][1]["output"]["parts"][0],

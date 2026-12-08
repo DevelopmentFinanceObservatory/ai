@@ -37,7 +37,7 @@ from data_mcp.definitions.writes import windowed_identity
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.frame import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
-from evals.planner_entry.recordings import case_dir, recording_path
+from evals.planner_entry.recordings import recording_path
 from harness.agents.planner.prompt.refusals import repair_words, translation_problems
 from harness.agents.planner.translate.repairs import _compile_failure_action, permitted_repair
 from harness.pipeline.compilation.compile import compile_plan
@@ -1409,9 +1409,10 @@ def test_an_axis_less_share_of_a_pooled_multi_member_numerator_is_share_axis_req
     # as the denominator does, so the quotient is 1 at every period --
     # the live regression this guards against, reproduced. The two sides
     # read separate retrievals (`ShareOfOperation` itself refuses a
-    # numerator and denominator that are otherwise identical), so
-    # `DEGENERATE_SIDES`'s own identity check, keyed by retrieve op id,
-    # never sees them as the same thing either.
+    # numerator and denominator that are otherwise identical) of two
+    # definitions, so `DEGENERATE_SIDES`'s own identity check, keyed by
+    # retrieve op id or by the one series two retrievals read, never sees
+    # them as the same thing either.
     pop_num = DatasetRequirement(
         id="pop_num",
         decision_ids=["measure"],
@@ -3149,6 +3150,73 @@ def test_two_filters_of_one_retrieval_are_degenerate_only_when_they_keep_the_sam
     )
 
     assert (Code.DEGENERATE_SIDES in _codes(result)) is degenerate, result.issues
+
+
+@pytest.mark.parametrize(
+    ("part_measure", "part_spec", "degenerate"),
+    [
+        pytest.param("ODA gross disbursements", SPEC_KENYA, True, id="one-series"),
+        pytest.param("ODA gross disbursements to health", SPEC_OTHER, False, id="two-series"),
+    ],
+)
+def test_a_share_whose_part_and_whole_resolve_to_one_series_is_degenerate(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    source: SourceFactory,
+    part_measure: str,
+    part_spec: str,
+    degenerate: bool,
+) -> None:
+    # The United States' ODA to Kenya over its "total ODA gross
+    # disbursements" to Kenya, stating that the whole totals across no
+    # party. Search resolving both wordings to one definition makes the share
+    # 100% every year; health aid on another definition is a share by measure.
+    us_to_kenya = (
+        Entity(name="United States", role="donor"),
+        Entity(name="Kenya", role="recipient"),
+    )
+    period = Period(start=2015, end=2023)
+    part = DatasetRequirement(
+        id="part",
+        decision_ids=["measure"],
+        measure=part_measure,
+        entities=us_to_kenya,
+        period=period,
+    )
+    whole = DatasetRequirement(
+        id="whole",
+        decision_ids=["measure"],
+        measure="total ODA gross disbursements",
+        entities=tuple(reversed(us_to_kenya)),
+        period=period,
+    )
+    by_year = AggregateRequirement(
+        id="whole_by_year",
+        decision_ids=["measure"],
+        input_id="whole",
+        reduction=Reduction.SUM,
+        group_by=(GroupBy.PERIOD,),
+    )
+    share = ShareOfRequirement(
+        id="share",
+        decision_ids=["measure"],
+        numerator=RequirementSide(input_id="part"),
+        denominator=RequirementSide(input_id="whole_by_year"),
+        over=(),
+    )
+    plan = _draft([decision()], [part, whole, by_year, share])
+    resolved = (UNITED_STATES, _KENYA)
+
+    result = build(
+        plan,
+        build_translation(plan, {"part": part_spec, "whole": SPEC_KENYA}),
+        discovered={
+            "part": source(spec_id=part_spec, entities=resolved),
+            "whole": source(entities=resolved),
+        },
+    )
+
+    assert _codes(result) == ([Code.DEGENERATE_SIDES] if degenerate else []), result.issues
 
 
 def test_comparing_requirements_whose_periods_share_no_year_is_reported(
@@ -10849,10 +10917,12 @@ def test_a_recorded_share_of_a_donor_s_aid_to_a_region_holds_its_part(
     assert Code.SHARE_PART_OUTSIDE_WHOLE not in _codes(result)
 
 
-_G7_SHARE_CASE = case_dir("share-g7-africa-of-g7-total-aid")
+_G7_SHARE_CASE = (
+    Path(__file__).parent.parent.parent / "fixtures" / "pipeline" / "g7_share_of_total_aid"
+)
 _G7_SHARE_TASK = json.loads((_G7_SHARE_CASE / "task.json").read_text())
 _G7_SHARE_RECORDING = json.loads((_G7_SHARE_CASE / "recording.json").read_text())
-_G7_WHOLE_ANSWER = json.loads((_G7_SHARE_CASE / "answers" / "27a1bf31adac9590.json").read_text())
+_G7_WHOLE_ANSWER = json.loads((_G7_SHARE_CASE / "27a1bf31adac9590.json").read_text())
 
 
 def test_a_recorded_g7_share_divides_by_the_whole_its_part_compiles_to(

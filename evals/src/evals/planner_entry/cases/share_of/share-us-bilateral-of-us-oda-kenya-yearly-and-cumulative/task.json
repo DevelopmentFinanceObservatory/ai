@@ -7,13 +7,6 @@
     {
       "parts": [
         {
-          "operations": [
-            {
-              "over": "destination",
-              "verb": "share_of",
-              "phrase": "share of total US ODA"
-            }
-          ],
           "variable": "bilateral ODA",
           "entities": [
             {

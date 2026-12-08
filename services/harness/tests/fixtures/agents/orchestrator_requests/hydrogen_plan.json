@@ -25,7 +25,7 @@
         {
           "function_declarations": [
             {
-              "description": "Search DFO's data per measure asked; returns spec_ids or candidates. With share_of, variable names the numerator alone.",
+              "description": "Search DFO's data per measure asked; returns spec_ids or candidates.",
               "name": "search",
               "parameters_json_schema": {
                 "$defs": {
@@ -104,80 +104,12 @@
                     "title": "SearchEntity",
                     "type": "object"
                   },
-                  "SearchOperation": {
-                    "additionalProperties": false,
-                    "description": "What the question computes over this part.",
-                    "properties": {
-                      "verb": {
-                        "description": "What the question asks to compute.",
-                        "enum": [
-                          "rank",
-                          "aggregate",
-                          "growth",
-                          "share_of",
-                          "explain",
-                          "forecast",
-                          "report"
-                        ],
-                        "title": "Verb",
-                        "type": "string"
-                      },
-                      "phrase": {
-                        "description": "User's wording, e.g. 'top 5'. With share_of, variable names the numerator alone.",
-                        "maxLength": 200,
-                        "minLength": 1,
-                        "title": "Phrase",
-                        "type": "string"
-                      },
-                      "over": {
-                        "anyOf": [
-                          {
-                            "enum": [
-                              "place",
-                              "origin",
-                              "destination",
-                              "category",
-                              "year"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "origin: donors, creditors; destination: recipients, debtors; else no flow side.",
-                        "title": "Over"
-                      },
-                      "target_year": {
-                        "anyOf": [
-                          {
-                            "maximum": 2200,
-                            "minimum": 1000,
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "The year a forecast projects to.",
-                        "title": "Target Year"
-                      }
-                    },
-                    "required": [
-                      "verb",
-                      "phrase"
-                    ],
-                    "title": "SearchOperation",
-                    "type": "object"
-                  },
                   "SearchPart": {
                     "additionalProperties": false,
                     "description": "One measured variable the question asks for.",
                     "properties": {
                       "variable": {
-                        "description": "What is measured, in the user's words.",
+                        "description": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
                         "maxLength": 200,
                         "minLength": 1,
                         "title": "Variable",
@@ -249,24 +181,6 @@
                         "default": null,
                         "description": "Side to list by member, e.g. ['creditor']; none for a total or a named side.",
                         "title": "Open Roles"
-                      },
-                      "operations": {
-                        "anyOf": [
-                          {
-                            "items": {
-                              "$ref": "#/$defs/SearchOperation"
-                            },
-                            "maxItems": 8,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "What the question computes over this part.",
-                        "title": "Operations"
                       },
                       "sources": {
                         "anyOf": [
@@ -1055,7 +969,7 @@
         {
           "function_declarations": [
             {
-              "description": "Search DFO's data per measure asked; returns spec_ids or candidates. With share_of, variable names the numerator alone.",
+              "description": "Search DFO's data per measure asked; returns spec_ids or candidates.",
               "name": "search",
               "parameters_json_schema": {
                 "$defs": {
@@ -1134,80 +1048,12 @@
                     "title": "SearchEntity",
                     "type": "object"
                   },
-                  "SearchOperation": {
-                    "additionalProperties": false,
-                    "description": "What the question computes over this part.",
-                    "properties": {
-                      "verb": {
-                        "description": "What the question asks to compute.",
-                        "enum": [
-                          "rank",
-                          "aggregate",
-                          "growth",
-                          "share_of",
-                          "explain",
-                          "forecast",
-                          "report"
-                        ],
-                        "title": "Verb",
-                        "type": "string"
-                      },
-                      "phrase": {
-                        "description": "User's wording, e.g. 'top 5'. With share_of, variable names the numerator alone.",
-                        "maxLength": 200,
-                        "minLength": 1,
-                        "title": "Phrase",
-                        "type": "string"
-                      },
-                      "over": {
-                        "anyOf": [
-                          {
-                            "enum": [
-                              "place",
-                              "origin",
-                              "destination",
-                              "category",
-                              "year"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "origin: donors, creditors; destination: recipients, debtors; else no flow side.",
-                        "title": "Over"
-                      },
-                      "target_year": {
-                        "anyOf": [
-                          {
-                            "maximum": 2200,
-                            "minimum": 1000,
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "The year a forecast projects to.",
-                        "title": "Target Year"
-                      }
-                    },
-                    "required": [
-                      "verb",
-                      "phrase"
-                    ],
-                    "title": "SearchOperation",
-                    "type": "object"
-                  },
                   "SearchPart": {
                     "additionalProperties": false,
                     "description": "One measured variable the question asks for.",
                     "properties": {
                       "variable": {
-                        "description": "What is measured, in the user's words.",
+                        "description": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
                         "maxLength": 200,
                         "minLength": 1,
                         "title": "Variable",
@@ -1279,24 +1125,6 @@
                         "default": null,
                         "description": "Side to list by member, e.g. ['creditor']; none for a total or a named side.",
                         "title": "Open Roles"
-                      },
-                      "operations": {
-                        "anyOf": [
-                          {
-                            "items": {
-                              "$ref": "#/$defs/SearchOperation"
-                            },
-                            "maxItems": 8,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "What the question computes over this part.",
-                        "title": "Operations"
                       },
                       "sources": {
                         "anyOf": [
@@ -2120,7 +1948,7 @@
         {
           "function_declarations": [
             {
-              "description": "Search DFO's data per measure asked; returns spec_ids or candidates. With share_of, variable names the numerator alone.",
+              "description": "Search DFO's data per measure asked; returns spec_ids or candidates.",
               "name": "search",
               "parameters_json_schema": {
                 "$defs": {
@@ -2199,80 +2027,12 @@
                     "title": "SearchEntity",
                     "type": "object"
                   },
-                  "SearchOperation": {
-                    "additionalProperties": false,
-                    "description": "What the question computes over this part.",
-                    "properties": {
-                      "verb": {
-                        "description": "What the question asks to compute.",
-                        "enum": [
-                          "rank",
-                          "aggregate",
-                          "growth",
-                          "share_of",
-                          "explain",
-                          "forecast",
-                          "report"
-                        ],
-                        "title": "Verb",
-                        "type": "string"
-                      },
-                      "phrase": {
-                        "description": "User's wording, e.g. 'top 5'. With share_of, variable names the numerator alone.",
-                        "maxLength": 200,
-                        "minLength": 1,
-                        "title": "Phrase",
-                        "type": "string"
-                      },
-                      "over": {
-                        "anyOf": [
-                          {
-                            "enum": [
-                              "place",
-                              "origin",
-                              "destination",
-                              "category",
-                              "year"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "origin: donors, creditors; destination: recipients, debtors; else no flow side.",
-                        "title": "Over"
-                      },
-                      "target_year": {
-                        "anyOf": [
-                          {
-                            "maximum": 2200,
-                            "minimum": 1000,
-                            "type": "integer"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "The year a forecast projects to.",
-                        "title": "Target Year"
-                      }
-                    },
-                    "required": [
-                      "verb",
-                      "phrase"
-                    ],
-                    "title": "SearchOperation",
-                    "type": "object"
-                  },
                   "SearchPart": {
                     "additionalProperties": false,
                     "description": "One measured variable the question asks for.",
                     "properties": {
                       "variable": {
-                        "description": "What is measured, in the user's words.",
+                        "description": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
                         "maxLength": 200,
                         "minLength": 1,
                         "title": "Variable",
@@ -2344,24 +2104,6 @@
                         "default": null,
                         "description": "Side to list by member, e.g. ['creditor']; none for a total or a named side.",
                         "title": "Open Roles"
-                      },
-                      "operations": {
-                        "anyOf": [
-                          {
-                            "items": {
-                              "$ref": "#/$defs/SearchOperation"
-                            },
-                            "maxItems": 8,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ],
-                        "default": null,
-                        "description": "What the question computes over this part.",
-                        "title": "Operations"
                       },
                       "sources": {
                         "anyOf": [

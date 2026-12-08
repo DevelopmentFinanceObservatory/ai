@@ -477,7 +477,8 @@ class OperationChecks(BuildBase):
         `None` for a side read whole. `any_units` is for a verb that pairs
         sides in any two units, which skips `_check_frame_units`.
 
-        Two sides over the same rows set a series against itself, unless
+        Two sides over the same rows set a series against itself, as do two
+        retrievals of one series (`_side_series`) keeping the same names, unless
         exactly one is keyed and its key holds other than one member
         (`_key_members`, empty for an open column): the keyed side then
         keeps each member apart and the other pools them. One side read both
@@ -495,11 +496,26 @@ class OperationChecks(BuildBase):
             if axis is not None
         ]
         pools_apart = len(keyed_sides) == 1 and len(self._key_members(*keyed_sides[0])) != 1
-        if left_identity == right_identity and not pools_apart:
+        series = self._side_series(left)
+        one_series = (
+            left_identity[0] != right_identity[0]
+            and series is not None
+            and series == self._side_series(right)
+        )
+        if (
+            left_identity[1] == right_identity[1]
+            and (left_identity[0] == right_identity[0] or one_series)
+            and not pools_apart
+        ):
             frame, by_role = left_identity
+            read = (
+                f"{frame!r} and {right_identity[0]!r}, which read one series ({series[0]})"
+                if one_series and series is not None
+                else repr(frame)
+            )
             names = sorted({name for _, kept in by_role for name in kept})
             kept = repr(names[0]) if len(names) == 1 else repr(names)
-            about = f"{kept} of {frame!r}" if names else f"the whole of {frame!r}"
+            about = f"{kept} of {read}" if names else f"the whole of {read}"
             self._issue(
                 CompileIssueCode.DEGENERATE_SIDES,
                 f"operation {op_id!r} sets one side against itself: both sides are {about}",

@@ -8,12 +8,6 @@
       "parts": [
         {
           "variable": "education aid",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of total aid"
-            }
-          ],
           "entities": [
             {
               "role": "to",
@@ -32,12 +26,6 @@
             }
           ],
           "time": "2016 to 2025",
-          "operations": [
-            {
-              "verb": "share_of",
-              "phrase": "share of total aid"
-            }
-          ],
           "variable": "health aid"
         },
         {
@@ -179,6 +167,7 @@
         "denominator": {
           "input_id": "agg_total"
         },
+        "over": [],
         "kind": "share_of",
         "numerator": {
           "input_id": "agg_edu"
@@ -191,6 +180,7 @@
         "denominator": {
           "input_id": "agg_total"
         },
+        "over": [],
         "accept_provider_difference": true,
         "numerator": {
           "input_id": "agg_health"
