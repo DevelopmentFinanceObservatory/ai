@@ -678,7 +678,10 @@ def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
             id="cells-not-a-list",
         ),
         pytest.param(
-            lambda result: {**result, "cells": [{"value": 1.0}]},
+            lambda result: {
+                **result,
+                "cells": [{"time_period": "2021", "value": 1.0}],
+            },
             [("malformed_summary", ("result", "cells", 0, "key"))],
             id="cell-without-key",
         ),

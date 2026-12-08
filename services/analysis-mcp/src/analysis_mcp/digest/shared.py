@@ -39,7 +39,14 @@ from typing import Any, Literal
 from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from common.reading.breakdown_labels import NO_LABELS
-from common.reading.figures import Printed, UnitReading, printed_operands, unit_reading
+from common.reading.figures import (
+    Printed,
+    SeriesPoint,
+    UnitReading,
+    printed_operands,
+    series_summary,
+    unit_reading,
+)
 from common.reading.figures import printed as printed_figure
 from common.reading.lists import joined
 from common.reading.role_nouns import MEMBER_NOUNS, role_nouns
@@ -57,6 +64,7 @@ from analysis_mcp.summary.models import (
     OneSidedPair,
     PooledParties,
     QuotientOfFacts,
+    SeriesPoints,
     ShareOfFacts,
     SidedFacts,
     cell_count,
@@ -313,6 +321,25 @@ def list_prints(listed: Bounded[Any]) -> bool:
     """Whether a list prints line by line: held whole, within `LIST_CAP`, and the caller
     did not ask for counts."""
     return listed.complete and listed.count <= LIST_CAP and not counts_only()
+
+
+def stated_series_text[T](
+    points: SeriesPoints[T],
+    *,
+    point: Callable[[T], SeriesPoint],
+    unit: UnitReading,
+    label: str | None = None,
+) -> str:
+    """A series as its stated points read (`series_summary`), whatever the cut of its
+    list keeps: each entry read as a point of the series by `point`."""
+    return series_summary(
+        first=point(points.first),
+        latest=point(points.latest),
+        lowest=point(points.lowest),
+        highest=point(points.highest),
+        unit=unit,
+        label=label,
+    )
 
 
 # ----------------------------------------------------------------------------
