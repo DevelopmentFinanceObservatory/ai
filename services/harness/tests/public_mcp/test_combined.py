@@ -1031,10 +1031,10 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     # Each surface's page re-reads a component with the tool that surface lists.
     assert _reread_of(direct) == theme.OWN_REREAD
     assert [_reread_of(content) for content in read] == [server.PUBLIC_REREAD] * 2
-    # The child's cache hint on the current URI reaches clients through the parent,
-    # on the one revision whose results carry hints.
-    if mode != "legacy":
-        assert (hinted.ttl_ms, hinted.cache_scope) == (server.RENDERER_TTL_MS, "public")
+    # The child's cache hint on the current URI reaches clients through the parent on
+    # 2026-07-28. A 2025-11-25 result carries no hint, so the client reads the defaults.
+    hint = (server.RENDERER_TTL_MS, "public") if mode != "legacy" else (0, "private")
+    assert (hinted.ttl_ms, hinted.cache_scope) == hint
     logged = [
         r.getMessage()
         for r in caplog.records

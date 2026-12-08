@@ -513,9 +513,11 @@ install_middleware(mcp)
 
 
 # How long a host may keep the renderer page it read under the current URI, and
-# share it between users. `renderer_page_uri` names a hash of the page and its CSP,
-# so a changed page arrives under a new URI and a kept one never goes stale.
-RENDERER_TTL_MS = 86_400_000
+# share it between users. After a release, a host that kept the page under the
+# previous URI draws with it for up to this long, where `renderer_at_any_version`
+# would give it the new page; five minutes is about as long as a rollout already
+# serves the old and new revisions side by side.
+RENDERER_TTL_MS = 300_000
 
 
 def _renderer_result(*, cacheable: bool) -> ResourceResult:

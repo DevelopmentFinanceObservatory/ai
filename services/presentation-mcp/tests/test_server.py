@@ -1390,7 +1390,7 @@ async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
 async def test_only_the_current_renderer_uri_may_be_kept_and_shared(
     stub_platform: None,
 ) -> None:
-    """The current URI names its page, so a host may keep it for a day and share it
+    """A host may keep the current URI's page for `RENDERER_TTL_MS` and share it
     between users. An old URI answers with whatever page is current, so it does not."""
     async with Client(mcp) as client:
         current = await client.read_resource_mcp(_RENDERER_URI)
