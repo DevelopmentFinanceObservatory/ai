@@ -45,6 +45,9 @@ class ThreadCalls:
         )
         self._lock = threading.Lock()
         self._held: set[concurrent.futures.Future[Any]] = set()
+        # The future each held call's caller awaits, which is cancelled when the caller
+        # stops waiting.
+        self._callers: dict[concurrent.futures.Future[Any], asyncio.Future[Any]] = {}
         self._closing = False
 
     async def run[T](self, fn: Callable[..., T], *args: object) -> T:
@@ -61,20 +64,24 @@ class ThreadCalls:
                 raise StoreClosedError(f"{self._name} is closed")
             future = self._executor.submit(_in_context, context, fn, args)
             self._held.add(future)
+            waiting = self._callers[future] = asyncio.wrap_future(future)
         future.add_done_callback(self._ended)
-        return await asyncio.wrap_future(future)
+        return await waiting
 
     def _ended(self, future: concurrent.futures.Future[Any]) -> None:
         with self._lock:
             self._held.discard(future)
+            self._callers.pop(future, None)
 
     async def close(self, *, until: float) -> int:
         """Refuse new calls, let queued ones run, and wait for every held call until
         `until` on the running loop's clock. Returns how many still run then. A call that
-        still runs then and fails later is logged at WARNING on the store's logger."""
+        still runs then and fails later is logged at WARNING on the store's logger when
+        its caller had stopped waiting, and left to its caller otherwise."""
         with self._lock:
             self._closing = True
             held = list(self._held)
+            callers = {future: self._callers.get(future) for future in held}
         self._executor.shutdown(wait=False)
         if not held:
             return 0
@@ -84,25 +91,28 @@ class ThreadCalls:
             len(held),
         )
         loop = asyncio.get_running_loop()
-        done, left = await asyncio.wait(
-            [asyncio.wrap_future(future) for future in held],
-            timeout=max(until - loop.time(), 0),
-        )
+        waits = {asyncio.wrap_future(future): future for future in held}
+        done, left = await asyncio.wait(waits, timeout=max(until - loop.time(), 0))
         # Each failure was its caller's to read; reading it here keeps asyncio from
         # reporting it as never retrieved.
         for ended in done:
             if not ended.cancelled():
                 ended.exception()
-        # No caller is left to read how a call still running ends: read it, and log a
-        # failure, as it ends.
+        # A call still running is read as it ends, so asyncio never reports its failure
+        # unread, and the failure is logged here only when its caller had stopped
+        # waiting: a caller still waiting gets it and handles it.
         for running in left:
-            running.add_done_callback(self._ended_late)
+            caller = callers.get(waits[running])
+            running.add_done_callback(lambda ended, caller=caller: self._ended_late(ended, caller))
         return len(left)
 
-    def _ended_late(self, future: asyncio.Future[Any]) -> None:
-        if not future.cancelled() and (exc := future.exception()) is not None:
-            self._logger.warning(
-                "%s: a call on a worker thread failed after the shutdown deadline",
-                self._name,
-                exc_info=exc,
-            )
+    def _ended_late(self, future: asyncio.Future[Any], caller: asyncio.Future[Any] | None) -> None:
+        if future.cancelled() or (exc := future.exception()) is None:
+            return
+        if caller is not None and not caller.cancelled():
+            return
+        self._logger.warning(
+            "%s: a call on a worker thread failed after the shutdown deadline",
+            self._name,
+            exc_info=exc,
+        )
