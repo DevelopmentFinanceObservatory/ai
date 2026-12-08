@@ -15,6 +15,7 @@ from common.reading.figures import (
     Printed,
     SeriesPoint,
     UnitReading,
+    annual_rate,
     difference,
     printed,
     printed_operands,
@@ -210,6 +211,27 @@ def test_the_percent_is_computed_from_the_printed_endpoints() -> None:
     assert (change.signed, relative_change(start, end).signed) == ("+US$851", "+77.9%")
     assert _figure(1942.5880275619 / 1091.5187310119 - 1, unit=FRACTION) == "78.0%"
     assert (start.amount, end.amount, change.amount) == (Decimal(1092), Decimal(1943), Decimal(851))
+
+
+@pytest.mark.parametrize(
+    ("values", "years", "rate"),
+    [
+        # France's biodiversity ODA, 2005 to 2024: 18.017 times over 19 years.
+        ((7158839.0, 129001756.0), 19, "+16.4%"),
+        ((1092.0, 1943.0), 13, "+4.53%"),
+        ((200.0, 100.0), 2, "-29.3%"),
+        ((100.0, 131.6), 1, "+31.6%"),
+        ((0.0, 5.0), 3, NO_VALUE),
+        ((-5.0, -2.0), 3, NO_VALUE),
+        ((100.0, 131.6), 0, NO_VALUE),
+    ],
+)
+def test_the_rate_a_year_compounds_the_printed_first_into_the_printed_latest(
+    values: tuple[float, float], years: int, rate: str
+) -> None:
+    start, end = printed_operands(list(values), unit=USD, toward="difference").operands
+
+    assert annual_rate(start, end, years=years).signed == rate
 
 
 def test_half_rounds_away_from_zero() -> None:
@@ -831,6 +853,7 @@ def _every_route(values: list[float], unit: UnitReading) -> Iterator[Printed]:
     for first, latest in (sides.operands, lone[:2]):
         yield difference(first, latest)
         yield relative_change(first, latest)
+        yield annual_rate(first, latest, years=3)
         yield share(first, latest)
 
 

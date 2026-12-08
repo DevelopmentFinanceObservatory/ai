@@ -4,9 +4,10 @@ A figure prints three significant figures with a scale word (`US$845.5 million`,
 `4.97%`), and a value prints one way wherever it appears, so two values that differ
 past their third figure can print alike. Exact values enter only through the printing
 layer (`printed`, `printed_operands`), and a figure computed from others enters only
-through the derivation layer (`difference`, `total`, `relative_change`, `share`), which
-takes `Printed` figures and nothing else. So every derived figure is computed from the
-printed figures beside it, and may be one unit off the exact value in its last digit.
+through the derivation layer (`difference`, `total`, `relative_change`, `annual_rate`,
+`share`), which takes `Printed` figures and nothing else. So every derived figure is
+computed from the printed figures beside it, and may be one unit off the exact value in
+its last digit.
 A share below 100% that would round to 100% widens until it reads below it (99.994%
 reads `99.99%`), so a part smaller than its whole never reads as all of it.
 
@@ -59,6 +60,9 @@ SERIES_LINE_CAP = 8
 
 # Wide enough to round any finite float's exact expansion.
 _CONTEXT = Context(prec=400)
+# A root of a ratio of printed figures, which has no exact expansion: forty digits
+# round a per cent to three figures far past any tie.
+_ROOT_CONTEXT = Context(prec=40)
 
 # Decimals a mantissa below one takes, so float noise such as 7e-15 reads "0".
 _MAX_DECIMALS = 9
@@ -667,6 +671,23 @@ def relative_change(first: Printed, latest: Printed) -> Printed:
     if not first.amount or latest.amount is None:
         return _no_value(_PERCENT)
     return _ratio(_CONTEXT.divide((latest.amount - first.amount) * 100, first.amount))
+
+
+def annual_rate(first: Printed, latest: Printed, *, years: int) -> Printed:
+    """The rate a year that, compounded over `years` years, takes `first` to `latest`,
+    as a per cent, from the printed figures, rounded once to three figures: US$7.16
+    million to US$129.0 million over 19 years is `+16.4%`. No value when either reads
+    no value or reads zero or below, or `years` is below one."""
+    _checked(first, latest)
+    _one_unit((first, latest))
+    if years < 1 or first.amount is None or latest.amount is None:
+        return _no_value(_PERCENT)
+    if first.amount <= 0 or latest.amount <= 0:
+        return _no_value(_PERCENT)
+    growth = _ROOT_CONTEXT.power(
+        _ROOT_CONTEXT.divide(latest.amount, first.amount), _ROOT_CONTEXT.divide(1, years)
+    )
+    return _ratio((growth - 1) * 100)
 
 
 def share(part: Printed, whole: Printed) -> Printed:

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from common.reading.figures import (
     UnitReading,
+    annual_rate,
     difference,
     printed,
     printed_operands,
@@ -75,13 +76,46 @@ def _change_text(growth: EntityGrowth, *, change: str, unit: UnitReading) -> tup
     return relative_change(first, latest).signed, first.text, latest.text
 
 
-def _growth_line(growth: EntityGrowth, *, change: str, ordinal: bool, unit: UnitReading) -> str:
+def _years_between(window: tuple[str, str]) -> int | None:
+    """The whole years from the window's start to its end when both are years, such
+    as 19 for 2005 to 2024; `None` for any other period."""
+    start, end = window
+    if not all(len(period) == 4 and period.isdigit() for period in window):
+        return None
+    return int(end) - int(start)
+
+
+# Unit kinds an amount grows in, whose growth compounds a year. A per cent, a relative
+# change or a unitless figure is often itself a rate, whose rate a year misreads.
+_COMPOUNDING_KINDS = frozenset({"money", "count", "rate", "other"})
+
+
+def _compounded(growth: EntityGrowth, *, unit: UnitReading, years: int | None) -> str | None:
+    """The rate a year compounded over a window of more than one year, from the printed
+    endpoints (`annual_rate`): `+16.4% a year compounded`. `None` for a window of a
+    year or less, or of periods other than years, a unit outside `_COMPOUNDING_KINDS`,
+    an endpoint that prints at zero or below, where a rate a year has no value, or a
+    rate that reads zero."""
+    if years is None or years < 2 or unit.kind not in _COMPOUNDING_KINDS:
+        return None
+    first, latest = printed_operands(
+        [growth.value_start, growth.value_end], unit=unit, toward="difference"
+    ).operands
+    rate = annual_rate(first, latest, years=years)
+    return f"{rate.signed} a year compounded" if rate.amount else None
+
+
+def _growth_line(
+    growth: EntityGrowth, *, change: str, ordinal: bool, unit: UnitReading, years: int | None
+) -> str:
     key_words = key_text(growth.entity_key)
     if ordinal:
         return f"  {key_words}: {_places_text(growth)}"
     moved, first, latest = _change_text(growth, change=change, unit=unit)
     if moved == _NO_RATE:
         return f"  {key_words}: from {first} to {latest}, {moved}"
+    if change == "relative" and (yearly := _compounded(growth, unit=unit, years=years)):
+        moved = f"{moved} ({yearly})"
     return f"  {key_words}: {moved}, from {first} to {latest}"
 
 
@@ -104,6 +138,10 @@ def _one_sentence(
     went = f"The value went from {first} in {start} to {latest} in {end}"
     if moved == _NO_RATE:
         return f"{went}, with {moved}."
+    if change == "relative" and (
+        yearly := _compounded(growth, unit=unit, years=_years_between(window))
+    ):
+        return f"{went}, a change of {moved}, or {yearly}."
     return f"{went}, a change of {moved}."
 
 
@@ -140,7 +178,9 @@ def render_growth_digest(
     digest text a successful `growth` tool call returns.
 
     A relative change prints as the rate of its printed endpoints, and one sentence
-    says the rates are held as fractions, which a filter on the result compares. An
+    says the rates are held as fractions, which a filter on the result compares. Over a
+    window of more than one year, a relative change of an amount between two endpoints
+    above zero also states the rate a year compounded over it (`_compounded`). An
     absolute change prints in the input's unit, in percentage points for a per-cent
     kind. An input of rank positions (`DerivedMarker.ordinal`) reads in places. One
     entity reads as one sentence; more read as a line each when the list is whole, and
@@ -165,8 +205,9 @@ def render_growth_digest(
         if list_prints(growths):
             by = f", by {nouns[0]}" if entity_by else ""
             sections.append(f"{kind} from {span}{by}:")
+            years = _years_between(window)
             sections.extend(
-                _growth_line(growth, change=result.change, ordinal=ordinal, unit=unit)
+                _growth_line(growth, change=result.change, ordinal=ordinal, unit=unit, years=years)
                 for growth in shown
             )
             printed_growths = shown

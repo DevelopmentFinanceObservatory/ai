@@ -7,7 +7,7 @@ import dataclasses
 import random
 import re
 from collections.abc import Callable, Sequence
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Any
 
 import pytest
@@ -397,7 +397,7 @@ _SCALE_LINE = "Rates are held as fractions, so +31.6% is 0.316."
             "CurrencyUSD",
             None,
             131.58,
-            "  dcid:USA: +31.6%, from US$100.0 to US$131.6",
+            "  dcid:USA: +31.6% (+9.59% a year compounded), from US$100.0 to US$131.6",
             _SCALE_LINE,
             0.3158,
             id="relative-growth-of-dollars",
@@ -407,7 +407,7 @@ _SCALE_LINE = "Rates are held as fractions, so +31.6% is 0.316."
             "CurrencyUSD",
             None,
             100.35,
-            "  dcid:USA: +0.350%, from US$100.00 to US$100.35",
+            "  dcid:USA: +0.350% (+0.117% a year compounded), from US$100.00 to US$100.35",
             "Rates are held as fractions, so +0.350% is 0.00350.",
             0.0035,
             id="relative-growth-small-rise",
@@ -417,7 +417,7 @@ _SCALE_LINE = "Rates are held as fractions, so +31.6% is 0.316."
             "CurrencyUSD",
             None,
             99.65,
-            "  dcid:USA: -0.350%, from US$100.00 to US$99.65",
+            "  dcid:USA: -0.350% (-0.117% a year compounded), from US$100.00 to US$99.65",
             "Rates are held as fractions, so -0.350% is -0.00350.",
             -0.0035,
             id="relative-growth-small-drop",
@@ -439,7 +439,7 @@ _SCALE_LINE = "Rates are held as fractions, so +31.6% is 0.316."
             "CurrencyUSD",
             None,
             131.58,
-            "  dcid:USA: +31.6%, from US$100.0 to US$131.6",
+            "  dcid:USA: +31.6% (+9.59% a year compounded), from US$100.0 to US$131.6",
             _SCALE_LINE,
             (131.58 - 100.0) / 100.0,
             id="relative-growth-with-arithmetic-noise",
@@ -526,7 +526,7 @@ def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
             "CurrencyUSD",
             1e6,
             40.0,
-            "  dcid:USA: -100%, from US$1.00 million to US$40.0",
+            "  dcid:USA: -100% (-96.6% a year compounded), from US$1.00 million to US$40.0",
             id="a-rate-that-rounds-to-a-hundred",
         ),
         pytest.param(
@@ -579,11 +579,69 @@ def test_a_relative_growth_of_one_entity_with_a_start_that_prints_as_zero_states
     )
 
 
+@pytest.mark.parametrize(
+    ("window", "sentence"),
+    [
+        (
+            ("2005", "2024"),
+            "The value went from US$7.16 million in 2005 to US$129.0 million in 2024, a change "
+            "of +1,700%, or +16.4% a year compounded.",
+        ),
+        # Over one year the rate a year is the change itself.
+        (
+            ("2023", "2024"),
+            "The value went from US$7.16 million in 2023 to US$129.0 million in 2024, a change "
+            "of +1,700%.",
+        ),
+        # Periods other than years state no rate a year.
+        (
+            ("2005-Q1", "2024-Q1"),
+            "The value went from US$7.16 million in 2005-Q1 to US$129.0 million in 2024-Q1, a "
+            "change of +1,700%.",
+        ),
+    ],
+    ids=["years", "one-year", "quarters"],
+)
+def test_a_relative_growth_over_years_states_its_rate_a_year_compounded(
+    window: tuple[str, str], sentence: str
+) -> None:
+    """France's biodiversity ODA, which a model compounded by hand when the digest gave
+    only the change over the window."""
+    start, end = window
+    result = facts(
+        GrowthFacts,
+        frame=None,
+        resolved_unit="CurrencyUSD",
+        facet_selections=(),
+        warnings=(),
+        window_start=start,
+        window_end=end,
+        change="relative",
+        entity_growths=(
+            EntityGrowth(
+                entity_key=(),
+                value_start=7158839.0,
+                value_end=129001756.0,
+                growth_rate=129001756.0 / 7158839.0 - 1,
+                realised_coverage_fraction=1.0,
+            ),
+        ),
+    )
+
+    digest = render_growth_digest(window_start=start, window_end=end, entity_by=(), result=result)
+
+    assert digest.splitlines()[0] == sentence
+
+
 _FIGURE = re.compile(
     r"^([-+]?)(?:US\$)?([\d,]+(?:\.(\d+))?)(?: (million|billion|trillion))?"
     r"(%| percentage points?)?$"
 )
-_GROWTH_LINE = re.compile(r"^  dcid:USA: (\S+(?: \S+)*?), from (.+) to (.+)$")
+# Wide enough for a rate a year, a root with no exact expansion, to round at three figures.
+_ROOT = Context(prec=40)
+_GROWTH_LINE = re.compile(
+    r"^  dcid:USA: (\S+(?: \S+)*?)(?: \((\S+) a year compounded\))?, from (.+) to (.+)$"
+)
 
 
 def _figure(text: str) -> _Read:
@@ -614,7 +672,10 @@ def test_a_growths_change_is_computed_from_its_printed_endpoints(
 ) -> None:
     """Over random endpoints, a third of them near-equal, an absolute change is the
     printed latest less the printed first (`_derived`), in percentage points for a per
-    cent, and a relative change is their rate, rounded once to three figures."""
+    cent, and a relative change is their rate, rounded once to three figures. A relative
+    change in US dollars between endpoints above zero states the rate a year that
+    compounds the printed first into the printed latest over the window's three years,
+    rounded once to three figures, unless it reads zero."""
     draw = random.Random(20261211)
     top = 2 if resolved_unit == "Percent" else 9
     for _ in range(300):
@@ -634,11 +695,17 @@ def test_a_growths_change_is_computed_from_its_printed_endpoints(
         )
         match = _GROWTH_LINE.match(digest.splitlines()[1])
         assert match is not None, digest
-        first, latest = _figure(match[2]), _figure(match[3])
+        first, latest = _figure(match[3]), _figure(match[4])
         stated = _figure(match[1])[0]
         if change == "relative":
             assert stated == _per_cent_rate((latest[0] - first[0]) * 100 / first[0]), digest
+            yearly = None
+            if resolved_unit == "CurrencyUSD" and first[0] > 0 and latest[0] > 0:
+                root = _ROOT.power(_ROOT.divide(latest[0], first[0]), _ROOT.divide(1, 3))
+                yearly = _per_cent_rate((root - 1) * 100) or None
+            assert (_figure(match[2])[0] if match[2] else None) == yearly, digest
             continue
+        assert match[2] is None, digest
         assert stated == _derived(latest[0] - first[0], (first, latest))[0], digest
         assert match[1].endswith("percentage points") == (resolved_unit == "Percent"), digest
 
