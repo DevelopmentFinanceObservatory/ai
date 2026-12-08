@@ -591,6 +591,111 @@ async def test_a_turn_paused_under_another_model_resumes_with_no_signature_of_it
     assert other_model[:-2] + other_model[-1:] == same_model[:-2] + same_model[-1:]
 
 
+async def test_a_run_that_switches_model_replays_each_response_with_its_own_signatures() -> None:
+    """A run whose second call misses its first chunk continues on the fallback
+    model. Each response goes back signed only to the model that made it. The
+    fallback reads the first model's response with the dummy signature on its
+    call and no thought summary, and its own response with its signatures. The
+    turn resumed in the next request, on the first model, reads it the other
+    way round."""
+    life_expectancy = {"parts": [{"variable": "life expectancy"}]}
+    scripted = ScriptedGenai(
+        [
+            reply(
+                thought_part("Search it.", signature=b"sig-h-thought"),
+                call_part("search", life_expectancy, signature=b"sig-h-call"),
+            ),
+            Reply(chunks=[[text_part("late")]], stall_s=5.0),
+            reply(
+                thought_part("Search again.", signature=b"sig-f-thought"),
+                call_part("search", life_expectancy, signature=b"sig-f-call"),
+            ),
+            reply(call_part("plan", {"brief": "rank", "asks": ["rank"]}, signature=b"sig-f-plan")),
+            reply(text_part("Kenya ranks 3rd.")),
+        ]
+    )
+    orchestrator = orchestrator_agent(
+        build_orchestrator_tools(resolver=_Searches(), executor=_no_executor)
+    )
+    state: dict[str, Any] = {"surface": "studio"}
+
+    def model(budget: TurnBudget) -> Any:
+        return gemini_model(
+            "gemini-4-hydrogen",
+            client=scripted.client,
+            budget=budget,
+            role="orchestrator",
+            passes_text=True,
+        )
+
+    (handed,) = [
+        e
+        async for e in run_orchestrator(
+            orchestrator,
+            state=state,
+            turn_id="turn-1",
+            model=model(_budget(first_chunk_s=0.05, fallback_model="gemini-3.8-flash")),
+            opening=Opening(question="Rank Kenya", today=TODAY),
+        )
+        if isinstance(e, HandedOff)
+    ]
+    [
+        e
+        async for e in run_orchestrator(
+            orchestrator,
+            history=StoredHistory.model_validate_json(handed.history.model_dump_json()),
+            state=state,
+            turn_id="turn-1",
+            model=model(_budget(fallback_model="gemini-3.8-flash")),
+            hand_back=HandBack(answers="plan", result={"result": "Kenya is 3rd of 54."}),
+        )
+    ]
+
+    def signed(signature: bytes) -> str:
+        return base64.b64encode(signature).decode()
+
+    def model_turns(request: Any) -> list[list[dict[str, Any]]]:
+        return [
+            [
+                {key: value for key, value in part.items() if key != "function_call"}
+                | ({"call": part["function_call"]["name"]} if "function_call" in part else {})
+                for part in content["parts"]
+            ]
+            for content in (
+                content.model_dump(mode="json", exclude_none=True)
+                for content in request.content_list
+            )
+            if content["role"] == "model"
+        ]
+
+    hydrogen_signed = [
+        {"text": "Search it.", "thought": True, "thought_signature": signed(b"sig-h-thought")},
+        {"call": "search", "thought_signature": signed(b"sig-h-call")},
+    ]
+    flash_signed = [
+        {"text": "Search again.", "thought": True, "thought_signature": signed(b"sig-f-thought")},
+        {"call": "search", "thought_signature": signed(b"sig-f-call")},
+    ]
+    dummy = signed(b"skip_thought_signature_validator")
+    assert [request.model for request in scripted.requests] == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+    ]
+    assert model_turns(scripted.requests[2]) == [[{"call": "search", "thought_signature": dummy}]]
+    assert model_turns(scripted.requests[3]) == [
+        [{"call": "search", "thought_signature": dummy}],
+        flash_signed,
+    ]
+    assert model_turns(scripted.requests[4]) == [
+        hydrogen_signed,
+        [{"call": "search", "thought_signature": dummy}],
+        [{"call": "plan", "thought_signature": dummy}],
+    ]
+
+
 async def test_a_second_hand_off_in_one_response_is_answered_refused() -> None:
     questions = [{"question": "Which Congo?", "options": [{"label": "DR Congo"}]}]
     scripted = ScriptedGenai(

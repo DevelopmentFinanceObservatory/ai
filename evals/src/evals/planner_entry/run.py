@@ -359,7 +359,9 @@ async def _run_all(
     agent = AgentSettings()
     model = agent.planner_model_name
     # The texts the planner reads were written for one model (`harness.agents.models.surface`).
-    check_studio_models(model_name=Settings().model_name, planner_model_name=model)
+    check_studio_models(
+        model_name=Settings().model_name, planner_model_name=model, fallback_model_name=None
+    )
     at = revision()
     level = agent_thinking_config(agent.planner_thinking_level).thinking_level
     references = references_digest(by_id, recorded.cases)

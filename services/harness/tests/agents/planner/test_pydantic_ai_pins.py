@@ -6,10 +6,11 @@ These tests and the tests of the planner's turns, events and spans
 together. A failure here names the
 Pydantic AI behaviour the code depends on.
 
-The shipping code reaches three underscore-named Pydantic AI objects, all in
+The shipping code reaches four underscore-named Pydantic AI objects, all in
 `harness.agents.models.gemini_agent.GeminiModel`: the `_FrameworkNote` part type, and the
-`_map_model_request` and `_lookalike_note` methods it overrides. The tests under
-"Where the notes on lookalike frames go" pin them. Otherwise what it relies on
+`_map_model_request`, `_lookalike_note` and `_map_messages` methods it overrides. The tests under
+"Where the notes on lookalike frames go" pin the first three, and those under "Thoughts and
+their signatures" pin `_map_messages` and the `request_stream` it also overrides. Otherwise what it relies on
 is behaviour the library's guides do not state: how a request is shaped on the wire,
 which calls a run retries, when a tool runs within the run, how streamed chunks
 merge, when a run stops, and which span is current and what Pydantic AI writes on
@@ -59,9 +60,11 @@ from pydantic_ai._framing import lookalike_frame_note, lookalike_note_announceme
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import (
     ModelRequest,
+    ModelResponse,
+    ToolCallPart,
     UserPromptPart,
 )
-from pydantic_ai.models import Model, _FrameworkNote
+from pydantic_ai.models import Model, ModelRequestParameters, _FrameworkNote
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.usage import UsageLimits
@@ -631,6 +634,77 @@ async def test_an_unsigned_thought_summary_is_left_out_of_the_next_request() -> 
     replayed = scripted.requests[1].content_list[1].parts or []
     assert [part.thought for part in replayed] == [None]
     assert [part.thought for part in _responses(items)[0].parts] == [None]
+
+
+@pytest.mark.parametrize(
+    ("method", "parameters"),
+    [
+        ("_map_messages", ["self", "messages", "model_request_parameters"]),
+        (
+            "request_stream",
+            ["self", "messages", "model_settings", "model_request_parameters", "run_context"],
+        ),
+    ],
+)
+def test_the_google_model_methods_gemini_model_overrides_keep_their_parameters(
+    method: str, parameters: list[str]
+) -> None:
+    # `GeminiModel` overrides both, and passes every argument on in this order.
+    assert list(inspect.signature(getattr(GoogleModel, method)).parameters) == parameters
+
+
+def _signed_by(model_name: str) -> list[Any]:
+    """A request and a response `model_name` made, its call signed."""
+    call = ToolCallPart(
+        tool_name="bare",
+        args={},
+        tool_call_id="c",
+        provider_name="google",
+        provider_details={"thought_signature": "Y2FsbC1zaWc="},
+    )
+    return [
+        ModelRequest(parts=[UserPromptPart(QUESTION)], instructions=INSTRUCTION),
+        ModelResponse(parts=[call], model_name=model_name, provider_name="google"),
+    ]
+
+
+async def _replayed_call(model: Model, scripted: ScriptedGenai) -> types.Part:
+    """The call of a response another model made, as `model` sends it."""
+    messages = [
+        *_signed_by("gemini-4-hydrogen"),
+        ModelRequest(parts=[UserPromptPart("Go on.")], instructions=INSTRUCTION),
+    ]
+    async with model.request_stream(
+        messages, None, ModelRequestParameters(function_tools=[_BARE.tool_def])
+    ) as stream:
+        async for _ in stream:
+            pass
+    (call,) = scripted.requests[0].content_list[1].parts or ()
+    return call
+
+
+async def test_control_google_model_replays_another_models_signature() -> None:
+    # Pydantic AI accepts a signature from any model of the same provider, so it
+    # sends another Gemini model's signature, which Gemini refuses.
+    scripted = ScriptedGenai([reply(text_part("done"))])
+    model = GoogleModel(
+        MODEL, provider=GoogleProvider(client=scripted.client), profile=GEMINI_PROFILE
+    )
+
+    call = await _replayed_call(model, scripted)
+
+    assert call.thought_signature == b"call-sig"
+
+
+async def test_a_call_another_model_made_replays_with_the_skip_signature() -> None:
+    # `GeminiModel` sends another model's response unsigned, and Pydantic AI
+    # gives its first call the documented placeholder.
+    scripted = ScriptedGenai([reply(text_part("done"))])
+    model = gemini_model(MODEL, client=scripted.client, budget=None, role="planner")
+
+    call = await _replayed_call(model, scripted)
+
+    assert call.thought_signature == SKIP_THOUGHT_SIGNATURE
 
 
 # --- The client the model calls -------------------------------------------------------

@@ -214,7 +214,8 @@ class Settings(BaseServiceSettings):
     combined server's default of 16, since a refresh that replays holds its slot for up
     to 53 s against a tool call's 45.
 
-    The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
+    The `turn_*`, `model_first_chunk_s` and `studio_fallback_model` fields
+    bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
     `harness.turn.budget.TurnBudget`, which every orchestrator and planner
     model call reads (`harness.turn.budget.bounded_by`):
@@ -234,10 +235,16 @@ class Settings(BaseServiceSettings):
       what is left of it (`harness.plan.state.plan_slots.discovery_time_left`). Other tool
       calls keep their own timeouts, and the next model call finds the bound
       spent.
-    - `model_first_chunk_s` (12) is how long a streamed call may wait for its
-      first chunk, of any kind, before it is resent once. Only the first call
-      in a request to miss it is resent, and only before any chunk reached
-      the caller. 0.61% of dev calls waited longer.
+    - `model_first_chunk_s` (10) is how long a streamed call may wait for its
+      first chunk, of any kind. Only the first call in a request to miss it,
+      and only before any chunk reached the caller, is sent again, to
+      `studio_fallback_model` when one is set and otherwise to the same model. 3.7%
+      of 750 hydrogen orchestrator calls on prod waited longer than 10 s across
+      14 days.
+    - `studio_fallback_model` (`STUDIO_FALLBACK_MODEL`, `gemini-3.8-flash`) is
+      the model that call is sent to. Every later call in the request goes to
+      it too, and the next request starts on `model_name` again. Blank turns
+      the fallback off.
 
     A spent budget, cap or wall bound ends the request with its sentence
     (`harness.cards.plan_card.sentence_tables.STOP_SENTENCES`) as the final message, with no further
@@ -310,7 +317,8 @@ class Settings(BaseServiceSettings):
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)
     turn_wall_s: float = Field(default=600.0, gt=0, allow_inf_nan=False)
-    model_first_chunk_s: float = Field(default=12.0, gt=0, allow_inf_nan=False)
+    model_first_chunk_s: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    studio_fallback_model: str | None = "gemini-3.8-flash"
 
     @field_validator(
         "mcp_call_timeout_s",
@@ -327,9 +335,10 @@ class Settings(BaseServiceSettings):
         return value
 
     # A blank `STUDIO_API_TOKEN=` or `LIVE_REFRESH_PRINCIPAL=` in an env file
-    # leaves the setting unset.
+    # leaves the setting unset, and a blank `STUDIO_FALLBACK_MODEL=` turns the
+    # fallback off.
     _blank_token_is_unset = field_validator(
-        "studio_api_token", "live_refresh_principal", mode="before"
+        "studio_api_token", "live_refresh_principal", "studio_fallback_model", mode="before"
     )(blank_is_unset)
 
     @field_validator("orchestrator_thinking_level", "edit_thinking_level", mode="before")

@@ -62,6 +62,13 @@ _FACT_SEPARATOR = " \u00b7 "
 # its first call.
 WORKING_ON_PLAN = "Working on a plan"
 
+# What the running status line shows once a model call misses its first-chunk
+# deadline and the request switches to the fallback model
+# (`harness.turn.budget.ModelSwitched`), until that model's response arrives,
+# and the label of the line the switch opens when none is running.
+MODEL_SWITCH_NOTE = "Gemini is slow, switching to a faster model"
+MODEL_SWITCH_LABEL = "Switching to a faster model"
+
 # The Activity feed's labels for a tool's calls, by the verb an analysis call
 # computes (`harness.pipeline.surface.arguments.step_verb`) and by name for any other tool, so a
 # `compare` adding its sides reads as `sum_of`. A plan step's line takes the

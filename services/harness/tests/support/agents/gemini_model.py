@@ -44,6 +44,29 @@ class HangingGenai(ScriptedGenai):
         return _hanging(stream, after=self._hang_after)
 
 
+class VersionedGenai(ScriptedGenai):
+    """A `ScriptedGenai` whose chunks report `version` as their model version,
+    as Gemini reports a dated version of the model it was sent."""
+
+    def __init__(self, replies: Sequence[Reply], *, version: str) -> None:
+        super().__init__(replies)
+        self._version = version
+
+    async def _open(
+        self, *, model: str, contents: Any, config: Any = None
+    ) -> AsyncIterator[types.GenerateContentResponse]:
+        stream = await super()._open(model=model, contents=contents, config=config)
+        return _versioned(stream, version=self._version)
+
+
+async def _versioned(
+    stream: AsyncIterator[types.GenerateContentResponse], *, version: str
+) -> AsyncIterator[types.GenerateContentResponse]:
+    async for chunk in stream:
+        chunk.model_version = version
+        yield chunk
+
+
 async def _hanging(
     stream: AsyncIterator[types.GenerateContentResponse], *, after: int
 ) -> AsyncIterator[types.GenerateContentResponse]:

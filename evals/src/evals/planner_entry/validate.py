@@ -383,7 +383,7 @@ async def accepted_run(
     conversation.turn.specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
     error: str | None = None
     limit = asyncio.timeout(timeout_s)
-    budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
+    budget = current_turn_budget.set(TurnBudget.from_settings(Settings(), fallback_model=None))
     identities = current_recorded_identity.set(conversation.recorded_identity)
     blocks = current_earlier_blocks.set(conversation.earlier_blocks)
     words = current_user_message.set(task.question if task.user_message_searched else None)

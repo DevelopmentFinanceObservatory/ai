@@ -409,6 +409,7 @@ def create_app(
     check_studio_models(
         model_name=resolved_settings.model_name,
         planner_model_name=agent_settings.planner_model_name,
+        fallback_model_name=resolved_settings.studio_fallback_model,
     )
 
     # Every gated `FastMCP(...)` already carries a `BearerTokenVerifier`:
