@@ -81,6 +81,7 @@ from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import mint
 from data_mcp.get_data import tool as get_data_tool
 from data_mcp.get_data.ledger import MintLedger
+from data_mcp.get_data.statistics_digest import GetDataDigest
 from data_mcp.refusals import codes as refusals_codes
 from data_mcp.refusals import refusal as refusals_refusal
 from data_mcp.settings import Settings as DataMcpSettings
@@ -4581,12 +4582,14 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         reading.clear()
         return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
 
-    real_render = mint.render_get_data_digest
+    real_compose = mint.compose_get_data_digest
 
-    def render(**kwargs: Any) -> str:
-        digest = real_render(**kwargs)
+    def compose(**kwargs: Any) -> GetDataDigest:
+        digest = real_compose(**kwargs)
         cell_labels = kwargs.get("cell_labels")
-        return f"{digest}\n\n{_LABELLED}" if cell_labels and cell_labels.labels else digest
+        if not (cell_labels and cell_labels.labels):
+            return digest
+        return dataclasses.replace(digest, text=f"{digest.text}\n\n{_LABELLED}")
 
     def jev(request: httpx2.Request) -> httpx2.Response:
         asked_while_reading.append(reading.is_set())
@@ -4605,7 +4608,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     monkeypatch.setattr(jev_, "_shared_client", shared)
     jev_.jev_settings.set(JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(mint, "_fetch_cell_labels", labels)
-    monkeypatch.setattr(mint, "render_get_data_digest", render)
+    monkeypatch.setattr(mint, "compose_get_data_digest", compose)
     result = await _get_data_served(
         monkeypatch,
         running_lifespan,

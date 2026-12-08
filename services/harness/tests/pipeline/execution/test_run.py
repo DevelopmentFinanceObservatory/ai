@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import harness.pipeline.execution.run as executor_run
 import httpx2
@@ -26,6 +26,7 @@ import pyarrow as pa
 import pytest
 from analysis_mcp.errors.refusal import ToolRefusal, to_tool_result
 from common.materialisation.frame_ref import FrameRef
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from common.service.call_limit import CallDeadline
 from data_mcp.frames import stat_var_list
 from data_mcp.frames.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
@@ -38,7 +39,7 @@ from data_mcp.upstream.graph_wire import CodeNode, NotHeldEntry, OrganisationNod
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from harness.cards.plan_card.sentences import failure_sentence
 from harness.graph.nodes.execute import _replan_refusal
-from harness.graph.nodes.plan_done import _user_sentence
+from harness.graph.nodes.plan_done import StepSummary, _hand_back_text, _user_sentence
 from harness.pipeline.compilation.compile import compile_plan
 from harness.pipeline.execution.classify import (
     BACKOFF_SECONDS,
@@ -48,7 +49,13 @@ from harness.pipeline.execution.classify import (
 )
 from harness.pipeline.execution.completion import FramePublished, ResultPublisher
 from harness.pipeline.execution.entry import RunAbandonedError, execute_approved_plan
-from harness.pipeline.execution.ledger import Attempt, InMemoryRunLedger, RunChange, RunRecord
+from harness.pipeline.execution.ledger import (
+    Attempt,
+    InMemoryRunLedger,
+    RunChange,
+    RunRecord,
+    stored_run,
+)
 from harness.pipeline.execution.outcomes import (
     Accepted,
     MethodChoiceNeeded,
@@ -195,6 +202,60 @@ async def test_a_run_binds_the_retrieved_frame_into_the_verb_and_is_accepted(
     # The source's unit states a currency and no price basis, so the run
     # records that as the one thing it could not confirm.
     assert [gap.code.value for gap in evidence.gaps] == ["unit_price_basis_unverified"]
+
+
+class _JsonLedger(InMemoryRunLedger):
+    """Hands each run back as a store does: read from its JSON (`stored_run`)."""
+
+    @override
+    async def get(self, run_id: str) -> RunRecord | None:
+        run = await super().get(run_id)
+        return None if run is None else stored_run(run.model_dump(mode="json"))
+
+
+async def test_a_step_record_carries_the_list_lines_its_digest_declares(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    """The list lines a result declares in `_meta` reach the step record and the
+    summary a hand-back reads, and stay out of the stored outcome. The ledger keeps
+    them beside it, so the run answered again from its stored record hands its digest
+    back with the same cut: the series counted, and Source and the warning kept."""
+    series = [
+        f"Series {i}: first US$1{i}.40 million (2015), last US$9.80 million" for i in range(12)
+    ]
+    lines = ["The data on flows to Kenya.", "", *series, "", "Source: OECD.", "", "Warning: w."]
+    text = "\n".join(lines)
+    assert len(text) > 800
+    digest = ToolCallResult(
+        is_error=False,
+        structured_content=manifest(),
+        text=text,
+        meta={DIGEST_LIST_LINES_META_KEY: [[2, 14]]},
+    )
+    plan = approved_plan()
+    ledger = _JsonLedger()
+
+    _, outcome = await execute_approved_plan(
+        plan,
+        surface=_surface(real_schemas, manifest(), get_data=[digest]),
+        sleep=_Sleeps(),
+        ledger=ledger,
+    )
+    _, again = await execute_approved_plan(
+        plan, surface=_surface(real_schemas, manifest()), sleep=_Sleeps(), ledger=ledger
+    )
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [step.list_lines for step in outcome.steps] == [((2, 14),), None]
+    assert StepSummary.of_record(outcome.steps[0]).list_lines == ((2, 14),)
+    assert "list_lines" not in outcome.model_dump(mode="json")["steps"][0]
+    assert isinstance(again, Accepted), again
+    assert again.steps == outcome.steps
+    assert _hand_back_text(StepSummary.of_record(again.steps[0])).splitlines() == [
+        *lines[:2],
+        "12 more lines are left out.",
+        *lines[14:],
+    ]
 
 
 async def _published(frame: FrameRef) -> FramePublished:

@@ -3,14 +3,17 @@ result."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from analysis_mcp.summary.checks import VerbSummary
+from common.mcp.meta_keys import DIGEST_LIST_LINES_META_KEY
 from dfo_client_contract import rule
 from harness.pipeline.execution.artifacts import (
     ArtifactError,
+    declared_list_lines,
     declared_shape,
     extract_frame_ref,
     parse_manifest,
@@ -131,3 +134,48 @@ def test_declared_shape_reads_each_field_independently() -> None:
 def test_declared_shape_refuses_role_keys_the_frame_grammar_rejects(role_keys: list[str]) -> None:
     with pytest.raises(ArtifactError, match="not valid role columns"):
         declared_shape({"rows": 3, "role_keys": role_keys, "stat_var_count": 1})
+
+
+@pytest.mark.parametrize(
+    ("declared", "runs"),
+    [
+        ([[1, 3], [4, 6]], ((1, 3), (4, 6))),
+        ([], ()),
+        (None, None),
+        ([[1, 7]], None),
+        ([[3, 3]], None),
+        ([[1, 4], [3, 6]], None),
+        ([[True, 3]], None),
+        ([1, 3], None),
+        ({"runs": [[1, 3]]}, None),
+    ],
+    ids=[
+        "runs",
+        "none-listed",
+        "undeclared",
+        "past-the-text",
+        "empty-run",
+        "overlapping",
+        "not-a-count",
+        "not-a-pair",
+        "not-a-list",
+    ],
+)
+def test_declared_list_lines_reads_ordered_runs_within_the_digest(
+    declared: object,
+    runs: tuple[tuple[int, int], ...] | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A run that is not an ordered `[start, end)` pair within the digest's lines makes
+    the whole declaration unread, so a hand-back keeps its leading lines, and the
+    warning names the step and its tool."""
+    meta = {} if declared is None else {DIGEST_LIST_LINES_META_KEY: declared}
+
+    with caplog.at_level(logging.WARNING, logger="harness.pipeline.execution.artifacts"):
+        read = declared_list_lines(meta, "a\nb\nc\nd\ne\nf", step_id="aid", tool="get_data")
+
+    assert read == runs
+    malformed = declared is not None and runs is None
+    assert [
+        record.getMessage().startswith("step aid (get_data):") for record in caplog.records
+    ] == ([True] if malformed else [])

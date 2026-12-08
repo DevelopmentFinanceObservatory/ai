@@ -669,7 +669,10 @@ def build_charts(ctx: ToolContext) -> tuple[FunctionType, FunctionType]:
                     entity_columns=entity_role_columns(column for column, _ in placed_cells),
                     expected=(DerivedUnread,),
                 )
-                labels = CellLabels({**labels.labels, **more.labels})
+                labels = CellLabels(
+                    {**labels.labels, **more.labels},
+                    unread_batches=labels.unread_batches + more.unread_batches,
+                )
                 series = placed
         return card_result(
             labelled(series, labels),

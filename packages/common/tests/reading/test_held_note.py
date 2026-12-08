@@ -417,7 +417,7 @@ def test_pertinent_drops_a_run_wholly_outside_a_closed_range(
     [
         (
             _partial({"basis": "value", "share": 0.000166, "against": 2024}),
-            "2025 is partly reported: 0.0166% of 2024's value so far, and is left out."
+            "2025 is partly reported: less than 0.1% of 2024's value so far, and is left out."
             ' To include it, set scope.window to a range ending 2025 and add "include": ["partial"].',
         ),
         (

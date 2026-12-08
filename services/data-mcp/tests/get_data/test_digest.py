@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,11 @@ from data_mcp.get_data.digest import (
     labelled_warnings,
 )
 from data_mcp.get_data.manifest import SeriesStatisticsModel, strip_manifest
-from data_mcp.get_data.statistics_digest import STATISTICS_UNFETCHED, render_get_data_digest
+from data_mcp.get_data.statistics_digest import (
+    STATISTICS_UNFETCHED,
+    compose_get_data_digest,
+    render_get_data_digest,
+)
 from data_mcp.upstream.version_description import DescribedSentence, VersionDescription
 
 from ..support.get_data_digest import _manifest_payload, _series
@@ -736,7 +741,7 @@ def test_a_frame_states_the_partial_and_projected_years_it_holds_or_left_out() -
     citation, held = digest.split("\n\n")[1:3]
     assert citation.startswith("Source:")
     assert held == (
-        "2025 is partly reported: 0.100% of 2024's value so far, and is left out. To include"
+        "2025 is partly reported: 0.1% of 2024's value so far, and is left out. To include"
         ' it, set scope.window to a range ending 2025 and add "include": ["partial"].'
         " Figures for 2026 to 2030 are World Bank projections. The latest reported year is"
         " 2025."
@@ -1585,6 +1590,91 @@ def test_caveats_share_the_budget_and_are_counted_as_caveats_past_it() -> None:
     assert f"Caveats: {caveats}" in sections
     assert not any(section.startswith("Warning ") for section in sections)
     assert sections[-1] == "And 3 more warnings and 2 more caveats."
+
+
+# List lines
+
+# A series line as `series_summary` writes it, headed or not, or the estimates sentence
+# continuing one.
+_SERIES_LINE = re.compile(r"(^|: )[Ff]irst .+, latest .+|^Continued \d{4} to \d{4} by ")
+
+
+@pytest.mark.parametrize(
+    ("statistics", "trace", "warnings", "caveats", "series_lines"),
+    [
+        pytest.param(
+            [
+                _series(
+                    stat_var=f"dcid:Var{i}",
+                    entities=[{"role": "recipient", "ref": f"country/C{i}"}],
+                )
+                for i in range(8)
+            ],
+            None,
+            _coded_warnings(6, codes=("date_coverage_partial", "slot_defaulted"), length=60),
+            [f"Caveat {i} on how the source counts flows." for i in range(4)],
+            8,
+            id="eight-series-warnings-and-caveats",
+        ),
+        pytest.param(
+            [_ZAMBIA_REPORTED, _ZAMBIA_ESTIMATED],
+            _CONTINUED_TRACE,
+            _coded_warnings(300, codes=("date_coverage_partial", "slot_defaulted"), length=60),
+            [],
+            2,
+            id="continued-series-hundreds-of-warnings",
+        ),
+        pytest.param(
+            None,
+            None,
+            _coded_warnings(5, codes=("slot_defaulted",), length=NOTE_CHAR_BUDGET // 3 + 1),
+            [],
+            0,
+            id="long-warnings-no-series",
+        ),
+    ],
+)
+def test_the_list_lines_are_exactly_the_series_lines(
+    statistics: list[dict[str, Any]] | None,
+    trace: dict[str, Any] | None,
+    warnings: list[dict[str, Any]],
+    caveats: list[str],
+    series_lines: int,
+) -> None:
+    """A reader cutting the digest drops the list lines, so they hold every series line
+    and its estimates sentence and nothing the lead, Source, caveat or warning lines
+    say."""
+    payload = _manifest_payload(warnings=warnings)
+    payload["series_count"] = (
+        None if statistics is None else len({s["stat_var"] for s in statistics})
+    )
+    if trace is not None:
+        payload["trace"] = trace
+    description = _description().model_copy(
+        update={"caveats": [DescribedSentence(text=text) for text in caveats]}
+    )
+
+    digest = compose_get_data_digest(
+        manifest=strip_manifest(payload),
+        entity_labels={},
+        dropped_roles=[],
+        series_stats=(
+            None
+            if statistics is None
+            else [SeriesStatisticsModel.model_validate(s) for s in statistics]
+        ),
+        description=description,
+    )
+
+    lines = digest.text.splitlines()
+    listed = [i for start, end in digest.list_lines for i in range(start, end)]
+    assert listed == [i for i, line in enumerate(lines) if _SERIES_LINE.search(line)]
+    assert len(listed) == series_lines
+    kept = [line for i, line in enumerate(lines) if i not in listed]
+    assert any(line.startswith("Source:") for line in kept)
+    assert any(line.startswith("Warning ") for line in kept)
+    # Past the 800 characters Studio hands back whole.
+    assert len(digest.text) > 800
 
 
 # Summed StatVar family

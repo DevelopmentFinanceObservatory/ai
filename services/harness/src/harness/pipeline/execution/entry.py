@@ -45,8 +45,10 @@ from harness.pipeline.execution.outcomes import (
     Refused,
     RunOutcome,
     outcome_from_json,
+    step_list_lines,
     step_warnings,
     summed_reads,
+    with_step_list_lines,
     with_step_warnings,
     with_summed_reads,
 )
@@ -456,6 +458,7 @@ async def _compute(
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
             warnings=step_warnings(outcome),
+            list_lines=step_list_lines(outcome),
         ),
     )
     return run, outcome
@@ -463,16 +466,21 @@ async def _compute(
 
 def _recorded_outcome(run: RunRecord, *, workflow: Workflow) -> RunOutcome:
     """The outcome `run` holds, with the roots its steps read summed
-    (`RunRecord.stat_vars_summed`) and the warnings they raised
-    (`RunRecord.warnings`), its frames by terminal step in
+    (`RunRecord.stat_vars_summed`), the warnings they raised
+    (`RunRecord.warnings`) and the list lines their digests declared
+    (`RunRecord.list_lines`), its frames by terminal step in
     `workflow`'s terminal order, the order the run produced them in. A store
     may hand a JSON object back in another key order (Postgres `jsonb` does)."""
 
     def ordered(frames: Mapping[str, FrameRef]) -> dict[str, FrameRef]:
         return {step: frames[step] for step in workflow.terminal_steps if step in frames}
 
-    outcome = with_step_warnings(
-        with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed), run.warnings
+    outcome = with_step_list_lines(
+        with_step_warnings(
+            with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed),
+            run.warnings,
+        ),
+        run.list_lines,
     )
     if isinstance(outcome, Accepted):
         return outcome.model_copy(update={"results": ordered(outcome.results)})
@@ -526,6 +534,7 @@ async def _failed(
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
             warnings=step_warnings(outcome),
+            list_lines=step_list_lines(outcome),
         ),
     )
     return outcome

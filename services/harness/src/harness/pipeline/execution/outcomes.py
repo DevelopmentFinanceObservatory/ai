@@ -132,6 +132,11 @@ def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarnin
     return tuple(kept.values())
 
 
+# A run of list lines in a step's digest, `[start, end)` indexes into its
+# `splitlines()` (`harness.pipeline.execution.artifacts.declared_list_lines`).
+type ListLines = tuple[int, int]
+
+
 class StepRecord(StrictModel):
     """One step that ran: what it called, how many attempts it took, what it produced.
 
@@ -162,6 +167,13 @@ class StepRecord(StrictModel):
     (`harness.pipeline.execution.artifacts.declared_warnings`), each code once, which a stored
     outcome leaves out for the same reason and the ledger keeps beside it
     (`step_warnings`, `harness.pipeline.execution.ledger.RunRecord.warnings`).
+    `list_lines` are the runs of list lines (series rows, ranked rows, members) the
+    digest's producer declared
+    (`harness.pipeline.execution.artifacts.declared_list_lines`), which a hand-back
+    drops before any other line (`harness.graph.nodes.plan_done._hand_back_text`),
+    and `None` when it declared none.
+    A stored outcome leaves them out for the same reason, and the ledger keeps them
+    beside it (`step_list_lines`, `harness.pipeline.execution.ledger.RunRecord.list_lines`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
     the manifest's own pair for a `get_data` step whose `frame_ref` differs
@@ -175,6 +187,7 @@ class StepRecord(StrictModel):
     frame_ref: FrameRef
     manifest_ref: FrameRef | None = None
     digest: str
+    list_lines: tuple[ListLines, ...] | None = Field(default=None, exclude=True)
     row_count: int | None = None
     role_keys: tuple[str, ...] | None = None
     stat_var_count: int | None = None
@@ -406,6 +419,36 @@ def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisc
         update={
             name: tuple(
                 step.model_copy(update={"warnings": warnings.get(step.step_id, ())})
+                for step in steps
+            )
+        }
+    )
+
+
+def step_list_lines(
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+) -> dict[str, tuple[ListLines, ...]]:
+    """The runs of list lines each finished step of `outcome`'s run declared
+    (`StepRecord.list_lines`), by step id, for every step that declared them, an
+    empty declaration included. A stored outcome leaves them out, so the ledger keeps
+    them beside it (`harness.pipeline.execution.ledger.RunRecord.list_lines`)."""
+    steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
+    return {step.step_id: step.list_lines for step in steps if step.list_lines is not None}
+
+
+def with_step_list_lines[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
+    outcome: Outcome, list_lines: Mapping[str, tuple[ListLines, ...]]
+) -> Outcome:
+    """`outcome` with each finished step's list lines put back from `list_lines`
+    (`step_list_lines`)."""
+    if not list_lines:
+        return outcome
+    name = "steps" if isinstance(outcome, Accepted) else "completed"
+    steps: tuple[StepRecord, ...] = getattr(outcome, name)
+    return outcome.model_copy(
+        update={
+            name: tuple(
+                step.model_copy(update={"list_lines": list_lines.get(step.step_id)})
                 for step in steps
             )
         }

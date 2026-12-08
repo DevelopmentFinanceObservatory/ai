@@ -37,6 +37,7 @@ from data_mcp.frames.register import MaterialisationOutcome, _read_outcome
 from data_mcp.get_data import mint
 from data_mcp.get_data.admission import BACKGROUND_OUTCOME_KEY
 from data_mcp.get_data.manifest import Manifest
+from data_mcp.get_data.statistics_digest import GetDataDigest
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
@@ -616,7 +617,7 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
 async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def unusable(**_: object) -> str:
+    def unusable(**_: object) -> GetDataDigest:
         raise ValueError("unusable manifest")
 
     manifest = _EVERY_PARTY["kinds"]["manifest"]
@@ -632,7 +633,7 @@ async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
             return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
         return httpx2.Response(404, json={})
 
-    monkeypatch.setattr(mint, "render_get_data_digest", unusable)
+    monkeypatch.setattr(mint, "compose_get_data_digest", unusable)
     with caplog.at_level(logging.WARNING, logger=mint.logger.name):
         result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 

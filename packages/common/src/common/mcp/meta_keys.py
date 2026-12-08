@@ -109,6 +109,15 @@ RESULT_CAVEATS_META_KEY = "org.one.dfo/result_caveats"
 # calls children with no inbound `_meta`, so no public caller can send it.
 DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 
+# The list lines of a result's digest, as `[start, end)` pairs of 0-based indices into
+# `text.splitlines()`, each pair one run of list-body lines (`get_data`'s series lines
+# with their estimates sentences, `data_mcp.get_data.statistics_digest.GetDataDigest`).
+# A reader cutting the digest to a bound drops whole runs, the last first, and leaves a
+# count in each one's place. Every line outside them (the lead, coverage, unit, held,
+# source, caveat and warning lines) is kept. An empty list says the digest holds no list
+# lines. A result without the key leaves the reader its own cut.
+DIGEST_LIST_LINES_META_KEY = "org.one.dfo/digest_list_lines"
+
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
         SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
@@ -130,6 +139,7 @@ DECLARED: Mapping[str, Audience] = MappingProxyType(
         EXPORT_META_KEY: Audience.HOST,
         RESULT_CAVEATS_META_KEY: Audience.HARNESS,
         DIGEST_LISTS_META_KEY: Audience.REQUEST,
+        DIGEST_LIST_LINES_META_KEY: Audience.HARNESS,
     }
 )
 

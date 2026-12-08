@@ -21,9 +21,9 @@ Each service passes its own `ReadNodes`, its client's post of one batch. At most
 cells, in separate batches, all bounded by one deadline (default
 `LABELS_READ_DEADLINE_S` from the read's start). A batch that fails, answers invalid or
 runs past the deadline labels none of its cells and costs no other batch its labels, so
-text falls back to those cells' values. Failed batches are counted in one warning; a
-failure outside `EXPECTED_READ_ERRORS` and the caller's own also logs an error with its
-traceback, so a bug shows.
+text falls back to those cells' values. Failed batches are counted in
+`CellLabels.unread_batches` and in one warning. A failure outside `EXPECTED_READ_ERRORS`
+and the caller's own also logs an error with its traceback, so a bug shows.
 """
 
 from __future__ import annotations
@@ -119,9 +119,12 @@ def widest_cell_text(value: str) -> int:
 @dataclass(frozen=True)
 class CellLabels:
     """The label of each breakdown cell read as a code of its axis and each entity cell
-    read as a named entity, by `(column, value)`."""
+    read as a named entity, by `(column, value)`, and how many of the read's batches
+    labelled nothing because they failed or ran past the deadline (`unread_batches`), so
+    a caller can tell a cell whose batch was not read from one the graph does not name."""
 
     labels: Mapping[Cell, str] = field(default_factory=dict)
+    unread_batches: int = 0
 
     def label(self, column: str, value: str) -> str | None:
         return self.labels.get((column, value))
@@ -184,9 +187,10 @@ async def label_cells(
     `NODE_BATCH_DCIDS`: breakdown cells in the order `cells` names them, then entity
     cells in batches of their own, so entity cells never crowd out a code. Every batch
     reads by `deadline_at`, an instant on the running loop's clock, by default
-    `LABELS_READ_DEADLINE_S` from now. A batch that failed or ran past it labels nothing;
-    one warning counts them, and a failure outside `EXPECTED_READ_ERRORS` and `expected`
-    also logs an error. Cancelling the call cancels every batch.
+    `LABELS_READ_DEADLINE_S` from now. A batch that failed or ran past it, queued or
+    reading, labels nothing and counts in `CellLabels.unread_batches`. One warning counts
+    them, and a failure outside `EXPECTED_READ_ERRORS` and `expected` also logs an error.
+    Cancelling the call cancels every batch.
     """
     wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell, entity_columns)]
     codes = [bare_dcid(value) for column, value in wanted if breakdown_axis(column) is not None]
@@ -202,7 +206,7 @@ async def label_cells(
     ]
     if not batches:
         return NO_LABELS
-    answers = await _read_batches(
+    answers, unread = await _read_batches(
         batches,
         read_nodes=read_nodes,
         deadline_at=(
@@ -227,7 +231,7 @@ async def label_cells(
         label = entity_label(node) if axis is None else code_label(node, axis=axis)
         if label is not None:
             labels[column, value] = label
-    return CellLabels(labels)
+    return CellLabels(labels, unread_batches=unread)
 
 
 async def _read_batches(
@@ -236,9 +240,9 @@ async def _read_batches(
     read_nodes: ReadNodes,
     deadline_at: float,
     expected: tuple[type[Exception], ...],
-) -> list[Sequence[Mapping[str, Any]]]:
+) -> tuple[list[Sequence[Mapping[str, Any]]], int]:
     """The answers of the `batches` that `read_nodes` read, each by `deadline_at` on its
-    own, with one warning for those that read none."""
+    own, and how many read none, with one warning counting them."""
     timeout_s = max(deadline_at - asyncio.get_running_loop().time(), 0.0)
 
     async def read(batch: list[str]) -> Sequence[Mapping[str, Any]] | str:
@@ -264,4 +268,4 @@ async def _read_batches(
             sum(failure.startswith("unexpected ") for failure in failures),
             "; ".join(dict.fromkeys(failures)),
         )
-    return [result for result in results if not isinstance(result, str)]
+    return [result for result in results if not isinstance(result, str)], len(failures)

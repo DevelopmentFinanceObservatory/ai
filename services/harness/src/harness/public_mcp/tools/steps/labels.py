@@ -127,24 +127,19 @@ def _read_deadline_s(cells: int) -> float:
 
 async def graph_labels(cells: Sequence[tuple[str, str]], column: str) -> Mapping[str, str] | None:
     """The label of each of `cells` the graph names, by value, or `None` when a batch
-    of the read failed twice (`read_graph_nodes` raises `DerivedUnread`) or ran out of
-    time: `label_cells` labels nothing for such a batch, which would read the same as
-    values with no label. Every cell is read, in batches with `BATCHES_IN_FLIGHT` in
-    flight, by a deadline that grows with their count (`_read_deadline_s`)."""
-    failed = False
+    of the read labelled nothing (`CellLabels.unread_batches`): it failed twice
+    (`read_graph_nodes` raises `DerivedUnread`) or ran out of time, reading or queued
+    for a place in flight. Its values would otherwise read the same as values with no
+    label. Every cell is read, in batches with `BATCHES_IN_FLIGHT` in flight, by a
+    deadline that grows with their count (`_read_deadline_s`)."""
     in_flight = asyncio.Semaphore(BATCHES_IN_FLIGHT)
 
     async def read_nodes(dcids: list[str]) -> Any:
-        nonlocal failed
         async with in_flight:
             try:
-                try:
-                    return await read_graph_nodes(dcids)
-                except DerivedUnread:
-                    return await read_graph_nodes(dcids)
-            except BaseException:
-                failed = True
-                raise
+                return await read_graph_nodes(dcids)
+            except DerivedUnread:
+                return await read_graph_nodes(dcids)
 
     labels = await label_cells(
         cells,
@@ -154,7 +149,7 @@ async def graph_labels(cells: Sequence[tuple[str, str]], column: str) -> Mapping
         deadline_at=asyncio.get_running_loop().time() + _read_deadline_s(len(cells)),
         expected=(DerivedUnread,),
     )
-    if failed:
+    if labels.unread_batches:
         return None
     return {value: label for (_, value), label in labels.labels.items()}
 
