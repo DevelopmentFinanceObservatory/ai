@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from common.apis.held_back import held_back_of, served_window
-from common.mcp.echoed_text import quoted_value
+from common.mcp.echoed_text import quoted_value, truncate_value
 from common.mcp.refusal import detail_sentence
 from common.reading.figures import unit_reading
 from common.reading.held_note import held_fact_line, pertinent, reached_runs
@@ -772,7 +772,7 @@ def _named_entities(spec: Mapping[str, Any]) -> list[tuple[str, str | None]]:
         if not isinstance(entity, Mapping) or not entity.get("label"):
             continue
         role = entity.get("role")
-        named.append((str(entity["label"]), role if role in _OTHER_SIDE else None))
+        named.append((truncate_value(str(entity["label"])), role if role in _OTHER_SIDE else None))
     return named
 
 
