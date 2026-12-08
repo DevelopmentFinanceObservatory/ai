@@ -47,6 +47,7 @@ def _no_cached_labels() -> Iterator[None]:
     labels_module._LABELS_CACHE.clear()
     yield
     labels_module._LABELS_CACHE.clear()
+    assert labels_module._IN_FLIGHT == {}
 
 
 # describe_frame's refusal of a dimension the frame does not declare.
@@ -498,6 +499,66 @@ async def test_a_frames_column_labels_are_read_once_for_the_process(fails: bool)
         )
 
     assert labels.reads == ["donor"] * (2 if fails else 1)
+
+
+class _GatedLabels(_Labels):
+    """`_Labels` whose reads wait for `opened`, so concurrent callers all start before
+    any read ends."""
+
+    def __init__(self, *, fails: bool = False) -> None:
+        super().__init__(fails=fails)
+        self.opened = asyncio.Event()
+
+    async def __call__(
+        self, cells: Sequence[tuple[str, str]], column: str
+    ) -> Mapping[str, str] | None:
+        self.reads.append(column)
+        await self.opened.wait()
+        if self.fails:
+            return None
+        return {value: _LABELS[value] for _, value in cells if value in _LABELS}
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["read", "failed"])
+async def test_concurrent_steps_naming_one_frame_column_share_one_label_read(
+    fails: bool,
+) -> None:
+    """Eight steps naming a label in one frame column at once wait on one graph read,
+    and all get its answer; a failed read is shared too but kept for no later step,
+    which reads again."""
+    labels = _GatedLabels(fails=fails)
+
+    async def step() -> dict[str, Any] | OpResult:
+        return await resolve_labels(
+            "compare",
+            {"frame_ref": _FRAME, "left_entity": {"donor": "United Kingdom"}},
+            _Described({_FRAME["spec_id"]: _DONORS}),
+            read_labels=labels,
+        )
+
+    steps = [asyncio.create_task(step()) for _ in range(8)]
+    while not labels.reads:
+        await asyncio.sleep(0)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    labels.opened.set()
+    answers = await asyncio.gather(*steps)
+
+    assert labels.reads == ["donor"]
+    if fails:
+        assert {answer.code for answer in answers if isinstance(answer, OpResult)} == {
+            "service_unavailable"
+        }
+        assert len([a for a in answers if isinstance(a, OpResult)]) == 8
+        labels.fails = False
+        again = await step()
+        assert labels.reads == ["donor", "donor"]
+        assert isinstance(again, dict)
+        assert again["left_entity"] == {"donor": "country/GBR"}
+    else:
+        assert all(
+            isinstance(a, dict) and a["left_entity"] == {"donor": "country/GBR"} for a in answers
+        )
 
 
 async def test_a_column_past_the_label_cap_refuses_with_no_read() -> None:

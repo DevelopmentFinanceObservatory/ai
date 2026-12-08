@@ -14,7 +14,8 @@ value of the column are read, in batches of `NODE_BATCH_DCIDS` with at most
 `BATCHES_IN_FLIGHT` in flight, so a label a digest printed for a frame of any size
 resolves. They are read only for a column some binding names a value of that the column
 does not hold, and once per frame and column in the process (`_LABELS_CACHE`), since a
-content version's values keep their labels. A column of more than `MAX_LABELLED_VALUES`
+content version's values keep their labels; concurrent calls for one frame and column
+wait on one read (`_IN_FLIGHT`). A column of more than `MAX_LABELLED_VALUES`
 values refuses `entity_value_unmatched` with no read, asking for the value as the frame
 lists it. A batch that fails twice refuses `service_unavailable` for its column, to
 retry after a delay, since a correct label may be among those it could not read.
@@ -171,11 +172,49 @@ def _key(frame: Mapping[str, str], column: str) -> _Key:
     return (frame.get("spec_id", ""), frame.get("content_version", ""), column)
 
 
-# Each column's labels read whole, for the process, by reader, the dfo-apis client the
-# graph is read through (`runner_holder`, `None` before one is set) and frame column.
-_LABELS_CACHE: OrderedDict[tuple[ReadLabels, RunnerClient | None, _Key], Mapping[str, str]] = (
-    OrderedDict()
-)
+# A process-wide label key: the reader, the dfo-apis client the graph is read through
+# (`runner_holder`, `None` before one is set) and the frame column.
+type _CacheKey = tuple[ReadLabels, RunnerClient | None, _Key]
+
+# Each column's labels read whole, for the process.
+_LABELS_CACHE: OrderedDict[_CacheKey, Mapping[str, str]] = OrderedDict()
+# The label read under way for each column, which a concurrent call for the column
+# waits on in place of reading again. A read leaves it when it ends, so a failed one
+# is read again by the next call.
+_IN_FLIGHT: dict[_CacheKey, asyncio.Task[Mapping[str, str] | None]] = {}
+
+
+async def _read_and_keep(
+    read_labels: ReadLabels, cached: _CacheKey, cells: Sequence[tuple[str, str]], column: str
+) -> Mapping[str, str] | None:
+    """`read_labels` of `cells`, kept in `_LABELS_CACHE` when read whole."""
+    read = await read_labels(cells, column)
+    if read is not None:
+        _LABELS_CACHE[cached] = read
+        while len(_LABELS_CACHE) > _CACHED_COLUMNS:
+            _LABELS_CACHE.popitem(last=False)
+    return read
+
+
+def _shared_read(
+    read_labels: ReadLabels, cached: _CacheKey, cells: Sequence[tuple[str, str]], column: str
+) -> asyncio.Task[Mapping[str, str] | None]:
+    """The label read under way for `cached` on this loop, or a new one started."""
+    task = _IN_FLIGHT.get(cached)
+    if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+        return task
+    task = asyncio.ensure_future(_read_and_keep(read_labels, cached, cells, column))
+    _IN_FLIGHT[cached] = task
+
+    def leave(done: asyncio.Task[Mapping[str, str] | None]) -> None:
+        if _IN_FLIGHT.get(cached) is done:
+            del _IN_FLIGHT[cached]
+        # Every caller may have gone; the failure is theirs, not the loop's to report.
+        if not done.cancelled():
+            done.exception()
+
+    task.add_done_callback(leave)
+    return task
 
 
 def _listed(column: str) -> str:
@@ -253,20 +292,21 @@ class LabelResolver:
         self, frame: Mapping[str, str], column: str, values: Sequence[str]
     ) -> Mapping[str, str] | None:
         """The labels of `column`'s `values`, read once per call and, read whole, once
-        per process (`_LABELS_CACHE`); a failed read is not kept past the call."""
+        per process (`_LABELS_CACHE`); a failed read is not kept past the call. A call
+        for a frame column another call is reading waits on that read (`_shared_read`),
+        shielded so its own cancellation leaves the read to the others."""
         key = _key(frame, column)
         cached = (self._read_labels, runner_holder.get() if runner_holder.is_set() else None, key)
         if key not in self._labels:
+            cells = [(column, value) for value in values]
             if (held := _LABELS_CACHE.get(cached)) is not None:
                 _LABELS_CACHE.move_to_end(cached)
                 self._labels[key] = held
+            elif key[0] and key[1]:
+                task = _shared_read(self._read_labels, cached, cells, column)
+                self._labels[key] = await asyncio.shield(task)
             else:
-                read = await self._read_labels([(column, value) for value in values], column)
-                self._labels[key] = read
-                if read is not None and key[0] and key[1]:
-                    _LABELS_CACHE[cached] = read
-                    while len(_LABELS_CACHE) > _CACHED_COLUMNS:
-                        _LABELS_CACHE.popitem(last=False)
+                self._labels[key] = await self._read_labels(cells, column)
         return self._labels[key]
 
     async def value(self, frame: Mapping[str, str], column: str, given: str) -> str | OpResult:
