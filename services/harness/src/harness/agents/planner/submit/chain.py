@@ -124,6 +124,7 @@ from harness.plan.checks.references import (
     AskRoleDroppedError,
     AsksUnaccountedError,
     DecisionsUncitedError,
+    ShareWholeUnstatedError,
     WholeIsItsMemberError,
     WholeSum,
 )
@@ -156,6 +157,7 @@ from harness.plan.model.decisions import (
 from harness.plan.model.plan import (
     DecisionPick,
     Plan,
+    check_shares_state_their_whole,
     check_wholes_span_their_totals,
     exact_codes,
     licensed_include,
@@ -780,6 +782,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 "projection_asked": licence.projection,
             }
         )
+        check_shares_state_their_whole(stated)
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
         check_wholes_span_their_totals(stated, refs=entity_refs(view, sources))
@@ -1039,7 +1042,9 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
     An ask left unaccounted for (`AsksUnaccountedError`) answers
     `_asks_unaccounted`, and a party an answer drops (`AskRoleDroppedError`)
     answers `_ask_role_dropped`, and a share dividing a member by itself
-    (`WholeIsItsMemberError`) answers `_whole_is_its_member`, and decisions no
+    (`WholeIsItsMemberError`) answers `_whole_is_its_member`, and one leaving
+    unstated what its whole totals across (`ShareWholeUnstatedError`)
+    answers `_share_whole_unstated`, and decisions no
     requirement cites (`DecisionsUncitedError`) answer `_decisions_uncited`. A rolling period a rule refused
     (`RollingPlanError`) answers `_rolling_refused`, which names the rule.
 
@@ -1080,17 +1085,22 @@ def _invalid_data(exc: ValueError, proposer: Proposer) -> dict[str, object]:
 
 def _rule_refused(raised: object, proposer: Proposer) -> dict[str, object] | None:
     """The typed problem for `raised` when it is an error a plan rule raised, else `None`."""
-    if isinstance(raised, DecisionsUncitedError):
-        return _decisions_uncited(raised)
-    if isinstance(raised, AsksUnaccountedError):
-        return _asks_unaccounted(raised, proposer)
-    if isinstance(raised, AskRoleDroppedError):
-        return _ask_role_dropped(raised)
-    if isinstance(raised, WholeIsItsMemberError):
-        return _whole_is_its_member(raised)
-    if isinstance(raised, RollingPlanError):
-        return _rolling_refused(raised)
-    return None
+    match raised:
+        case DecisionsUncitedError():
+            refused = _decisions_uncited(raised)
+        case AsksUnaccountedError():
+            refused = _asks_unaccounted(raised, proposer)
+        case AskRoleDroppedError():
+            refused = _ask_role_dropped(raised)
+        case WholeIsItsMemberError():
+            refused = _whole_is_its_member(raised)
+        case ShareWholeUnstatedError():
+            refused = _share_whole_unstated(raised)
+        case RollingPlanError():
+            refused = _rolling_refused(raised)
+        case _:
+            refused = None
+    return refused
 
 
 def _decisions_uncited(exc: DecisionsUncitedError) -> dict[str, object]:
@@ -1225,6 +1235,22 @@ def _whole_is_its_member(exc: WholeIsItsMemberError) -> dict[str, object]:
             "denominator_id": exc.denominator_id,
             "named": list(exc.named),
         },
+    )
+
+
+def _share_whole_unstated(exc: ShareWholeUnstatedError) -> dict[str, object]:
+    """Return the `SHARE_WHOLE_UNSTATED` problem for a share or quotient leaving its whole's parties unstated.
+
+    `detail` names the step and the ask it answers.
+    """
+    return problem(
+        ProblemCode.SHARE_WHOLE_UNSTATED,
+        f"{exc}. State them in its `over`: the party its denominator totals across, as "
+        '["donor"] for one donor\'s share of the aid every donor gives a recipient, which '
+        "holds the denominator to every donor; or [] where it totals across no party, as a "
+        "sector's share of all aid to one recipient from one donor.",
+        outcome=Outcome.INVALID_INPUT,
+        detail={"requirement_id": exc.requirement_id, "ask": exc.ask},
     )
 
 

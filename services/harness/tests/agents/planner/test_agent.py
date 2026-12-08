@@ -16123,74 +16123,128 @@ def _propose_for_creditors(
     )
 
 
+_KENYA_RECEIVES = Entity(name="Kenya", role="recipient")
+_US_GIVES = Entity(name="United States", role="donor")
+
+
+def _propose_us_share_of_kenya(
+    decision: DecisionFactory,
+    *,
+    ask_over: tuple[PartyRole, ...],
+    whole_spans_donors: bool,
+    over: tuple[PartyRole, ...] | None,
+) -> dict[str, Any]:
+    """Propose the United States' share of ODA to Kenya, under an ask totalling across
+    `ask_over`, over a whole spanning every donor or naming the United States and
+    Kenya alone, with the share stating `over`."""
+    ctx = _FakeToolContext()
+    ctx.state[ASKS_STATE_KEY] = ["The United States' share of ODA to Kenya, each year"]
+    ctx.state[ASK_BREAKDOWNS_STATE_KEY] = (
+        [AskBreakdown(ask=0, over=ask_over).model_dump(mode="json")] if ask_over else []
+    )
+    period = Period(start=2015, end=2024)
+    whole = DatasetRequirement(
+        id="whole",
+        decision_ids=["measure"],
+        measure="total ODA gross disbursements",
+        period=period,
+        entities=(_KENYA_RECEIVES,) if whole_spans_donors else (_KENYA_RECEIVES, _US_GIVES),
+        across=("donor",) if whole_spans_donors else (),
+    )
+    return call_planner_tool(
+        planner_tools()["propose_plan"],
+        question="What share of ODA to Kenya came from the United States each year?",
+        answer_mode=AnswerMode.COMPUTED,
+        decisions=drafts([decision()]),
+        evidence_requirements=[
+            DatasetRequirement(
+                id="part",
+                decision_ids=["measure"],
+                measure="ODA gross disbursements",
+                entities=(_US_GIVES, _KENYA_RECEIVES),
+                period=period,
+            ),
+            whole,
+            AggregateRequirement(
+                id="whole_by_year",
+                decision_ids=["measure"],
+                input_id="whole",
+                reduction=Reduction.SUM,
+                group_by=(GroupBy.PERIOD,),
+            ),
+            ShareOfRequirement(
+                id="share",
+                decision_ids=["measure"],
+                numerator=RequirementSide(input_id="part"),
+                denominator=RequirementSide(input_id="whole_by_year"),
+                over=over,
+            ),
+        ],
+        answered=[AskAnswer(ask=0, outputs=("share",))],
+        tool_context=ctx,
+    )
+
+
+_DIVIDES_BY_ITSELF = {
+    "requirement_id": "share",
+    "ask": 0,
+    "party": "donor",
+    "denominator_id": "whole",
+    "named": ["United States"],
+}
+
+
+@pytest.mark.parametrize(
+    ("ask_over", "whole_spans_donors", "over", "code", "detail"),
+    [
+        pytest.param(
+            ("donor",),
+            False,
+            None,
+            ProblemCode.WHOLE_IS_ITS_MEMBER,
+            _DIVIDES_BY_ITSELF,
+            id="ask-over-donor",
+        ),
+        pytest.param(("donor",), True, None, None, None, id="ask-over-donor-whole-spans"),
+        pytest.param(
+            (),
+            False,
+            None,
+            ProblemCode.SHARE_WHOLE_UNSTATED,
+            {"requirement_id": "share", "ask": 0},
+            id="no-party-share-states-none",
+        ),
+        pytest.param(
+            (),
+            False,
+            ("donor",),
+            ProblemCode.WHOLE_IS_ITS_MEMBER,
+            _DIVIDES_BY_ITSELF,
+            id="no-party-share-over-donor",
+        ),
+        pytest.param((), True, ("donor",), None, None, id="no-party-share-over-donor-spans"),
+    ],
+)
 def test_a_share_whose_whole_names_its_own_donor_is_refused_until_the_whole_spans_donors(
     decision: DecisionFactory,
+    ask_over: tuple[PartyRole, ...],
+    whole_spans_donors: bool,
+    over: tuple[PartyRole, ...] | None,
+    code: ProblemCode | None,
+    detail: dict[str, Any] | None,
 ) -> None:
     # Run B: the United States' ODA to Kenya over a total naming the United
     # States and Kenya alone divided the United States by itself, 99.7%.
-    ctx = _FakeToolContext()
-    ctx.state[ASKS_STATE_KEY] = ["The United States' share of ODA to Kenya, each year"]
-    ctx.state[ASK_BREAKDOWNS_STATE_KEY] = [
-        AskBreakdown(ask=0, over=("donor",)).model_dump(mode="json")
-    ]
-    kenya = Entity(name="Kenya", role="recipient")
-    united_states = Entity(name="United States", role="donor")
+    # Handed with no ask over donors, the share states the party itself.
+    result = _propose_us_share_of_kenya(
+        decision, ask_over=ask_over, whole_spans_donors=whole_spans_donors, over=over
+    )
 
-    def propose(whole: DatasetRequirement) -> dict[str, Any]:
-        period = Period(start=2015, end=2024)
-        return call_planner_tool(
-            planner_tools()["propose_plan"],
-            question="What share of ODA to Kenya came from the United States each year?",
-            answer_mode=AnswerMode.COMPUTED,
-            decisions=drafts([decision()]),
-            evidence_requirements=[
-                DatasetRequirement(
-                    id="part",
-                    decision_ids=["measure"],
-                    measure="ODA gross disbursements",
-                    entities=(united_states, kenya),
-                    period=period,
-                ),
-                whole.model_copy(update={"period": period}),
-                AggregateRequirement(
-                    id="whole_by_year",
-                    decision_ids=["measure"],
-                    input_id="whole",
-                    reduction=Reduction.SUM,
-                    group_by=(GroupBy.PERIOD,),
-                ),
-                ShareOfRequirement(
-                    id="share",
-                    decision_ids=["measure"],
-                    numerator=RequirementSide(input_id="part"),
-                    denominator=RequirementSide(input_id="whole_by_year"),
-                ),
-            ],
-            answered=[AskAnswer(ask=0, outputs=("share",))],
-            tool_context=ctx,
-        )
-
-    def whole(**fields: Any) -> DatasetRequirement:
-        return DatasetRequirement(
-            id="whole",
-            decision_ids=["measure"],
-            measure="total ODA gross disbursements",
-            period=Period(start=2015, end=2024),
-            **fields,
-        )
-
-    refused = propose(whole(entities=(kenya, united_states)))
-    spanning = propose(whole(entities=(kenya,), across=("donor",)))
-
-    assert refused["code"] == ProblemCode.WHOLE_IS_ITS_MEMBER.value, refused
-    assert refused["detail"] == {
-        "requirement_id": "share",
-        "ask": 0,
-        "party": "donor",
-        "denominator_id": "whole",
-        "named": ["United States"],
-    }
-    assert spanning["outcome"] == Outcome.OK.value, spanning
+    if code is None:
+        assert result["outcome"] == Outcome.OK.value, result
+        return
+    assert result["code"] == code.value, result
+    assert result["detail"] == detail
 
 
 # The CRS and DAC2a pins a share's part and whole read, by spec_id.

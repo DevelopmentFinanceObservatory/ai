@@ -1122,7 +1122,7 @@ def test_the_share_of_line_says_which_how_each_pair_of_sides_takes() -> None:
         if line.startswith("share_of(")
     ]
     assert line == (
-        "share_of(of, per, how): how=share when of is part of per, a percentage; "
+        "share_of(of, per, how, over): how=share when of is part of per, a percentage; "
         "ratio for two different measures"
     )
 

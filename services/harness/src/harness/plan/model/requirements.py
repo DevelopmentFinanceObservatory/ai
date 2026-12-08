@@ -49,6 +49,7 @@ from harness.plan.shapes.rules import rejects as shape_rejects
 from harness.plan.terms.parties import (
     PARTY_ROLES,
     Party,
+    PartyRole,
     across_party,
     flow_side,
     role_party,
@@ -742,6 +743,14 @@ class ShareOfRequirement(_ProviderAligned):
     denominator_scope: DenominatorScope | None = Field(
         default=None,
     )
+    # The parties the denominator's whole totals across, as donor for the United States' share of
+    # ODA to Kenya; empty for a share by measure, as health ODA within all ODA to Kenya. Unset
+    # states nothing, which plan validation refuses where the ask it answers totals across no
+    # party (`harness.plan.model.plan.check_wholes_span_their_totals`).
+    over: Annotated[tuple[PartyRole, ...] | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        max_length=len(PARTY_ROLES),
+    )
 
     @property
     def pools_its_own_axis(self) -> bool:
@@ -797,6 +806,11 @@ class QuotientRequirement(_ProviderAligned):
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
+    )
+    # The parties the denominator totals across, as `ShareOfRequirement.over` states them.
+    over: Annotated[tuple[PartyRole, ...] | None, HASHED_WHEN_SET] = Field(
+        default=None,
+        max_length=len(PARTY_ROLES),
     )
 
     @model_validator(mode="after")

@@ -105,6 +105,24 @@ class WholeIsItsMemberError(ValueError):
         )
 
 
+class ShareWholeUnstatedError(ValueError):
+    """A share or quotient answering an ask that totals across no party leaves unstated what its whole totals across.
+
+    `requirement_id` is the share or quotient and `ask` the ask it answers
+    (`harness.plan.model.plan.check_wholes_span_their_totals`). `propose_plan`
+    (`harness.agents.planner.tools.propose`) answers it with a typed problem
+    naming the field to state.
+    """
+
+    def __init__(self, *, requirement_id: str, ask: int, ask_text: str) -> None:
+        self.requirement_id = requirement_id
+        self.ask = ask
+        super().__init__(
+            f"{requirement_id!r} answers ask {ask} ({ask_text!r}), which totals across no "
+            "party, and its `over` does not state the parties its denominator totals across"
+        )
+
+
 class AskRoleDroppedError(ValueError):
     """A plan answers an ask without keeping a party the ask breaks its answer down by.
 

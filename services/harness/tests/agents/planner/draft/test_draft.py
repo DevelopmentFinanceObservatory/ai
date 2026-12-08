@@ -306,6 +306,51 @@ def test_a_threshold_stating_no_number_is_a_bad_value(keep: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("over", "lowered_over"),
+    [("none", []), ("donor", ["donor"]), (None, None)],
+    ids=["by-measure", "party", "unstated"],
+)
+def test_a_share_of_states_the_side_its_per_totals_across(
+    over: str | None, lowered_over: list[str] | None
+) -> None:
+    """A share_of's `over` lowers to the share's own `over`, `none` to an empty one, and
+    projects back to the same step."""
+    readings = _named_oda_readings()
+    spec = next(iter(readings.readings))
+    draft = Draft.model_validate(
+        {
+            "steps": [
+                {"id": "a", "op": "read", "spec": spec},
+                {"id": "b", "op": "read", "spec": spec},
+                {"id": "share", "op": "share_of", "of": "a", "per": "b", "how": "ratio"}
+                | ({"over": over} if over is not None else {})
+                | {"ask": [0]},
+            ]
+        }
+    )
+
+    proposal = lower(draft, readings)
+    (share,) = [r for r in proposal.evidence_requirements if r["id"] == "share"]
+
+    assert share.get("over") == lowered_over
+    assert next(s for s in project(proposal, readings).steps if s.id == "share").over == over
+
+
+def test_a_share_of_over_no_side_is_a_bad_value() -> None:
+    draft = Draft(
+        steps=(
+            Step(id="oda", op="read", spec="spec_00000000000000000000000000000000"),
+            Step(id="share", op="share_of", of="oda", per="oda", how="share", over="years"),
+        )
+    )
+    with pytest.raises(DraftError) as raised:
+        lower(draft, _oda_readings())
+    assert [(p.step, p.field, p.code) for p in raised.value.problems] == [
+        ("share", "over", "bad_value")
+    ]
+
+
+@pytest.mark.parametrize(
     ("marked", "top_n", "window", "reduction"),
     [
         (False, {}, (2022, 2022), None),

@@ -44,6 +44,7 @@ from harness.agents.planner.draft.model import (
     Step,
     check,
     inputs,
+    share_over,
 )
 from harness.agents.planner.submit.chain import Proposal
 from harness.agents.planner.submit.pins import COMBINE_OPTION
@@ -586,6 +587,7 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
             input_id(state, step.of),
             input_id(state, step.per),
             axis=SECTOR,
+            over=share_over(step),
         )
         return
     numerator, denominator = same_years(
@@ -602,7 +604,9 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
             # member's share of the read's total in each period.
             denominator = _period_total(state, step, denominator)
         # Each member's share of one total: the card states that total as a choice.
-        add_pooled_share(state, step, numerator, denominator, axis=key["axis"])
+        add_pooled_share(
+            state, step, numerator, denominator, axis=key["axis"], over=share_over(step)
+        )
         one_span_when_collapsed(state, step)
         return
     scope_not_taken(state, step)
@@ -623,6 +627,7 @@ def _lower_share_of(state: Lowering, step: Step) -> None:
         "numerator": {"input_id": numerator},
         "denominator": {"input_id": denominator},
         **(key or {}),
+        **share_over(step),
     }
     if key is None and step.how == "ratio" and (keys := quotient_keys(state, step)) is not None:
         body["axis"], body["denominator_axis"] = keys

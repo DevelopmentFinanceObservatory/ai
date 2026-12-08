@@ -225,6 +225,7 @@ _NOT_DRAFTED_CODES = frozenset(
         ProblemCode.DECLINE_UNEARNED,
         ProblemCode.ASKS_UNACCOUNTED,
         ProblemCode.ASK_ROLE_DROPPED,
+        ProblemCode.SHARE_WHOLE_UNSTATED,
         ProblemCode.RESULT_SCOPE_UNSTATED,
         ProblemCode.PERIOD_REDUCTION_UNSTATED,
         ProblemCode.BASIS_UNKNOWN,

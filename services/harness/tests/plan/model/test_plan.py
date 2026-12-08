@@ -20,6 +20,7 @@ from harness.pipeline.translation.mechanical import build_translation
 from harness.plan.checks.references import (
     AnswerMode,
     AskRoleDroppedError,
+    ShareWholeUnstatedError,
     WholeIsItsMemberError,
     WholeSum,
 )
@@ -46,6 +47,7 @@ from harness.plan.model.plan import (
     Plan,
     _build_shapes,
     authored,
+    check_shares_state_their_whole,
     frame_shapes,
     plan_revision,
     ranks_among_settled,
@@ -6293,8 +6295,9 @@ def _whole_plan(
     across: tuple[str, ...] = (),
     breakdown: AskBreakdown | None,
     kind: type[ShareOfRequirement | QuotientRequirement] = ShareOfRequirement,
+    over: tuple[PartyRole, ...] | None = None,
 ) -> Plan:
-    """One ask answered by a share, or quotient, of `numerator` over a yearly total of `denominator`."""
+    """One ask answered by a share, or quotient, of `numerator` over a yearly total of `denominator`, stating `over`."""
     period = Period(start=2015, end=2024)
     return Plan(
         question="What share of ODA to Kenya came from the United States each year since 2015?",
@@ -6321,6 +6324,7 @@ def _whole_plan(
                 decision_ids=["measure"],
                 numerator=RequirementSide(input_id="part"),
                 denominator=RequirementSide(input_id="whole_by_year"),
+                over=over,
             ),
         ],
         asks=["The United States' share of ODA to Kenya, each year since 2015"],
@@ -6333,7 +6337,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
 
 
 @pytest.mark.parametrize(
-    ("numerator", "denominator", "across", "breakdown", "kind", "refused"),
+    ("numerator", "denominator", "across", "breakdown", "kind", "over", "refused"),
     [
         pytest.param(
             (_US, _KENYA_RECIPIENT),
@@ -6341,6 +6345,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             _OVER_DONOR,
             ShareOfRequirement,
+            None,
             True,
             id="whole-names-the-member-alone",
         ),
@@ -6350,6 +6355,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             _OVER_DONOR,
             QuotientRequirement,
+            None,
             True,
             id="quotient-whole-names-the-member-alone",
         ),
@@ -6359,6 +6365,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             ("donor",),
             _OVER_DONOR,
             ShareOfRequirement,
+            None,
             False,
             id="whole-keeps-donor-open",
         ),
@@ -6368,6 +6375,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             _OVER_DONOR,
             ShareOfRequirement,
+            None,
             False,
             id="whole-names-the-users-group",
         ),
@@ -6377,6 +6385,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             _OVER_DONOR,
             ShareOfRequirement,
+            None,
             False,
             id="whole-names-another-member-too",
         ),
@@ -6386,6 +6395,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             None,
             ShareOfRequirement,
+            (),
             False,
             id="share-by-measure-totals-across-no-party",
         ),
@@ -6393,8 +6403,29 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (_US, _KENYA_RECIPIENT),
             (_KENYA_RECIPIENT, _US),
             (),
+            None,
+            ShareOfRequirement,
+            ("donor",),
+            True,
+            id="share-states-the-party-its-ask-does-not",
+        ),
+        pytest.param(
+            (_US, _KENYA_RECIPIENT),
+            (_KENYA_RECIPIENT,),
+            ("donor",),
+            None,
+            QuotientRequirement,
+            ("donor",),
+            False,
+            id="quotient-states-a-whole-keeping-donor-open",
+        ),
+        pytest.param(
+            (_US, _KENYA_RECIPIENT),
+            (_KENYA_RECIPIENT, _US),
+            (),
             AskBreakdown(ask=0, over=("donor", "creditor")),
             ShareOfRequirement,
+            None,
             True,
             id="ask-over-two-words-for-one-side",
         ),
@@ -6404,6 +6435,7 @@ _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
             (),
             AskBreakdown(ask=0, over=("recipient",)),
             ShareOfRequirement,
+            None,
             True,
             id="whole-names-the-recipient-alone",
         ),
@@ -6416,6 +6448,7 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
     across: tuple[str, ...],
     breakdown: AskBreakdown | None,
     kind: type[ShareOfRequirement | QuotientRequirement],
+    over: tuple[PartyRole, ...] | None,
     refused: bool,
 ) -> None:
     # Run B: the United States' ODA to Kenya over a total naming the United
@@ -6428,6 +6461,7 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
             across=across,
             breakdown=breakdown,
             kind=kind,
+            over=over,
         )
 
     if not refused:
@@ -6436,12 +6470,50 @@ def test_a_share_answering_an_ask_over_a_party_divides_by_a_whole_spanning_it(
     with pytest.raises(ValidationError) as raised:
         build()
     causes = [error.get("ctx", {}).get("error") for error in raised.value.errors()]
-    assert breakdown is not None
+    party = (breakdown.over if breakdown is not None else over or ())[0]
     assert [
         (cause.requirement_id, cause.ask, cause.party, cause.denominator_id)
         for cause in causes
         if isinstance(cause, WholeIsItsMemberError)
-    ] == [("share", 0, breakdown.over[0], "whole")]
+    ] == [("share", 0, party, "whole")]
+
+
+@pytest.mark.parametrize(
+    ("kind", "over", "breakdown", "unstated"),
+    [
+        (ShareOfRequirement, None, None, True),
+        (QuotientRequirement, None, None, True),
+        (ShareOfRequirement, (), None, False),
+        (ShareOfRequirement, None, _OVER_DONOR, False),
+    ],
+    ids=["share", "quotient", "share-by-measure", "ask-over-donor"],
+)
+def test_a_share_answering_an_ask_over_no_party_states_what_its_whole_totals_across(
+    decision: DecisionFactory,
+    kind: type[ShareOfRequirement | QuotientRequirement],
+    over: tuple[PartyRole, ...] | None,
+    breakdown: AskBreakdown | None,
+    unstated: bool,
+) -> None:
+    # Over a whole spanning every donor, the United States' share of ODA to
+    # Kenya handed with no ask over donors states nothing a check can hold
+    # its whole to until the share states its own `over`.
+    plan = _whole_plan(
+        decision,
+        numerator=(_US, _KENYA_RECIPIENT),
+        denominator=(_KENYA_RECIPIENT,),
+        across=("donor",),
+        breakdown=breakdown,
+        kind=kind,
+        over=over,
+    )
+
+    if not unstated:
+        check_shares_state_their_whole(plan)
+        return
+    with pytest.raises(ShareWholeUnstatedError) as raised:
+        check_shares_state_their_whole(plan)
+    assert (raised.value.requirement_id, raised.value.ask) == ("share", 0)
 
 
 @pytest.mark.parametrize(
