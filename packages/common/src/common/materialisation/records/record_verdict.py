@@ -149,8 +149,10 @@ def lookups_for_call() -> Generator[None]:
     whatever a record write does meanwhile. Inside an enclosing call it keeps that
     call's verdicts. On leaving the outermost, a read still running, which only a reader
     that stopped waiting leaves, is cancelled and handed to the process lifecycle
-    (`common.service.lifecycle.LIFECYCLE`), so the shutdown waits for it to unwind before
-    the store and the dfo-apis client it reads through close."""
+    (`common.service.lifecycle.LIFECYCLE`). A read handed over before the shutdown's
+    drain ends is waited for, up to its deadline, before the store and the dfo-apis
+    client it reads through close; one handed over after the drain ended, as a call
+    still unwinding then hands it, is cancelled at once and logged (`Lifecycle.keep`)."""
     if call_verdicts.get() is not None:
         yield
         return

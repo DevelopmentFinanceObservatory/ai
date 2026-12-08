@@ -13,11 +13,14 @@ work starts or is joined under any key; the lifecycle keeps every task and its
 shutdown ends it. `cancel_all` ends the work of one flight.
 
 `wait_within` waits for a task up to a bound and leaves it running past the bound,
-for a caller whose own time ends before the work does. It is the one wait on work that
-outlives its caller: `join` waits through it, and so does every caller of work the
-lifecycle keeps. A caller whose work ends cancelled while its own task is not being
-cancelled raises `FlightClosedError` (`cancelled_work`) from it, never a bare
-`CancelledError`.
+for a caller whose own time ends before the work does. A caller that awaits the result
+of work the lifecycle keeps waits through it: `join`, Jev's next-move line
+(`common.moves.jev.PendingLine.line`) and the chart's reads before a write
+(`harness.public_mcp.tools.chart.readers.in_time`). A caller whose work ends cancelled
+while its own task is not being cancelled raises `FlightClosedError` (`cancelled_work`)
+from it, never a bare `CancelledError`. data-mcp's mint POSTs are waited on with
+`asyncio.wait` (`data_mcp.get_data.mint._OpenPost.wait` and `posted_in_background`),
+which read a cancelled POST themselves.
 """
 
 from __future__ import annotations

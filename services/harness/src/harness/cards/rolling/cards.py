@@ -896,10 +896,18 @@ class RollingCards:
     entry reads the gate just before it first needs shared work, and answers closed
     when it is shut: `frame` before it looks up a derived frame's kept recipe,
     `kept_window` before it looks up a kept window, `admit` before a revise reads the
-    stored card and before a rolling card reads its frame's view. A write that passed
-    those checks before the gate shut goes on, and may read the frames, columns and
-    replays kept here after an await; it starts and joins no work, since every
-    `SingleFlight` reads the gate as well.
+    stored card and before a rolling card reads its frame's view.
+
+    A write that passed a check before the gate shut and was waiting at an await
+    (a recipe read, the stored card, the frame's view, a replay or a column read) goes
+    on only through steps that look up nothing kept here, and its replay or column read
+    may still finish and keep its answer. Such a write is sent when its card is drawn on
+    the frame it names, or is a revise of a card on a dataset frame stating no relative
+    period. A later `frame` of a derived frame (the replay's target, or the frame of the
+    revised card) answers closed, so that write is withheld pending after its replay
+    has finished, and a later `kept_window` answers `WindowUnread`. No write starts or
+    joins work once the gate has shut, since every `SingleFlight` reads the gate as
+    well.
     """
 
     def __init__(
