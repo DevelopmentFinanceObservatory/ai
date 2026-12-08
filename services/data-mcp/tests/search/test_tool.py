@@ -820,8 +820,20 @@ async def test_seven_parts_is_rejected_locally() -> None:
         ({"kind": "resolution", "parts": []}, "no parts"),
         ({"parts": []}, "no parts"),
         ({"kind": None}, "no parts"),
+        ({"kind": False, "parts": [{"variable_text": "aid"}]}, "a False answer"),
+        ({"kind": 0, "parts": [{"variable_text": "aid"}]}, "a 0 answer"),
+        ({"kind": "", "parts": [{"variable_text": "aid"}]}, "'' answer"),
     ],
-    ids=["catalogue", "declined", "empty_parts", "empty_parts_no_kind", "null_kind_no_parts"],
+    ids=[
+        "catalogue",
+        "declined",
+        "empty_parts",
+        "empty_parts_no_kind",
+        "null_kind_no_parts",
+        "false_kind",
+        "zero_kind",
+        "empty_string_kind",
+    ],
 )
 async def test_an_envelope_that_is_not_a_resolution_is_refused(
     caplog: pytest.LogCaptureFixture, body: dict[str, Any], logged: str
@@ -852,6 +864,8 @@ async def test_a_null_kind_reads_as_a_resolution() -> None:
     result = await _call_search(_json_handler(200, envelope), [{"variable": "aid"}])
 
     assert result.is_error is False
+    assert result.structured_content is not None
+    assert result.structured_content["kind"] == "resolution"
 
 
 @pytest.mark.parametrize("exclude", [False, True])

@@ -547,11 +547,11 @@ async def resolve_and_register(
     Returns the envelope, or the refusal `ToolResult` a caller returns in its
     place: the upstream refused or could not be reached, the body is not a
     resolution envelope, or a definition was not stored (`_register_definitions`).
-    A body with no `kind`, or a null one, is a resolution. Other kinds come from
-    Search's raw-text door, which this service does not call, so one here breaks the
-    resolve contract. A resolution carries at least one part, so one with none is
-    refused too. The refusal's log line names the kind or the empty parts and the
-    upstream trace id.
+    A body with no `kind`, or a null one, is a resolution, and every other `kind`,
+    a falsy one included, is refused. Other kinds come from Search's raw-text door,
+    which this service does not call, so one here breaks the resolve contract. A
+    resolution carries at least one part, so one with none is refused too. The
+    refusal's log line names the kind or the empty parts and the upstream trace id.
     """
     client = get_client()
     try:
@@ -588,7 +588,9 @@ async def resolve_and_register(
         # envelope raises one of these rather than a `ToolError`. The
         # refusals it returns are values, not exceptions, and pass through
         # untouched.
-        kind = envelope.get("kind") or "resolution"
+        kind = envelope.get("kind")
+        if kind is None:
+            kind = "resolution"
         if kind != "resolution" or not envelope.get("parts"):
             diagnostics = envelope.get("diagnostics")
             trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None

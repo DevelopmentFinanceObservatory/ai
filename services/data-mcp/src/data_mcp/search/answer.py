@@ -73,7 +73,8 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
         "parts": [_answer_part(part) for part in envelope.get("parts") or []],
     }
     if "kind" in envelope:
-        answer["kind"] = envelope["kind"]
+        # `resolve_and_register` refuses every kind but a resolution, null aside.
+        answer["kind"] = "resolution"
     skill_ids = shown_skill_ids(envelope)
     if skill_ids:
         answer["skills"] = skill_ids
