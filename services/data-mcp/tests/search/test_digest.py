@@ -1216,8 +1216,9 @@ def test_no_data_counts_the_indicators_it_checked_naming_none(checked: int, line
     [
         (
             "no_member_has_data_at_place",
-            "but it has no data for the places, providers or recipients this ask names. Search again "
-            "without them, or name others.",
+            "but it has no data for the places, providers or recipients this ask names. Check "
+            "the role each name plays first, such as a provider named as a recipient, then "
+            "search again without them or name others.",
         ),
         (
             "no_member_asserts_bound_properties",
@@ -1255,6 +1256,76 @@ def test_no_data_flagged_match_with_gate_states_the_gate_in_words(gate: str, sen
     assert gate not in digest
     assert "quality gate" not in digest
     assert "If no wording fits" not in digest
+
+
+# France as dev Search's flagged match resolved it for "official development assistance
+# for biodiversity" with France named as a recipient.
+_FRANCE_AS_RECIPIENT = {
+    "ref": "country/FRA",
+    "label": "France",
+    "entity_type": "Country",
+    "role": "destination",
+    "party_kind": "party",
+    "party_class": "official",
+}
+
+
+@pytest.mark.parametrize(
+    ("entities", "sentence"),
+    [
+        (
+            [_FRANCE_AS_RECIPIENT],
+            "but it has no data for France as a recipient. Check the role each name plays, "
+            "such as France as a provider, or search without it.",
+        ),
+        (
+            [
+                _FRANCE_AS_RECIPIENT,
+                {"ref": "country/DEU", "label": "Germany", "role": "origin"},
+            ],
+            "but it has no data for France as a recipient and Germany as a provider. Check "
+            "the role each name plays, such as France as a provider, or search without them.",
+        ),
+        (
+            [{"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}],
+            "but it has no data for Kenya. Search again without it, or name another place.",
+        ),
+        # An entity with no label names nothing a model can read.
+        (
+            [{"ref": "country/FRA", "role": "destination"}],
+            "but it has no data for the places, providers or recipients this ask names. Check "
+            "the role each name plays first, such as a provider named as a recipient, then "
+            "search again without them or name others.",
+        ),
+    ],
+    ids=["recipient", "both-sides", "place", "unlabelled"],
+)
+def test_the_place_gate_names_each_entity_and_the_role_to_check(
+    entities: list[dict[str, Any]], sentence: str
+) -> None:
+    """France named as a recipient has no biodiversity ODA, though as a provider it has:
+    a sentence that only says to drop the names sends the model to an answer with no
+    place named, so it names each entity on its side and the side to try."""
+    envelope = _envelope(
+        "no_data",
+        no_data={
+            "reason": "no_observations",
+            "category": "absent",
+            "message": (
+                'No data for "official development assistance for biodiversity". Try a '
+                "different place, time period, or indicator."
+            ),
+            "gate": "no_member_has_data_at_place",
+            "flagged_match": _spec(spec_id="spec_flagged", entities=entities),
+            "elected_count": 1,
+            "entity_terms": [],
+        },
+    )
+
+    digest = render_digest(envelope)
+
+    assert f"A same-variable match exists [spec_flagged] {sentence}" in digest.split("\n\n")
+    assert "country/" not in digest
 
 
 def test_no_data_role_incompatible_names_the_role_mismatch_with_no_gate_wording() -> None:

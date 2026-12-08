@@ -762,8 +762,9 @@ def _nearest_real_line(spec: Mapping[str, Any]) -> str:
 # dfo-apis' gate vocabulary (`search.engine.codes`).
 _GATE_SENTENCES = {
     "no_member_has_data_at_place": (
-        "but it has no data for the places, providers or recipients this ask names. "
-        "Search again without them, or name others."
+        "but it has no data for the places, providers or recipients this ask names. Check "
+        "the role each name plays first, such as a provider named as a recipient, then "
+        "search again without them or name others."
     ),
     "no_member_asserts_bound_properties": (
         "but none of its series records the detail this ask names, such as a sector or a "
@@ -781,6 +782,52 @@ _UNKNOWN_GATE_SENTENCE = (
 )
 
 
+# The gate that fires when the match has no data where the ask's named entities sit:
+# a place, or a party on the side of the flow the ask put it.
+_PLACE_GATE = "no_member_has_data_at_place"
+# The other side of a flow, which a party named on the wrong side may sit on.
+_OTHER_SIDE = {"origin": "destination", "destination": "origin"}
+
+
+def _named_entities(spec: Mapping[str, Any]) -> list[tuple[str, str | None]]:
+    """The entities the flagged match resolved the ask's names to, each as its label
+    and its flow side (`origin`, `destination`, or `None` for a place), in the order
+    Search lists them. An entity with no label is left out, since its id means nothing
+    to a model."""
+    resolved = spec.get("resolved")
+    entities = resolved.get("entities") if isinstance(resolved, Mapping) else None
+    named: list[tuple[str, str | None]] = []
+    for entity in entities if isinstance(entities, Sequence) else ():
+        if not isinstance(entity, Mapping) or not entity.get("label"):
+            continue
+        role = entity.get("role")
+        named.append((str(entity["label"]), role if role in _OTHER_SIDE else None))
+    return named
+
+
+def _place_gate_sentence(spec: Mapping[str, Any]) -> str:
+    """What the place gate says of `spec`: the entities it has no data for, each with the
+    side of the flow it was read on, and, where one sits on a side, the same name on the
+    other side as the role to check: "but it has no data for France as a recipient.
+    Check the role each name plays, such as France as a provider, or search without
+    it." A match that names no labelled entity reads the generic sentence."""
+    named = _named_entities(spec)
+    if not named:
+        return _GATE_SENTENCES[_PLACE_GATE]
+    texts = [f"{label} as a {role_nouns(side)[0]}" if side else label for label, side in named]
+    pronoun = "it" if len(named) == 1 else "them"
+    head = f"but it has no data for {joined(texts)}."
+    sided = next(((label, side) for label, side in named if side), None)
+    if sided is None:
+        return f"{head} Search again without {pronoun}, or name another place."
+    label, side = sided
+    other = role_nouns(_OTHER_SIDE[side])[0]
+    return (
+        f"{head} Check the role each name plays, such as {label} as a {other}, or search "
+        f"without {pronoun}."
+    )
+
+
 def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> str:
     """One line naming the elected variable a no_data outcome flagged as its nearest match.
 
@@ -790,7 +837,9 @@ def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> s
     wording and no gate (the refusal fires before an availability verdict);
     every other reason that flags a match fires because a quality gate
     rejected it, so the gate's sentence (`_GATE_SENTENCES`) only renders when
-    `gate` is set, and an unknown gate reads `_UNKNOWN_GATE_SENTENCE`.
+    `gate` is set, and an unknown gate reads `_UNKNOWN_GATE_SENTENCE`. The place
+    gate names the entities the match resolved and the role to check
+    (`_place_gate_sentence`).
     """
     spec_id = spec.get("spec_id", "")
     prefix = f"A same-variable match exists [{spec_id}]"
@@ -800,6 +849,8 @@ def _flagged_match_line(spec: Mapping[str, Any], *, reason: Any, gate: Any) -> s
         line = f"{prefix} but does not satisfy every requested qualifier."
         sentence = (spec.get("resolved") or {}).get("rendered_sentence")
         return f'{line} It shows: "{sentence}"' if sentence else line
+    if gate == _PLACE_GATE:
+        return f"{prefix} {_place_gate_sentence(spec)}"
     if gate:
         return f"{prefix} {_GATE_SENTENCES.get(str(gate), _UNKNOWN_GATE_SENTENCE)}"
     return f"{prefix}."
