@@ -8,6 +8,7 @@ import logging
 import threading
 
 import pytest
+from common.service.lifecycle import LIFECYCLE
 from common.service.row_budget import RowBudget, RowBudgetExhausted, row_budget, set_row_budget
 
 
@@ -291,3 +292,32 @@ def test_an_installed_budget_replaces_the_process_budget() -> None:
     set_row_budget(installed)
 
     assert row_budget() is installed
+
+
+async def test_the_shutdown_leaves_thread_work_held_through_a_claim_holding_its_rows() -> None:
+    """The process's shutdown cannot end work on a worker thread, so a claim's rows stay
+    held until the thread returns, after the lifecycle's drain as before it."""
+    budget = RowBudget(max_rows=10)
+    entered, finish = threading.Event(), threading.Event()
+
+    def decode() -> str:
+        entered.set()
+        finish.wait()
+        return "decoded"
+
+    async def call() -> str:
+        with budget.claim(4) as claim:
+            return await claim.hold_through(asyncio.to_thread(decode))
+
+    caller = asyncio.ensure_future(call())
+    try:
+        await asyncio.to_thread(entered.wait)
+        await LIFECYCLE.close()
+        held_after_the_drain = budget.in_flight
+    finally:
+        finish.set()
+    answer = await caller
+
+    assert held_after_the_drain == 4
+    assert answer == "decoded"
+    assert budget.in_flight == 0
