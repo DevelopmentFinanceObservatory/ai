@@ -1133,6 +1133,18 @@ def _compare_rows(*rows: tuple[str, float, float]) -> CompareFacts:
             ],
             id="gaps-at-their-own-scale-word",
         ),
+        # Near-equal sides print most gaps as zero, so the extremes are picked on the
+        # stated gaps: picked on the printed ones, the lowest reads the first period.
+        pytest.param(
+            (
+                ("1990", 5e9, 5e9 + 312.5),
+                ("1999", 5e9, 5e9 + 1177.46),
+                ("2006", 5e9, 5e9 - 88.0),
+                ("2019", 5e9, 5e9 + 640.25),
+            ),
+            ["  lowest US$0 in 2006, highest US$1,180 in 1999; change US$0"],
+            id="extremes-picked-on-stated-gaps",
+        ),
     ],
 )
 def test_a_compares_gap_is_its_printed_sides_difference(
@@ -2903,6 +2915,39 @@ _FRANCE_BIODIVERSITY = (
 )  # fmt: skip
 
 
+def test_a_cut_sum_by_period_states_its_first_latest_lowest_and_highest() -> None:
+    """A `total_by` over 33 years, past the list cap, states the four periods the rule
+    picks from the whole list and their figures, before the count of sums."""
+    values = (
+        *_FRANCE_BIODIVERSITY,
+        41522870.0, 58861203.0, 13994412.0, 87420155.0, 66310942.0, 19835574.0, 140772306.0,
+        48219935.0, 9874120.0, 72560388.0, 35108426.0, 101934257.0, 55287613.0,
+    )  # fmt: skip
+    summaries = tuple(
+        GroupSummary(
+            group_key=(("time_period", str(year)),),
+            value=value,
+            row_count=1,
+            time_period_min=str(year),
+            time_period_max=str(year),
+        )
+        for year, value in enumerate(values, start=1990)
+    )
+
+    digest = render_aggregate_digest(
+        group_by=("time_period",),
+        aggregation="sum",
+        result=_result(group_summaries=summaries),
+    )
+
+    assert digest.splitlines() == [
+        "Sum by period, 1990 to 2022: first US$7.16 million (1990), latest US$55.29 million "
+        "(2022), lowest US$6.57 million (2000), highest US$322.86 million (2006); change "
+        "+US$48.13 million (+672%).",
+        "33 sums, by period. top_n ranks them and chart draws them.",
+    ]
+
+
 def test_a_sum_by_period_alone_reads_as_a_series_over_time() -> None:
     """A sum by period is one series, so its first line, the line a `run_steps` step
     line shows, states its endpoints, extremes and change rather than a count of sums."""
@@ -3492,14 +3537,14 @@ def test_a_per_period_rankings_head_names_what_it_ranks(
 
 
 def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> None:
-    """The sentence counting a share list cut to its first and latest sits under the
-    list, so an answer warning cannot come between them."""
+    """The sentence counting a cut share list sits under its series line, so an answer
+    warning cannot come between them."""
     [case] = [case for case in VECTOR_CASES if case.id == "vector_share_of_unkeyed"]
 
     lines = case.render(**case.kwargs).splitlines()
 
-    assert lines[2].startswith("  2029: ")
-    assert lines[3].startswith("  40 shares in all, 1990 to 2029; these are the first")
+    assert lines[1].startswith("  first ")
+    assert lines[2].startswith("  40 shares in all, 1990 to 2029.")
 
 
 def test_a_join_digest_states_its_count_and_its_dropped_keys_once() -> None:

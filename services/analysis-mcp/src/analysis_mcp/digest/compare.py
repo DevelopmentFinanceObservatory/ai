@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from operator import itemgetter
 from typing import Any, Literal
 
 from common.reading.figures import (
     Printed,
+    SeriesPoint,
     UnitReading,
+    change_reading,
     difference,
     printed_operands,
     total,
@@ -31,6 +32,7 @@ from analysis_mcp.digest.shared import (
     short_sides,
     side_names,
     span_text,
+    stated_series_text,
 )
 from analysis_mcp.summary.models import (
     Bounded,
@@ -48,39 +50,39 @@ _KEYS = (frozenset[str](), frozenset[str]())
 
 @dataclass(frozen=True)
 class _Point:
-    """One period of a two-sided result: each side's value."""
+    """One period of a two-sided result: each side's value and the stated gap or sum."""
 
     period: str
     left: float
     right: float
+    stated: float
 
 
 @dataclass(frozen=True)
 class _Period:
-    """One period as printed: its figure, the gap or the sum, and its two sides."""
+    """One period as printed: its figure, the gap or the sum, and its two sides, with
+    the stated gap or sum it is picked by."""
 
     period: str
     figure: Printed
     left: Printed
     right: Printed
+    stated: float
 
 
 type _Entry = PeriodComparison | PeriodSum | PairedCell
 
 
+def _measure(entry: _Entry) -> float:
+    """An entry's stated gap (right less left) or sum."""
+    return entry.delta if isinstance(entry, PeriodComparison) else entry.value
+
+
 def _points(entries: Sequence[_Entry]) -> list[_Point]:
-    return [_Point(entry.time_period, entry.left_value, entry.right_value) for entry in entries]
-
-
-def _stated_points(points: SeriesPoints[Any] | None) -> list[_Point]:
-    """A series' stated first, latest, lowest and highest entries as points, once per
-    period and in period order, so the first is the earliest and the latest the last;
-    none when the result states no points."""
-    if points is None:
-        return []
-    entries = (points.first, points.lowest, points.highest, points.latest)
-    by_period = {entry.time_period: entry for entry in entries}
-    return _points([by_period[period] for period in sorted(by_period)])
+    return [
+        _Point(entry.time_period, entry.left_value, entry.right_value, _measure(entry))
+        for entry in entries
+    ]
 
 
 def _printed_periods(
@@ -94,19 +96,17 @@ def _printed_periods(
     for point in points:
         left, right = printed_operands([point.left, point.right], unit=unit, toward=toward).operands
         figure = difference(left, right) if toward == "difference" else total((left, right))
-        periods.append(_Period(point.period, figure, left, right))
+        periods.append(_Period(point.period, figure, left, right, point.stated))
     return periods
 
 
 def _extremes(periods: Sequence[_Period]) -> tuple[_Period, _Period]:
-    """The lowest and the highest of `periods` by their printed figures, the earliest
-    of equal ones; the first period for both when none prints a value."""
-    valued = [
-        (amount, period) for period in periods if (amount := period.figure.amount) is not None
-    ]
-    if not valued:
-        return periods[0], periods[0]
-    return min(valued, key=itemgetter(0))[1], max(valued, key=itemgetter(0))[1]
+    """The lowest and the highest of `periods` by their stated gap or sum, the earliest
+    of equal ones, as the rule picks a cut list's points. Picked on the printed figures,
+    gaps of sides that print alike all read zero and name the first period."""
+    lowest = min(periods, key=lambda period: (period.stated, period.period))
+    highest = min(periods, key=lambda period: (-period.stated, period.period))
+    return lowest, highest
 
 
 def _summary_lines(
@@ -117,8 +117,8 @@ def _summary_lines(
     change of a difference reads as a rise when both are negative.
 
     Every figure is one `_printed_periods` printed or one derived from those: the
-    lowest and highest are picked on the printed figures, the earliest on a tie, and
-    the change is the latest printed figure less the first (`difference`)."""
+    lowest and highest are picked on the stated gaps or sums (`_extremes`), and the
+    change is the latest printed figure less the first (`difference`)."""
     first, latest = periods[0], periods[-1]
 
     def line(period: _Period) -> str:
@@ -145,26 +145,40 @@ def _summary_lines(
 def series_point_line(
     points: SeriesPoints[Any],
     *,
-    label: str,
     unit: UnitReading,
     toward: Literal["difference", "sum"],
+    label: str | None = None,
 ) -> str:
-    """One keyed series of gaps (right less left) or sums as a line, from its stated
-    points: "Kenya: first -US$58 (1990), latest ..., lowest ..., highest ...; change
-    ...". Each figure is its sides' printed gap or sum (`_printed_periods`), the lowest
-    and highest picked on the printed figures, the earliest on a tie, and the change is
-    the latest printed figure less the first (`difference`)."""
-    periods = _printed_periods(_stated_points(points), unit=unit, toward=toward)
-    first, latest = periods[0], periods[-1]
-    if latest.period == first.period:
-        return f"{label}: {first.figure.text} ({first.period})"
-    lowest, highest = _extremes(periods)
-    change = difference(first.figure, latest.figure)
-    return (
-        f"{label}: first {first.figure.text} ({first.period}), latest {latest.figure.text} "
-        f"({latest.period}), lowest {lowest.figure.text} ({lowest.period}), highest "
-        f"{highest.figure.text} ({highest.period}); change {change.signed}"
+    """A series of gaps (right less left) or sums cut from its list, as its stated
+    points read (`stated_series_text`): "Kenya: first -US$58 (1990), latest ...,
+    lowest ..., highest ...; change ...". The four periods are the ones the rule picked
+    on exact values, and each figure is the stated gap or sum, printed with the others
+    as one set, a gap of a per-cent unit in percentage points (`change_reading`). The
+    sides are left out: a gap printed from its exact value beside sides that print
+    alike would read as wrong arithmetic. The change has no relative change, as
+    `_summary_lines` prints it."""
+    reading, factor = change_reading(unit) if toward == "difference" else (unit, 1.0)
+    return stated_series_text(
+        points,
+        point=lambda entry: SeriesPoint(entry.time_period, _measure(entry) * factor),
+        unit=reading,
+        label=label,
+        relative=False,
     )
+
+
+def _cut_lines(
+    series_points: Sequence[SeriesPoints[Any]],
+    *,
+    unit: UnitReading,
+    toward: Literal["difference", "sum"],
+) -> list[str]:
+    """A cut list's one series line from its stated points (`series_point_line`), or
+    none when the result states none."""
+    points = unkeyed_points(series_points)
+    if points is None:
+        return []
+    return [f"  {series_point_line(points, unit=unit, toward=toward)}"]
 
 
 def _lacks_sentences(
@@ -248,13 +262,12 @@ def render_compare_digest(
     unit = shared_unit(result.left_resolved_unit, result.right_resolved_unit)
     comparisons = result.period_comparisons
     whole = comparisons.complete
-    points = (
-        _points(comparisons.shown)
-        if whole
-        else _stated_points(unkeyed_points(result.series_points))
-    )
-    periods = _printed_periods(points, unit=unit, toward="difference")
-    lines = _summary_lines(periods, names=names, toward="difference") if periods else []
+    periods: list[_Period] = []
+    if whole:
+        periods = _printed_periods(_points(comparisons.shown), unit=unit, toward="difference")
+        lines = _summary_lines(periods, names=names, toward="difference") if periods else []
+    else:
+        lines = _cut_lines(result.series_points, unit=unit, toward="difference")
     sections = _closed(heading, lines)
     if whole and periods:
         if (sign := _sign_sentence(periods, names)) is not None:
@@ -298,13 +311,11 @@ def render_sum_of_digest(
     both = result.intersected_periods
     unit = unit_reading(result.unit)
     sums = result.period_sums
-    points = (
-        _points(sums.shown)
-        if sums.complete
-        else _stated_points(unkeyed_points(result.series_points))
-    )
-    periods = _printed_periods(points, unit=unit, toward="sum")
-    lines = _summary_lines(periods, names=names, toward="sum") if periods else []
+    if sums.complete:
+        periods = _printed_periods(_points(sums.shown), unit=unit, toward="sum")
+        lines = _summary_lines(periods, names=names, toward="sum") if periods else []
+    else:
+        lines = _cut_lines(result.series_points, unit=unit, toward="sum")
     sections = _closed(heading, lines)
     if not sums.complete and sums.count:
         nouns = period_nouns(both.shown)

@@ -639,12 +639,21 @@ def _ratio(amount: Decimal) -> Printed:
     return _sealed(_round_at(amount, exponent), unit=_PERCENT, exponent=exponent, word=word)
 
 
+def change_reading(unit: UnitReading) -> tuple[UnitReading, float]:
+    """The unit a difference of two values in `unit` reads in, with the factor that
+    turns a stated difference in `unit` into it: percentage points for a per cent or a
+    relative change, else `unit` itself and 1."""
+    if unit.kind in _PER_CENT_KINDS:
+        return _POINTS, float(_factor(unit))
+    return unit, 1.0
+
+
 def difference(first: Printed, latest: Printed) -> Printed:
     """`latest` less `first`, from the printed figures; in percentage points for a
     per-cent unit. No value when either reads no value."""
     _checked(first, latest)
     unit = _one_unit((first, latest))
-    out = _POINTS if unit.kind in _PER_CENT_KINDS else unit
+    out = change_reading(unit)[0]
     if first.amount is None or latest.amount is None:
         return _no_value(out)
     return _derived(latest.amount - first.amount, (first, latest), unit=out)
@@ -749,16 +758,19 @@ def series_summary(
     highest: SeriesPoint,
     unit: UnitReading,
     label: str | None = None,
+    relative: bool = True,
 ) -> str:
     """One series as a line, such as "Kenya: first 4.968% (2015), latest 4.860% (2022),
     lowest -0.273% (2020), highest 7.590% (2021); change -0.108 percentage points".
 
     The endpoints print as the operands of their change and the extremes beside them
-    (`printed_operands`), so the change is their `difference`. A money, count or rate
-    unit whose first figure reads above zero adds their `relative_change` in brackets
-    ("change +US$851 (+77.9%)"). A series of one valued period, whose first and latest
-    are the same point, reads as that value alone ("Kenya: US$412.3 million (2015)").
-    `label` names the series and is left out for a chart of one.
+    (`printed_operands`), so the change is their `difference`. With `relative`, a
+    money, count or rate unit whose first figure reads above zero adds their
+    `relative_change` in brackets ("change +US$851 (+77.9%)"); a series of differences
+    passes `relative=False`, since a change of a negative gap reads as a rise. A series
+    of one valued period, whose first and latest are the same point, reads as that
+    value alone ("Kenya: US$412.3 million (2015)"). `label` names the series and is
+    left out for a chart of one.
     """
     head = f"{label}: " if label else ""
     if first.period == latest.period:
@@ -779,6 +791,6 @@ def series_summary(
     if change.amount is None:
         return f"{head}{', '.join(parts)}"
     moved = change.signed
-    if unit.kind in _PERCENT_KINDS and start.amount is not None and start.amount > 0:
+    if relative and unit.kind in _PERCENT_KINDS and start.amount is not None and start.amount > 0:
         moved = f"{moved} ({relative_change(start, end).signed})"
     return f"{head}{', '.join(parts)}; change {moved}"

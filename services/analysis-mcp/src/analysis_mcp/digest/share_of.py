@@ -113,25 +113,22 @@ def _series_text(points: SeriesPoints[PeriodShare], *, label: str | None = None)
     )
 
 
-def _extremes_line(points: SeriesPoints[PeriodShare], result: ShareOfFacts) -> str:
-    """The lowest and the highest share of a cut list, from its stated points, each
-    printed as `_share_texts` prints a share."""
-    extremes = (points.lowest, points.highest)
-    texts = _share_texts(extremes, result)
-    low, high = (texts[share.numerator_value, share.denominator_value][0] for share in extremes)
-    return (
-        f"  Lowest {low.text} ({points.lowest.time_period}), highest {high.text} "
-        f"({points.highest.time_period})."
-    )
-
-
 def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     """One sentence for a single share; else a heading and one line per period when the
-    list is whole; else the first and the latest, the lowest and the highest when the
-    result states the series' points (`series_points`), and the count."""
+    list is whole; else, when the list is cut, the series its stated points read
+    (`_series_text`) and the count; else the first and the latest share and the
+    count."""
     shares = result.period_shares
     whole = _whole_words(result)
     listed = list(shares.shown)
+    points = unkeyed_points(result.series_points)
+    if not shares.complete and points is not None and points.count > 1:
+        span = span_text(points.first.time_period, points.latest.time_period)
+        return [
+            f"{part}'s share of {whole}:",
+            f"  {_series_text(points)}",
+            f"  {counted(shares.count, ('share', 'shares'))} in all, {span}. chart draws them.",
+        ]
     if shares.count == 1 and listed:
         share = listed[0]
         per_cent, part_text, whole_text = _share_texts(listed, result)[
@@ -157,9 +154,6 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
             f"  {counted(shares.count, ('share', 'shares'))} in all, {span}; these are the first "
             "and the latest. chart draws them."
         )
-    points = unkeyed_points(result.series_points)
-    if not shares.complete and points is not None:
-        lines.append(_extremes_line(points, result))
     return lines
 
 
