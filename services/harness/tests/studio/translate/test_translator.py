@@ -5280,31 +5280,6 @@ def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
     assert attributes["dfo.switch_dry_run_ms"] >= 0
 
 
-def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_search_detail() -> (
-    None
-):
-    """A source whose read was refused, or that the catalogue lists no datasets under,
-    has no facts to show, so its label stays out of the detail."""
-    answer = {
-        "kind": "catalogue",
-        "sources": [
-            {
-                "label": "Kenya Census",
-                "documentation": "# Kenya Census [dc/d/KenyaCensus]\nCoverage: 2019.",
-            },
-            {"label": "Ghost Source", "refused": "node_not_held"},
-            {"label": "Unlisted Publisher", "unlisted": True},
-        ],
-    }
-
-    detail = details.search_detail(None, answer)
-
-    assert detail is not None
-    assert "Kenya Census" in detail
-    assert "Ghost Source" not in detail
-    assert "Unlisted Publisher" not in detail
-
-
 def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:
     plan = scripted_plan("kenya life expectancy", spec_id=None)
 

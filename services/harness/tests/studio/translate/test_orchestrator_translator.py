@@ -38,6 +38,7 @@ from harness.studio.translate.recording import (
     record_label,
 )
 from harness.studio.translate.translator import _RECOVERED, Translator
+from harness.tools.arguments import validated_arguments
 from harness.tools.build import build_orchestrator_tools
 from harness.tools.call import HANDED_OFF, OrchestratorCall
 from harness.turn.conversation.state import (
@@ -778,8 +779,8 @@ async def test_a_failed_step_a_later_try_made_good_settles_as_complete(events):
 
 
 async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_succeeds():
-    """`search`'s answer to a call that sends neither `parts` nor `text` asks
-    for a corrected call, so the later search settles the first line."""
+    """The refusal of a `search` call that sends no parts (argument validation)
+    asks for a corrected call, so the later search settles the first line."""
 
     async def resolver(**_: Any) -> dict[str, Any]:
         return {"part_digests": []}
@@ -789,8 +790,10 @@ async def test_a_search_with_nothing_to_search_settles_when_a_corrected_search_s
         for tool in build_orchestrator_tools(resolver=resolver, executor=None)
         if tool.__name__ == "search"
     ]
-    missing = await search(call=OrchestratorCall(state={}, turn_id="turn-1"), parts=[])
-    assert missing["invalid"] == [{"loc": "parts", "type": "missing"}]
+    missing = await validated_arguments(search)(
+        call=OrchestratorCall(state={}, turn_id="turn-1"), parts=[]
+    )
+    assert missing["invalid"] == [{"loc": "parts", "type": "too_short"}]
     translator = _translator()
 
     frames = await _frames(
@@ -1103,13 +1106,10 @@ async def test_a_later_call_of_its_tool_that_completes_settles_a_slip(events, se
 @pytest.mark.parametrize(
     ("args", "led_by"),
     [
-        ({"text": "aid to Kenya"}, "aid to Kenya"),
         (
             {"parts": [{"variable": "ODA"}, {"variable": "GDP"}, {}]},
             "ODA, GDP",
         ),
-        ({"text": "  ", "parts": [{"variable": "ODA"}]}, "ODA"),
-        ({"text": 7, "parts": [{"variable": "ODA"}]}, "ODA"),
         ({"parts": "aid to Kenya"}, None),
         ({"parts": {"variable": "ODA"}}, None),
         ({"parts": ["ODA", None, {"variable": "GDP"}]}, "GDP"),
@@ -1144,10 +1144,7 @@ async def test_a_later_call_of_its_tool_that_completes_settles_a_slip(events, se
         ({"parts": [{"variable": "GDP", "entities": [{"text": 5}, {"text": " "}, {}]}]}, "GDP"),
     ],
     ids=[
-        "text",
         "parts",
-        "blank-text",
-        "text-not-a-string",
         "parts-a-string",
         "parts-a-mapping",
         "parts-holding-strings-and-none",
@@ -1174,139 +1171,26 @@ async def test_a_search_step_leads_with_the_words_searched_for(args, led_by):
     assert [f.detail for f in steps] == [led_by, led_by]
 
 
-_RETRY_WORDS = (
-    "total official development assistance from the United Kingdom to health and education "
-    "in Kenya and Uganda since 2015"
-)
-
-
-_ODA = {"variable": "ODA", "entities": [{"text": "Kenya"}]}
-_GDP = {"variable": "GDP"}
-_OFFERED = {"status": "no_data", "retry_with_text": "Search once more for this part alone."}
-
-
-def _searched(*parts: dict[str, Any]) -> dict[str, Any]:
-    return {"parts": list(parts)}
-
-
-@pytest.mark.parametrize(
-    ("earlier", "args", "running", "completed"),
-    [
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "again: aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {
-                "text": _RETRY_WORDS,
-                "parts": [{"variable": " oda ", "entities": [{"text": "KENYA"}]}],
-            },
-            "again: total official development assistance from the United Kingdom to health "
-            "and education in Kenya and\u2026",
-            _RETRY_WORDS,
-        ),
-        (
-            None,
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA), _searched({"status": "no_data"})),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_GDP, _ODA), _searched(_OFFERED, {"status": "definite"})),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_GDP, _ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya for health", "parts": [_ODA]},
-            "again: aid to Kenya for health",
-            "aid to Kenya for health",
-        ),
-        (
-            (_searched(_ODA, _GDP), _searched(_OFFERED, _OFFERED)),
-            {"text": "aid to Kenya", "parts": [_ODA, _GDP]},
-            "aid to Kenya",
-            "aid to Kenya",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": "aid to Kenya", "parts": _ODA},
-            "aid to Kenya",
-            "aid to Kenya",
-        ),
-        (
-            (_searched(_ODA), _searched(_OFFERED)),
-            {"text": " ", "parts": [_ODA]},
-            "ODA (Kenya)",
-            "ODA (Kenya)",
-        ),
-        (
-            None,
-            {"text": _RETRY_WORDS},
-            "total official development assistance from the United Kingdom to health and "
-            "education in Kenya and Uganda\u2026",
-            _RETRY_WORDS,
-        ),
-    ],
-    ids=[
-        "one-part",
-        "long-words",
-        "first-search",
-        "earlier-result-offers-none",
-        "another-part-offered",
-        "earlier-result-untied",
-        "two-parts",
-        "parts-a-mapping",
-        "blank-text",
-        "plain-long-words",
-    ],
-)
-async def test_a_part_searched_again_in_the_users_words_reads_again(
-    earlier, args, running, completed
-):
-    """A search with `text` beside one part, for a part an earlier result
-    offered a search with the user's words for (`retry_with_text`), tries
-    that part again in the user's words, and its running line says so
-    first. A result whose parts do not match the parts sent one for one
-    offers it for every part sent. Every running line is within 110
-    characters; the completed line and the label stay as for any search."""
-    translator = _translator()
-    if earlier is not None:
-        sent, found = earlier
-        await _frames(
-            translator, _call("call_0", "search", sent), _response("call_0", "search", found)
-        )
+async def test_a_long_search_line_is_cut_within_the_cap_while_it_runs():
+    """The running line of a search is within 110 characters; the label stays as
+    for any search."""
+    variable = "total official development assistance from the United Kingdom to health " * 3
+    args = {"parts": [{"variable": variable.strip()}]}
     search = types.FunctionCall(id="call_1", name="search", args=args)
-    answer = types.FunctionResponse(id="call_1", name="search", response={"parts": []})
 
-    frames = await _frames(
-        translator,
-        _event(types.Part(function_call=search)),
-        _event(types.Part(function_response=answer)),
-    )
+    frames = await _frames(_translator(), _event(types.Part(function_call=search)))
 
     steps = [f for f in frames if f.event == "activity.step" and f.tool == "search"]
-    assert [(f.label, f.status, f.detail) for f in steps] == [
-        ("Searching for data", StepStatus.RUNNING, running),
-        ("Searching for data", StepStatus.COMPLETE, completed),
-    ]
-    assert all(len(f.detail or "") <= 110 for f in steps if f.status is StepStatus.RUNNING)
+    assert [(f.label, f.status) for f in steps] == [("Searching for data", StepStatus.RUNNING)]
+    assert 0 < len(steps[0].detail or "") <= 110
 
 
 async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summary():
     translator = _translator()
     search = types.FunctionCall(
-        id="call_1", name="search", args={"text": "life expectancy and infant mortality in Rwanda"}
+        id="call_1",
+        name="search",
+        args={"parts": [{"variable": "life expectancy"}, {"variable": "infant mortality"}]},
     )
     found = {
         "parts": [
@@ -1367,12 +1251,12 @@ async def test_a_fetch_names_the_measure_its_search_found_and_carries_its_summar
         (
             "Searching for data",
             StepStatus.RUNNING,
-            "life expectancy and infant mortality in Rwanda",
+            "life expectancy, infant mortality",
         ),
         (
             "Searching for data",
             StepStatus.COMPLETE,
-            "life expectancy and infant mortality in Rwanda · "
+            "life expectancy, infant mortality · "
             "Found Life expectancy at birth in Rwanda, infant mortality; "
             "no data for maternal deaths; "
             "no supported dataset for aid per person",

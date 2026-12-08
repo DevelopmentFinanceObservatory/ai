@@ -6811,9 +6811,7 @@
           "time": "2022",
           "variable": "GDP"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-gdp-every-country-2022",

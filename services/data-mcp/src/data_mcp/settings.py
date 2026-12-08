@@ -193,7 +193,7 @@ class Settings(FrameServiceSettings):
             "entries) to the Search API as the parsed input's `user_message` and "
             "`carried_entries`, so a later search keeps the scope choices the "
             "conversation settled. Off, the context is read and dropped, and each "
-            "search reads its parts alone. The raw-text door takes no context either way."
+            "search reads its parts alone."
         ),
     )
 

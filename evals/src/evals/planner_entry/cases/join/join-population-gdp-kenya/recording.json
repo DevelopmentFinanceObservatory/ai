@@ -11750,9 +11750,7 @@
           "time": "2010 to 2022",
           "variable": "GDP"
         }
-      ],
-      "question": "Put Kenya's population and GDP side by side for each year from 2010 to 2022.",
-      "raw_text": false
+      ]
     }
   ],
   "task": "join-population-gdp-kenya",

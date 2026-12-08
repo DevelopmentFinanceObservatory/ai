@@ -32876,9 +32876,7 @@
           "time": "2022",
           "variable": "population"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-gdp-per-person-every-country-2022",

@@ -21,12 +21,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
-from common.mcp.meta_keys import (
-    SEARCH_CONTEXT_META_KEY,
-    SEARCH_DOCUMENTS_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
-)
+from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.mcp.refusal import shape_mismatch_detail, unparsed_detail
 from common.service.call_limit import CallDeadline
 from common.telemetry.mcp_middleware import call_meta
@@ -49,8 +44,6 @@ from data_mcp.search.answer import render_answer, withheld_warning_codes
 from data_mcp.search.digest import render_digest
 from data_mcp.search.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
 from data_mcp.settings import settings
-from data_mcp.sources.tool import named_source_documents, never_readable_sources
-from data_mcp.upstream.deadline import within_current_call
 from data_mcp.upstream.errors import UpstreamError
 from data_mcp.upstream.holder import get_client
 
@@ -68,7 +61,6 @@ _MAX_SOURCE_CODE_CHARS = 64
 _MAX_PART_SOURCES = 8
 _MAX_SOURCE_TEXT_CHARS = 120
 _MAX_SOURCE_REF_CHARS = 200
-MAX_RAW_QUERY_CHARS = 2000
 _MAX_CARRIED_ENTRIES = 16
 _MAX_PART_OPERATIONS = 8
 _MAX_OPERATION_PHRASE_CHARS = 200
@@ -84,11 +76,6 @@ _LINE_BREAKING_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 # timeout (`harness.pipeline.surface.capabilities`), so a slow search ends here with apis' own
 # refusal or a typed transport refusal before the harness gives up on it.
 SEARCH_CALL_BUDGET_S = 55.0
-
-# The least time `search` must have left after the resolve to read the
-# documentation of the sources a catalogue answer names; with less, it reads none
-# and the digest names each source unread.
-MIN_DOCUMENTATION_TIME_S = 5.0
 
 # The time phrases the parsed door binds. A phrase outside these draws a
 # `time_text_not_parsed` warning, so the `time` description lists them.
@@ -355,37 +342,29 @@ class SearchContext(BaseModel):
 
 
 def to_wire_request(
-    parts: Sequence[SearchPart] | None,
-    raw_query: str | None,
+    parts: Sequence[SearchPart],
     *,
     context: SearchContext | None = None,
 ) -> dict[str, Any]:
-    """Translate tool-facing parts into the parsed door's wire request body, or,
-    with no parts, `raw_query` into the raw-text door's, where Search reads the
-    question itself.
+    """Translate tool-facing parts into the parsed door's wire request body.
 
-    A parsed body carries `context`'s user message and carried entries as
+    The body carries `context`'s user message and carried entries as
     the input's `user_message` and `carried_entries`, each when set, within
     the door's limits: the message's last 4,000 characters, since a turn's
     amendments and answers are appended to it, and the 16 newest entries,
-    the list being oldest first. The raw-text door takes neither.
+    the list being oldest first.
     """
-    input_block: dict[str, Any]
-    if parts:
-        input_block = {"kind": "parsed", "parts": [_wire_part(part) for part in parts]}
-        if raw_query is not None:
-            input_block["raw_query"] = raw_query
-        if context is not None and context.user_message is not None:
-            input_block["user_message"] = context.user_message[-MAX_USER_MESSAGE_CHARS:]
-        if context is not None and context.carried_entries:
-            input_block["carried_entries"] = [
-                entry.model_dump(mode="json", exclude_none=True)
-                for entry in context.carried_entries[-_MAX_CARRIED_ENTRIES:]
-            ]
-    else:
-        if raw_query is None:
-            raise ValueError("a search with no parts needs raw_query, the question Search reads")
-        input_block = {"kind": "raw_text", "query": raw_query}
+    input_block: dict[str, Any] = {
+        "kind": "parsed",
+        "parts": [_wire_part(part) for part in parts],
+    }
+    if context is not None and context.user_message is not None:
+        input_block["user_message"] = context.user_message[-MAX_USER_MESSAGE_CHARS:]
+    if context is not None and context.carried_entries:
+        input_block["carried_entries"] = [
+            entry.model_dump(mode="json", exclude_none=True)
+            for entry in context.carried_entries[-_MAX_CARRIED_ENTRIES:]
+        ]
     return {
         "schema_version": 1,
         "input": input_block,
@@ -557,19 +536,22 @@ async def resolve_and_register(
     tool: str = "search",
     budget_s: float = SEARCH_CALL_BUDGET_S,
     read_timeout_s: float | None = None,
-    deadline: CallDeadline | None = None,
 ) -> dict[str, Any] | ToolResult:
     """POST `wire` to the Search API's resolve route and register every definition its envelope carries.
 
     `tool` is the calling tool, which an upstream refusal names.
-    `budget_s` bounds the call, retries included (`_call_deadline`), unless
-    `deadline` is given, a caller's own deadline for work beyond this call.
+    `budget_s` bounds the call, retries included (`_call_deadline`).
     `read_timeout_s` overrides the client's read timeout
     for each attempt (`Settings.upstream_read_timeout_s` when `None`).
 
     Returns the envelope, or the refusal `ToolResult` a caller returns in its
-    place: the upstream refused or could not be reached, the body is not an
-    envelope, or a definition was not stored (`_register_definitions`).
+    place: the upstream refused or could not be reached, the body is not a
+    resolution envelope, or a definition was not stored (`_register_definitions`).
+    A body with no `kind`, or a null one, is a resolution. Other kinds come from
+    Search's raw-text door, which this service does not call, so one here breaks the
+    resolve contract. A resolution carries at least one part, so one with none is
+    refused too. The refusal's log line names the kind or the empty parts and the
+    upstream trace id.
     """
     client = get_client()
     try:
@@ -579,7 +561,7 @@ async def resolve_and_register(
             route="/api/search/resolve",
             json=wire,
             timeout=read_timeout_s,
-            deadline=deadline or _call_deadline(budget_s),
+            deadline=_call_deadline(budget_s),
         )
     except UpstreamError as exc:
         return to_tool_result(from_upstream_error(exc, tool=tool))
@@ -606,6 +588,16 @@ async def resolve_and_register(
         # envelope raises one of these rather than a `ToolError`. The
         # refusals it returns are values, not exceptions, and pass through
         # untouched.
+        kind = envelope.get("kind") or "resolution"
+        if kind != "resolution" or not envelope.get("parts"):
+            diagnostics = envelope.get("diagnostics")
+            trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None
+            problem = (
+                f"a {kind!r} answer is not a resolution"
+                if kind != "resolution"
+                else "a resolution has no parts"
+            )
+            return _unusable_envelope(ValueError(f"{problem} (upstream trace {trace_id})"))
         refusal = await _register_definitions(envelope)
     except (AttributeError, KeyError, TypeError) as exc:
         return _unusable_envelope(exc)
@@ -615,8 +607,7 @@ async def resolve_and_register(
 
 
 async def search(
-    parts: Annotated[list[SearchPart] | None, Field(min_length=1, max_length=MAX_PARTS)] = None,
-    raw_query: Annotated[str | None, Field(min_length=1, max_length=MAX_RAW_QUERY_CHARS)] = None,
+    parts: Annotated[list[SearchPart], Field(min_length=1, max_length=MAX_PARTS)],
 ) -> ToolResult:
     """Find what data and indicators exist for the user's ask.
 
@@ -711,14 +702,8 @@ async def search(
     parts that differ in one category or place into one answer. A total
     over several categories ("health and education aid") stays one part.
 
-    Leave `parts` out to have Search read `raw_query` itself, as its raw-text
-    door does: send one question at a time this way, since Search applies the
-    places and years it reads to every part of the text.
-
     Args:
-        parts: One entry per variable asked about, 1..6; leave out to search
-            `raw_query` as text.
-        raw_query: The user's original query; required when `parts` is left out.
+        parts: One entry per variable asked about, 1..6.
 
     Returns:
         Search's reading of the question. For a question that names data, a
@@ -731,23 +716,7 @@ async def search(
         `get_skill` to load that skill's guidance. Structured content repeats
         each part's status and spec_ids, and the skill ids, for hosts that
         read it.
-
-        Search can also read the question as not naming data at all, and then
-        returns no parts: a `catalogue` answer means it asked what DFO holds,
-        and carries a short summary of each dataset it named and the datasets
-        of each publisher it named (the answer's closing pointer names the tool for
-        a dataset's full documentation and for the full catalogue), a `declined` answer means it is out
-        of scope or asks for a judgement rather than for data. Each names the
-        country the question named, when it named one.
     """
-    if not parts and raw_query is None:
-        return to_tool_result(
-            ToolRefusal.request_invalid(
-                tool="search",
-                pointer="/raw_query",
-                detail="search needs `parts`, or `raw_query` for Search to read as text",
-            )
-        )
     sent = _request_context()
     if sent is not None and not settings().search_sends_conversation_context:
         logger.debug("search context dropped: search_sends_conversation_context is off")
@@ -763,30 +732,20 @@ async def search(
                 detail=f"the search context is not a SearchContext: {exc}",
             )
         )
-    wire = to_wire_request(parts, raw_query, context=context)
-    # `search`'s own budget bounds the resolve and the documentation reads after
-    # it. The documentation reads also end inside the deadline of the call running
-    # now, while the resolve is left to that call's own limit, which stops it with
-    # its own refusal (`common.service.call_limit`).
-    own = _call_deadline(SEARCH_CALL_BUDGET_S)
-    envelope = await resolve_and_register(wire, deadline=own)
+    wire = to_wire_request(parts, context=context)
+    envelope = await resolve_and_register(wire)
     if isinstance(envelope, ToolResult):
         return envelope
-    deadline = within_current_call(own)
-    if deadline.remaining() < MIN_DOCUMENTATION_TIME_S:
-        documents, refused = {}, never_readable_sources(envelope)
-    else:
-        documents, refused = await named_source_documents(envelope, deadline=deadline)
     try:
-        content = render_digest(envelope, documents=documents, refused=refused)
+        content = render_digest(envelope)
         answer = render_answer(envelope)
     except (AttributeError, KeyError, TypeError) as exc:
         return _unusable_envelope(exc)
     if withheld := withheld_warning_codes(envelope):
         logger.info("search: warnings withheld from the model: %s", ", ".join(withheld))
-    meta: dict[str, Any] = {SEARCH_ENVELOPE_META_KEY: envelope}
-    if documents:
-        meta[SEARCH_DOCUMENTS_META_KEY] = documents
-    if refused:
-        meta[SEARCH_REFUSED_META_KEY] = refused
-    return ToolResult(content=content, structured_content=answer, meta=meta, is_error=False)
+    return ToolResult(
+        content=content,
+        structured_content=answer,
+        meta={SEARCH_ENVELOPE_META_KEY: envelope},
+        is_error=False,
+    )

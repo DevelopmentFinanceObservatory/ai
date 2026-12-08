@@ -332,7 +332,7 @@ def make_discovery() -> FastMCP:
     discovery = FastMCP(name="data-mcp")
 
     @discovery.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Answer by the variable asked about, over the entities the part names."""
         part = parts[0]
         variable = str(part.get("variable", "")).casefold()

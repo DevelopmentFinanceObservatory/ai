@@ -4047,9 +4047,7 @@
           ],
           "variable": "net ODA for education"
         }
-      ],
-      "question": "Net ODA for education to Kenya, as one total across all providers",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-total-education-oda-kenya-all-providers",

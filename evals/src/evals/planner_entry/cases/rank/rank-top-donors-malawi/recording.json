@@ -3248,9 +3248,7 @@
           ],
           "variable": "official development assistance"
         }
-      ],
-      "question": "Which donors give the most to Malawi?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-donors-malawi",

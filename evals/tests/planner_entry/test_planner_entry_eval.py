@@ -1309,7 +1309,7 @@ def test_an_unmarked_ask_digests_as_it_did_before_asks_carried_the_mark() -> Non
     # The pinned digest is the one `inputs_digest` gives this task over this recording
     # when no ask is marked.
     assert entry.inputs_digest(task, recording) == (
-        "2320097975b175e97b05d2ee4b02beae2efd8756134cdfb0f2e323706a09e147"
+        "d4f01784ce5112739243b6d950e192d726db4c0abddf55318745337e08e59d7e"
     )
     assert entry.inputs_digest(marked, recording) != entry.inputs_digest(task, recording)
 

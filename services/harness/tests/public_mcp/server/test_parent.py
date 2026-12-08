@@ -221,14 +221,21 @@ async def test_the_served_surface_stays_within_its_token_bound(
     assert counted["instructions"] <= INSTRUCTIONS_TOKEN_BOUND, counted
 
 
-# Search's reading of a question that asks what DFO holds: no parts, so nothing to
-# register.
-_CATALOGUE = {
+# Search's answer to a part it could not match: one `no_data` part that offers nothing
+# nearby, so nothing to register.
+_NO_MATCH = {
     "schema_version": 1,
-    "kind": "catalogue",
+    "kind": "resolution",
     "query_echo": {"entry_path": "parsed", "extract_skipped": False},
     "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
+    "parts": [
+        {
+            "variable_text": "number of lighthouses",
+            "status": "no_data",
+            "warnings": [],
+            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
+        }
+    ],
 }
 
 
@@ -247,7 +254,7 @@ async def _minting_app(
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> AsyncIterator[tuple[Any, _Minted]]:
-    """The harness app with dfo-apis answering search with `_CATALOGUE` and holding one
+    """The harness app with dfo-apis answering search with `_NO_MATCH` and holding one
     minted frame, whose file's facts the snapshot states, under a running lifespan."""
     manifest, frame = minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
@@ -267,7 +274,7 @@ async def _minting_app(
     def handler(request: httpx2.Request) -> httpx2.Response:
         minted.requested.append(request.url.path)
         if request.url.path == "/api/search/resolve":
-            return httpx2.Response(200, json=_CATALOGUE)
+            return httpx2.Response(200, json=_NO_MATCH)
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
         if request.url.path == minted.snapshot:
@@ -306,24 +313,23 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`search`'s catalogue answer points at `describe`. `get_data`'s line offers `top_n` from the facts the frame's own file states in
+    """`search`'s answer to a part it could not match points at `describe`.
+    `get_data`'s line offers `top_n` from the facts the frame's own file states in
     dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
     async with (
         _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         searched = await client.call_tool(
-            "search", {"parts": [{"variable": "what data do you have"}]}
+            "search", {"parts": [{"variable": "number of lighthouses"}]}
         )
         fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
 
     assert minted.requested[:2] == ["/api/search/resolve", "/api/datasets"]
     assert minted.snapshot in minted.requested
-    assert searched.content[0].text.startswith(
-        "Search read this question as asking what data DFO holds"
-    )
+    assert searched.content[0].text.startswith("Search could not resolve this ask.")
     # `/mcp` lists no `sources` tool: its digest points at `describe`.
-    assert searched.content[0].text.endswith(f"It named Kenya. {PUBLIC_SOURCES_POINTER}")
+    assert searched.content[0].text.endswith(PUBLIC_SOURCES_POINTER)
     assert fetched.is_error is False
     assert minted.spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.

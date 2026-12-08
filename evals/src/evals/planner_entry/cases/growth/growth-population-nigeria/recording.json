@@ -9501,9 +9501,7 @@
           "time": "2000 to 2023",
           "variable": "population"
         }
-      ],
-      "question": "How many people did Nigeria's population grow by between 2000 and 2023?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-population-nigeria",

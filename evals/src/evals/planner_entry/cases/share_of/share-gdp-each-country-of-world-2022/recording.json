@@ -8564,9 +8564,7 @@
           "time": "2022",
           "variable": "GDP"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-gdp-each-country-of-world-2022",

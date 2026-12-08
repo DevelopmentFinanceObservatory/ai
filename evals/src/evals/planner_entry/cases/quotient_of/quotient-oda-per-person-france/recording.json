@@ -13709,9 +13709,7 @@
           ],
           "variable": "population"
         }
-      ],
-      "question": "How much aid does France provide per person",
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-oda-per-person-france",

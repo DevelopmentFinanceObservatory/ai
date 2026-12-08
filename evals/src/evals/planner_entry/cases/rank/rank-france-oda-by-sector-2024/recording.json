@@ -3326,9 +3326,7 @@
           "time": "latest",
           "variable": "aid by sector"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -11166,9 +11164,7 @@
           "time": "latest",
           "variable": "ODA by sector"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -19005,9 +19001,7 @@
           "time": "latest",
           "variable": "ODA by sector"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-france-oda-by-sector-2024",

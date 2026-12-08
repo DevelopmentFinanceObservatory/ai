@@ -1307,9 +1307,7 @@
           "time": "1970 to 2024",
           "variable": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -16227,9 +16225,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -23373,9 +23369,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -27327,9 +27321,7 @@
           "time": "1970 to 2024",
           "variable": "net ODA"
         }
-      ],
-      "question": "G7 net ODA to all developing countries",
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -35999,9 +35991,7 @@
           "time": "1970 to 2024",
           "variable": "official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -45326,9 +45316,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -49607,9 +49595,7 @@
           "time": "1970 to 2024",
           "variable": "official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-g7-africa-of-g7-developing-inclusive",

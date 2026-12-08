@@ -18359,9 +18359,7 @@
           "time": "2000 to 2023",
           "variable": "population"
         }
-      ],
-      "question": "What share of the world's population lived in Nigeria in each year from 2000 to 2023?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-nigeria-world-population",

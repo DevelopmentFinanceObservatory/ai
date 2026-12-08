@@ -16,8 +16,7 @@
             ],
             "time": "1850"
           }
-        ],
-        "raw_query": "number of lighthouses in Malawi in 1850"
+        ]
       },
       "note": "A landlocked country and a year before any source: no data."
     },
@@ -36,8 +35,7 @@
             ],
             "time": "2022"
           }
-        ],
-        "raw_query": "ODA to Congo in 2022"
+        ]
       },
       "note": "Congo names two countries, so the search should return candidates."
     },
@@ -57,8 +55,7 @@
             ],
             "time": "2022"
           }
-        ],
-        "raw_query": "ODA to Congo in 2022"
+        ]
       },
       "note": "Resends the ambiguous row with the first candidate's dcid, Congo [DRC] (country/COD)."
     },

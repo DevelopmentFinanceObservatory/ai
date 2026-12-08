@@ -2239,9 +2239,7 @@
           "time": "2015 to 2022",
           "variable": "GDP"
         }
-      ],
-      "question": "By what percentage did Kenya's GDP grow between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-gdp-kenya",

@@ -167,7 +167,6 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     "search": PublicShape(
         fields={
             "parts": "One entry per variable asked about, at most 6.",
-            "raw_query": "The user's question.",
             "parts.entities.members": (
                 "true when text names a set of places and the ask is for each member: "
                 "'African countries' is {text: 'Africa', members: true}."

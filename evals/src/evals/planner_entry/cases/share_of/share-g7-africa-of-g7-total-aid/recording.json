@@ -3649,9 +3649,7 @@
           "time": "since the earliest available year",
           "variable": "aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-g7-africa-of-g7-total-aid",

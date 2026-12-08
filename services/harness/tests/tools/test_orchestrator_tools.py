@@ -40,7 +40,7 @@ from common.reading import breakdown_labels
 from common.service.row_budget import RowBudget
 from data_mcp.definitions.identity import canonicalize, spec_id_for
 from data_mcp.refusals.codes import ToolErrorCode
-from data_mcp.search.tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
+from data_mcp.search.tool import SearchContext
 from data_mcp.upstream import holder as client_holder
 from data_mcp.upstream.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.upstream.errors import UpstreamError
@@ -77,7 +77,6 @@ from harness.cards.units.price_decisions import decided, part_identity
 from harness.graph.nodes import orchestrate
 from harness.graph.nodes.plan_done import HandBack
 from harness.pipeline.contracts import (
-    CATALOGUE_POINTER,
     HarnessCode,
     ResolverError,
     graph_envelope,
@@ -649,9 +648,8 @@ _DEBT_PART = {"variable": "external debt", "entities": [{"text": "Ghana"}]}
     [
         ("aid to Kenya", {"parts": [_PART]}),
         (None, {"parts": [_PART, _DEBT_PART]}),
-        ("aid to Kenya", {"text": "  ", "parts": [_PART]}),
     ],
-    ids=["user-message", "no-message", "blank-text-beside-one-part"],
+    ids=["user-message", "no-message"],
 )
 async def test_a_parsed_search_sends_its_parts_and_no_raw_query(message, args):
     resolver = _resolver(_digest())
@@ -664,9 +662,8 @@ async def test_a_parsed_search_sends_its_parts_and_no_raw_query(message, args):
 
     assert "invalid" not in found
     [call] = resolver.calls
-    assert call["question"] is None
+    assert set(call) == {"parts", "context"}
     assert call["parts"] == args["parts"]
-    assert "raw_text" not in call
     assert "invalid_arguments" not in ctx.state.get(ORCHESTRATOR_CALLS_KEY, {})
 
 
@@ -674,19 +671,12 @@ async def test_a_parsed_search_sends_its_parts_and_no_raw_query(message, args):
     ("args", "invalid"),
     [
         ({}, {"loc": "parts", "type": "missing"}),
-        ({"parts": []}, {"loc": "parts", "type": "missing"}),
-        ({"text": "  "}, {"loc": "parts", "type": "missing"}),
-        (
-            {"text": "aid to Kenya and Ghana", "parts": [_PART, _DEBT_PART]},
-            {"loc": "parts", "type": "too_long"},
-        ),
-        ({"text": "k" * (MAX_RAW_QUERY_CHARS + 1)}, {"loc": "text", "type": "string_too_long"}),
+        ({"parts": []}, {"loc": "parts", "type": "too_short"}),
+        ({"parts": [_PART] * 7}, {"loc": "parts", "type": "too_long"}),
     ],
-    ids=["nothing", "no-parts", "blank-text", "text-with-two-parts", "text-over-the-limit"],
+    ids=["nothing", "no-parts", "too-long"],
 )
-async def test_a_search_with_nothing_to_search_or_text_beside_several_parts_is_refused(
-    args, invalid
-):
+async def test_a_search_with_no_parts_is_refused(args, invalid):
     resolver = _resolver(_digest())
     tools, ctx = _tools(resolver)
 
@@ -698,7 +688,7 @@ async def test_a_search_with_nothing_to_search_or_text_beside_several_parts_is_r
     assert ctx.state[ORCHESTRATOR_CALLS_KEY] == {"invalid_arguments": 1}
 
 
-def test_search_declares_parts_and_text_and_requires_neither():
+def test_search_declares_parts_alone_and_requires_it():
     tools, _ = _tools()
 
     declaration = tool_declaration(tools["search"])
@@ -706,8 +696,8 @@ def test_search_declares_parts_and_text_and_requires_neither():
     assert declaration is not None
     declaration = declaration.model_dump(exclude_none=True)
     schema = declaration.get("parameters") or declaration["parameters_json_schema"]
-    assert set(schema["properties"]) == {"parts", "text"}
-    assert not schema.get("required")
+    assert set(schema["properties"]) == {"parts"}
+    assert schema["required"] == ["parts"]
 
 
 @pytest.mark.parametrize("call", [_search_role_on_the_part, _fetch_without_spec_id])
@@ -738,39 +728,6 @@ async def test_a_part_level_role_is_answered_with_the_argument_error():
 
 
 _RETRY_PART = {"variable": "climate finance", "entities": [{"text": "Kenya", "role": "to"}]}
-
-
-@pytest.mark.parametrize(
-    ("status", "reason", "offered"),
-    [
-        ("no_data", None, True),
-        ("unsupported", None, True),
-        # A phrase the data does not record gets a next search instead.
-        ("no_data", "qualifier_not_bound", False),
-        ("unsupported", "no_observations", True),
-        ("definite", None, False),
-        ("candidates", None, False),
-        ("definite", "qualifier_not_bound", False),
-        ("candidates", "variable_not_resolved", False),
-        ("no_data", "role_not_resolved", False),
-        ("no_data", "entity_not_resolved", False),
-    ],
-)
-async def test_a_parsed_search_offers_a_text_search_on_each_part_it_did_not_answer(
-    status: str, reason: str | None, offered: bool
-):
-    reading: dict[str, Any] = {"variable": "climate finance", "status": status}
-    if reason is not None:
-        reading["reason"] = reason
-    tools, ctx = _tools(_resolver(_digest(reading, kind="resolution")))
-
-    found = await tools["search"](ctx, [_RETRY_PART])
-
-    assert ("retry_with_text" in found["parts"][0]) is offered
-    if offered:
-        assert found["parts"][0]["retry_with_text"] == texts_.RETRY_WITH_TEXT
-    # The offer is the model's to read; the stored reading does not hold it.
-    assert "retry_with_text" not in ctx.state["orchestrator:searches"][0]
 
 
 _YEARS_OUT = {"code": "year_unavailable", "text": "You asked for 1960 to 1970."}
@@ -805,104 +762,9 @@ async def test_a_part_the_users_words_cannot_repair_names_its_next_search(
     tools, ctx = _tools(_resolver(_digest(reading, reading, kind="resolution")))
     other = {**_RETRY_PART, "variable": "aid"}
 
-    # Each is refused twice, so the place repair a `text` search waited for is past.
-    for _ in range(2):
-        found = await tools["search"](ctx, [_RETRY_PART, other])
+    found = await tools["search"](ctx, [_RETRY_PART, other])
 
     assert [part.get("next_step") for part in found["parts"]] == [step, step]
-    if step is not None:
-        assert not any("retry_with_text" in part for part in found["parts"])
-
-
-async def test_a_text_search_is_offered_once_per_part_and_never_on_its_own_result():
-
-    async def resolver(**call: Any) -> dict[str, Any]:
-        # Search reads each part sent as unbound, under the variable it was sent with.
-        sent = call["parts"] or [{"variable": "climate finance"}]
-        return _digest(*({"variable": p["variable"], "status": "no_data"} for p in sent))
-
-    tools, ctx = _tools(resolver)
-    ghana = {**_RETRY_PART, "entities": [{"text": "Ghana", "role": "to"}]}
-    reworded = {"variable": "Climate  Finance", "entities": [{"text": " kenya", "role": "to"}]}
-
-    first = await tools["search"](ctx, [_RETRY_PART])
-    retried = await tools["search"](ctx, [_RETRY_PART], text="climate finance to Kenya")
-    again = await tools["search"](ctx, [reworded])
-    both = await tools["search"](ctx, [_RETRY_PART, ghana])
-    named = {**_RETRY_PART, "entities": [{"text": "Kenya", "role": "to", "name": "Kenya Colony"}]}
-    told_apart = await tools["search"](ctx, [named])
-    sourced = await tools["search"](ctx, [{**_RETRY_PART, "sources": [{"text": "OECD"}]}])
-
-    assert "retry_with_text" in first["parts"][0]
-    assert "retry_with_text" not in retried["parts"][0]
-    assert "retry_with_text" not in again["parts"][0]
-    # The same measure for another place is another part.
-    assert ["retry_with_text" in part for part in both["parts"]] == [False, True]
-    # So is the same text told apart by its `name`, and the part from a named source.
-    assert "retry_with_text" in told_apart["parts"][0]
-    assert "retry_with_text" in sourced["parts"][0]
-
-
-async def test_a_part_with_its_entities_in_another_order_is_the_part_already_searched():
-    no_data = {"variable": "aid", "status": "no_data"}
-    resolver = _resolver(_digest(no_data))
-    tools, ctx = _tools(resolver)
-    france, kenya = {"text": "France", "role": "from"}, {"text": "Kenya", "role": "to"}
-    offered = await tools["search"](ctx, [{"variable": "aid", "entities": [france, kenya]}])
-    await tools["search"](
-        ctx, [{"variable": "aid", "entities": [france, kenya]}], text="aid from France to Kenya"
-    )
-
-    found = await tools["search"](ctx, [{"variable": "aid", "entities": [kenya, france]}])
-
-    assert "retry_with_text" in offered["parts"][0]
-    assert resolver.calls[1]["raw_text"] is True
-    assert "retry_with_text" not in found["parts"][0]
-
-
-_NO_DATA = {"variable": "climate finance", "status": "no_data"}
-
-
-async def test_a_part_refused_for_a_role_is_offered_a_text_search_second():
-    refused = {"variable": "climate finance", "status": "no_data", "reason": "role_not_resolved"}
-    tools, ctx = _tools(_resolver(_digest(refused, kind="resolution")))
-    repaired = {**_RETRY_PART, "entities": [{"text": "Kenya", "role": "from"}]}
-
-    first = await tools["search"](ctx, [_RETRY_PART])
-    second = await tools["search"](ctx, [repaired])
-
-    assert "retry_with_text" not in first["parts"][0]
-    assert "retry_with_text" in second["parts"][0]
-
-
-@pytest.mark.parametrize(
-    ("earlier", "offered"),
-    [
-        ((), [True, True]),
-        (
-            (
-                {"parts": [_RETRY_PART]},
-                {"parts": [_RETRY_PART], "text": "climate finance to Kenya"},
-            ),
-            [False, False],
-        ),
-        (({"text": "climate finance to Kenya"},), [False, False]),
-    ],
-    ids=["no-text-search-yet", "after-a-text-search-of-a-part", "after-a-text-search-alone"],
-)
-async def test_readings_not_tied_to_the_parts_sent_are_offered_a_text_search_until_one_runs(
-    earlier: tuple[dict[str, Any], ...], offered: list[bool]
-):
-    """Two readings for one part sent tie no reading to a part, so none can
-    be told apart from a part a `text` search already ran for. A `text` search
-    of a part is the retry its offer made."""
-    tools, ctx = _tools(_resolver(_digest(_NO_DATA, _NO_DATA)))
-    for call in earlier:
-        await tools["search"](ctx, **call)
-
-    found = await tools["search"](ctx, [_RETRY_PART])
-
-    assert ["retry_with_text" in part for part in found["parts"]] == offered
 
 
 # --- search ---------------------------------------------------------------
@@ -941,12 +803,10 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
     )
 
     assert len(resolver.calls) == 1
-    assert resolver.calls[0]["question"] is None
     assert resolver.calls[0]["parts"] == [
         {"variable": "life expectancy", "entities": [{"text": "Nigeria"}]},
         {"variable": "GDP", "entities": [{"text": "Africa", "members": True}]},
     ]
-    assert found["kind"] == "resolution"
     assert [part["status"] for part in found["parts"]] == ["definite", "candidates"]
     assert not any("spec_block" in part for part in found["parts"])
     assert found["skills"] == [
@@ -962,8 +822,7 @@ async def test_search_sends_every_part_in_one_call_and_returns_every_reading():
 
 async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conversation_settled():
     """Every explicit or carried choice of an earlier search is carried, the
-    newest per axis and concept; a declared default is not. A raw-text search
-    is sent no context."""
+    newest per axis and concept; a declared default is not."""
     earlier = SearchReading.from_part(scoped_part()).model_dump(mode="json")
     newer = copy.deepcopy(earlier)
     sector = newer["scope"]["choices"][0]
@@ -985,19 +844,11 @@ async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conve
     token = current_user_message.set("health aid to Africa\n(then: now Ghana)")
     try:
         await tools["search"](ctx, [{"variable": "health aid"}])
-        await tools["search"](ctx, [{"variable": "health aid"}], text="health aid to Ghana")
-        await tools["search"](ctx, text="health aid to Ghana")
     finally:
         current_user_message.reset(token)
 
     base = earlier["scope"]["id"]
-    parsed, worded, raw = resolver.calls
-    # Words sent beside a part no retry was offered for ride with the parsed search.
-    assert (worded["question"], worded["parts"], worded["context"]) == (
-        "health aid to Ghana",
-        [{"variable": "health aid"}],
-        parsed["context"],
-    )
+    (parsed,) = resolver.calls
     assert parsed["context"] == SearchContext(
         user_message="health aid to Africa\n(then: now Ghana)",
         carried_entries=[
@@ -1016,7 +867,6 @@ async def test_a_parsed_search_sends_the_users_message_and_the_choices_the_conve
             },
         ],
     )
-    assert "context" not in raw
 
 
 @pytest.mark.parametrize(
@@ -1061,40 +911,7 @@ async def test_a_basis_the_planner_compiled_is_never_carried_and_one_the_user_sw
     assert [entry.axis for entry in parsed["context"].carried_entries] == axes
 
 
-@pytest.mark.parametrize("parts", [None, []])
-async def test_text_without_parts_reads_the_text_without_attaching_asked_roles(parts):
-    resolver = _resolver(_digest({"variable": "aid", "status": "no_data"}))
-    tools, ctx = _tools(resolver)
-
-    found = await tools["search"](ctx, parts, text="aid to Kenya")
-
-    assert "error" not in found
-    assert resolver.calls == [{"question": "aid to Kenya", "parts": [], "raw_text": True}]
-    assert not ctx.state["orchestrator:searches"][0]["asked_roles"]
-
-
-async def test_text_refuses_multiple_parts_without_searching_or_storing_readings():
-    resolver = _resolver(_digest())
-    tools, ctx = _tools(resolver)
-    parts = [
-        {"variable": "aid", "entities": [{"text": "Kenya", "role": "to"}], "time": "2020"},
-        {"variable": "aid", "entities": [{"text": "France", "role": "from"}], "time": "2024"},
-    ]
-
-    for _ in range(BUDGETS["invalid_arguments"]):
-        refused = await tools["search"](ctx, parts, text="aid to Kenya and from France")
-        assert refused["invalid"] == [{"loc": "parts", "type": "too_long"}]
-    spent = await tools["search"](ctx, parts, text="aid to Kenya and from France")
-
-    assert "limit" in spent["error"]
-    assert not resolver.calls
-    assert ctx.state == {
-        "surface": "studio",
-        ORCHESTRATOR_CALLS_KEY: {"invalid_arguments": BUDGETS["invalid_arguments"]},
-    }
-
-
-async def test_a_raw_text_search_keeps_its_reading_and_relays_its_warnings():
+async def test_a_search_keeps_its_reading_and_relays_its_warnings():
     warning = {
         "code": "role_scope_defaulted",
         "severity": "warn",
@@ -1114,148 +931,11 @@ async def test_a_raw_text_search_keeps_its_reading_and_relays_its_warnings():
     )
     tools, ctx = _tools(resolver)
 
-    found = await tools["search"](ctx, text="How much ODA did Kenya receive in 2024?")
+    found = await tools["search"](ctx, [{"variable": "ODA"}])
 
-    assert resolver.calls[0]["raw_text"] is True
     assert found["parts"][0]["status"] == "definite"
     assert found["parts"][0]["warnings"] == [warning]
     assert ctx.state["orchestrator:specs"] == {SPEC_LIFE: SINGLE_BLOCK}
-
-
-async def test_a_text_search_keeps_the_parties_its_part_asked_for():
-    """The retry a refused part was offered goes through Search's raw-text door
-    with the user's words alone, and its reading keeps the parties the part
-    asked for."""
-    calls: list[dict[str, Any]] = []
-
-    async def resolver(**call: Any) -> dict[str, Any]:
-        calls.append(call)
-        if call.get("raw_text"):
-            return _digest(
-                {"variable": "climate finance", "status": "definite", "spec_id": SPEC_LIFE},
-                kind="resolution",
-            )
-        return _digest({**_NO_DATA, "variable": "climate finance"})
-
-    tools, ctx = _tools(resolver)
-    part = {
-        "variable": "climate finance",
-        "entities": [{"text": "France", "role": "from"}, {"text": "Kenya", "role": "to"}],
-    }
-
-    await tools["search"](ctx, [part])
-    await tools["search"](ctx, [part], text="France's climate finance to Kenya")
-
-    assert calls[1] == {
-        "question": "France's climate finance to Kenya",
-        "parts": [],
-        "raw_text": True,
-    }
-    assert ctx.state["orchestrator:searches"][-1]["asked_roles"] == ["donor", "recipient"]
-
-
-async def test_a_part_not_offered_a_text_search_is_searched_with_its_unit_beside_the_words():
-    """A turn offered Ghana's GDP a `text` search and ran it. Nigeria's GDP,
-    the same measure for another place, sent later with the user's words and a
-    unit, was offered none, so it is searched as sent, its unit kept."""
-    resolver = _resolver(_digest({"variable": "GDP", "status": "no_data"}))
-    tools, ctx = _tools(resolver)
-    ghana = {"variable": "GDP", "entities": [{"text": "Ghana"}]}
-    nigeria = {
-        "variable": "GDP",
-        "entities": [{"text": "Nigeria"}],
-        "unit": "constant 2015 US dollars",
-    }
-    question = "What were Ghana's and Nigeria's GDP in constant 2015 dollars?"
-
-    offered = await tools["search"](ctx, [ghana])
-    await tools["search"](ctx, [ghana], text=question)
-    await tools["search"](ctx, [nigeria], text=question)
-
-    assert "retry_with_text" in offered["parts"][0]
-    assert [call.get("raw_text", False) for call in resolver.calls] == [False, True, False]
-    assert resolver.calls[2]["question"] == question
-    assert [part.get("unit") for part in resolver.calls[2]["parts"]] == ["constant 2015 US dollars"]
-
-
-async def test_a_first_search_with_text_keeps_its_parts_unit():
-    """Studio's Ghana GDP search: the first search of the turn sends the
-    question as `text` beside its one part, which states the unit. No retry
-    was offered, so the part is searched as sent, its unit kept, with the
-    words beside it; Search's raw-text door would drop the unit."""
-    resolver = _resolver(_digest({"variable": "GDP", "status": "definite", "spec_id": SPEC_LIFE}))
-    tools, ctx = _tools(resolver)
-    part = {
-        "variable": "GDP",
-        "entities": [{"text": "Ghana"}],
-        "unit": "constant 2015 US dollars",
-    }
-
-    await tools["search"](ctx, [part], text="What was Ghana's GDP in constant 2015 dollars?")
-
-    (call,) = resolver.calls
-    assert "raw_text" not in call
-    assert call["question"] == "What was Ghana's GDP in constant 2015 dollars?"
-    assert [p.get("unit") for p in call["parts"]] == ["constant 2015 US dollars"]
-
-
-async def test_search_reports_a_result_with_no_parts_by_its_status():
-    tools, ctx = _tools(
-        _resolver(_digest(status="unsupported", warnings=[{"message": "no measure"}]))
-    )
-
-    found = await tools["search"](ctx, [{"variable": "anything"}])
-
-    assert found == {
-        "kind": "resolution",
-        "parts": [],
-        "status": "unsupported",
-        "warnings": ["no measure"],
-    }
-
-
-_KENYA_CENSUS = {
-    "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-    "label": "Kenya Census",
-    "kind": "dataset",
-}
-_KENYA_CENSUS_DOC = "# Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]\n\nCoverage: 2009-2019."
-
-
-@pytest.mark.parametrize(
-    ("scope", "documents", "expected"),
-    [
-        pytest.param(
-            {"sources": [_KENYA_CENSUS]},
-            {_KENYA_CENSUS["ref"]: _KENYA_CENSUS_DOC},
-            {
-                "reading": "DFO holds Kenya Census. The question asked what it holds from it. "
-                f"{CATALOGUE_POINTER}",
-                "sources": [{**_KENYA_CENSUS, "documentation": _KENYA_CENSUS_DOC}],
-            },
-            id="named-dataset",
-        ),
-        pytest.param(
-            {"place": {"ref": "country/KEN", "label": "Kenya"}},
-            None,
-            {
-                "reading": f"The question asked what data DFO holds. It named Kenya. {CATALOGUE_POINTER}"
-            },
-            id="no-sources",
-        ),
-    ],
-)
-async def test_search_answers_a_catalogue_with_its_reading_and_named_documentation(
-    scope, documents, expected
-):
-    """A catalogue answer carries no status. Its `sources` hold each named dataset's
-    documentation, and its reading ends with the pointer to the `sources` tool."""
-    envelope = {"kind": "catalogue", "scope": scope, "diagnostics": {"warnings": []}}
-    tools, ctx = _tools(_resolver(resolver_digest(envelope, documents=documents)))
-
-    found = await tools["search"](ctx, text="what about the Kenya Census data?")
-
-    assert found == {"kind": "catalogue", "parts": [], "warnings": [], **expected}
 
 
 def test_search_tells_the_model_when_to_set_a_role():
@@ -1330,45 +1010,6 @@ async def test_search_returns_a_refusal_as_an_error_and_stops_at_its_budget():
 
     assert "limit" in spent["error"]
     assert _stated(spent) == (HarnessCode.TOOL_BUDGET_SPENT, "do_not_retry")
-
-
-@pytest.mark.parametrize("surface_name", ["studio", "download"])
-async def test_every_part_can_retry_with_text_after_a_corrected_role(surface_name):
-    """Search cannot resolve any part's roles, even with the roles corrected.
-    The first result offers no `text` search, each corrected part's result
-    offers one, and the budget runs to one for every part."""
-    parts = [
-        {"variable": f"measure {index}", "entities": [{"text": "Kenya"}]}
-        for index in range(MAX_PARTS)
-    ]
-    roleless = [
-        {"variable": part["variable"], "status": "no_data", "reason": "role_not_resolved"}
-        for part in parts
-    ]
-    resolver = _resolver(_digest(*roleless))
-    tools, ctx = _tools(resolver, surface_name=surface_name)
-
-    results = [await tools["search"](ctx, parts)]
-    corrected = [{**part, "entities": [{"text": "Kenya", "role": "to"}]} for part in parts]
-    results.append(await tools["search"](ctx, corrected))
-    results.extend(
-        [
-            await tools["search"](ctx, [part], text=f"{part['variable']} in Kenya")
-            for part in corrected
-        ]
-    )
-
-    assert all("error" not in result for result in results)
-    # The first refusal leaves the roles to correct; the second offers the user's words.
-    assert not any("retry_with_text" in reading for reading in results[0]["parts"])
-    assert all("retry_with_text" in reading for reading in results[1]["parts"])
-    assert len(resolver.calls) == MAX_PARTS + 2
-    assert all(call["raw_text"] for call in resolver.calls[2:])
-    assert all(not call["parts"] for call in resolver.calls[2:])
-
-    spent = await tools["search"](ctx, [parts[0]], text="another retry")
-    assert "limit" in spent["error"]
-    assert len(resolver.calls) == MAX_PARTS + 2
 
 
 # A recorded definite part: education aid to Kenya, 2015 to 2023, every donor open.

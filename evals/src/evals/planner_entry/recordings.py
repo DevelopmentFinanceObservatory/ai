@@ -58,14 +58,7 @@ class _Strict(BaseModel):
 class Search(_Strict):
     """One `search` call the orchestrator made, with the arguments it sent."""
 
-    parts: list[dict[str, Any]] = []
-    text: str | None = None
-
-    @model_validator(mode="after")
-    def _says_what_it_searched(self) -> Self:
-        if not self.parts and not self.text:
-            raise ValueError("a search sends `parts`, `text`, or both")
-        return self
+    parts: list[dict[str, Any]] = Field(min_length=1)
 
 
 class Neighbour(_Strict):

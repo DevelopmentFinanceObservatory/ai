@@ -3289,9 +3289,7 @@
           ],
           "variable": "aid"
         }
-      ],
-      "question": "France's aid to Africa",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-france-oda-africa",

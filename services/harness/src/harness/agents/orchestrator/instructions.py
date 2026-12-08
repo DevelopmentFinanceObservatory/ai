@@ -78,10 +78,6 @@ question, and say what was dropped.
 it covers, and say the years asked are not held.
 - role_not_resolved, or sides of a flow that disagree: set `role` on every
 name, from the side the user or an earlier turn gave it.
-- `retry_with_text`: that part alone, `text` set to the user's own words
-for it. It repairs wording, not a place or a year, so make the repairs
-above first when the reason is one of those. A part without
-`retry_with_text` is not searched with `text`.
 - A measure search cannot match: search the measures nearest it, several in
 one call: a wider or narrower sector, the same flow from another table, the
 aid or debt side of a flow, another count. When a result names a skill for

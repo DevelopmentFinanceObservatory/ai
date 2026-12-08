@@ -3266,9 +3266,7 @@
           ],
           "variable": "official development assistance"
         }
-      ],
-      "question": "who are the top donors to Guatemala",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-donors-guatemala",
