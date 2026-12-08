@@ -8,13 +8,6 @@
       "parts": [
         {
           "variable": "ODA",
-          "operations": [
-            {
-              "phrase": "share of DAC total ODA",
-              "over": "origin",
-              "verb": "share_of"
-            }
-          ],
           "entities": [
             {
               "role": "from",

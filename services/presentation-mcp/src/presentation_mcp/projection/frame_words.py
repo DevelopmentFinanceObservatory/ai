@@ -9,8 +9,8 @@ harness's readers; this text carries what the model chooses from.
 A listed value prints by the label the view's `labels` gives it, since a step resolves
 a label to its value. It keeps its id in brackets where a later call takes the id: a
 measure or source, which `describe` explains by id (`_DESCRIBED`), and a value whose
-label another value in the view's `labels` shares, listed or not, which a step refuses
-as ambiguous. A value with no label prints its id.
+label another value of the same dimension shares, which a step refuses as ambiguous.
+A value with no label prints its id.
 """
 
 from __future__ import annotations
@@ -44,12 +44,13 @@ def _labels(view: Mapping[str, Any]) -> Mapping[str, str]:
 
 
 def _printed_values(
-    name: str, values: Sequence[str], labels: Mapping[str, str]
+    name: str, values: Sequence[str], labels: Mapping[str, str], *, counted: Mapping[str, str]
 ) -> tuple[list[str], set[str]]:
     """`values` of dimension `name` as they print, and the sentences saying what a
-    bracketed id among them is for. A label is shared when two values of `labels`
-    carry it, since a query lists only the values it matched."""
-    shared = Counter(labels.values())
+    bracketed id among them is for. A label is shared when two values of `counted`, the
+    labels of that one dimension, carry it, since a step resolves a label within a
+    column and a query lists only the values it matched."""
+    shared = Counter(counted.values())
     printed: list[str] = []
     reasons: set[str] = set()
     for value in values:
@@ -139,7 +140,8 @@ def _dimension_line(
             f'{name}: {count} values. Ask again with dimension "{name}" to list them, '
             "or with query to find values whose id contains your text."
         )
-    printed, used = _printed_values(name, values, labels)
+    own = {value: labels[value] for value in values if value in labels}
+    printed, used = _printed_values(name, values, labels, counted=own)
     reasons |= used
     return f"{name}: {', '.join(printed)}"
 
@@ -151,6 +153,7 @@ def _values_lines(view: Mapping[str, Any]) -> list[str]:
     if not values:
         return [f"{name}: no values."]
     noun = "value" if len(values) == 1 else "values"
-    printed, reasons = _printed_values(name, values, _labels(view))
+    labels = _labels(view)
+    printed, reasons = _printed_values(name, values, labels, counted=labels)
     listed = [f"- {value}" for value in printed]
     return [f"{name}: {len(values)} {noun}.", *listed, *_reason_lines(reasons)]

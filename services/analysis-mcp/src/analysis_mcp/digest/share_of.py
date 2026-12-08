@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from common.mcp.echoed_text import truncate_value
+from common.reading.figures import Printed, SeriesPoint, printed_operands, unit_reading
 from common.reading.figures import printed as printed_figure
-from common.reading.figures import printed_operands, unit_reading
 from common.reading.figures import share as share_of_printed
 from dfo_analysis_engine.artifact import Exclusion, Time
 
@@ -30,9 +30,16 @@ from analysis_mcp.digest.shared import (
     shown_warnings,
     sources_clause,
     span_text,
+    stated_series_text,
     two_sided_pooled_lines,
 )
-from analysis_mcp.summary.models import KeyPairs, PeriodShare, ShareOfFacts
+from analysis_mcp.summary.models import (
+    KeyPairs,
+    PeriodShare,
+    SeriesPoints,
+    ShareOfFacts,
+    unkeyed_points,
+)
 
 
 def _measure(ref: str) -> str:
@@ -69,7 +76,7 @@ def _whole_words(result: ShareOfFacts) -> str:
 
 def _share_texts(
     shares: Sequence[PeriodShare], result: ShareOfFacts
-) -> dict[tuple[float, float], tuple[str, str, str]]:
+) -> dict[tuple[float, float], tuple[Printed, str, str]]:
     """Each share's per cent, part and whole, keyed by its part and whole. A part and a
     whole in one unit print as the operands of their difference (`printed_operands`),
     widening until they differ, so a part below its whole prints below it; in two
@@ -78,7 +85,7 @@ def _share_texts(
     where either prints as no value or the whole as zero."""
     part_unit = unit_reading(result.numerator_resolved_unit)
     whole_unit = unit_reading(result.denominator_resolved_unit)
-    texts: dict[tuple[float, float], tuple[str, str, str]] = {}
+    texts: dict[tuple[float, float], tuple[Printed, str, str]] = {}
     for stated in shares:
         pair = (stated.numerator_value, stated.denominator_value)
         if part_unit == whole_unit:
@@ -88,16 +95,40 @@ def _share_texts(
             whole = printed_figure(pair[1], unit=whole_unit)
         derived = share_of_printed(part, whole)
         if derived.amount is None:
-            per_cent = printed_figure(stated.percent, unit=percent_unit()).text
+            per_cent = printed_figure(stated.percent, unit=percent_unit())
         else:
-            per_cent = derived.text
+            per_cent = derived
         texts[pair] = (per_cent, part.text, whole.text)
     return texts
 
 
+def _series_text(points: SeriesPoints[PeriodShare], *, label: str | None = None) -> str:
+    """A series of shares as its stated points read: the first, the latest, the lowest
+    and the highest per cent, and the change in percentage points."""
+    return stated_series_text(
+        points,
+        point=lambda share: SeriesPoint(share.time_period, share.percent),
+        unit=percent_unit(),
+        label=label,
+    )
+
+
+def _extremes_line(points: SeriesPoints[PeriodShare], result: ShareOfFacts) -> str:
+    """The lowest and the highest share of a cut list, from its stated points, each
+    printed as `_share_texts` prints a share."""
+    extremes = (points.lowest, points.highest)
+    texts = _share_texts(extremes, result)
+    low, high = (texts[share.numerator_value, share.denominator_value][0] for share in extremes)
+    return (
+        f"  Lowest {low.text} ({points.lowest.time_period}), highest {high.text} "
+        f"({points.highest.time_period})."
+    )
+
+
 def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     """One sentence for a single share; else a heading and one line per period when the
-    list is whole, or the first and the latest and the count."""
+    list is whole; else the first and the latest, the lowest and the highest when the
+    result states the series' points (`series_points`), and the count."""
     shares = result.period_shares
     whole = _whole_words(result)
     listed = list(shares.shown)
@@ -107,7 +138,8 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
             share.numerator_value, share.denominator_value
         ]
         return [
-            f"{part}: {per_cent} of {whole} in {share.time_period}, {part_text} of {whole_text}."
+            f"{part}: {per_cent.text} of {whole} in {share.time_period}, {part_text} of "
+            f"{whole_text}."
         ]
     if not list_prints(shares):
         ends = [s for s in (result.first_share, result.latest_share) if s is not None]
@@ -118,13 +150,16 @@ def _unkeyed(result: ShareOfFacts, *, part: str) -> list[str]:
     lines = [f"{part}'s share of {whole}:"]
     for share in listed:
         per_cent, part_text, whole_text = texts[share.numerator_value, share.denominator_value]
-        lines.append(f"  {share.time_period}: {per_cent}, {part_text} of {whole_text}")
+        lines.append(f"  {share.time_period}: {per_cent.text}, {part_text} of {whole_text}")
     if not list_prints(shares):
         span = span_text(listed[0].time_period, listed[-1].time_period)
         lines.append(
             f"  {counted(shares.count, ('share', 'shares'))} in all, {span}; these are the first "
             "and the latest. chart draws them."
         )
+    points = unkeyed_points(result.series_points)
+    if not shares.complete and points is not None:
+        lines.append(_extremes_line(points, result))
     return lines
 
 
@@ -161,6 +196,12 @@ def _keyed(result: ShareOfFacts, *, numerator_by: Sequence[str]) -> list[str]:
             cut_list_sentence(result.key_count, nouns, columns=columns, by_period=True),
         ]
     lines = [f"Each {nouns[0]}'s share of {whole}:"]
+    if not list_prints(shares) and result.series_points:
+        lines.extend(
+            f"  {_series_text(points, label=key_text(points.key))}"
+            for points in result.series_points
+        )
+        return lines
     lines.extend(
         _key_line(key, held, count=counts.get(key, len(held))) for key, held in grouped.items()
     )
@@ -181,8 +222,9 @@ def render_share_of_digest(
 
     An un-keyed call names the part by its label (`numerator_entity`) and the whole in
     role words, with the part's and the whole's values beside each share. A keyed call
-    prints each key's first, largest and latest share when every key is shown, and
-    their count otherwise. What the share leaves out follows the shares."""
+    prints each key's first, largest and latest share when every key is shown, each
+    key's series from its stated points (`series_points`) in place of them when the
+    shares are too many to print, and their count otherwise. What the share leaves out follows the shares."""
     keyed = any(share.key for share in result.period_shares.shown) or bool(numerator_by)
     part = _part_name(numerator_entity, result)
     lines = _keyed(result, numerator_by=numerator_by) if keyed else _unkeyed(result, part=part)

@@ -328,11 +328,6 @@ def test_minimal_texts_keep_the_token_caps(name: str) -> None:
 @pytest.mark.parametrize(
     ("name", "path", "rule"),
     [
-        ("search", None, "With share_of, variable names the numerator alone."),
-        ("search", "parts.operations.phrase", "With share_of, variable names the numerator"),
-        ("search", "parts.operations.over", "origin: donors, creditors"),
-        ("search", "parts.operations.over", "destination: recipients, debtors"),
-        ("search", "parts.operations.over", "else no flow side"),
         ("search", "parts.entities.role", "'creditor', 'debtor'"),
         ("search", "parts.entities.role", "'from' donor, 'to' recipient"),
         ("search", "parts.time", "'between YYYY and the latest'"),

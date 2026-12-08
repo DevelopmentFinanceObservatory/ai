@@ -52,6 +52,7 @@ from analysis_mcp.summary.models import (
     SumOfFacts,
 )
 from analysis_mcp.summary.result import AnalysisWarning
+from common.apis.move_facts import MoveFacts
 from common.mcp.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import ENTITY_CAP, Exclusion, Interval
 from dfo_analysis_engine.engine.join import run_join
@@ -472,6 +473,45 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     lines = digest.splitlines()
     assert lines[1] == entity_line
     assert lines[2:] == ([] if scale_line is None else [scale_line])
+
+
+@pytest.mark.parametrize(
+    ("resolved_unit", "value_start", "value_end", "line"),
+    [
+        # A population count with no unit, under the `dimensionless` marker the
+        # relative growth sets on its own result: the endpoints read as counts.
+        pytest.param(
+            None,
+            5.39e9,
+            8.22e9,
+            "  dcid:USA: +52.5%, from 5.39 billion to 8.22 billion",
+            id="unitless-count",
+        ),
+        # Two relative growth rates: a dimensionless input, its endpoints read as rates.
+        pytest.param(
+            "RelativeChange", 0.3, 0.7, "  dcid:USA: +133%, from 30.0% to 70.0%", id="rates"
+        ),
+    ],
+)
+def test_relative_growth_endpoints_read_in_the_input_unit(
+    resolved_unit: str | None, value_start: float, value_end: float, line: str
+) -> None:
+    """The result's `dimensionless` flag is the relative growth's own, so the endpoints
+    read in the input's resolved unit."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=_growth_result(
+            change="relative",
+            resolved_unit=resolved_unit,
+            growth_rate=value_end / value_start - 1,
+            value_start=value_start,
+            value_end=value_end,
+        ),
+        derived={"dimensionless": True},
+    )
+    assert digest.splitlines()[1] == line
 
 
 def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
@@ -1492,7 +1532,8 @@ def test_a_partitioned_rank_digest_past_the_cap_lists_no_partition() -> None:
 
 def test_a_partition_totals_line_counts_every_rank_the_partition_keeps() -> None:
     """A partition showing 1 of its 3 ranks states the total of all 3 it keeps, so its
-    totals line counts the 3."""
+    totals line counts the 3 and names them as every rank, since "these" would read as
+    the one line above."""
     result = _partitioned_ranks(LIST_CAP, 3, limit=None)
     block = result.rank_blocks.shown[0]
     partitions = tuple(
@@ -1513,7 +1554,7 @@ def test_a_partition_totals_line_counts_every_rank_the_partition_keeps() -> None
     ).splitlines()
 
     assert "  country/R0, 1 of 3 shown:" in lines
-    assert "    These 3 total US$297." in lines
+    assert "    All 3 providers total US$297." in lines
 
 
 def test_a_counts_only_partitioned_rank_claims_no_lines() -> None:
@@ -2889,6 +2930,56 @@ def test_a_sum_by_period_alone_reads_as_a_series_over_time() -> None:
     assert lines[1:4] == ["The 20 sums:", "  2005: US$7.16 million", "  2006: US$11.5 million"]
 
 
+@pytest.mark.parametrize(
+    ("values", "line", "listed"),
+    [
+        # The endpoints widen until their change shows its third figure, and the list
+        # prints them so.
+        (
+            (845.52e6, 845.31e6),
+            "first US$845.52 million (2010), latest US$845.31 million (2011), lowest "
+            "US$845.31 million (2011), highest US$845.52 million (2010); change "
+            "-US$210,000 (-0.0248%)",
+            ["  2010: US$845.52 million", "  2011: US$845.31 million"],
+        ),
+        # A value between them prints beside the endpoints, as the series line prints
+        # the highest.
+        (
+            (100.52, 2400.0, 100.0),
+            "first US$100.52 (2010), latest US$100.00 (2012), lowest US$100.00 (2012), "
+            "highest US$2,400 (2011); change -US$0.52 (-0.517%)",
+            ["  2010: US$100.52", "  2011: US$2,400", "  2012: US$100.00"],
+        ),
+    ],
+    ids=["widened-endpoints", "a-peak-beside-them"],
+)
+def test_a_series_by_period_prints_each_period_one_way(
+    values: tuple[float, ...], line: str, listed: list[str]
+) -> None:
+    """A period the series line names prints there as its list line prints it, so the
+    change is the difference of the figures the list prints."""
+    summaries = tuple(
+        GroupSummary(
+            group_key=(("time_period", str(year)),),
+            value=value,
+            row_count=1,
+            time_period_min=str(year),
+            time_period_max=str(year),
+        )
+        for year, value in enumerate(values, start=2010)
+    )
+    digest = render_aggregate_digest(
+        group_by=("time_period",),
+        aggregation="sum",
+        result=_result(group_summaries=summaries, expected_cell_count=len(values)),
+    )
+
+    lines = digest.splitlines()
+    span = f"2010 to {2009 + len(values)}"
+    assert lines[0] == f"Sum by period, {span}: {line}."
+    assert lines[2:] == listed
+
+
 _DONORS = {
     "country/FRA": (OFFICIAL, 120.0),
     "country/DEU": (OFFICIAL, 200.0),
@@ -3407,7 +3498,8 @@ def test_an_unkeyed_share_list_cut_to_its_ends_counts_them_under_the_list() -> N
 
     lines = case.render(**case.kwargs).splitlines()
 
-    assert lines[-1].startswith("  40 shares in all, 1990 to 2029; these are the first")
+    assert lines[2].startswith("  2029: ")
+    assert lines[3].startswith("  40 shares in all, 1990 to 2029; these are the first")
 
 
 def test_a_join_digest_states_its_count_and_its_dropped_keys_once() -> None:
@@ -3496,6 +3588,49 @@ def test_a_zero_denominator_is_stated_once_for_neither_side() -> None:
     assert shared.exclusions_sentences(records) == [
         "1 recipient had a denominator of zero, so no figure is given for it."
     ]
+
+
+@pytest.mark.parametrize(
+    ("count", "nouns", "columns", "axis_count", "head"),
+    [
+        (30, ("reporter value", "reporter values"), ["reporter"], 30, "30 reporter values."),
+        (32, ("row", "rows"), ["reporter"], 32, "32 rows, by reporter value."),
+        (31, ("row", "rows"), ["reporter"], 32, "31 rows, by reporter value (32)."),
+        (120, ("mean", "means"), ["time_period"], 120, "120 means, by period."),
+    ],
+)
+def test_a_cut_list_of_one_entry_per_value_states_its_count_once(
+    count: int, nouns: tuple[str, str], columns: list[str], axis_count: int, head: str
+) -> None:
+    facts = MoveFacts.model_validate(
+        {
+            "periods": {"count": axis_count},
+            "roles": [{"column": "reporter", "count": axis_count}],
+        }
+    )
+    with shared.stating_move_facts(facts):
+        sentence = shared.cut_list_sentence(count, nouns, columns=columns)
+
+    assert sentence == f"{head} top_n ranks them and chart draws them."
+
+
+@pytest.mark.parametrize(
+    ("case_id", "sentence"),
+    [
+        ("vector_quotient_of_keyed_daily", "102 quotients, by period."),
+        ("vector_share_of_keyed", "22 reporter values, by period (3)."),
+        ("vector_share_of_keyed_ties", "30 reporter values, by period (3)."),
+        ("vector_filter", "32 rows, by reporter value."),
+    ],
+)
+def test_a_cut_list_leaves_out_an_axis_of_one_value_and_a_count_it_repeats(
+    case_id: str, sentence: str
+) -> None:
+    [case] = [case for case in VECTOR_CASES if case.id == case_id]
+
+    lines = case.render(**case.kwargs).splitlines()
+
+    assert f"{sentence} top_n ranks them and chart draws them." in lines
 
 
 def test_a_cut_list_names_the_statvar_column_as_measures() -> None:

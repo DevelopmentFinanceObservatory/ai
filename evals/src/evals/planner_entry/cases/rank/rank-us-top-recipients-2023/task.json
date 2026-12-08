@@ -17,14 +17,7 @@
               "role": "from"
             }
           ],
-          "variable": "ODA",
-          "operations": [
-            {
-              "over": "destination",
-              "verb": "rank",
-              "phrase": "Top 10 recipients"
-            }
-          ]
+          "variable": "ODA"
         }
       ]
     }

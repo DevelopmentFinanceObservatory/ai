@@ -1821,12 +1821,17 @@ async def test_a_side_keyed_by_parameters_reads_as_its_label(
 
 def _canonical_filter(body: dict[str, Any]) -> httpx2.Response:
     """The recorded filter answer, stating the sent predicates as the runner does, each
-    `category_match`'s values sorted."""
+    `category_match`'s values sorted and the predicates in the order of their JSON."""
     sent = body["tree"]["arguments"]["predicates"]
-    canonical = [
-        {**predicate, "values": sorted(predicate["values"])} if "values" in predicate else predicate
-        for predicate in sent
-    ]
+    canonical = sorted(
+        (
+            {**predicate, "values": sorted(predicate["values"])}
+            if "values" in predicate
+            else predicate
+            for predicate in sent
+        ),
+        key=lambda predicate: json.dumps(predicate, sort_keys=True),
+    )
     recorded = _recorded_ready("filter")
     summary = recorded["summary"]
     return httpx2.Response(
@@ -1869,6 +1874,27 @@ async def test_a_filters_heading_keeps_the_callers_order_and_its_identity(
     assert len(identities) == 2 and identities[0] == identities[1]
     assert "the place is Uganda or Kenya" in headings[0]
     assert "the place is Kenya or Uganda" in headings[1]
+
+
+async def test_a_filters_heading_keeps_two_thresholds_on_one_column_in_the_callers_order(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """Two thresholds on `value` share a kind and a column; each canonical one takes the
+    place of the caller's threshold it restates, so the heading reads in the asked order
+    though the runner states `gte` first."""
+    _install(_canonical_filter, nodes=_SIDES)
+
+    result = await verbs.filter_verb(
+        frame_ref=_FRAME,
+        predicates=(
+            {"kind": "ordered_threshold", "column": "value", "op": "lte", "value": 500.0},
+            {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 100.0},
+        ),
+    )
+
+    assert result.is_error is False, result.content
+    heading = result.content[0].text.splitlines()[0]
+    assert heading.index("at most") < heading.index("at least"), heading
 
 
 async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(

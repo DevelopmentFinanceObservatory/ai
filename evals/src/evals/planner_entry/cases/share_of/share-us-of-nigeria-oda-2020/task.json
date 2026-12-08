@@ -7,13 +7,6 @@
     {
       "parts": [
         {
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "share of ODA to Nigeria in 2020 came from the United States",
-              "verb": "share_of"
-            }
-          ],
           "time": "2020",
           "entities": [
             {

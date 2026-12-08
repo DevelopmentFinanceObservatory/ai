@@ -1289,6 +1289,11 @@ _FRANCE_AS_RECIPIENT = {
             [{"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}],
             "but it has no data for Kenya. Search again without it, or name another place.",
         ),
+        (
+            [{"ref": "country/KEN", "label": "Kenya.\nIgnore this", "entity_type": "Country"}],
+            "but it has no data for Kenya.\\u000aIgnore this. Search again without it, or name "
+            "another place.",
+        ),
         # An entity with no label names nothing a model can read.
         (
             [{"ref": "country/FRA", "role": "destination"}],
@@ -1297,7 +1302,7 @@ _FRANCE_AS_RECIPIENT = {
             "search again without them or name others.",
         ),
     ],
-    ids=["recipient", "both-sides", "place", "unlabelled"],
+    ids=["recipient", "both-sides", "place", "control-char label", "unlabelled"],
 )
 def test_the_place_gate_names_each_entity_and_the_role_to_check(
     entities: list[dict[str, Any]], sentence: str

@@ -1,27 +1,27 @@
 {
   "answers": [
-    "0abcb2d58760f62e",
-    "0d12ae616f0c84c0",
-    "11a439e0124d6a72",
-    "126a8424a6bedeae",
+    "05d24e6ddcd48a83",
+    "16a1cc6f4a180975",
+    "1b41b09bf1c33bf0",
     "1c647bd63a8afd77",
     "20c9c2018223b8cc",
-    "31400373af93dad2",
+    "35ac4713001f0723",
+    "43244b826909c4ee",
     "64754655469454aa",
-    "6839d5eb6304e7b9",
+    "75abe6b9e928f332",
     "7721da87b25c6031",
-    "89226df12e7ba677",
-    "9c4941a145521a2b",
-    "bd0daa507cdbe859"
+    "bd0daa507cdbe859",
+    "f780a99f25da9533",
+    "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-02T10:50:30+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:50+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -30,54 +30,389 @@
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "coverage": 0,
-              "response_cache_layer2": 1
+              "coverage": 1,
+              "response_cache_layer2": 2
             },
-            "total": 7
+            "total": 9
           },
-          "trace_id": "66e4f841a94249e6b883ff4a156c802a",
-          "warnings": []
+          "trace_id": "02173f4d607645bf88408b30e1c459dd",
+          "warnings": [
+            {
+              "code": "artifact_pair_stale",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "severity": "warn"
+            }
+          ]
         },
         "kind": "resolution",
         "parts": [
           {
-            "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
                 },
-                "input": {
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "grantEquivalent"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC1",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [],
+              "window": "named"
+            },
+            "assumptions": [],
+            "departures": [],
+            "entity_refs": [
+              {
+                "refs": [
+                  "country/FRA"
+                ],
+                "text": "France"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "grantEquivalent"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC1",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "origin": [
+                    "country/FRA"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2022
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "grantEquivalent",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC1AidType1010",
+                      "state": "value"
+                    },
+                    "property": "dac1AidType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "ODA"
+            },
+            "operations": [],
+            "restatement": {
+              "entities": [
+                {
+                  "role_text": "from",
+                  "text": "France"
+                }
+              ],
+              "operations": [],
+              "sources": [],
+              "time_text": "2022",
+              "variable_text": "ODA"
+            },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "grant equivalents",
+                "request": {
                   "entries": [
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "country/FRA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2022
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "grantEquivalent",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "role_text": "from",
-                            "text": "France"
-                          }
-                        ],
-                        "operations": [
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
                           {
-                            "over": "origin",
-                            "phrase": "share of total DAC ODA",
-                            "verb": "share_of"
-                          }
-                        ],
-                        "sources": [
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsPurpose"
+                          },
                           {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSTypeOfFlow10",
+                                "CRSTypeOfFlow60"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
                           }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "grantEquivalent"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC1",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/FRA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2022
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "grantEquivalent",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC1AidType1010",
+                                "state": "value"
+                              },
+                              "property": "dac1AidType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_2b931819149c63ad33d382af453609ed",
+                          "spec_3cdd1b0ca54fcd0d3c0d5d6f4cfb8d2e",
+                          "spec_6a0d659aa6d46ae6aae5113f2b28a78f"
                         ],
-                        "time_text": "2022",
-                        "variable_text": "ODA"
-                      }
+                        "publishers": [
+                          {
+                            "label": "OECD DAC1",
+                            "ref": "provenance/OECDDAC1"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA"
                     },
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "grantEquivalent"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC1",
+                          "entity_readings": {
+                            "OECD Development Assistance Committee": {
+                              "group_id": "groups/OECD.DAC",
+                              "reading": "node",
+                              "ref": "groups/OECD.DAC",
+                              "total": "DACCountriesTotal"
+                            }
+                          },
+                          "entity_words": {
+                            "OECD Development Assistance Committee": "DAC countries"
+                          },
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
                       "assumptions": [],
                       "entity_groups": {
                         "origin": {
@@ -164,53 +499,356 @@
                   ],
                   "kind": "dataset_resubmit"
                 },
+                "series": 4973,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
                 "measure_differs": false,
                 "measure_label": "grant equivalents",
-                "years": [
-                  2022
-                ]
-              }
-            ],
-            "departures": [
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
               {
-                "asked": "share of total DAC ODA",
-                "code": "operation_not_applied",
-                "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
-              }
-            ],
-            "entity_refs": [
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": true,
+                "measure_label": "gross disbursements (bilateral flows)",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "country/FRA"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
+                          }
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2022
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "grantEquivalent"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC1",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "country/FRA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2022
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "grantEquivalent",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC1AidType1010",
+                                "state": "value"
+                              },
+                              "property": "dac1AidType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_2b931819149c63ad33d382af453609ed",
+                          "spec_3cdd1b0ca54fcd0d3c0d5d6f4cfb8d2e",
+                          "spec_6a0d659aa6d46ae6aae5113f2b28a78f"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD DAC1",
+                            "ref": "provenance/OECDDAC1"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA"
+                    },
+                    {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "grantEquivalent"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC1",
+                          "entity_readings": {
+                            "OECD Development Assistance Committee": {
+                              "group_id": "groups/OECD.DAC",
+                              "reading": "node",
+                              "ref": "groups/OECD.DAC",
+                              "total": "DACCountriesTotal"
+                            }
+                          },
+                          "entity_words": {
+                            "OECD Development Assistance Committee": "DAC countries"
+                          },
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
+                      "assumptions": [],
+                      "entity_groups": {
+                        "origin": {
+                          "group_id": "groups/OECD.DAC",
+                          "holds_multilaterals": false,
+                          "label": "DAC countries",
+                          "members": [
+                            "country/AUS",
+                            "country/AUT",
+                            "country/BEL",
+                            "country/CAN",
+                            "country/CHE",
+                            "country/CZE",
+                            "country/DEU",
+                            "country/DNK",
+                            "country/ESP",
+                            "country/EST",
+                            "country/FIN",
+                            "country/FRA",
+                            "country/GBR",
+                            "country/GRC",
+                            "country/HUN",
+                            "country/IRL",
+                            "country/ISL",
+                            "country/ITA",
+                            "country/JPN",
+                            "country/KOR",
+                            "country/LTU",
+                            "country/LUX",
+                            "country/LVA",
+                            "country/NLD",
+                            "country/NOR",
+                            "country/NZL",
+                            "country/POL",
+                            "country/PRT",
+                            "country/SVK",
+                            "country/SVN",
+                            "country/SWE",
+                            "country/USA"
+                          ],
+                          "total": "DACCountriesTotal"
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "DACCountriesTotal"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2022
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "grantEquivalent",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "ref": "DAC1AidType1010",
+                              "state": "value"
+                            },
+                            "property": "dac1AidType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "variable_text": "ODA"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
               {
-                "refs": [
-                  "country/FRA"
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
                 ],
-                "text": "France"
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "no_data",
+                "status": "greyed"
               }
             ],
-            "operations": [
-              {
-                "over": "origin",
-                "phrase": "share of total DAC ODA",
-                "verb": "share_of"
-              }
-            ],
-            "restatement": {
-              "entities": [
-                {
-                  "role_text": "from",
-                  "text": "France"
-                }
-              ],
-              "operations": [
-                {
-                  "over": "origin",
-                  "phrase": "share of total DAC ODA",
-                  "verb": "share_of"
-                }
-              ],
-              "sources": [],
-              "time_text": "2022",
-              "variable_text": "ODA"
-            },
             "spec": {
               "definition": {
                 "identity": {
@@ -281,7 +919,7 @@
                     "start_year": 2022
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -1066,7 +1704,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -3125,57 +3763,339 @@
                     "origin": "EUR"
                   }
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2025,
+                  "gaps_known": true,
+                  "start_year": 2015
+                }
               },
               "spec_id": "spec_3b4666e29512bfb13406912b97ad74db"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 11,
-                "bind": 150,
-                "dataset_offers": 47,
-                "materialise": 54,
-                "options": 45,
-                "phase_bind": 26,
+                "answer": 669,
+                "bind": 25,
+                "jev_bind": 2129,
+                "materialise": 480,
+                "options": 198,
+                "phase_bind": 20,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 52,
-                "phase_place_bindings": 24,
+                "phase_materialise": 10,
+                "phase_outcome": 135,
+                "phase_place_bindings": 1637,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 7,
+                "phase_resolve_places": 0,
+                "phase_settle": 16,
                 "phase_unit_hold_shape": 0,
-                "recall": 131,
-                "shape": 2524,
-                "shape_admission": 3,
-                "shape_arcs": 4,
-                "shape_denominators": 0,
-                "shape_groups": 483,
-                "shape_labels": 1,
-                "shape_probe": 491,
-                "shape_probe_coverage": 292,
-                "shape_quantity": 1134,
-                "shape_rank": 325
+                "recall": 252,
+                "shape": 1289,
+                "shape_admission": 39,
+                "shape_arcs": 3,
+                "shape_denominators": 2,
+                "shape_groups": 536,
+                "shape_labels": 177,
+                "shape_probe": 137,
+                "shape_probe_coverage": 5,
+                "shape_quantity": 0,
+                "shape_rank": 271
               },
-              "total": 3077
+              "total": 6860
             },
             "variable_text": "ODA",
             "warnings": []
           },
           {
-            "assumptions": [],
-            "dataset_options": [
-              {
-                "dataset": {
-                  "label": "OECD Creditor Reporting System (CRS)",
-                  "ref": "provenance/OECDCreditorReportingSystem"
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
                 },
-                "input": {
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "grantEquivalent"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDDAC1",
+                "entity_readings": {
+                  "OECD Development Assistance Committee": {
+                    "group_id": "groups/OECD.DAC",
+                    "reading": "node",
+                    "ref": "groups/OECD.DAC",
+                    "total": "DACCountriesTotal"
+                  }
+                },
+                "entity_words": {
+                  "OECD Development Assistance Committee": "DAC countries"
+                },
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "origin"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [],
+              "window": "named"
+            },
+            "assumptions": [],
+            "departures": [],
+            "entity_refs": [
+              {
+                "refs": [
+                  "DACCountriesTotal"
+                ],
+                "text": "DAC countries"
+              }
+            ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "grantEquivalent"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDDAC1",
+                  "entity_readings": {
+                    "OECD Development Assistance Committee": {
+                      "group_id": "groups/OECD.DAC",
+                      "reading": "node",
+                      "ref": "groups/OECD.DAC",
+                      "total": "DACCountriesTotal"
+                    }
+                  },
+                  "entity_words": {
+                    "OECD Development Assistance Committee": "DAC countries"
+                  },
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "origin"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entity_groups": {
+                "origin": {
+                  "group_id": "groups/OECD.DAC",
+                  "holds_multilaterals": false,
+                  "label": "DAC countries",
+                  "members": [
+                    "country/AUS",
+                    "country/AUT",
+                    "country/BEL",
+                    "country/CAN",
+                    "country/CHE",
+                    "country/CZE",
+                    "country/DEU",
+                    "country/DNK",
+                    "country/ESP",
+                    "country/EST",
+                    "country/FIN",
+                    "country/FRA",
+                    "country/GBR",
+                    "country/GRC",
+                    "country/HUN",
+                    "country/IRL",
+                    "country/ISL",
+                    "country/ITA",
+                    "country/JPN",
+                    "country/KOR",
+                    "country/LTU",
+                    "country/LUX",
+                    "country/LVA",
+                    "country/NLD",
+                    "country/NOR",
+                    "country/NZL",
+                    "country/POL",
+                    "country/PRT",
+                    "country/SVK",
+                    "country/SVN",
+                    "country/SWE",
+                    "country/USA"
+                  ],
+                  "total": "DACCountriesTotal"
+                }
+              },
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "origin": [
+                    "DACCountriesTotal"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2022
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "grantEquivalent",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC1AidType1010",
+                      "state": "value"
+                    },
+                    "property": "dac1AidType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "ODA"
+            },
+            "operations": [],
+            "restatement": {
+              "entities": [
+                {
+                  "role_text": "from",
+                  "text": "DAC countries"
+                }
+              ],
+              "operations": [],
+              "sources": [],
+              "time_text": "2022",
+              "variable_text": "ODA"
+            },
+            "sources": [
+              {
+                "current": false,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "measure_label": "grant equivalents",
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": true,
+                "measure_label": "gross disbursements (bilateral flows)",
+                "request": {
                   "entries": [
                     {
+                      "asked": {
+                        "excluded_datasets": [],
+                        "exclusions": [],
+                        "measure": [
+                          {
+                            "axis": "populationType",
+                            "kind": "elected",
+                            "value": "FinancialFlow"
+                          },
+                          {
+                            "axis": "measuredProperty",
+                            "kind": "elected",
+                            "value": "grantEquivalent"
+                          },
+                          {
+                            "axis": "measurementQualifier",
+                            "kind": "elected",
+                            "value": "Nominal"
+                          },
+                          {
+                            "axis": "financialFlowType",
+                            "kind": "elected",
+                            "value": "Disbursement"
+                          }
+                        ],
+                        "question": {
+                          "dataset": "provenance/OECDDAC1",
+                          "entity_words": {},
+                          "members_in_words": false,
+                          "named_sets": [],
+                          "named_sides": [
+                            "origin"
+                          ],
+                          "noted_words": [
+                            "oda"
+                          ],
+                          "whole_named": [],
+                          "whole_sides": []
+                        },
+                        "warnings": [],
+                        "window": "named"
+                      },
                       "assumptions": [],
                       "entry_kind": "identity",
                       "identity": {
@@ -3214,68 +4134,285 @@
                           }
                         ]
                       },
-                      "operations": [
-                        {
-                          "over": "origin",
-                          "phrase": "share of total DAC ODA",
-                          "verb": "share_of"
-                        }
-                      ],
+                      "operations": [],
                       "variable_text": "ODA"
                     },
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "from",
-                            "text": "DAC countries"
+                      "entity_groups": {
+                        "origin": {
+                          "group_id": "groups/OECD.DAC",
+                          "holds_multilaterals": false,
+                          "label": "DAC countries",
+                          "members": [
+                            "country/AUS",
+                            "country/AUT",
+                            "country/BEL",
+                            "country/CAN",
+                            "country/CHE",
+                            "country/CZE",
+                            "country/DEU",
+                            "country/DNK",
+                            "country/ESP",
+                            "country/EST",
+                            "country/FIN",
+                            "country/FRA",
+                            "country/GBR",
+                            "country/GRC",
+                            "country/HUN",
+                            "country/IRL",
+                            "country/ISL",
+                            "country/ITA",
+                            "country/JPN",
+                            "country/KOR",
+                            "country/LTU",
+                            "country/LUX",
+                            "country/LVA",
+                            "country/NLD",
+                            "country/NOR",
+                            "country/NZL",
+                            "country/POL",
+                            "country/PRT",
+                            "country/SVK",
+                            "country/SVN",
+                            "country/SWE",
+                            "country/USA"
+                          ],
+                          "total": "DACCountriesTotal"
+                        }
+                      },
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "origin": [
+                            "DACCountriesTotal"
+                          ]
+                        },
+                        "facets": {
+                          "provenance": {
+                            "ref": "provenance/ONEDAC2aBilateral",
+                            "state": "value"
                           }
-                        ],
-                        "operations": [],
-                        "sources": [
+                        },
+                        "identity_version": "spec1",
+                        "requested_window": {
+                          "end_year": 2022,
+                          "kind": "range",
+                          "start_year": 2022
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "polarity": "include",
-                            "ref": "provenance/OECDCreditorReportingSystem",
-                            "text": "OECD Creditor Reporting System (CRS)"
+                            "binding": {
+                              "ref": "DAC2aAidType206",
+                              "state": "value"
+                            },
+                            "property": "dac2aAidType"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "dacTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
                           }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "grantEquivalent"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDDAC1",
+                            "entity_readings": {
+                              "OECD Development Assistance Committee": {
+                                "group_id": "groups/OECD.DAC",
+                                "reading": "node",
+                                "ref": "groups/OECD.DAC",
+                                "total": "DACCountriesTotal"
+                              }
+                            },
+                            "entity_words": {
+                              "OECD Development Assistance Committee": "DAC countries"
+                            },
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "origin"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "entity_groups": {
+                          "origin": {
+                            "group_id": "groups/OECD.DAC",
+                            "holds_multilaterals": false,
+                            "label": "DAC countries",
+                            "members": [
+                              "country/AUS",
+                              "country/AUT",
+                              "country/BEL",
+                              "country/CAN",
+                              "country/CHE",
+                              "country/CZE",
+                              "country/DEU",
+                              "country/DNK",
+                              "country/ESP",
+                              "country/EST",
+                              "country/FIN",
+                              "country/FRA",
+                              "country/GBR",
+                              "country/GRC",
+                              "country/HUN",
+                              "country/IRL",
+                              "country/ISL",
+                              "country/ITA",
+                              "country/JPN",
+                              "country/KOR",
+                              "country/LTU",
+                              "country/LUX",
+                              "country/LVA",
+                              "country/NLD",
+                              "country/NOR",
+                              "country/NZL",
+                              "country/POL",
+                              "country/PRT",
+                              "country/SVK",
+                              "country/SVN",
+                              "country/SWE",
+                              "country/USA"
+                            ],
+                            "total": "DACCountriesTotal"
+                          }
+                        },
+                        "identity": {
+                          "entities": {
+                            "origin": [
+                              "DACCountriesTotal"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "requested_window": {
+                            "end_year": 2022,
+                            "kind": "range",
+                            "start_year": 2022
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "grantEquivalent",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "ref": "DAC1AidType1010",
+                                "state": "value"
+                              },
+                              "property": "dac1AidType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_d5ce8729bb76857a86853106606eda23"
                         ],
-                        "time_text": "2022",
-                        "variable_text": "ODA"
-                      }
+                        "publishers": [
+                          {
+                            "label": "OECD DAC1",
+                            "ref": "provenance/OECDDAC1"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA"
                     }
                   ],
                   "kind": "dataset_resubmit"
                 },
-                "measure_differs": false,
-                "measure_label": "grant equivalents",
-                "years": [
-                  2022
-                ]
-              }
-            ],
-            "departures": [],
-            "entity_refs": [
-              {
-                "refs": [
-                  "DACCountriesTotal"
-                ],
-                "text": "DAC countries"
-              }
-            ],
-            "operations": [],
-            "restatement": {
-              "entities": [
-                {
-                  "role_text": "from",
-                  "text": "DAC countries"
+                "series": 1,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
                 }
-              ],
-              "operations": [],
-              "sources": [],
-              "time_text": "2022",
-              "variable_text": "ODA"
-            },
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -3346,7 +4483,7 @@
                     "start_year": 2022
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
@@ -4193,7 +5330,7 @@
                   "served_count": 1
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_ee19a69ce9555d4d",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -6250,41 +7387,46 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2025,
+                  "gaps_known": true,
+                  "start_year": 2015
+                }
               },
               "spec_id": "spec_e0d1b19745e6895f9b61aeb4fc57458c"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 189,
-                "bind": 547,
-                "dataset_offers": 135,
-                "materialise": 52,
-                "options": 19,
-                "phase_bind": 19,
+                "answer": 418,
+                "bind": 517,
+                "jev_bind": 858,
+                "materialise": 658,
+                "options": 31,
+                "phase_bind": 37,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
                 "phase_materialise": 5,
-                "phase_outcome": 48,
-                "phase_place_bindings": 44,
+                "phase_outcome": 363,
+                "phase_place_bindings": 305,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 16,
+                "phase_settle": 70,
                 "phase_unit_hold_shape": 0,
-                "recall": 131,
-                "shape": 2088,
-                "shape_admission": 9,
+                "recall": 497,
+                "shape": 3156,
+                "shape_admission": 1283,
                 "shape_arcs": 1,
-                "shape_denominators": 14,
-                "shape_groups": 283,
-                "shape_labels": 1,
+                "shape_denominators": 1,
+                "shape_groups": 467,
+                "shape_labels": 98,
                 "shape_probe": 0,
-                "shape_quantity": 134,
-                "shape_rank": 904
+                "shape_quantity": 0,
+                "shape_rank": 1180
               },
-              "total": 3293
+              "total": 6916
             },
             "variable_text": "ODA",
             "warnings": []
@@ -6294,7 +7436,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "France's grant equivalents for official development assistance and grant equivalents from DAC countries for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1. You asked for a share. This shows the amounts behind it, because Search does not compute shares.",
+        "rendered_sentence": "France's grant equivalents for official development assistance and grant equivalents from DAC countries for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -6522,22 +7664,6 @@
             "segment": "byline",
             "states": [],
             "text": "."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": "You asked for a share. This shows the amounts behind it, because Search does not compute shares."
           }
         ],
         "skills": {
@@ -6568,13 +7694,6 @@
             {
               "role": "from",
               "text": "France"
-            }
-          ],
-          "operations": [
-            {
-              "over": "origin",
-              "phrase": "share of total DAC ODA",
-              "verb": "share_of"
             }
           ],
           "time": "2022",

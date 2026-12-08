@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from common.reading.figures import SeriesPoint, UnitReading, series_summary
+from common.reading.figures import SeriesPoint, UnitReading, printed_operands, series_summary
 from dfo_analysis_engine.artifact import Exclusion, Time
 from dfo_analysis_engine.time_grain import span_label
 
 from analysis_mcp.digest.shared import (
     column_nouns,
     counted,
+    counts_only,
     cut_list_sentence,
     finish_sections,
     key_text,
@@ -19,10 +20,15 @@ from analysis_mcp.digest.shared import (
     private_lines,
     result_warnings_block,
     span_text,
+    stated_series_text,
     unit_of,
     unshown_pools_lines,
 )
-from analysis_mcp.summary.models import AggregateFacts, GroupSummary
+from analysis_mcp.summary.models import (
+    AggregateFacts,
+    GroupSummary,
+    unkeyed_points,
+)
 
 _PERIOD_COLUMN = "time_period"
 
@@ -59,19 +65,32 @@ def _group_line(summary: GroupSummary, *, value: str, period_label: str | None) 
     return f"  {key_text(summary.group_key)}: {value}{note}"
 
 
-def _series_text(groups: Sequence[GroupSummary], *, unit: UnitReading) -> str:
+def _point(summary: GroupSummary) -> SeriesPoint:
+    """A period group as a point of its series: its period and its value."""
+    period = next(cell for column, cell in summary.group_key if column == _PERIOD_COLUMN)
+    return SeriesPoint(period, summary.value)
+
+
+def _series_text(
+    groups: Sequence[GroupSummary], *, unit: UnitReading
+) -> tuple[str, dict[float, str]]:
     """Groups keyed by period alone read as one series over time (`series_summary`):
     its first and latest values, its lowest and highest, and the change between the
-    endpoints, each with its period."""
-    points = sorted(
-        (SeriesPoint(summary.group_key[0][1], summary.value) for summary in groups),
-        key=lambda point: point.period,
-    )
+    endpoints, each with its period. Returned with each group's value as text, printed
+    as the series line prints it: beside the endpoints, the operands of their change
+    (`printed_operands`). A value beside them prints by the endpoints alone, so each
+    period's list line reads as the series line does and the change is the difference
+    of the endpoints the list prints."""
+    points = sorted(map(_point, groups), key=lambda point: point.period)
+    first, latest = points[0], points[-1]
     lowest = min(points, key=lambda point: point.value)
     highest = max(points, key=lambda point: point.value)
-    return series_summary(
-        first=points[0], latest=points[-1], lowest=lowest, highest=highest, unit=unit
-    )
+    line = series_summary(first=first, latest=latest, lowest=lowest, highest=highest, unit=unit)
+    values = [point.value for point in points]
+    beside = printed_operands(
+        [first.value, latest.value], unit=unit, toward="difference", beside=values
+    ).beside
+    return line, {value: figure.text for value, figure in zip(values, beside, strict=True)}
 
 
 def _reduced(aggregation: str) -> tuple[str, tuple[str, str]]:
@@ -99,9 +118,12 @@ def render_aggregate_digest(
     """Render `result` (the `AggregateFacts` the analysis runner's reply states) into
     the digest text a successful `aggregate` tool call returns: `Sum by provider, 2024:
     29 sums`, then one line per group when the list is whole, or its count and what it
-    varies by. Groups keyed by period alone, held whole, are one series over time, so
-    the first line states it as a trend does (`_series_text`) before the list of
-    periods. Coverage reads only below full."""
+    varies by. Groups keyed by period alone are one series over time, so the first line
+    states it as a trend does: from the list when it is whole (`_series_text`), before
+    the list of periods, each period printed as the series line prints it, else from
+    the stated series points (`series_points`), before the count. Groups keyed by period
+    and other columns are a series per key, and a cut list prints each key's line from
+    its points. Coverage reads only below full."""
     word, nouns = _reduced(aggregation)
     unit = unit_of(result.resolved_unit, derived)
     groups = result.group_summaries
@@ -128,19 +150,39 @@ def render_aggregate_digest(
     elif tuple(group_by) == (_PERIOD_COLUMN,) and groups.complete and len(shown) > 1:
         periods = sorted(summary.group_key[0][1] for summary in shown)
         window = period or f", {span_text(periods[0], periods[-1])}"
-        sections.append(f"{word}{by}{window}: {_series_text(shown, unit=unit)}.")
+        line, values = _series_text(shown, unit=unit)
+        sections.append(f"{word}{by}{window}: {line}.")
         if list_prints(groups):
             sections.append(f"The {counted(groups.count, nouns)}:")
             sections.extend(
                 _group_line(summary, value=values[summary.value], period_label=result.period_label)
                 for summary in sorted(shown, key=lambda summary: summary.group_key[0][1])
             )
+    elif (
+        tuple(group_by) == (_PERIOD_COLUMN,)
+        and (points := unkeyed_points(result.series_points)) is not None
+        and not groups.complete
+    ):
+        window = (
+            period or f", {span_text(_point(points.first).period, _point(points.latest).period)}"
+        )
+        sections.append(
+            f"{word}{by}{window}: {stated_series_text(points, point=_point, unit=unit)}."
+        )
+        sections.append(cut_list_sentence(groups.count, nouns, columns=columns, by_period=True))
     elif list_prints(groups):
         sections.append(f"{word}{by}{period}: {counted(groups.count, nouns)}")
         sections.extend(
             _group_line(summary, value=values[summary.value], period_label=result.period_label)
             for summary in shown
         )
+    elif columns and _PERIOD_COLUMN in group_by and result.series_points and not counts_only():
+        sections.append(f"{word}{by}{period}:")
+        sections.extend(
+            f"  {stated_series_text(points, point=_point, unit=unit, label=key_text(points.key))}"
+            for points in result.series_points
+        )
+        sections.append(cut_list_sentence(groups.count, nouns, columns=columns, by_period=True))
     else:
         sections.append(f"{word}{by}{period}.")
         sections.append(

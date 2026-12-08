@@ -254,7 +254,6 @@ def _attach_fetch(
             "departures": offered.departures,
             "asked_roles": offered.asked_roles,
             "open_roles": offered.open_roles,
-            "share_over": offered.share_over,
         }
         if link is not None:
             counted_as = link.label if link.axis == "what" else offered.counted_as
@@ -281,21 +280,6 @@ def open_roles(part: SearchPart) -> list[str]:
     "from" gives "origin".
     """
     return list(dict.fromkeys(role for word in part.open_roles or () if (role := open_party(word))))
-
-
-def share_sides(part: SearchPart) -> list[str]:
-    """The role column of each side of the flow a `share_of` operation of `part` runs over.
-
-    A share over `origin` divides by a whole spanning every giving party:
-    "the United States' share of ODA to Kenya" is one.
-    """
-    return list(
-        dict.fromkeys(
-            operation.over
-            for operation in part.operations or ()
-            if operation.verb == "share_of" and operation.over in ("origin", "destination")
-        )
-    )
 
 
 def _offering(

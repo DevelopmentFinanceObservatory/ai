@@ -11,7 +11,6 @@ Arguments, plan rules and worked plans for `run_steps`, with the calls before an
 - `time`: `"2020"`, `"2015 to 2024"`, `"since 2015"`, `"between 2015 and the latest"` or `"latest"`.
 - `unit`: only a unit the user stated, such as `"constant 2023 US dollars"`.
 - `open_roles`: a side listed member by member, such as `["donor"]` for "which donors". A total across a side sends none and names the population as an entity ("all donors").
-- `operations`: `{verb, phrase, over?}`, such as `{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}`.
 - `separate: true` on each part of a comparison, so search does not merge parts that differ in one place or category.
 
 ## get_data
@@ -84,7 +83,7 @@ Search the numerator and the whole as two parts, so each binds its own total:
 
 ### Top donors
 
-Search `{"variable": "ODA", "entities": [{"text": "Kenya", "role": "to"}], "open_roles": ["donor"], "operations": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}]}`, `get_data` the `spec_id`, then:
+Search `{"variable": "ODA", "entities": [{"text": "Kenya", "role": "to"}], "open_roles": ["donor"]}`, `get_data` the `spec_id`, then:
 
 ```json
 {{plan_top}}
