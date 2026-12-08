@@ -690,7 +690,11 @@ def create_app(
 # ends, the chart worker's stop in presentation-mcp's lifespan, and each GCS store's
 # wait for its worker threads in data-mcp's and analysis-mcp's. That is 8.7 s. The
 # closes no deadline bounds (each client, store client and database engine, and the
-# chart worker's kill) share the 1.3 s left.
+# chart worker's kill) share the 1.3 s left. After the lifespan, `asyncio.run`'s
+# teardown joins every worker thread still running: a decode `RowClaim.hold_through`
+# leaves running (`asyncio.to_thread`), and a GCS store call its close stopped waiting
+# for. Such a thread writes nothing, and Cloud Run's SIGKILL at 10 s ends the
+# process if it runs that long.
 GRACEFUL_SHUTDOWN_S = 1
 
 
