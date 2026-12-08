@@ -1013,6 +1013,9 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     async with running_lifespan(app):
         async with Client(DIRECT[2], mode=mode) as client:
             [direct] = await client.read_resource(uris[0])
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
+            hinted = await client.read_resource_mcp(uris[0])
+        caplog.clear()
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(
                 mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode
@@ -1028,6 +1031,10 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     # Each surface's page re-reads a component with the tool that surface lists.
     assert _reread_of(direct) == theme.OWN_REREAD
     assert [_reread_of(content) for content in read] == [server.PUBLIC_REREAD] * 2
+    # The child's cache hint on the current URI reaches clients through the parent,
+    # on the one revision whose results carry hints.
+    if mode != "legacy":
+        assert (hinted.ttl_ms, hinted.cache_scope) == (server.RENDERER_TTL_MS, "public")
     logged = [
         r.getMessage()
         for r in caplog.records

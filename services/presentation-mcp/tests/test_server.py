@@ -1387,6 +1387,19 @@ async def test_an_old_renderer_uri_returns_what_the_listed_uri_returns(
     assert stale.meta["ui"]["csp"] == {"resourceDomains": declared}
 
 
+async def test_only_the_current_renderer_uri_may_be_kept_and_shared(
+    stub_platform: None,
+) -> None:
+    """The current URI names its page, so a host may keep it for a day and share it
+    between users. An old URI answers with whatever page is current, so it does not."""
+    async with Client(mcp) as client:
+        current = await client.read_resource_mcp(_RENDERER_URI)
+        stale = await client.read_resource_mcp("ui://presentation-mcp/renderer-00000000.html")
+
+    assert (current.ttl_ms, current.cache_scope) == (server.RENDERER_TTL_MS, "public")
+    assert stale.cache_scope != "public"
+
+
 async def test_the_renderer_page_carries_the_view_state_script(
     stub_platform: None,
 ) -> None:
