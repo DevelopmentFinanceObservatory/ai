@@ -46,6 +46,7 @@ from analysis_mcp.runner.client import RUNNER_CODES, refusal_for
 from common.mcp.refusal import REFUSAL_META_KEY, RefusalEnvelope, RetryMode
 from common.mcp.refusal_result import refusal_result
 from common.service.call_limit import CallDeadline, use_call_deadline
+from common.service.lifecycle import LIFECYCLE
 from data_mcp.refusals.codes import ToolErrorCode as DataCode
 from data_mcp.refusals.refusal import ToolRefusal
 from data_mcp.refusals.refusal import to_tool_result as data_result
@@ -395,6 +396,9 @@ async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
     monkeypatch.setattr(presentation_mcp_server, "PlatformAssembler", recorded_release_platform())
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
         read = await read_catalogue(CHILDREN, shape=public_tool)
+    # The server's lifespan closed the process lifecycle as it ended, which cancels any
+    # work kept after it. The tests run the ops in a process whose lifecycle is open.
+    LIFECYCLE.open()
     assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}
     return read
 
