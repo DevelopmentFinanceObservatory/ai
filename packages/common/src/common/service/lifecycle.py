@@ -79,9 +79,10 @@ class Lifecycle:
     async def close(self) -> None:
         """Shut the gate if it is open, then end every kept task on the running loop,
         and return once none runs or the deadline passes. A second `close` waits for the
-        first one's drain to end; one after it returns at once. At the deadline it logs
-        ERROR with how many kept tasks still run, and returns. It ends in the closed
-        state, cancelled or not."""
+        first one's drain to end; one after it returns at once. At the deadline it
+        cancels every kept task still running that is not being cancelled, logs ERROR
+        with how many still run, and returns, so every task kept before it returns has
+        been cancelled. It ends in the closed state, cancelled or not."""
         if self._state == "closed":
             return
         if self._drained is not None:
@@ -96,38 +97,54 @@ class Lifecycle:
             drained.set()
 
     async def _drain(self) -> None:
-        """Each pass yields first, then cancels every kept task on the running loop that
+        """Each pass yields once, then cancels every kept task on the running loop that
         is not being cancelled, and waits until one of them ends or the deadline passes.
+        A task kept while the drain runs is cancelled as it is kept (`keep`).
 
-        The yield lets a task cancelled in the step the drain began, such as a request
-        uvicorn cancelled as the shutdown started, unwind and keep what it keeps before
-        the drain looks. A task already being cancelled is left to unwind: a second
-        cancel would cut its cleanup short. A cancellation its own `asyncio.timeout`
-        took back shows as none on the next pass, which cancels it.
+        The yield lets a task cancelled in the same loop step as the drain began run its
+        handler first, and what it keeps there is cancelled with the rest; a task that
+        takes more steps to unwind keeps its work after the drain looks, and `keep`
+        cancels that at once. A task already being cancelled is left to unwind: a second
+        cancel would cut its cleanup short. A cancellation its own `asyncio.timeout` took
+        back shows as none on a later pass, which cancels it; at the deadline every task
+        still running that is not being cancelled is cancelled, whatever it looked like
+        before.
         """
         loop = asyncio.get_running_loop()
         while True:
             await asyncio.sleep(0)
-            running = [task for task in self._kept if not task.done() and task.get_loop() is loop]
+            running = self._running(loop)
             if not running:
                 return
-            for task in running:
-                if not (isinstance(task, asyncio.Task) and task.cancelling()):
-                    task.cancel()
-            done, left = await asyncio.wait(
+            self._cancel(running)
+            done, _ = await asyncio.wait(
                 running,
                 timeout=max(self.deadline() - loop.time(), 0),
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if not done:
+                left = self._running(loop)
+                self._cancel(left)
                 logger.error("%d kept task(s) still running at the shutdown deadline", len(left))
                 return
 
+    def _running(self, loop: asyncio.AbstractEventLoop) -> list[asyncio.Future[Any]]:
+        return [task for task in self._kept if not task.done() and task.get_loop() is loop]
+
+    @staticmethod
+    def _cancel(tasks: list[asyncio.Future[Any]]) -> None:
+        """Cancel each of `tasks` not already being cancelled."""
+        for task in tasks:
+            if not (isinstance(task, asyncio.Task) and task.cancelling()):
+                task.cancel()
+
     def keep[F: asyncio.Future[Any]](self, task: F) -> F:
         """Hold `task`, a task or a future, until it ends, so nothing collects it
-        mid-flight and `close` ends it. Returns `task`. Once the drain has ended
+        mid-flight and `close` ends it. Returns `task`. While a drain runs, `task` is
+        cancelled as it is kept, and the drain waits for it. Once the drain has ended
         (closed), no `close` is left to end it, so it is cancelled at once and logged at
-        WARNING; a caller waiting on it through `wait_within` gets `FlightClosedError`."""
+        WARNING. A caller waiting on it through `wait_within` gets `FlightClosedError`
+        either way."""
         if task.done():
             return task
         if self._state == "closed":
@@ -136,6 +153,8 @@ class Lifecycle:
             return task
         self._kept.add(task)
         task.add_done_callback(self._kept.discard)
+        if self._drained is not None:
+            task.cancel()
         return task
 
     def deadline(self) -> float:

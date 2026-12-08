@@ -233,3 +233,86 @@ async def test_close_cancels_a_kept_task_whose_own_timeout_fired_as_the_drain_be
 
     assert task.cancelled()
     assert attempts == [0, 1]
+
+
+async def _unwinds_slowly(release: asyncio.Event) -> None:
+    """Takes its cancellation and waits for `release` before it ends."""
+    try:
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        await release.wait()
+        raise
+
+
+async def test_close_at_the_deadline_cancels_and_counts_a_task_kept_during_its_last_wait(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A task kept while the drain waits on one that outlives the deadline is cancelled
+    by the time `close` returns, and counted among those still running."""
+    monkeypatch.setattr(lifecycle_module, "SHUTDOWN_BUDGET_S", 0.2)
+    lifecycle = Lifecycle()
+    release = asyncio.Event()
+    stuck = lifecycle.keep(asyncio.create_task(_unwinds_slowly(release)))
+    await asyncio.sleep(0)
+    late: list[asyncio.Task[None]] = []
+
+    async def keeps_while_the_drain_waits() -> None:
+        for _ in range(3):
+            await asyncio.sleep(0)
+        started = asyncio.create_task(_unwinds_slowly(release))
+        await asyncio.sleep(0)
+        late.append(lifecycle.keep(started))
+
+    keeper = asyncio.create_task(keeps_while_the_drain_waits())
+    try:
+        with caplog.at_level(logging.ERROR, logger=lifecycle_module.logger.name):
+            await lifecycle.close()
+        await keeper
+        cancelled = [task.cancelling() > 0 for task in (stuck, *late)]
+    finally:
+        release.set()
+        for task in (stuck, *late):
+            task.cancel()
+        await asyncio.gather(stuck, *late, return_exceptions=True)
+
+    assert cancelled == [True, True]
+    assert [record.getMessage() for record in caplog.records] == [
+        "2 kept task(s) still running at the shutdown deadline"
+    ]
+
+
+async def test_close_at_the_deadline_cancels_a_task_whose_timeout_fired_as_the_drain_resumed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timeout that fires in the loop step the drain resumes in leaves the task looking
+    cancelled when the drain looks; the timeout then takes the cancellation back and the
+    task retries. With no other kept task to end and wake the drain, the deadline still
+    cancels it."""
+    monkeypatch.setattr(lifecycle_module, "SHUTDOWN_BUDGET_S", 0.2)
+    lifecycle = Lifecycle()
+    attempts: list[int] = []
+
+    async def retrying() -> None:
+        while True:
+            attempts.append(len(attempts))
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                assert task is not None
+                if len(attempts) > 1 or task.uncancel():
+                    raise
+
+    task = lifecycle.keep(asyncio.create_task(retrying()))
+    await asyncio.sleep(0)
+    # Queued ahead of the drain's resume from its first yield.
+    asyncio.get_running_loop().call_soon(task.cancel)
+    await lifecycle.close()
+    for _ in range(3):
+        await asyncio.sleep(0)
+    ended = task.cancelled()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert ended
+    assert attempts == [0, 1]
