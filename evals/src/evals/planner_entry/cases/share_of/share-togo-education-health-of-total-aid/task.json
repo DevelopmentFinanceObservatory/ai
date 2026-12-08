@@ -167,6 +167,7 @@
         "denominator": {
           "input_id": "agg_total"
         },
+        "over": [],
         "kind": "share_of",
         "numerator": {
           "input_id": "agg_edu"
@@ -179,6 +180,7 @@
         "denominator": {
           "input_id": "agg_total"
         },
+        "over": [],
         "accept_provider_difference": true,
         "numerator": {
           "input_id": "agg_health"

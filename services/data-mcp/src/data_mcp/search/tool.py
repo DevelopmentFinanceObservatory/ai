@@ -172,7 +172,11 @@ class SearchPart(BaseModel):
     variable: str = Field(
         min_length=1,
         max_length=_MAX_VARIABLE_CHARS,
-        description="what is measured",
+        description=(
+            "what is measured, in the user's words. A breakdown by a category is asked "
+            'here with \'by <category>\' wording ("ODA by sector", "debt by instrument"), '
+            "or by naming the role in `open_roles` for a side of a flow"
+        ),
     )
     entities: list[SearchEntity] | None = Field(
         default=None,
@@ -186,6 +190,8 @@ class SearchPart(BaseModel):
         description=(
             "the time phrase, in one of these forms only: "
             + ", ".join(f"'{form}'" for form in TIME_FORMS)
+            + ". A future or target year goes here as 'YYYY', and search says when "
+            "the data does not reach it"
         ),
     )
     unit: str | None = Field(
@@ -549,6 +555,12 @@ async def search(
     ]}
     ```
 
+    A breakdown by a category is asked in `variable` with "by <category>"
+    wording: "top sectors of US aid" is `{"variable": "ODA by sector",
+    "entities": [{"text": "United States", "role": "from"}]}`. A future or
+    target year goes in `time` as `YYYY`, so search answers that the year is
+    unavailable when it is.
+
     Fill `variable` and each entity's `text` with the user's own words. Do not
     translate, normalise, or guess canonical names, and include only the
     fields the user actually expressed. An entity that names a set of places
@@ -569,9 +581,10 @@ async def search(
     official donors only, and "official donors" stays official. For a named
     population, search binds the source's published total. Where the source
     publishes none, search says so and returns the members, whose sum is the
-    total. Where the source holds no series of that
-    total, such as "official donors" on the CRS, search finds no data.
-    Search lists "official donors"
+    total. A party whose members several reporting organisations file comes
+    back as those members; sum them from `get_data`. Where the source holds
+    no series of that total, such as "official donors" on the CRS, search
+    finds no data. Search lists "official donors"
     member by member only where the dataset holds no private donors, and
     otherwise refuses `entity_role_not_admitted`: open the donor side, read it
     with get_data and its party columns, and keep the rows whose

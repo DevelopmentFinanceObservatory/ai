@@ -217,6 +217,7 @@
             "input_id": "total_sum",
             "entity": "Kenya"
           },
+          "over": [],
           "axis": null,
           "denominator_scope": null
         }

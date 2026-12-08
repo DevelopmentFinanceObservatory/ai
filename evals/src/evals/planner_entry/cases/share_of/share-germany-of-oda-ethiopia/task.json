@@ -115,7 +115,10 @@
         },
         "denominator": {
           "input_id": "all_by_year"
-        }
+        },
+        "over": [
+          "donor"
+        ]
       }
     ],
     "answered": [

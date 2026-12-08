@@ -313,6 +313,24 @@ def test_to_wire_request_carries_open_roles_as_given() -> None:
     assert wire["input"]["parts"][0]["open_roles"] == ["creditor"]
 
 
+def test_category_ranking_opens_the_category_axis_in_variable_text() -> None:
+    # No operation field exists, so the wire's `variable_text` is the only carrier
+    # of the axis.
+    wire = to_wire_request(
+        [
+            SearchPart(
+                variable="ODA by sector",
+                entities=[SearchEntity(text="United States", role="from")],
+            )
+        ]
+    )
+
+    assert wire["input"]["parts"][0] == {
+        "variable_text": "ODA by sector",
+        "entities": [{"text": "United States", "role_text": "from"}],
+    }
+
+
 @pytest.mark.parametrize(
     ("entities", "expected_entities"),
     [

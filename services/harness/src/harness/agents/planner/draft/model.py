@@ -66,6 +66,7 @@ from harness.plan.state.plan_slots import (
     windowed_origins,
 )
 from harness.plan.state.slot import Slot, tuple_of_list
+from harness.plan.terms.parties import PARTY_ROLES
 from harness.plan.terms.workflow import SelectedSource
 from harness.turn.slots.keys import ORCHESTRATOR_BRIEF_SLOT
 
@@ -732,7 +733,7 @@ _OP_FIELDS: dict[Op, frozenset[str]] = {
     Op.AGGREGATE: frozenset({"of", "by", "over", "how"}),
     Op.TOP_N: frozenset({"of", "by", "n", "from_", "to", "how", "per_period"}),
     Op.SHARE_OF_TOTAL: frozenset({"of", "over"}),
-    Op.SHARE_OF: frozenset({"of", "per", "how"}),
+    Op.SHARE_OF: frozenset({"of", "per", "how", "over"}),
     Op.CHANGE_OVER: frozenset({"of", "from_", "to", "change"}),
     Op.COMPARE: frozenset({"of", "with_", "how"}),
     Op.JOIN: frozenset({"of", "with_"}),
@@ -765,6 +766,9 @@ DEFAULT_TOP_N = 10
 TOP_N_OPTIONS = ("5", "10")
 SECTOR = "sector"
 YEARS = "years"
+# The `over` of a share_of whose `per` totals across no party, as a sector's share of all
+# aid from one donor to one recipient.
+NO_PARTY = "none"
 COUNTRY_LEVEL = "Country"
 _PLACE_LEVELS = frozenset(
     {
@@ -830,6 +834,9 @@ def _field_problems(step: Step) -> list[Problem]:
         for name, ops in PICK_OPS.items()
         if getattr(picked, name) is not None and step.op not in ops
     ]
+    if step.op is Op.SHARE_OF and step.over not in (None, NO_PARTY, *PARTY_ROLES):
+        options = ", ".join((*PARTY_ROLES, NO_PARTY))
+        problems.append(Problem(step.id, "over", "bad_value", f"over takes {options}"))
     if step.how is not None and step.how not in _HOW.get(step.op, ()):
         options = ", ".join(_HOW.get(step.op, ())) or "none"
         problems.append(Problem(step.id, "how", "bad_value", f"how takes {options}"))
@@ -839,6 +846,14 @@ def _field_problems(step: Step) -> list[Problem]:
         if (match := THRESHOLD.match(item)) is not None and threshold_value(match) is None
     ]
     return problems
+
+
+def share_over(step: Step) -> dict[str, list[str]]:
+    """The `over` a share_of `step` lowers to: none where it states none, an empty one for
+    `NO_PARTY`, else its one party."""
+    if step.over is None:
+        return {}
+    return {"over": [] if step.over == NO_PARTY else [step.over]}
 
 
 def threshold_value(match: re.Match[str]) -> int | float | None:
