@@ -3729,3 +3729,39 @@ async def test_a_turn_cut_before_its_read_is_used_leaves_no_read_running() -> No
     assert read.cancelled()
     assert reader.cancelled.is_set()
     assert running.cancelled()
+
+
+async def test_closing_early_mints_waits_no_later_than_the_shutdown_deadline(
+    real_schemas: list[ToolSchema],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A call that does not unwind when cancelled holds the close only until the
+    shutdown's deadline, and is logged at WARNING."""
+    monkeypatch.setattr("common.service.lifecycle.SHUTDOWN_BUDGET_S", 0.0)
+    unwind = asyncio.Event()
+
+    async def stubborn(args: dict[str, Any]) -> str:
+        del args
+        while True:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await unwind.wait()
+                raise
+
+    early = EarlyMints(send=stubborn, max_concurrent=4, settle_s=3.0)
+    early.offer(_planner_plan(schemas=real_schemas))
+    await asyncio.sleep(0)
+    LIFECYCLE.shut()
+
+    try:
+        with caplog.at_level("WARNING", logger="harness.pipeline.early_mint"):
+            async with asyncio.timeout(5.0):
+                await early.aclose()
+    finally:
+        unwind.set()
+
+    assert [r.getMessage() for r in caplog.records if r.name == "harness.pipeline.early_mint"] == [
+        "early mint: 1 call(s) still unwinding at the shutdown deadline"
+    ]

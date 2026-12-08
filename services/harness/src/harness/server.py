@@ -680,13 +680,17 @@ def create_app(
 
 # Seconds `uvicorn` waits for open responses after SIGTERM before it cancels
 # them, which makes each stream's owner cut its turn and write its close.
-# Cloud Run sends SIGKILL 10 s after SIGTERM, and the lifespan shutdown starts
-# only once the drain ends: 1 s drain, then `SHUTDOWN_BUDGET_S` (8 s,
-# `common.service.lifecycle`) from the gate shutting to the end of the last wait
-# (the owners' closing writes, at most `SHUTDOWN_WAIT_S` (7 s) of it; the kept work
-# `LIFECYCLE.close` ends; each GCS store's wait for its worker threads), then about
-# 0.5 s that every client, store and engine close shares = 9.5 s, which leaves
-# 0.5 s of margin.
+# Cloud Run sends SIGKILL 10 s after SIGTERM. uvicorn 0.55 sees the signal at its
+# next 0.1 s tick, gives connections 0.1 s to take the shutdown, waits up to this
+# 1 s for open responses, then cancels the rest and starts the lifespan shutdown in
+# the same step: 1.2 s at most. `_lifespan` exits first and shuts the process's gate,
+# and every wait from there ends by `SHUTDOWN_BUDGET_S` (7.5 s,
+# `common.service.lifecycle`) later: the early mints' unwinding, the owners' closing
+# writes (at most `SHUTDOWN_WAIT_S`, 7 s, of it), the kept work `LIFECYCLE.close`
+# ends, the chart worker's stop in presentation-mcp's lifespan, and each GCS store's
+# wait for its worker threads in data-mcp's and analysis-mcp's. That is 8.7 s. The
+# closes no deadline bounds (each client, store client and database engine, and the
+# chart worker's kill) share the 1.3 s left.
 GRACEFUL_SHUTDOWN_S = 1
 
 
