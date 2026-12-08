@@ -2239,9 +2239,7 @@
           "time": "2015 to 2022",
           "variable": "GDP"
         }
-      ],
-      "question": "What was Ghana's average GDP between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-average-gdp-ghana",

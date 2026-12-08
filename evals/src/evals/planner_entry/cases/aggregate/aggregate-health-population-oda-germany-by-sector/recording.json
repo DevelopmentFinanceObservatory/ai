@@ -4179,9 +4179,7 @@
           "time": "2018 to 2023",
           "variable": "total gross ODA disbursements for health including population policy, programmes and reproductive health"
         }
-      ],
-      "question": "Total gross ODA disbursements for health including population policy, programmes and reproductive health, from Germany, 2018 to 2023",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -9628,9 +9626,7 @@
           "time": "2018 to 2023",
           "variable": "gross ODA disbursements health population programmes reproductive health"
         }
-      ],
-      "question": "Germany gross ODA disbursements health population programmes reproductive health 2018 to 2023 OECD CRS",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -14503,9 +14499,7 @@
           "time": "2018 to 2023",
           "variable": "gross ODA disbursements for health"
         }
-      ],
-      "question": "Germany gross ODA disbursements health 2018 to 2023 OECD Creditor Reporting System",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -14617,9 +14611,7 @@
           "time": "2018 to 2023",
           "variable": "gross ODA disbursements"
         }
-      ],
-      "question": "Germany gross ODA disbursements 2018 to 2023 OECD Creditor Reporting System",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-health-population-oda-germany-by-sector",

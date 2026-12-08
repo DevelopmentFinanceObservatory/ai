@@ -104,7 +104,6 @@ from harness.studio.translate.details import (
     cut_at_word,
     data_phrase,
     is_canvas_listing,
-    offered_text,
     plan_approved,
     plan_step_detail,
     search_limits,
@@ -373,9 +372,6 @@ class Translator:
         # has closed yet, by step id: its wire step id, label, tool and the
         # monotonic time of its first report.
         self._running_plan_steps: dict[str, tuple[str, str, str, float]] = {}
-        # Each search part a result this segment offered a search with the
-        # user's words for (`retry_with_text`), as `_part_key` reads it.
-        self._offered_text: set[str] = set()
         self._streamed_text = False
         # Each open call's wire step id, label, arguments, monotonic start
         # and running detail, by call id.
@@ -1385,9 +1381,7 @@ class Translator:
                 measure_of(self._conversation, args.get("spec_id")) if name == "fetch" else None
             )
             label = tool_call_label(name, args, measure)
-            detail = call_detail(
-                name, args, offered=self._offered_text, retries=self._retries, calls=self._calls
-            )
+            detail = call_detail(name, args, retries=self._retries, calls=self._calls)
             frame = self._step(None, label, StepStatus.RUNNING, tool=name, detail=detail)
             self._open_calls[call.id or frame.step_id] = (
                 frame.step_id,
@@ -1522,8 +1516,6 @@ class Translator:
                 status, detail = StepStatus.FAILED, answer_failure(answer)
             else:
                 status, detail = call_outcome(response.name or "", args, answer)
-                if response.name == "search":
-                    self._offered_text |= offered_text(args, answer)
             # Studio closes a `pending` line only on a frame with a duration;
             # every other status closes it by itself.
             timed = (

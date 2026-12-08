@@ -18109,9 +18109,7 @@
           "time": "latest 10 years",
           "variable": "total aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -23152,9 +23150,7 @@
           "unit": "current USD",
           "variable": "ODA to Nigeria for education"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -28714,9 +28710,7 @@
           "unit": "current USD",
           "variable": "ODA to Nigeria for health"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -31903,9 +31897,7 @@
           "time": "2016 to 2024",
           "variable": "ODA to Nigeria across all sectors"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-nigeria-education-health-of-total-aid",

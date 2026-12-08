@@ -114,9 +114,9 @@ def data_server(search_calls: list[dict[str, Any]]) -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        search_calls.append({"parts": parts, "raw_query": raw_query})
+        search_calls.append({"parts": parts})
         (part,) = parts
         variable = str(part["variable"])
         if variable == "refuse":

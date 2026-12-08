@@ -15,7 +15,6 @@ from harness.studio.translate.details import (
     listed_charts,
     search_detail,
     searched_for,
-    searches_part_again,
     sources_detail,
     year_span,
 )
@@ -25,20 +24,15 @@ from harness.turn.conversation.state import ConversationState
 from harness.wire.frames import StepStatus
 
 
-def call_detail(
-    name: str, args: dict[str, Any], *, offered: set[str], retries: RetryLedger, calls: int
-) -> str | None:
+def call_detail(name: str, args: dict[str, Any], *, retries: RetryLedger, calls: int) -> str | None:
     """The running detail of an agent tool call, from its arguments, cut
-    at a word to `LINE_DETAIL_CAP`: the words a search looks for, led by
-    `again: ` when it sends the user's words for one part an earlier
-    result offered that search for (`searches_part_again`), and the
+    at a word to `LINE_DETAIL_CAP`: the words a search looks for, and the
     charts a `make_charts` call draws (`charts_detail`)."""
     if name == "search":
         searched = searched_for(args)
         if not searched:
             return None
-        again = searches_part_again(args, offered=offered)
-        return cut_at_word(f"again: {searched}" if again else searched, LINE_DETAIL_CAP)
+        return cut_at_word(searched, LINE_DETAIL_CAP)
     if name == "make_charts":
         listed = listed_charts(args)
         again = bool(listed) and bool(retries.redraws(listed, calls))

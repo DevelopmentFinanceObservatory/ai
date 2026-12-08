@@ -3785,6 +3785,85 @@ async def test_describe_sends_each_prefix_to_the_tool_that_explains_it(
     assert result.text == f"{call[0]} answer"
 
 
+class _Catalogued:
+    """An executor whose graph `describe` answers with `nodes` and whose `sources`
+    answers with a listing, or with `sources_refusal`'s code."""
+
+    def __init__(self, nodes: list[dict[str, Any]], sources_refusal: str | None = None) -> None:
+        self.nodes = nodes
+        self.sources_refusal = sources_refusal
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        if tool == "sources" and "ref" not in arguments:
+            listing = "dc/d/x1\nundata/p/y2"
+            return OpResult(op=tool, content=[TextContent(type="text", text=listing)])
+        if tool == "sources" and self.sources_refusal is not None:
+            child = ChildRefusal(
+                tool=tool,
+                code=self.sources_refusal,
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                retry_after_s=None,
+                upstream_code=None,
+                data={},
+                argument=None,
+            )
+            return OpResult(op=tool, content=[], child=child)
+        if tool == "sources":
+            return OpResult(op=tool, content=[TextContent(type="text", text="documentation")])
+        return OpResult(
+            op=tool,
+            content=[TextContent(type="text", text="card")],
+            structured_content={"nodes": self.nodes},
+        )
+
+
+@pytest.mark.parametrize(("ref", "kind"), [("dc/d/x1", "dataset"), ("undata/p/y2", "provenance")])
+async def test_describe_of_a_listed_dataset_ref_returns_its_documentation(
+    ref: str, kind: str, catalogue: Catalogue
+) -> None:
+    executor = _Catalogued([{"id": ref, "kind": kind}])
+
+    listing = await describe_ref({"ref": "sources"}, catalogue=catalogue, executor=executor)
+    listed = listing.text.splitlines()[["dc/d/x1", "undata/p/y2"].index(ref)]
+    result = await describe_ref({"ref": listed}, catalogue=catalogue, executor=executor)
+
+    assert result.text == "documentation"
+    assert executor.calls[1:] == [("describe", {"ids": [ref]}), ("sources", {"ref": ref})]
+
+
+@pytest.mark.parametrize(
+    ("ref", "nodes", "refusal", "calls"),
+    [
+        pytest.param("dc/Count_Person", [{"kind": "statvar"}], None, ["describe"], id="other-kind"),
+        pytest.param(
+            "dc/d/x1", [{"kind": "dataset"}], "node_not_held", ["describe", "sources"], id="refused"
+        ),
+        pytest.param(
+            ["dc/d/x1", "dc/d/x2"],
+            [{"kind": "dataset"}],
+            None,
+            ["describe"],
+            id="list",
+        ),
+    ],
+)
+async def test_describe_keeps_the_graph_answer_unless_sources_documents_the_node(
+    ref: Any,
+    nodes: list[dict[str, Any]],
+    refusal: str | None,
+    calls: list[str],
+    catalogue: Catalogue,
+) -> None:
+    executor = _Catalogued(nodes, sources_refusal=refusal)
+
+    result = await describe_ref({"ref": ref}, catalogue=catalogue, executor=executor)
+
+    assert result.text == "card"
+    assert [tool for tool, _ in executor.calls] == calls
+
+
 @pytest.mark.parametrize("op", ["top_n", "chart", "rank"])
 async def test_describe_op_gives_the_catalogue_signature_and_schema(
     op: str, catalogue: Catalogue

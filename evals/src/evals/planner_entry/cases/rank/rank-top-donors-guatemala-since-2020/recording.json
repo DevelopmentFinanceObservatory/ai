@@ -3304,9 +3304,7 @@
           "time": "since 2020",
           "variable": "aid"
         }
-      ],
-      "question": "top donors to guatemala since 2020",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-donors-guatemala-since-2020",

@@ -7014,9 +7014,7 @@
           ],
           "variable": "net debt flows"
         }
-      ],
-      "question": "net flows to Ghana combining aid and debt",
-      "raw_text": false
+      ]
     }
   ],
   "task": "sum-net-flows-aid-debt-ghana",

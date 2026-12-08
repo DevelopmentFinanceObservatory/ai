@@ -7293,9 +7293,7 @@
           "time": "2015 to 2022",
           "variable": "external debt disbursements"
         }
-      ],
-      "question": "What was the total of the ODA Kenya received and its external debt disbursements, added together, in each year from 2015 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "sum-oda-debt-disbursements-kenya",

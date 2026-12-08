@@ -979,9 +979,7 @@
           "unit": "constant 2015 US dollars",
           "variable": "GDP"
         }
-      ],
-      "question": "What was Ghana's GDP, in constant 2015 US dollars, in each year from 2010 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-gdp-ghana",

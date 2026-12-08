@@ -37,13 +37,6 @@ class Audience(StrEnum):
 # (`data_mcp.search.result`). The public parent renders its digest again from it.
 SEARCH_ENVELOPE_META_KEY = "org.one.dfo/search_envelope"
 
-# The documentation of the sources a catalogue answer of `search` names, `{ref: digest}`.
-SEARCH_DOCUMENTS_META_KEY = "org.one.dfo/search_documents"
-
-# The refusal code of each source `search` names whose read a retry would not change,
-# `{ref: code}`.
-SEARCH_REFUSED_META_KEY = "org.one.dfo/search_refused"
-
 # The conversation a caller searches in (`data_mcp.search.tool.SearchContext`), sent on
 # the request.
 SEARCH_CONTEXT_META_KEY = "org.one.dfo/search_context"
@@ -119,8 +112,6 @@ DIGEST_LISTS_META_KEY = "org.one.dfo/digest_lists"
 DECLARED: Mapping[str, Audience] = MappingProxyType(
     {
         SEARCH_ENVELOPE_META_KEY: Audience.HARNESS,
-        SEARCH_DOCUMENTS_META_KEY: Audience.HARNESS,
-        SEARCH_REFUSED_META_KEY: Audience.HARNESS,
         SEARCH_CONTEXT_META_KEY: Audience.REQUEST,
         MINT_ADMISSION_META_KEY: Audience.REQUEST,
         RESOLVED_PAYLOAD_META_KEY: Audience.HARNESS,

@@ -3508,9 +3508,7 @@
           "time": "latest",
           "variable": "cumulative net flow of external debt"
         }
-      ],
-      "question": "What is the cumulative net flow of external debt from China to Kenya over the past five years?",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -3644,9 +3642,7 @@
           ],
           "variable": "net financial flows on external debt"
         }
-      ],
-      "question": "net financial flows on external debt from China to Kenya",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-cumulative-debt-flows-china-kenya",

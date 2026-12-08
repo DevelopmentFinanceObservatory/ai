@@ -3665,9 +3665,7 @@
           "time": "2015 to 2022",
           "variable": "external debt service"
         }
-      ],
-      "question": "How much external debt service did Zambia pay in total from 2015 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-total-debt-service-zambia",

@@ -261,7 +261,6 @@ ignore_imports = [
     "harness.** -> data_mcp.skills.read_log",
     "harness.** -> data_mcp.skills.resources",
     "harness.** -> data_mcp.skills.tool",
-    "harness.** -> data_mcp.sources.render",
     "harness.** -> data_mcp.upstream.catalogue_counts",
     "harness.** -> data_mcp.upstream.deadline",
     "harness.** -> data_mcp.upstream.errors",

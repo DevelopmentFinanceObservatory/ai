@@ -12501,9 +12501,7 @@
           ],
           "variable": "gross domestic product per capita"
         }
-      ],
-      "question": "Guatemala gross domestic product and population, and GDP per capita",
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-gdp-per-person-guatemala",

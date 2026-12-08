@@ -3258,9 +3258,7 @@
           "time": "2015 to 2022",
           "variable": "official development assistance"
         }
-      ],
-      "question": "By what percentage did ODA from the United Kingdom to Kenya change between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-uk-oda-kenya",

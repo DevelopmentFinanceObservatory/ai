@@ -548,9 +548,7 @@
           ],
           "variable": "external debt as a share of GDP"
         }
-      ],
-      "question": "Show Kenya's and Nigeria's external debt as a share of GDP over time",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -3464,9 +3462,7 @@
           ],
           "variable": "GDP"
         }
-      ],
-      "question": "Kenya and Nigeria external debt and GDP",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -5830,9 +5826,7 @@
           ],
           "variable": "external debt"
         }
-      ],
-      "question": "external debt of Kenya and Nigeria",
-      "raw_text": false
+      ]
     }
   ],
   "task": "quotient-external-debt-gdp-kenya-nigeria",

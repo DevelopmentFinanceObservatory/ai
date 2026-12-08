@@ -3980,9 +3980,7 @@
           "time": "2024 to 2025",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -7311,9 +7309,7 @@
           "unit": "constant 2024 USD",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-dac-countries-cut-oda-2024-2025",

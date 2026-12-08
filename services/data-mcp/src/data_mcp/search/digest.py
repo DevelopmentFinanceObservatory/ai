@@ -8,13 +8,11 @@ to warnings about the caller's own input. Beneath
 every block come the skills the envelope attaches to its specs, then the
 envelope's diagnostics warnings as a shared trailer. `render_digest(envelope)`
 is the public entry point: the digest corpus imports it to exercise rendering with no
-network and no tool. A catalogue answer carries the documentation of each dataset its
-scope names and the datasets of each publisher; when it names none, or a read failed,
-it ends with where to read what DFO holds, the `sources` tool by
-default (`SOURCES_POINTER`), as does a part that found nothing to offer; a server that lists another call for it passes its own
-sentence. `render_answer(envelope)` is its data-shaped twin: the
-identifiers, labels, statuses, skill ids and warnings the digest names, as the
-small `structuredContent` a host may hand a model.
+network and no tool. A part that found nothing to offer ends with where to read
+what DFO holds, the `sources` tool by default (`SOURCES_POINTER`); a server that
+lists another call for it passes its own sentence. `render_answer(envelope)` is
+its data-shaped twin: the identifiers, labels, statuses, skill ids and warnings
+the digest names, as the small `structuredContent` a host may hand a model.
 """
 
 from __future__ import annotations
@@ -36,7 +34,6 @@ from data_mcp.search.answer import (
     CHOICE_AXIS_LEADS,
     NEAREST_REAL_CAP,
     ambiguous_entities,
-    answer_kind,
     capitalised,
     dropped_scope_entries,
     measure,
@@ -46,9 +43,8 @@ from data_mcp.search.answer import (
     scope_choices,
     shown_skill_ids,
 )
-from data_mcp.sources.render import render_answer_kind
 
-# Where a catalogue answer says to read what DFO holds, on a server that lists `sources`.
+# Where a part that found nothing says to read what DFO holds, on a server that lists `sources`.
 SOURCES_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
 
 # Up to three other values of a facet axis are named on a definite part's
@@ -94,8 +90,6 @@ def render_digest(
     envelope: Mapping[str, Any],
     *,
     sources_pointer: str = SOURCES_POINTER,
-    documents: Mapping[str, str] | None = None,
-    refused: Mapping[str, str] | None = None,
 ) -> str:
     """Render the resolve door's envelope into the model-facing digest.
 
@@ -124,33 +118,10 @@ def render_digest(
     id and description, most specific first, every one a shown spec names, so a
     model can load one with `get_skill`. The envelope's diagnostics warnings a
     model reads render as a shared trailer beneath everything, each with the spec_id
-    it names. A catalogue answer naming no
-    source ends with `sources_pointer`, the sentence saying where to read what
-    DFO holds. The digest surfaces summaries and metadata only;
+    it names. The digest surfaces summaries and metadata only;
     `resolved.observations` values never reach it, regardless of what an
     envelope happens to carry.
-
-    A catalogue answer whose scope names sources says DFO holds each one a read
-    confirmed (`holding_sentence`), then gives each one's entry in `documents`,
-    keyed by ref (`data_mcp.sources.tool.named_source_documents`): a dataset's
-    documentation summary or a publisher's datasets, neither naming a tool. It
-    states the sources nothing could be read for as unknown, then ends with
-    `sources_pointer`. `refused` holds the code of each source whose read a
-    retry would not change, or `NOT_READABLE` for one never read, which the
-    digest states apart from a source that could not be read just now
-    (`refused_sentence`). A declined answer names the sources its scope names.
     """
-    kind = answer_kind(envelope)
-    if kind != "resolution":
-        trailer = _warning_lines(model_diagnostics_warnings(envelope))
-        answer = render_answer_kind(
-            envelope,
-            kind,
-            sources_pointer=sources_pointer,
-            documents=documents or {},
-            refused=refused or {},
-        )
-        return "\n\n".join([answer, *trailer])
     parts = envelope.get("parts") or []
     if not parts:
         return "No parts were returned; the envelope could not be summarised."

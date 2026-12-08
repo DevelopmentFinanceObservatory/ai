@@ -23,7 +23,7 @@ from evals.studio import case_checks, checks, orchestrator_scripted, reply_check
 from google.genai import types
 from harness.agents.orchestrator.run import ModelResponded, ToolsAnswered
 from harness.cards.charts.reply_figures import card_result
-from harness.studio.translate.details import _FACTS_DETAIL_CAP, search_detail, sources_detail
+from harness.studio.translate.details import _FACTS_DETAIL_CAP, sources_detail
 from harness.studio.translate.recording import RecordingExecutor
 from harness.studio.translate.translator import Translator
 from harness.turn.conversation.state import ConversationState
@@ -958,38 +958,13 @@ _DOCUMENTATION_TEXT = (
             "Kenya Census covers 2010.",
             id="sources-documentation",
         ),
-        pytest.param(
-            "search",
-            {"parts": [{"variable": "census"}]},
-            {
-                "kind": "catalogue",
-                "parts": [],
-                "sources": [
-                    {
-                        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-                        "label": "Kenya Census",
-                        "kind": "dataset",
-                        "documentation": _DOCUMENTATION_TEXT,
-                    },
-                    {
-                        "ref": "dc/s/WorldBank",
-                        "label": "World Bank",
-                        "kind": "source",
-                        "datasets": _CATALOGUE_TEXT,
-                    },
-                ],
-            },
-            "Kenya Census covers 2009 to 2019, and the WDI starts in 1960.",
-            "Kenya Census covers 2010.",
-            id="search-catalogue-answer",
-        ),
     ],
 )
 async def test_a_source_read_grounds_the_years_the_reply_quotes_from_it(
     name: str, args: dict[str, object], answer: dict[str, object], grounded: str, invented: str
 ) -> None:
     """The documentation reaches the reply only through the model, so the step of a
-    `sources` call, or of a catalogue answer's `search`, carries its figures."""
+    `sources` call carries its figures."""
     frames = await _answered_frames(name, args, answer)
 
     assert _ungrounded(frames, grounded) == []
@@ -1026,65 +1001,6 @@ def test_a_sources_detail_keeps_a_parenthesised_licence_whole(tail: str) -> None
 
     assert detail is not None
     assert detail.endswith("Census (2009-2019; Decennial; CC BY 4.0 (attribution))")
-
-
-def test_a_catalogue_search_detail_puts_the_named_dataset_before_the_listing() -> None:
-    answer = {
-        "kind": "catalogue",
-        "parts": [],
-        "sources": [
-            {"ref": "dc/s/Pub", "label": "Pub", "kind": "source", "datasets": _long_catalogue(80)},
-            {
-                "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-                "label": "Kenya Census",
-                "kind": "dataset",
-                "documentation": _DOCUMENTATION_TEXT,
-            },
-        ],
-    }
-
-    detail = search_detail("census", answer)
-
-    assert detail is not None
-    assert len(detail) <= _FACTS_DETAIL_CAP
-    assert detail.index("DFO holds 108,905") < detail.index("Kenya Census")
-    assert detail.index("Coverage: 2009-2019") < detail.index("Dataset 0 (")
-
-
-def test_a_catalogue_search_detail_states_each_named_source_once() -> None:
-    """The heading of a named dataset's summary repeats its label, and a named
-    publisher's heading names no dataset, so neither is a fact of its own."""
-    answer = {
-        "kind": "catalogue",
-        "parts": [],
-        "sources": [
-            {
-                "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-                "label": "Kenya Census",
-                "kind": "dataset",
-                "documentation": _DOCUMENTATION_TEXT,
-            },
-            {
-                "ref": "dc/s/OpenDataForAfrica",
-                "label": "Open Data for Africa",
-                "kind": "source",
-                "datasets": "# Datasets DFO holds from Open Data for Africa [dc/s/OpenDataForAfrica]\n"
-                "- Rwanda Census [dc/d/OpenDataForAfrica_RwandaCensus] (PublicDomain)",
-            },
-        ],
-    }
-
-    detail = search_detail("census", answer)
-
-    assert detail is not None
-    assert detail.split(" \u00b7 ") == [
-        "census",
-        "catalogue",
-        "Kenya Census",
-        "Coverage: 2009-2019, by county.",
-        "Open Data for Africa",
-        "Rwanda Census (PublicDomain)",
-    ]
 
 
 def test_an_unknown_expect_key_is_reported_as_a_violation() -> None:
@@ -2178,35 +2094,3 @@ def test_a_plan_whose_answer_never_names_the_creditors_fails_the_expectation(
     assert violations == (
         [] if kept else ["t: the operations answering the plan's asks never say 'creditor'"]
     )
-
-
-async def test_a_scripted_catalogue_answer_renders_its_named_sources_as_served() -> None:
-    """A canned result with an `envelope` and `documents` reaches the orchestrator as
-    production's `search` digest does: the named source carries its documentation,
-    and a refused one its code."""
-    envelope = {
-        "schema_version": 1,
-        "kind": "catalogue",
-        "diagnostics": {"engine_build": "test", "trace_id": "t", "warnings": []},
-        "scope": {
-            "sources": [
-                {"ref": "dc/d/Census", "label": "Kenya Census", "kind": "dataset"},
-                {"ref": "dc/d/Gone", "label": "Gone", "kind": "dataset"},
-            ]
-        },
-    }
-    result = {
-        "envelope": envelope,
-        "documents": {"dc/d/Census": "# Kenya Census [dc/d/Census]\nCoverage: 2009-2019."},
-        "refused": {"dc/d/Gone": "node_not_held"},
-    }
-
-    digest = await orchestrator_scripted.CannedResolver([result])()
-
-    named = {source["ref"]: source for source in digest["sources"]}
-    assert named["dc/d/Census"]["documentation"].startswith("# Kenya Census")
-    assert named["dc/d/Gone"]["refused"] == "node_not_held"
-    assert orchestrator_scripted.search_reads(result) == {
-        "org.one.dfo/search_documents": result["documents"],
-        "org.one.dfo/search_refused": result["refused"],
-    }

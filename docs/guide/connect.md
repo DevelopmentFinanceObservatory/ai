@@ -215,8 +215,7 @@ The assistant calls `search` with arguments like these:
       "variable": "health spending per person",
       "entities": [{ "text": "Kenya" }]
     }
-  ],
-  "raw_query": "health spending per person in Kenya"
+  ]
 }
 ```
 

@@ -3309,9 +3309,7 @@
           "time": "since 1965",
           "variable": "Total aid"
         }
-      ],
-      "question": "Total aid from G7 to Africa since 1965",
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
@@ -6604,9 +6602,7 @@
           "unit": "constant US dollars",
           "variable": "Gross disbursements of official development assistance"
         }
-      ],
-      "question": "Total aid gross disbursements in constant prices from G7 to Africa since 1965",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-cumulative-oda-g7-africa",

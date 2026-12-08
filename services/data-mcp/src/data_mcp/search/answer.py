@@ -58,8 +58,8 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     to `get_data` (a definite part's spec, the candidates shown, or the
     nearest real specs a `no_data` part suggests, capped exactly as the digest
     caps them), and the part's own `warnings` when it has any. The envelope's
-    `status`, the ids of the skills the digest lists, and
-    its diagnostics warnings sit beside `parts`. A spec is its
+    `status`, its `kind` when it states one, the ids of the skills the digest
+    lists, and its diagnostics warnings sit beside `parts`. A spec is its
     `spec_id`, its rendered sentence as `label`, and the facts the digest's
     measure line states (`measure`); a definite part's spec adds the
     elected measure and its siblings (`measure_choice`), each scope
@@ -68,28 +68,13 @@ def render_answer(envelope: Mapping[str, Any]) -> dict[str, Any]:
     match is left out, since the digest names it as a reason for the refusal
     and it is no spec to retrieve.
     """
-    kind = answer_kind(envelope)
-    if kind != "resolution":
-        answer: dict[str, Any] = {"kind": kind, "status": None, "parts": []}
-        scope: dict[str, Any] = {}
-        if (place := scope_place(envelope)) is not None:
-            scope["place"] = place
-        if sources := scope_sources(envelope):
-            scope["sources"] = sources
-        if scope:
-            answer["scope"] = scope
-        if kind == "declined":
-            answer["reason"] = envelope.get("reason")
-        warnings = diagnostics_warnings(envelope)
-        if warnings:
-            answer["warnings"] = [_answer_warning(warning) for warning in warnings]
-        return answer
-    answer = {
+    answer: dict[str, Any] = {
         "status": envelope.get("status"),
         "parts": [_answer_part(part) for part in envelope.get("parts") or []],
     }
     if "kind" in envelope:
-        answer["kind"] = kind
+        # `resolve_and_register` refuses every kind but a resolution, null aside.
+        answer["kind"] = "resolution"
     skill_ids = shown_skill_ids(envelope)
     if skill_ids:
         answer["skills"] = skill_ids
@@ -468,40 +453,6 @@ def _ambiguous_entity_role(options: list[Mapping[str, Any]], *, refs: set[Any]) 
         if entity.get("dcid") in refs and entity.get("role_text")
     }
     return roles.pop() if len(roles) == 1 else None
-
-
-def answer_kind(envelope: Mapping[str, Any]) -> str:
-    """The resolve answer's `kind`. A body with no `kind` predates the
-    discriminator and is a resolution: the parts, as every body was."""
-    return str(envelope.get("kind") or "resolution")
-
-
-def scope_place(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
-    """A catalogue or declined answer's confirmed country, `{ref, label}`, or `None`."""
-    place = (envelope.get("scope") or {}).get("place")
-    if not isinstance(place, Mapping) or not place.get("ref"):
-        return None
-    return {"ref": place["ref"], "label": place.get("label") or place["ref"]}
-
-
-def scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
-    """The sources a catalogue or declined answer's scope names, `{ref, label, kind}`
-    each, in query order, a repeated ref once; empty when it names none, as a body
-    from before the field does. `kind` is the graph's: `dataset` or `provenance`,
-    whose documentation the `sources` tool reads, or `source`, a publisher. An item
-    with no `kind` breaks the resolve contract and comes back without one."""
-    named: dict[str, dict[str, str]] = {}
-    for source in (envelope.get("scope") or {}).get("sources") or ():
-        if not isinstance(source, Mapping) or not source.get("ref"):
-            continue
-        ref = str(source["ref"])
-        if ref in named:
-            continue
-        entry = {"ref": ref, "label": str(source.get("label") or ref)}
-        if kind := source.get("kind"):
-            entry["kind"] = str(kind)
-        named[ref] = entry
-    return list(named.values())
 
 
 def diagnostics_warnings(envelope: Mapping[str, Any]) -> list[Mapping[str, Any]]:

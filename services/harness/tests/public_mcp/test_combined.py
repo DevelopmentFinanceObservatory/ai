@@ -576,13 +576,20 @@ PROFILES = pytest.mark.parametrize(
     ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
 )
 
-# Search's reading of a question that asks what DFO holds, which names no part to register.
-_CATALOGUE_ANSWER = {
+# Search's reading of a measure it could not resolve, which names no spec to register.
+_NO_MATCH = {
     "schema_version": 1,
-    "kind": "catalogue",
+    "kind": "resolution",
     "query_echo": {"entry_path": "parsed", "extract_skipped": False},
     "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
+    "parts": [
+        {
+            "variable_text": "number of lighthouses",
+            "status": "no_data",
+            "warnings": [],
+            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
+        }
+    ],
 }
 # A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
@@ -644,7 +651,7 @@ async def _serving_every_tool(
         if path.startswith("/api/skills"):
             return skills_api(request)
         if path == "/api/search/resolve":
-            return httpx2.Response(200, json=_CATALOGUE_ANSWER)
+            return httpx2.Response(200, json=_NO_MATCH)
         if path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
         if path == snapshot:
@@ -699,7 +706,7 @@ async def _serving_every_tool(
         }
         chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
         calls = {
-            "search": ("search", {"parts": [{"variable": "what data do you have"}]}),
+            "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": spec_id}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
             "export_data": ("export_data", {"frame_ref": pair}),

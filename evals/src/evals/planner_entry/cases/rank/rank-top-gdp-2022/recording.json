@@ -1667,9 +1667,7 @@
           "time": "2022",
           "variable": "GDP"
         }
-      ],
-      "question": "Which 10 countries had the highest GDP in 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-gdp-2022",

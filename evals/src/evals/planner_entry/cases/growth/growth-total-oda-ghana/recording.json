@@ -3283,9 +3283,7 @@
           "time": "2012 to 2021",
           "variable": "official development assistance"
         }
-      ],
-      "question": "By what percentage did the total ODA Ghana received from all donors change between 2012 and 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-total-oda-ghana",

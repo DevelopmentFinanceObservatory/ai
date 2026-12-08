@@ -8508,9 +8508,7 @@
           "time": "latest",
           "variable": "aid by sector"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-germany-aid-targeting-2024",

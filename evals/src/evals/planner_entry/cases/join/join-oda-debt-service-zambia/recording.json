@@ -6929,9 +6929,7 @@
           "time": "2015 to 2022",
           "variable": "external debt service"
         }
-      ],
-      "question": "Show Zambia's ODA received and its external debt service in one table for each year from 2015 to 2022.",
-      "raw_text": false
+      ]
     }
   ],
   "task": "join-oda-debt-service-zambia",

@@ -5869,9 +5869,7 @@
           "time": "2022",
           "variable": "official development assistance by sector"
         }
-      ],
-      "question": "How much ODA did Kenya receive for each sector in 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-oda-by-sector-kenya",

@@ -6405,9 +6405,7 @@
           "time": "2023",
           "variable": "humanitarian aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-dac-humanitarian-2023",

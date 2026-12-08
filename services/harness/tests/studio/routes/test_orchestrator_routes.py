@@ -61,9 +61,9 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     async with studio_client(app) as client:
         frames = await stream(client, "/api/studio/turn", turn_body("Life expectancy in Kenya?"))
 
-    assert [(c["question"], c["parts"]) for c in search.calls] == [
-        (None, [{"variable": "life expectancy"}])
-    ]
+    (call,) = search.calls
+    assert call["parts"] == [{"variable": "life expectancy"}]
+    assert call["context"] is not None
     tools = [f.get("tool") for f in frames if f["event"] == "activity.step"]
     assert {"search", "fetch", "make_charts", "write_component"} <= set(tools)
     created = [f for f in frames if f["event"] == "component.created"]

@@ -90,21 +90,13 @@ class RecordingResolver:
     async def __call__(
         self,
         *,
-        question: str | None,
         parts: list[dict[str, Any]],
-        raw_text: bool = False,
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
-        # A raw-text search sends its words alone. A parsed search sends its parts, with
-        # the question beside them as `raw_query`, which Search echoes and does not read
-        # (`harness.studio.clients.resolver.McpResolver`).
-        arguments: dict[str, Any] = {"raw_query": question} if raw_text else {"parts": parts}
-        if not raw_text and question is not None:
-            arguments["raw_query"] = question
         meta = search_context_meta(context)
         result = await self._client.call_tool(
             "search",
-            arguments,
+            {"parts": parts},
             raise_on_error=False,
             meta={SEARCH_CONTEXT_META_KEY: meta} if meta is not None else None,
         )
@@ -114,13 +106,10 @@ class RecordingResolver:
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
         envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
         if not isinstance(envelope, dict):
-            asked = repr(question) if raw_text else f"parts {parts!r}"
-            raise RuntimeError(f"search answered no envelope for {asked}")
+            raise RuntimeError(f"search answered no envelope for parts {parts!r}")
         self.calls.append(
             {
-                "question": question,
                 "parts": parts,
-                "raw_text": raw_text,
                 **({"context": meta} if meta is not None else {}),
                 "envelope": envelope,
             }
