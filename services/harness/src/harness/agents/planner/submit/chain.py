@@ -782,7 +782,7 @@ def admit(  # noqa: PLR0911 -- one return per stage of the chain that can refuse
                 "projection_asked": licence.projection,
             }
         )
-        check_shares_state_their_whole(stated)
+        check_shares_state_their_whole(stated, previous=previous)
         # `Plan` validation compares the sides of a share by name; the
         # pins resolve them to graph refs, so an alias divides by itself too.
         check_wholes_span_their_totals(stated, refs=entity_refs(view, sources))

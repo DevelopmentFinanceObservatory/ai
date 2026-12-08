@@ -74,7 +74,8 @@ class WholeIsItsMemberError(ValueError):
     """A share or quotient answering an ask that totals across a party divides by its own members of that party.
 
     `requirement_id` is the share or quotient, `ask` the ask it answers,
-    `party` the party the ask totals across, `denominator_id` the dataset
+    `party` the party the ask, the share's `over` or its pooled `axis` totals
+    across, `denominator_id` the dataset
     requirement its denominator reads, and `named` the entities that
     requirement names alone on that side, each of which the numerator names
     too (`check_wholes_span_their_totals`). `propose_plan`
@@ -109,9 +110,9 @@ class ShareWholeUnstatedError(ValueError):
     """A share or quotient answering an ask that totals across no party leaves unstated what its whole totals across.
 
     `requirement_id` is the share or quotient and `ask` the ask it answers
-    (`harness.plan.model.plan.check_wholes_span_their_totals`). `propose_plan`
-    (`harness.agents.planner.tools.propose`) answers it with a typed problem
-    naming the field to state.
+    (`harness.plan.model.plan.check_shares_state_their_whole`, which
+    admission runs). `propose_plan` (`harness.agents.planner.tools.propose`)
+    answers it with a typed problem naming the field to state.
     """
 
     def __init__(self, *, requirement_id: str, ask: int, ask_text: str) -> None:

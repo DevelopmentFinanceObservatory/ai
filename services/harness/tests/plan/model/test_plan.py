@@ -6334,6 +6334,7 @@ def _whole_plan(
 
 
 _OVER_DONOR = AskBreakdown(ask=0, over=("donor",))
+_BY_DONOR = AskBreakdown(ask=0, by=("donor",))
 
 
 @pytest.mark.parametrize(
@@ -6516,6 +6517,43 @@ def test_a_share_answering_an_ask_over_no_party_states_what_its_whole_totals_acr
     assert (raised.value.requirement_id, raised.value.ask) == ("share", 0)
 
 
+@pytest.mark.parametrize("changed", [False, True], ids=["period-only", "quotient-changed"])
+def test_an_amendment_states_the_whole_of_the_quotients_it_changes(
+    decision: DecisionFactory, changed: bool
+) -> None:
+    # A plan stored before quotients stated `over` keeps its quotient unstated
+    # through an amendment that leaves it alone.
+    stored = _whole_plan(
+        decision,
+        numerator=(_US, _KENYA_RECIPIENT),
+        denominator=(_KENYA_RECIPIENT,),
+        across=("donor",),
+        breakdown=None,
+        kind=QuotientRequirement,
+    )
+    part = stored.requirement("part")
+    quotient = stored.requirement("share")
+    assert isinstance(part, DatasetRequirement)
+    assert isinstance(quotient, QuotientRequirement)
+    patch: list[EvidenceRequirement] = [
+        part.model_copy(update={"period": Period(start=2018, end=2024)})
+    ]
+    if changed:
+        patch.append(
+            quotient.model_copy(
+                update={"numerator": RequirementSide(input_id="part", entity="United States")}
+            )
+        )
+    amended = stored.amend(evidence_requirements=patch)
+
+    if not changed:
+        check_shares_state_their_whole(amended, previous=stored)
+        return
+    with pytest.raises(ShareWholeUnstatedError) as raised:
+        check_shares_state_their_whole(amended, previous=stored)
+    assert (raised.value.requirement_id, raised.value.ask) == ("share", 0)
+
+
 @pytest.mark.parametrize(
     ("numerator", "denominator", "across", "scope", "breakdown", "refused"),
     [
@@ -6564,6 +6602,33 @@ def test_a_share_answering_an_ask_over_no_party_states_what_its_whole_totals_acr
             True,
             id="per-donor-total-over-a-total-across-donors",
         ),
+        pytest.param(
+            (_US, _KENYA_RECIPIENT),
+            (_KENYA_RECIPIENT, _US),
+            (),
+            DenominatorScope.POOLED,
+            _BY_DONOR,
+            True,
+            id="pooled-across-one-named-donor-ask-over-none",
+        ),
+        pytest.param(
+            (_US, _UK, _KENYA_RECIPIENT),
+            (_KENYA_RECIPIENT, _US, _UK),
+            (),
+            DenominatorScope.POOLED,
+            _BY_DONOR,
+            False,
+            id="pooled-across-two-named-donors-ask-over-none",
+        ),
+        pytest.param(
+            (_US, _UK, _KENYA_RECIPIENT),
+            (_US, _UK),
+            ("recipient",),
+            DenominatorScope.PER_AXIS,
+            _BY_DONOR,
+            False,
+            id="each-donors-share-of-its-own-total-ask-over-none",
+        ),
     ],
 )
 def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_totals_across(
@@ -6576,7 +6641,8 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
     refused: bool,
 ) -> None:
     # A pool of two named donors divides each by their combined total; a pool
-    # of one, or a donor over its own total, divides the donor by itself.
+    # of one, or a donor over its own total, divides the donor by itself. The
+    # key states the whole, so an ask over no party holds a pool to it too.
     period = Period(start=2015, end=2024)
     part_across = ("donor",) if len(numerator) == 1 else ()
 
@@ -6616,7 +6682,9 @@ def test_a_share_keyed_by_donor_is_held_to_a_whole_spanning_the_donors_its_ask_t
         )
 
     if not refused:
-        assert [role.role for role in frame_shapes(build())["share"].roles] == ["donor"]
+        plan = build()
+        assert [role.role for role in frame_shapes(plan)["share"].roles] == ["donor"]
+        check_shares_state_their_whole(plan)
         return
     with pytest.raises(ValidationError) as raised:
         build()

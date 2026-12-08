@@ -308,6 +308,11 @@ def check_wholes_span_their_totals(
     holds two, so only a pool of one is refused. A share pooling its own
     axis from one side is checked by `_pools_one_member`.
 
+    A share keyed by `axis` and pooled across it totals across that axis
+    whatever its ask states, so the axis is checked as an ask's party: each
+    donor's share of ODA to Kenya over a whole naming the United States
+    alone on the donor side is the United States over itself.
+
     A share or quotient states the parties its own denominator totals across
     in its `over`, each checked as the ask's are, so the United States'
     share of ODA to Kenya stating `donor` is held to every donor even where
@@ -336,7 +341,15 @@ def check_wholes_span_their_totals(
     by_id = {requirement.id: requirement for requirement in written}
     for answer in plan.answered:
         for requirement in _answering_shares(answer, by_id):
-            words = tuple(dict.fromkeys((*over.get(answer.ask, ()), *(requirement.over or ()))))
+            words = tuple(
+                dict.fromkeys(
+                    (
+                        *over.get(answer.ask, ()),
+                        *(requirement.over or ()),
+                        *_pooled_axis(requirement),
+                    )
+                )
+            )
             if not words:
                 continue
             numerator = side_entities(by_id, requirement.numerator)
@@ -369,7 +382,7 @@ def check_wholes_span_their_totals(
                 )
 
 
-def check_shares_state_their_whole(plan: Plan) -> None:
+def check_shares_state_their_whole(plan: Plan, *, previous: Plan | None = None) -> None:
     """Reject a share or quotient answering an ask that totals across no party whose `over` is unset.
 
     The ask's `over` (`AskBreakdown.over`) is the orchestrator's statement
@@ -380,25 +393,39 @@ def check_shares_state_their_whole(plan: Plan) -> None:
     and US ODA to Kenya on both sides, divides the United States by itself
     unless the share states `donor`. A share by measure, as health ODA
     within all ODA to one donor and recipient, states an empty `over`. A
-    share keyed by `axis` and pooled across it states its whole by that key,
-    a share of a whole (`DatasetRequirement.whole_of`) by the whole's axis,
-    and one pooling its own axis from one side is checked by
-    `_pools_one_member`; none of them needs `over`.
+    share keyed by `axis` states its whole by that key, pooled across it or
+    per member of it, a share of a whole (`DatasetRequirement.whole_of`) by
+    the whole's axis, and one pooling its own axis from one side is checked
+    by `_pools_one_member`; none of them needs `over`.
 
     Admission runs it on each plan it records
     (`harness.agents.planner.submit.chain.admit`). `Plan` validation does
-    not, so a plan stored before shares stated `over` still loads.
+    not, so a plan stored before shares stated `over` still loads. An
+    amendment of such a plan (`previous`) is held to it only for the
+    shares and quotients it adds or changes, so one leaving them as stored
+    is admitted.
 
     Raises:
         ShareWholeUnstatedError: For the first such share or quotient.
     """
     over = _asks_over(plan)
     by_id = {requirement.id: requirement for requirement in authored(plan).evidence_requirements}
+    stored = (
+        {}
+        if previous is None
+        else {
+            requirement.id: requirement for requirement in authored(previous).evidence_requirements
+        }
+    )
     for answer in plan.answered:
         if over.get(answer.ask):
             continue
         for requirement in _answering_shares(answer, by_id):
-            if requirement.over is None and not _states_its_whole(requirement, by_id):
+            if (
+                requirement.over is None
+                and stored.get(requirement.id) != requirement
+                and not _states_its_whole(requirement, by_id)
+            ):
                 raise ShareWholeUnstatedError(
                     requirement_id=requirement.id, ask=answer.ask, ask_text=plan.asks[answer.ask]
                 )
@@ -428,15 +455,24 @@ def _states_its_whole(
     by_id: Mapping[str, EvidenceRequirement],
 ) -> bool:
     """Whether `requirement`'s own fields state what its whole totals across: a share
-    keyed by `axis` and pooled across it, or one dividing by a whole (`whole_of`)."""
+    keyed by `axis`, or one dividing by a whole (`whole_of`)."""
+    if isinstance(requirement, ShareOfRequirement) and requirement.axis is not None:
+        return True
+    whole = side_dataset(by_id, requirement.denominator.input_id)
+    return whole is not None and whole.whole_of is not None
+
+
+def _pooled_axis(requirement: ShareOfRequirement | QuotientRequirement) -> tuple[str, ...]:
+    """The axis of a share keyed by it and pooled across it, the party its whole totals
+    across; none for any other share or quotient. A per-axis share divides each member by
+    its own total, so its axis holds one member on both sides by design."""
     if (
         isinstance(requirement, ShareOfRequirement)
         and requirement.axis is not None
         and requirement.denominator_scope is DenominatorScope.POOLED
     ):
-        return True
-    whole = side_dataset(by_id, requirement.denominator.input_id)
-    return whole is not None and whole.whole_of is not None
+        return (requirement.axis,)
+    return ()
 
 
 def covered(requirement: DatasetRequirement, plan: Plan) -> DatasetRequirement:

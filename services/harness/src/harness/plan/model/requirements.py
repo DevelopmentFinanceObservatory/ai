@@ -745,8 +745,8 @@ class ShareOfRequirement(_ProviderAligned):
     )
     # The parties the denominator's whole totals across, as donor for the United States' share of
     # ODA to Kenya; empty for a share by measure, as health ODA within all ODA to Kenya. Unset
-    # states nothing, which plan validation refuses where the ask it answers totals across no
-    # party (`harness.plan.model.plan.check_wholes_span_their_totals`).
+    # states nothing, which admission refuses where the ask it answers totals across no party
+    # and the share has no `axis` (`harness.plan.model.plan.check_shares_state_their_whole`).
     over: Annotated[tuple[PartyRole, ...] | None, HASHED_WHEN_SET] = Field(
         default=None,
         max_length=len(PARTY_ROLES),
