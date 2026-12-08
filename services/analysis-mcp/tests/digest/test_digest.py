@@ -474,6 +474,45 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     assert lines[2:] == ([] if scale_line is None else [scale_line])
 
 
+@pytest.mark.parametrize(
+    ("resolved_unit", "value_start", "value_end", "line"),
+    [
+        # A population count with no unit, under the `dimensionless` marker the
+        # relative growth sets on its own result: the endpoints read as counts.
+        pytest.param(
+            None,
+            5.39e9,
+            8.22e9,
+            "  dcid:USA: +52.5%, from 5.39 billion to 8.22 billion",
+            id="unitless-count",
+        ),
+        # Two relative growth rates: a dimensionless input, its endpoints read as rates.
+        pytest.param(
+            "RelativeChange", 0.3, 0.7, "  dcid:USA: +133%, from 30.0% to 70.0%", id="rates"
+        ),
+    ],
+)
+def test_relative_growth_endpoints_read_in_the_input_unit(
+    resolved_unit: str | None, value_start: float, value_end: float, line: str
+) -> None:
+    """The result's `dimensionless` flag is the relative growth's own, so the endpoints
+    read in the input's resolved unit."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=_growth_result(
+            change="relative",
+            resolved_unit=resolved_unit,
+            growth_rate=value_end / value_start - 1,
+            value_start=value_start,
+            value_end=value_end,
+        ),
+        derived={"dimensionless": True},
+    )
+    assert digest.splitlines()[1] == line
+
+
 def test_growth_digest_shows_the_scale_on_the_first_rate_it_prints() -> None:
     """The scale sentence's example is a rate the digest prints, so it never reads as a
     figure of its own."""

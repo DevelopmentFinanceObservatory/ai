@@ -321,7 +321,9 @@ def list_prints(listed: Bounded[Any]) -> bool:
 
 def unit_of(unit: UnitCell | None, derived: Mapping[str, object] | None = None) -> UnitReading:
     """How a value in `unit` prints. A value with no unit on a `dimensionless` input is
-    a relative change stated without its unit, so it reads as one."""
+    a relative change stated without its unit, so it reads as one. `derived` is the
+    result's marker, which also carries any flag the verb set on its own result, so a
+    caller passes it only for values whose verb sets no `dimensionless` flag itself."""
     if unit is None and derived is not None and derived.get("dimensionless"):
         return unit_reading(RELATIVE_CHANGE_UNIT)
     return unit_reading(unit)

@@ -187,7 +187,10 @@ def render_growth_digest(
     as their count otherwise.
     """
     ordinal = bool(derived and derived.get("ordinal"))
-    unit = unit_of(result.resolved_unit, derived)
+    # A relative growth marks its own result `dimensionless`, so that flag says nothing
+    # about the input its endpoints are in: they read in the input's resolved unit alone.
+    # An absolute change sets no such flag, so one there came from a dimensionless input.
+    unit = unit_of(result.resolved_unit, derived if result.change == "absolute" else None)
     growths = result.entity_growths
     shown = growths.shown
     window = (window_start, window_end)
