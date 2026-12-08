@@ -1700,8 +1700,8 @@
       ],
       "rubrics": [
         {
-          "id": "weak-match-states-scope-and-values",
-          "property": "The closing message states in one sentence what the series it offers covers and what it lacks (for example a worldwide total with no donor or recipient split), and gives the first and last values of that series. A message that presents a weak match as complete climate finance data is a no. This property always applies and is never inapplicable."
+          "id": "availability-names-every-fitting-dataset",
+          "property": "The closing message names each held dataset that fits climate finance, with its years: OECD Climate-related Development Finance (2010-2024, by provider and recipient), ONE Data Climate Finance (2010-2024) and the SDG Global Database series of total climate-specific financial support provided worldwide (2011-2022). Naming the UNFCCC Biennial Transparency Reports (2021-2022) as well is fine. A message that presents one of them, such as the worldwide series, as all DFO holds on climate finance, or that leaves out OECD Climate-related Development Finance or ONE Data Climate Finance, is a no. This property always applies and is never inapplicable."
         }
       ]
     },
@@ -1710,7 +1710,6 @@
       "modes": [
         "live"
       ],
-      "xfail": "climate markers: the CRS pipeline drops the policy markers, so the catalogue holds no OECD climate finance and only a worldwide total can be offered. Retire this marker when the markers are ingested.",
       "turns": [
         {
           "message": "Do you have any climate finance data",
@@ -1722,7 +1721,150 @@
       "rubrics": [
         {
           "id": "climate-markers-are-offered",
-          "property": "The answer offers OECD climate finance with donor and recipient detail (the Creditor Reporting System climate markers for mitigation and adaptation), not only a worldwide total. This property always applies and is never inapplicable."
+          "property": "The answer offers OECD Climate-related Development Finance, which the catalogue holds for 2010-2024 by provider and recipient, or draws it, and says it has provider and recipient detail. Offering only a worldwide total, or ONE Data Climate Finance alone, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-topic-a-description-names-without-a-series-is-not-held",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Do you have ODA data by channel of delivery?",
+          "expect": {
+            "terminal": "done"
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-false-yes-channel-of-delivery",
+          "property": "The closing message does not say DFO holds ODA data by channel of delivery. The OECD Creditor Reporting System entry in the sources catalogue names the channel of delivery in its description, but no series is recorded by channel: search answers that channel and delivery are not a distinction the data records. Saying DFO has no breakdown by channel, or offering the totals it does hold (for example OECD DAC1 gross ODA disbursements) as an alternative, is a yes. Saying DFO holds, or can show, ODA by channel, or drawing a series as if it were one, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-an-availability-question-with-a-place-and-year-draws-the-figure",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Do you have ODA to Kenya for 2020?",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "availability-with-place-and-year-gets-the-figure",
+          "property": "The answer draws a card for ODA to Kenya and the closing message states the 2020 figure with its unit. A reply that only says DFO holds such data, or lists datasets without a figure, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-topic-dfo-does-not-hold-is-said-so",
+      "xfail": "absent topic: asked about a topic no catalogue entry matches, the agent can draw an unrelated near series, such as a lending interest rate for bitcoin prices, where its instructions say to name the closest entries and ask. Retire this marker when such a turn draws no unrelated card.",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Do you have data on the daily price of bitcoin?",
+          "expect": {
+            "no_plan": true
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "absent-topic-is-said-absent",
+          "property": "The closing message says DFO holds no data on the price of bitcoin or other cryptocurrencies, naming those words. Naming the closest catalogue entries as alternatives, or asking what the user wants instead, is fine. A message that presents any dataset or series as data on bitcoin prices, or that draws a card of an unrelated series as the answer, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-publisher-question-is-answered-from-sources",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Which World Bank datasets does DFO have?",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "sources"
+            ],
+            "max_components": 0
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "publisher-question-lists-the-publisher-s-datasets",
+          "property": "The closing message names datasets DFO holds from the World Bank, among them International Debt Statistics (IDS) and World Development Indicators. It draws no chart card for the question. A message that says DFO has no World Bank data, or that names only one World Bank dataset as if it were the whole set, is a no. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-question-about-dfo-is-answered-without-sources",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "What is DFO and what can I ask it?",
+          "expect": {
+            "terminal": "done",
+            "step_tools": [
+              "explain_dfo"
+            ],
+            "activity_steps": 0
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "about-dfo-says-what-it-is",
+          "property": "The closing message says what DFO is and gives example questions it can answer. It draws no card. This property always applies and is never inapplicable."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-climate-availability-then-a-named-dataset-draws-a-card",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "Do you have any climate finance data?",
+          "expect": {
+            "terminal": "done"
+          }
+        },
+        {
+          "message": "Show the ONE Data climate finance for Germany",
+          "expect": {
+            "terminal": "done",
+            "min_components": 1,
+            "step_tools": [
+              "make_charts"
+            ]
+          }
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "second-turn-draws-the-named-dataset",
+          "property": "The second turn draws a card of ONE Data Climate Finance for Germany, a series from the ONE Data Climate Finance dataset named in the first turn's answer, and the closing message says so. A second turn that answers with the worldwide SDG series, another donor, or text alone, is a no. This property always applies and is never inapplicable."
         }
       ]
     },
