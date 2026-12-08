@@ -87,7 +87,8 @@
         },
         "denominator": {
           "input_id": "pop_world"
-        }
+        },
+        "over": []
       }
     ],
     "answered": [

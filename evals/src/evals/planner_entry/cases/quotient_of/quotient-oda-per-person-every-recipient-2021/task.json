@@ -105,6 +105,7 @@
         "denominator": {
           "input_id": "pop_countries"
         },
+        "over": [],
         "axis": "recipient",
         "denominator_axis": "country"
       }

@@ -14,7 +14,7 @@
     },
     {
       "id": "compare_capped_25_periods",
-      "digest_chars": 342
+      "digest_chars": 252
     },
     {
       "id": "compare_on_capped_30_members_14_unmatched",
@@ -110,7 +110,7 @@
     },
     {
       "id": "share_of_capped_25_periods",
-      "digest_chars": 262
+      "digest_chars": 292
     },
     {
       "id": "share_of_single_period",
@@ -130,7 +130,7 @@
     },
     {
       "id": "sum_of_capped_25_periods_25_left_only",
-      "digest_chars": 408
+      "digest_chars": 292
     },
     {
       "id": "sum_of_on_capped_30_members_14_unmatched",
@@ -186,11 +186,11 @@
     },
     {
       "id": "vector_compare",
-      "digest_chars": 326
+      "digest_chars": 247
     },
     {
       "id": "vector_compare_daily",
-      "digest_chars": 346
+      "digest_chars": 279
     },
     {
       "id": "vector_compare_one_period",
@@ -230,7 +230,7 @@
     },
     {
       "id": "vector_paired_compare_series",
-      "digest_chars": 668
+      "digest_chars": 690
     },
     {
       "id": "vector_paired_compare_unmatched",
@@ -358,23 +358,23 @@
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 325
+      "digest_chars": 355
     },
     {
       "id": "vector_share_of_unkeyed_long",
-      "digest_chars": 321
+      "digest_chars": 358
     },
     {
       "id": "vector_sum_of",
-      "digest_chars": 527
+      "digest_chars": 423
     },
     {
       "id": "vector_sum_of_long",
-      "digest_chars": 470
+      "digest_chars": 370
     },
     {
       "id": "vector_sum_of_monthly",
-      "digest_chars": 538
+      "digest_chars": 441
     },
     {
       "id": "vector_sum_of_two_donors",

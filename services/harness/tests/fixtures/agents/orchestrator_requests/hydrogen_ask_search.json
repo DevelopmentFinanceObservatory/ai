@@ -109,7 +109,7 @@
                     "description": "One measured variable the question asks for.",
                     "properties": {
                       "variable": {
-                        "description": "What is measured, in the user's words.",
+                        "description": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
                         "maxLength": 200,
                         "minLength": 1,
                         "title": "Variable",
@@ -1081,7 +1081,7 @@
                     "description": "One measured variable the question asks for.",
                     "properties": {
                       "variable": {
-                        "description": "What is measured, in the user's words.",
+                        "description": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
                         "maxLength": 200,
                         "minLength": 1,
                         "title": "Variable",

@@ -103,7 +103,8 @@
         },
         "denominator": {
           "input_id": "population"
-        }
+        },
+        "over": []
       }
     ],
     "answered": [

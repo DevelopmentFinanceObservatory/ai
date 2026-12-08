@@ -60,6 +60,7 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
     "search": frozenset(
         {
             "parts.entities.role",
+            "parts.variable",
             "parts.time",
             "parts.open_roles",
         }
@@ -70,7 +71,7 @@ MINIMAL_RULE_PATHS: dict[str, frozenset[str]] = {
 MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "search": {
         "parts": "One measured variable the question asks for.",
-        "parts.variable": "What is measured, in the user's words.",
+        "parts.variable": "As spoken; 'ODA by sector' for a breakdown; a future year goes in time.",
         "parts.entities": "Places or parties, each with its role as spoken.",
         "parts.entities.text": "The entity as spoken, e.g. 'France'.",
         "parts.entities.role": "Flow side: 'from' donor, 'to' recipient; 'creditor', 'debtor' for debt.",

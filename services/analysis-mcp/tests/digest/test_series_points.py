@@ -99,11 +99,9 @@ _UNKEYED = (
     "sum-of-long",
     "quotient-of-unkeyed",
     "quotient-of-unkeyed-long",
+    "share-of-unkeyed",
+    "share-of-unkeyed-long",
 )
-
-# An un-keyed share_of prints its first and latest share as lines of their own, beside
-# the part and the whole.
-_UNKEYED_SHARES = ("share-of-unkeyed", "share-of-unkeyed-long")
 
 _KEYED = (
     "aggregate-by-reporter-and-year",
@@ -132,7 +130,7 @@ def test_a_cut_keyed_series_prints_one_line_per_key(name: str) -> None:
     assert _printed_series(_digest(vector["bounded"])) == whole
 
 
-@pytest.mark.parametrize("name", [*_UNKEYED, *_UNKEYED_SHARES, *_KEYED])
+@pytest.mark.parametrize("name", [*_UNKEYED, *_KEYED])
 def test_a_cut_list_without_series_points_prints_no_series(name: str) -> None:
     """A dfo-apis that predates series points states none, and the digest of a cut list
     picks no extreme from the part of it the summary shows."""
@@ -159,36 +157,84 @@ def test_a_cut_period_aggregate_states_its_series_before_its_count() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    ("name", "lines"),
-    [
-        (
-            "share-of-unkeyed",
-            [
-                "  1990: 0.100%, US$1.00 of US$1,000",
-                "  2029: 0.100%, US$1.00 of US$1,000",
-                "  40 shares in all, 1990 to 2029; these are the first and the latest. chart "
-                "draws them.",
-                "  Lowest 0.100% (1990), highest 12.4% (2004).",
-            ],
-        ),
-        (
-            "share-of-unkeyed-long",
-            [
-                "  1900: 10.0%, US$100 of US$1,000",
-                "  2019: 14.7%, US$147 of US$1,000",
-                "  120 shares in all, 1900 to 2019; these are the first and the latest. chart "
-                "draws them.",
-                "  Lowest 7.39% (2017), highest 21.0% (1903).",
-            ],
-        ),
-    ],
-)
-def test_a_cut_share_series_prints_its_lowest_and_highest_under_its_count(
-    name: str, lines: list[str]
-) -> None:
-    vector = _VECTORS[name]
-    [whole] = _whole_series(vector)
-    assert [whole["lowest"], whole["highest"]] == re.findall(r"\((\S+)\)", lines[-1])
+def _with_points(
+    name: str,
+    entries: Mapping[str, Mapping[str, Any]],
+    others: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """The vector's cut summary with its one series' stated points replaced by
+    `entries` and its list by the 20 largest of those points and `others`, the other
+    periods, in period order."""
+    summary = copy.deepcopy(_VECTORS[name]["bounded"])
+    bounded = summary["bounded"]
+    [points] = bounded["series_points"]
+    points.update(entries)
+    listed, measure, _ = _LISTS[_kind(_VECTORS[name])]
+    series = {entry["time_period"]: entry for entry in [*others.values(), *entries.values()]}
+    largest = sorted(series.values(), key=lambda entry: -abs(entry[measure]))[:20]
+    bounded[listed] = sorted(largest, key=lambda entry: entry["time_period"])
+    if "first_share" in bounded:
+        bounded["first_share"], bounded["latest_share"] = entries["first"], entries["latest"]
+    return summary
 
-    assert _digest(vector["bounded"])[1:5] == lines
+
+def _sides(period: str | int, delta: float) -> dict[str, Any]:
+    """A compared period whose sides are near US$5 billion and print alike."""
+    left = 5_000_000_000.0
+    return {
+        "time_period": str(period),
+        "left_value": left,
+        "right_value": left + delta,
+        "delta": delta,
+    }
+
+
+def _share(period: str | int, part: float, whole: float, percent: float) -> dict[str, Any]:
+    return {
+        "time_period": str(period),
+        "numerator_value": part,
+        "denominator_value": whole,
+        "percent": percent,
+        "key": [],
+    }
+
+
+def test_a_cut_compare_prints_the_stated_gaps_of_the_periods_the_rule_picked() -> None:
+    """Gaps printed from sides that print alike all read zero, so picking the extremes
+    from them named the first period the highest; the stated gaps keep the rule's
+    picks and their order."""
+    summary = _with_points(
+        "compare",
+        {
+            "first": _sides("1990", 312.5),
+            "latest": _sides("2019", 640.25),
+            "lowest": _sides("2006", -88.0),
+            "highest": _sides("1999", 1177.46),
+        },
+        {str(year): _sides(year, 300.0 + year - 1990) for year in range(1991, 2019)},
+    )
+
+    assert _digest(summary)[1] == (
+        "  first US$313 (1990), latest US$640 (2019), lowest -US$88.0 (2006), highest "
+        "US$1,177 (1999); change +US$327"
+    )
+
+
+def test_a_cut_share_prints_its_lowest_below_its_highest() -> None:
+    """Shares recomputed from independently printed parts and wholes read 43.4% for
+    the lowest and 43.0% for the highest; the stated per cents print as one set."""
+    summary = _with_points(
+        "share-of-unkeyed",
+        {
+            "first": _share("1990", 1_019_000.0, 2_359_000.0, 43.196),
+            "latest": _share("2029", 1_018_000.0, 2_356_000.0, 43.2),
+            "lowest": _share("2003", 1_015_204.12, 2_351_000.0, 43.1818),
+            "highest": _share("2004", 1_021_855.01, 2_365_000.0, 43.2074),
+        },
+        {str(year): _share(year, 1_019_200.0, 2_360_000.0, 43.1864) for year in range(1991, 2029)},
+    )
+
+    assert _digest(summary)[1] == (
+        "  first 43.196% (1990), latest 43.200% (2029), lowest 43.182% (2003), highest "
+        "43.207% (2004); change +0.004 percentage points"
+    )
