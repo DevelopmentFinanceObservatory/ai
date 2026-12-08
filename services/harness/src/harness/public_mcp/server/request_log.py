@@ -216,13 +216,14 @@ _OPERATION_VERBS = frozenset(
 _OPERATION_OVERS = frozenset({"place", "origin", "destination", "category", "year"})
 # An argument name is recorded as sent only when the `search` tool declares it: its
 # top-level arguments and the fields of a `SearchPart`, plus the retired `operations`
-# a caller may still send. Any other key is recorded as `?`, since a caller can name a
+# and `raw_query` a caller may still send. Any other key is recorded as `?`, since a caller can name a
 # key after a private identifier.
 _SEARCH_KEY_NAMES = frozenset(
     {
         *inspect.signature(search_tool).parameters,
         *SearchPart.model_fields,
         "operations",
+        "raw_query",
     }
 )
 _MAX_KEYS = 16

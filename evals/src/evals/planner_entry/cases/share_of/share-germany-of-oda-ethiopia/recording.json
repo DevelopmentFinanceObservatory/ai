@@ -6479,9 +6479,7 @@
           "time": "2015 to 2022",
           "variable": "official development assistance"
         }
-      ],
-      "question": "What share of all ODA to Ethiopia came from Germany in each year from 2015 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-germany-of-oda-ethiopia",

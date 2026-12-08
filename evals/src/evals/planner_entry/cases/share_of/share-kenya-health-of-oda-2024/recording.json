@@ -10,36 +10,32 @@
     "d5332baf79b9388d",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:40:05+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:49:07+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 11609,
-            "jev_output_tokens": 2274,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1,
-              "sources": 9
+              "response_cache_layer2": 2
             },
-            "total": 4670
+            "total": 5
           },
-          "trace_id": "c5a08a317f54487badd254038eb98d97",
+          "trace_id": "97514958b5a94937ad024917a734d1b0",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -4942,35 +4938,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 178,
-                "bind": 55,
-                "jev_bind": 219,
-                "materialise": 1238,
-                "options": 728,
-                "phase_bind": 239,
+                "answer": 1993,
+                "bind": 111,
+                "jev_bind": 303,
+                "materialise": 3270,
+                "options": 4422,
+                "phase_bind": 475,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 221,
-                "phase_outcome": 342,
-                "phase_place_bindings": 201,
+                "phase_materialise": 346,
+                "phase_outcome": 595,
+                "phase_place_bindings": 675,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 180,
+                "phase_settle": 587,
                 "phase_unit_hold_shape": 0,
-                "recall": 412,
-                "shape": 645,
-                "shape_admission": 4,
-                "shape_arcs": 2,
-                "shape_denominators": 0,
-                "shape_groups": 162,
+                "recall": 888,
+                "shape": 1601,
+                "shape_admission": 270,
+                "shape_arcs": 4,
+                "shape_denominators": 4,
+                "shape_groups": 265,
                 "shape_labels": 1,
-                "shape_probe": 122,
-                "shape_probe_coverage": 4,
-                "shape_quantity": 0,
-                "shape_rank": 264
+                "shape_probe": 256,
+                "shape_probe_coverage": 65,
+                "shape_quantity": 1,
+                "shape_rank": 629
               },
-              "total": 4658
+              "total": 15266
             },
             "variable_text": "ODA for health",
             "warnings": [
@@ -5267,19 +5263,17 @@
           "time": "latest",
           "variable": "ODA for health"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 8896,
-            "jev_output_tokens": 1785,
+            "jev_input_tokens": 7565,
+            "jev_output_tokens": 1710,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -5287,16 +5281,16 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "sources": 332
+              "interpret_parts": 1,
+              "sources": 54
             },
-            "total": 7325
+            "total": 1696
           },
-          "trace_id": "f4ff8b72b3364a3680f30a098b2e2add",
+          "trace_id": "fea1c173f0794eb3b805845786312313",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -5369,7 +5363,7 @@
                 "binding_ref": "origin:",
                 "code": "official_donors_read",
                 "shown": "OECD DAC2a",
-                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "entity_refs": [
@@ -6078,7 +6072,7 @@
                 "alternative_measures": [],
                 "available_at_place": true,
                 "concept_label": "official development assistance",
-                "confidence": "high",
+                "confidence": "medium",
                 "coverage": {
                   "evidence": "facet_metadata",
                   "has_data": true,
@@ -9115,36 +9109,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 584,
-                "bind": 886,
-                "composite_plans": 583,
-                "jev_bind": 960,
-                "materialise": 799,
-                "options": 159,
-                "phase_bind": 169,
+                "answer": 19,
+                "bind": 14,
+                "composite_plans": 106,
+                "jev_bind": 96,
+                "materialise": 98,
+                "options": 49,
+                "phase_bind": 116,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
                 "phase_materialise": 6,
-                "phase_outcome": 501,
-                "phase_place_bindings": 1387,
+                "phase_outcome": 168,
+                "phase_place_bindings": 679,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 21,
+                "phase_settle": 9,
                 "phase_unit_hold_shape": 0,
                 "recall": 4,
-                "shape": 1256,
-                "shape_admission": 20,
+                "shape": 319,
+                "shape_admission": 7,
                 "shape_arcs": 1,
-                "shape_denominators": 26,
-                "shape_groups": 285,
-                "shape_labels": 19,
-                "shape_probe": 154,
-                "shape_probe_coverage": 4,
+                "shape_denominators": 1,
+                "shape_groups": 63,
+                "shape_labels": 14,
+                "shape_probe": 10,
+                "shape_probe_coverage": 9,
                 "shape_quantity": 1,
-                "shape_rank": 497
+                "shape_rank": 169
               },
-              "total": 7316
+              "total": 1684
             },
             "variable_text": "total ODA",
             "warnings": []
@@ -9154,7 +9148,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance in 2024. Latest year with data \u00b7 Current US dollars \u00b7 OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance.",
+        "rendered_sentence": "Net disbursements (bilateral flows) to Kenya from official donors (DAC) for official development assistance in 2024. Latest year with data \u00b7 Current US dollars \u00b7 OECD DAC2a. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -9382,7 +9376,7 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
           }
         ],
         "skills": {
@@ -9406,14 +9400,12 @@
           "time": "latest",
           "variable": "total ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -9426,16 +9418,16 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1,
-              "sources": 189
+              "interpret_parts": 0,
+              "sources": 202
             },
-            "total": 6223
+            "total": 5586
           },
-          "trace_id": "9836c0cadef14dbb9eb815ed2d01e5cf",
+          "trace_id": "82ee37a6b2bd460da4fea55062bf0c29",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -15854,35 +15846,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 423,
-                "bind": 63,
-                "jev_bind": 79,
-                "materialise": 1199,
-                "options": 961,
-                "phase_bind": 243,
+                "answer": 486,
+                "bind": 32,
+                "jev_bind": 106,
+                "materialise": 2010,
+                "options": 957,
+                "phase_bind": 118,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 248,
-                "phase_outcome": 590,
-                "phase_place_bindings": 44,
+                "phase_materialise": 231,
+                "phase_outcome": 618,
+                "phase_place_bindings": 55,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 895,
+                "phase_settle": 410,
                 "phase_unit_hold_shape": 0,
-                "recall": 901,
-                "shape": 544,
-                "shape_admission": 18,
+                "recall": 225,
+                "shape": 305,
+                "shape_admission": 1,
                 "shape_arcs": 2,
-                "shape_denominators": 16,
-                "shape_groups": 107,
+                "shape_denominators": 0,
+                "shape_groups": 83,
                 "shape_labels": 1,
-                "shape_probe": 113,
-                "shape_probe_coverage": 7,
-                "shape_quantity": 6,
-                "shape_rank": 265
+                "shape_probe": 87,
+                "shape_probe_coverage": 4,
+                "shape_quantity": 1,
+                "shape_rank": 124
               },
-              "total": 6190
+              "total": 5553
             },
             "variable_text": "Total gross ODA disbursements",
             "warnings": [
@@ -16124,15 +16116,13 @@
           "time": "2024 to 2024",
           "variable": "Total gross ODA disbursements"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-kenya-health-of-oda-2024",
   "translation": {
     "answers": [
-      "0ecc9b02fd936db1"
+      "bb3471153355352d"
     ],
     "resolved": {}
   }

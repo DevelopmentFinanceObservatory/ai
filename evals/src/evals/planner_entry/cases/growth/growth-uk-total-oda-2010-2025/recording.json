@@ -6,14 +6,14 @@
     "75abe6b9e928f332",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:36+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:31+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -27,15 +27,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 162
+              "sources": 118
             },
-            "total": 7417
+            "total": 10726
           },
-          "trace_id": "3435e0689fd14a758338160e0f3dfa9b",
+          "trace_id": "bd8ebad1070d469581503b965bb3b80c",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -4109,36 +4109,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 1969,
-                "bind": 17,
-                "composite_plans": 405,
-                "jev_bind": 921,
-                "materialise": 14,
-                "options": 55,
-                "phase_bind": 23,
+                "answer": 58,
+                "bind": 25,
+                "composite_plans": 702,
+                "jev_bind": 718,
+                "materialise": 927,
+                "options": 428,
+                "phase_bind": 40,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 11,
-                "phase_outcome": 227,
-                "phase_place_bindings": 6,
+                "phase_materialise": 10,
+                "phase_outcome": 798,
+                "phase_place_bindings": 47,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 9,
+                "phase_settle": 14,
                 "phase_unit_hold_shape": 0,
-                "recall": 307,
-                "shape": 3444,
-                "shape_admission": 166,
-                "shape_arcs": 2,
-                "shape_denominators": 1,
-                "shape_groups": 203,
-                "shape_labels": 14,
-                "shape_probe": 161,
-                "shape_probe_coverage": 14,
-                "shape_quantity": 2452,
-                "shape_rank": 335
+                "recall": 277,
+                "shape": 6674,
+                "shape_admission": 59,
+                "shape_arcs": 111,
+                "shape_denominators": 2181,
+                "shape_groups": 84,
+                "shape_labels": 34,
+                "shape_probe": 685,
+                "shape_probe_coverage": 462,
+                "shape_quantity": 1816,
+                "shape_rank": 118
               },
-              "total": 7408
+              "total": 10718
             },
             "variable_text": "total ODA",
             "warnings": [
@@ -4354,15 +4354,13 @@
           "time": "since 2010",
           "variable": "total ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-uk-total-oda-2010-2025",
   "translation": {
     "answers": [
-      "6ee1974ff6585c13"
+      "51d4a330c22c1db2"
     ],
     "resolved": {}
   }

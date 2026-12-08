@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from common.mcp.refusal import RetryMode
 from fastapi.responses import JSONResponse, Response
 
+from harness.agents.models.surface import resolved_fallback_model
 from harness.pipeline.surface.context import (
     ModelCall,
     TurnHistory,
@@ -110,7 +111,7 @@ def set_turn_context(
             mode=conversation.turn.usage.history_mode,
         )
     )
-    start_turn_budget(settings)
+    start_turn_budget(settings, fallback_model=resolved_fallback_model(settings))
 
 
 def run_segment(

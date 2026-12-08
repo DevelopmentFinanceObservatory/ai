@@ -91,7 +91,7 @@ async def test_wire_request_validates_against_the_published_request_schema() -> 
             }
         ],
     )
-    wire = to_wire_request([part], raw_query=None, context=context)
+    wire = to_wire_request([part], context=context)
 
     assert {"user_message", "carried_entries"} <= set(wire["input"])
     jsonschema.validate(instance=wire, schema=request_schema)
@@ -100,7 +100,7 @@ async def test_wire_request_validates_against_the_published_request_schema() -> 
 async def test_resolve_round_trip_reports_the_integer_envelope_schema_version() -> None:
     """The envelope carries the integer contract schema_version."""
     base_url = os.environ["DFO_APIS_URL"]
-    wire = to_wire_request([SearchPart(variable="malaria grants")], raw_query=None)
+    wire = to_wire_request([SearchPart(variable="malaria grants")])
 
     async with httpx2.AsyncClient(base_url=base_url, timeout=30.0) as client:
         response = await client.post("/api/search/resolve", json=wire)

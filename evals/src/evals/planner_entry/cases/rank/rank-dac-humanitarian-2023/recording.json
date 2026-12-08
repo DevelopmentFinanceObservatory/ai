@@ -6,14 +6,14 @@
     "99f86bf9a84041c5",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:38+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:32+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -27,15 +27,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 20
+              "sources": 14
             },
-            "total": 9268
+            "total": 12323
           },
-          "trace_id": "bee785987e9d4006bbc0fee5b40cfa3e",
+          "trace_id": "042396e7e3134716880b470c066fbe63",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -7279,35 +7279,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 253,
-                "bind": 2107,
-                "jev_bind": 113,
-                "materialise": 268,
-                "options": 791,
-                "phase_bind": 843,
+                "answer": 322,
+                "bind": 1155,
+                "jev_bind": 161,
+                "materialise": 239,
+                "options": 762,
+                "phase_bind": 620,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 196,
-                "phase_outcome": 345,
-                "phase_place_bindings": 404,
+                "phase_materialise": 200,
+                "phase_outcome": 774,
+                "phase_place_bindings": 817,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 153,
+                "phase_resolve_places": 0,
+                "phase_settle": 251,
                 "phase_unit_hold_shape": 0,
-                "recall": 397,
-                "shape": 3381,
-                "shape_admission": 44,
-                "shape_arcs": 203,
-                "shape_availability": 466,
+                "recall": 328,
+                "shape": 6683,
+                "shape_admission": 4124,
+                "shape_arcs": 371,
+                "shape_availability": 219,
                 "shape_denominators": 0,
-                "shape_groups": 217,
-                "shape_labels": 1,
+                "shape_groups": 214,
+                "shape_labels": 0,
                 "shape_probe": 0,
                 "shape_quantity": 0,
-                "shape_rank": 1047
+                "shape_rank": 582
               },
-              "total": 9252
+              "total": 12312
             },
             "variable_text": "humanitarian aid",
             "warnings": [
@@ -7685,15 +7685,13 @@
           "time": "2023",
           "variable": "humanitarian aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-dac-humanitarian-2023",
   "translation": {
     "answers": [
-      "96b724f0130e5f2e"
+      "8cd5b2112e84af2c"
     ],
     "resolved": {}
   }

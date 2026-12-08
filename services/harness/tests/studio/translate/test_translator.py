@@ -101,7 +101,12 @@ from harness.studio.runner import _close_work
 from harness.studio.translate import closing as closing_module
 from harness.studio.translate import details
 from harness.studio.translate import translator as studio_translate_module
-from harness.studio.translate.details import choice_members, plan_approved
+from harness.studio.translate.details import (
+    MODEL_SWITCH_LABEL,
+    MODEL_SWITCH_NOTE,
+    choice_members,
+    plan_approved,
+)
 from harness.studio.translate.fatal import _timeout_refusal, stream_fatal
 from harness.studio.translate.questions import planner_question
 from harness.studio.translate.recording import (
@@ -112,6 +117,7 @@ from harness.studio.translate.recording import (
 )
 from harness.studio.translate.translator import EventRecords, Translator
 from harness.tools.search import _search_context
+from harness.turn.budget import ModelSwitched
 from harness.turn.conversation.state import (
     ConversationState,
     land_component,
@@ -3384,6 +3390,54 @@ async def test_a_planner_call_other_than_a_proposing_one_adds_no_line() -> None:
     assert await translated(translator, _planner_call("get_skill", skill_id="oda-measures")) == []
 
 
+@pytest.mark.parametrize(
+    ("response", "after"),
+    [
+        (
+            _planner_call("propose_plan", question="q"),
+            [
+                ("s0", "Working on a plan", StepStatus.COMPLETE, None),
+                ("s3", "Checking the plan against the data", StepStatus.RUNNING, None),
+            ],
+        ),
+        (
+            PlannerResponse(parts=(types.Part(text="weighing the plan", thought=True),)),
+            [("s0", "Working on a plan", StepStatus.RUNNING, "")],
+        ),
+    ],
+    ids=["plan call", "no call"],
+)
+async def test_a_planner_switch_to_the_fallback_model_notes_the_planners_line_until_it_answers(
+    response: PlannerResponse, after: list[tuple[str, str, StepStatus, str | None]]
+) -> None:
+    """The planner's line notes the switch to the fallback model until the
+    fallback model's response arrives, which opens its call's line or gives
+    the planner's line its own detail back."""
+    translator = _translator()
+    await translated(translator, PlannerStarted(revising=False))
+
+    noted = await translated(translator, ModelSwitched(model="gemini-3.8-flash", waited_s=10.0))
+    answered = await translated(translator, response)
+
+    assert [(f.label, f.status, f.detail) for f in noted] == [
+        ("Working on a plan", StepStatus.RUNNING, MODEL_SWITCH_NOTE)
+    ]
+    assert [(f.step_id, f.label, f.status, f.detail) for f in answered] == after
+
+
+async def test_a_planner_switch_line_opened_with_no_line_running_ends_on_the_planners_response() -> (
+    None
+):
+    translator = _translator()
+
+    await translated(translator, ModelSwitched(model="gemini-3.8-flash", waited_s=10.0))
+    answered = await translated(
+        translator, PlannerResponse(parts=(types.Part(text="weighing", thought=True),))
+    )
+
+    assert [(f.label, f.status) for f in answered] == [(MODEL_SWITCH_LABEL, StepStatus.COMPLETE)]
+
+
 def _orchestrator_call(call_id: str, name: str, **args: Any) -> ModelResponded:
     """An agent model response making one call `call_id` of `name` with `args`."""
     return ModelResponded(
@@ -5278,31 +5332,6 @@ def test_the_plan_card_span_carries_the_time_its_switches_took_to_read(
     ((_, attributes),) = [span for span in spans if span[0] == "plan.card"]
     assert attributes["dfo.switches_offered"] == 1
     assert attributes["dfo.switch_dry_run_ms"] >= 0
-
-
-def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_search_detail() -> (
-    None
-):
-    """A source whose read was refused, or that the catalogue lists no datasets under,
-    has no facts to show, so its label stays out of the detail."""
-    answer = {
-        "kind": "catalogue",
-        "sources": [
-            {
-                "label": "Kenya Census",
-                "documentation": "# Kenya Census [dc/d/KenyaCensus]\nCoverage: 2019.",
-            },
-            {"label": "Ghost Source", "refused": "node_not_held"},
-            {"label": "Unlisted Publisher", "unlisted": True},
-        ],
-    }
-
-    detail = details.search_detail(None, answer)
-
-    assert detail is not None
-    assert "Kenya Census" in detail
-    assert "Ghost Source" not in detail
-    assert "Unlisted Publisher" not in detail
 
 
 def test_a_plan_step_that_holds_no_decision_adds_no_choice_members() -> None:

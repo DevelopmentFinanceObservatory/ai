@@ -4646,9 +4646,7 @@
           "time": "2021",
           "variable": "official development assistance"
         }
-      ],
-      "question": "Which five African countries received the least ODA in 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-bottom-five-african-oda-2021",

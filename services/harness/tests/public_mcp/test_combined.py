@@ -576,13 +576,20 @@ PROFILES = pytest.mark.parametrize(
     ids=["2025-11-25", "2026-07-28", "2026-07-28-apps-host"],
 )
 
-# Search's reading of a question that asks what DFO holds, which names no part to register.
-_CATALOGUE_ANSWER = {
+# Search's reading of a measure it could not resolve, which names no spec to register.
+_NO_MATCH = {
     "schema_version": 1,
-    "kind": "catalogue",
+    "kind": "resolution",
     "query_echo": {"entry_path": "parsed", "extract_skipped": False},
     "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
-    "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
+    "parts": [
+        {
+            "variable_text": "number of lighthouses",
+            "status": "no_data",
+            "warnings": [],
+            "no_data": {"category": "unresolved", "reason": "variable_not_resolved"},
+        }
+    ],
 }
 # A frame the platform describes and draws, and a component it holds.
 _DRAWN_FRAME = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
@@ -644,7 +651,7 @@ async def _serving_every_tool(
         if path.startswith("/api/skills"):
             return skills_api(request)
         if path == "/api/search/resolve":
-            return httpx2.Response(200, json=_CATALOGUE_ANSWER)
+            return httpx2.Response(200, json=_NO_MATCH)
         if path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
         if path == snapshot:
@@ -699,7 +706,7 @@ async def _serving_every_tool(
         }
         chart = {"frame_ref": _DRAWN_FRAME, "recipe": "trend"}
         calls = {
-            "search": ("search", {"parts": [{"variable": "what data do you have"}]}),
+            "search": ("search", {"parts": [{"variable": "number of lighthouses"}]}),
             "get_data": ("get_data", {"spec_id": spec_id}),
             "get_skill": ("get_skill", {"skill_id": "oda-concepts"}),
             "export_data": ("export_data", {"frame_ref": pair}),
@@ -1013,6 +1020,9 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     async with running_lifespan(app):
         async with Client(DIRECT[2], mode=mode) as client:
             [direct] = await client.read_resource(uris[0])
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
+            hinted = await client.read_resource_mcp(uris[0])
+        caplog.clear()
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(
                 mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode
@@ -1028,6 +1038,10 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     # Each surface's page re-reads a component with the tool that surface lists.
     assert _reread_of(direct) == theme.OWN_REREAD
     assert [_reread_of(content) for content in read] == [server.PUBLIC_REREAD] * 2
+    # The child's cache hint on the current URI reaches clients through the parent on
+    # 2026-07-28. A 2025-11-25 result carries no hint, so the client reads the defaults.
+    hint = (server.RENDERER_TTL_MS, "public") if mode != "legacy" else (0, "private")
+    assert (hinted.ttl_ms, hinted.cache_scope) == hint
     logged = [
         r.getMessage()
         for r in caplog.records

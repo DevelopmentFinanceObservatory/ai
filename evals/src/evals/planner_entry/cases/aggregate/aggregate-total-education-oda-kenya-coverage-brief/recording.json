@@ -4046,9 +4046,7 @@
           ],
           "variable": "net ODA for education"
         }
-      ],
-      "question": "Net ODA for education to Kenya",
-      "raw_text": false
+      ]
     }
   ],
   "task": "aggregate-total-education-oda-kenya-coverage-brief",

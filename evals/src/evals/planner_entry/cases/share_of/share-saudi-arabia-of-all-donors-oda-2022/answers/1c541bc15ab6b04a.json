@@ -8,12 +8,12 @@
       },
       "org.one.dfo/search_envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 5314,
-            "jev_output_tokens": 1020,
+            "jev_input_tokens": 5340,
+            "jev_output_tokens": 1519,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -22,15 +22,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 1,
-              "sources": 271
+              "sources": 377
             },
-            "total": 2480
+            "total": 901
           },
-          "trace_id": "f6b3f0f289db4a1d9e3ffd133c078a5e",
+          "trace_id": "4c82b910af584df7a73f33dd66e224e7",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -44,13 +44,13 @@
               "measure": [
                 {
                   "axis": "populationType",
-                  "kind": "elected",
+                  "kind": "named",
                   "value": "FinancialFlow"
                 },
                 {
                   "axis": "measuredProperty",
-                  "kind": "elected",
-                  "value": "amount"
+                  "kind": "named",
+                  "value": "grantEquivalent"
                 },
                 {
                   "axis": "measurementQualifier",
@@ -59,42 +59,31 @@
                 },
                 {
                   "axis": "financialFlowType",
-                  "kind": "elected",
+                  "kind": "named",
                   "value": "Disbursement"
-                },
-                {
-                  "axis": "nettingBasis",
-                  "kind": "elected",
-                  "value": "Net"
                 }
               ],
               "question": {
                 "dataset": "provenance/OECDDAC1",
-                "entity_readings": {
-                  "DAC countries": {
-                    "group_id": "groups/OECD.DAC",
-                    "reading": "total",
-                    "ref": "groups/OECD.DAC",
-                    "total": "DACCountriesTotal"
-                  },
-                  "OECD Development Assistance Committee": {
-                    "group_id": "groups/OECD.DAC",
-                    "reading": "node",
-                    "ref": "groups/OECD.DAC",
-                    "total": "DACCountriesTotal"
-                  }
-                },
-                "entity_words": {
-                  "DAC countries": "DAC",
-                  "OECD Development Assistance Committee": "DAC"
-                },
+                "entity_words": {},
                 "members_in_words": false,
                 "named_sets": [],
-                "named_sides": [
-                  "origin"
-                ],
+                "named_sides": [],
                 "noted_words": [
                   "official development assistance"
+                ],
+                "stated_scope": [
+                  {
+                    "axis": "measure_basis",
+                    "option_id": "measure_basis:grant_equivalent",
+                    "origin": {
+                      "end": 49,
+                      "kind": "text",
+                      "start": 32,
+                      "text": "grant equivalents"
+                    },
+                    "provenance": "explicit"
+                  }
                 ],
                 "whole_named": [],
                 "whole_sides": []
@@ -104,14 +93,7 @@
             },
             "assumptions": [],
             "departures": [],
-            "entity_refs": [
-              {
-                "refs": [
-                  "DACCountriesTotal"
-                ],
-                "text": "DAC"
-              }
-            ],
+            "entity_refs": [],
             "entry": {
               "asked": {
                 "excluded_datasets": [],
@@ -119,13 +101,13 @@
                 "measure": [
                   {
                     "axis": "populationType",
-                    "kind": "elected",
+                    "kind": "named",
                     "value": "FinancialFlow"
                   },
                   {
                     "axis": "measuredProperty",
-                    "kind": "elected",
-                    "value": "amount"
+                    "kind": "named",
+                    "value": "grantEquivalent"
                   },
                   {
                     "axis": "measurementQualifier",
@@ -134,42 +116,31 @@
                   },
                   {
                     "axis": "financialFlowType",
-                    "kind": "elected",
+                    "kind": "named",
                     "value": "Disbursement"
-                  },
-                  {
-                    "axis": "nettingBasis",
-                    "kind": "elected",
-                    "value": "Net"
                   }
                 ],
                 "question": {
                   "dataset": "provenance/OECDDAC1",
-                  "entity_readings": {
-                    "DAC countries": {
-                      "group_id": "groups/OECD.DAC",
-                      "reading": "total",
-                      "ref": "groups/OECD.DAC",
-                      "total": "DACCountriesTotal"
-                    },
-                    "OECD Development Assistance Committee": {
-                      "group_id": "groups/OECD.DAC",
-                      "reading": "node",
-                      "ref": "groups/OECD.DAC",
-                      "total": "DACCountriesTotal"
-                    }
-                  },
-                  "entity_words": {
-                    "DAC countries": "DAC",
-                    "OECD Development Assistance Committee": "DAC"
-                  },
+                  "entity_words": {},
                   "members_in_words": false,
                   "named_sets": [],
-                  "named_sides": [
-                    "origin"
-                  ],
+                  "named_sides": [],
                   "noted_words": [
                     "official development assistance"
+                  ],
+                  "stated_scope": [
+                    {
+                      "axis": "measure_basis",
+                      "option_id": "measure_basis:grant_equivalent",
+                      "origin": {
+                        "end": 49,
+                        "kind": "text",
+                        "start": 32,
+                        "text": "grant equivalents"
+                      },
+                      "provenance": "explicit"
+                    }
                   ],
                   "whole_named": [],
                   "whole_sides": []
@@ -178,70 +149,27 @@
                 "window": "named"
               },
               "assumptions": [],
-              "entity_groups": {
-                "origin": {
-                  "group_id": "groups/OECD.DAC",
-                  "holds_multilaterals": false,
-                  "label": "DAC countries",
-                  "members": [
-                    "country/AUS",
-                    "country/AUT",
-                    "country/BEL",
-                    "country/CAN",
-                    "country/CHE",
-                    "country/CZE",
-                    "country/DEU",
-                    "country/DNK",
-                    "country/ESP",
-                    "country/EST",
-                    "country/FIN",
-                    "country/FRA",
-                    "country/GBR",
-                    "country/GRC",
-                    "country/HUN",
-                    "country/IRL",
-                    "country/ISL",
-                    "country/ITA",
-                    "country/JPN",
-                    "country/KOR",
-                    "country/LTU",
-                    "country/LUX",
-                    "country/LVA",
-                    "country/NLD",
-                    "country/NOR",
-                    "country/NZL",
-                    "country/POL",
-                    "country/PRT",
-                    "country/SVK",
-                    "country/SVN",
-                    "country/SWE",
-                    "country/USA"
-                  ],
-                  "total": "DACCountriesTotal"
-                }
-              },
               "entry_kind": "identity",
               "identity": {
-                "entities": {
-                  "origin": [
-                    "DACCountriesTotal"
-                  ]
-                },
+                "entities": {},
                 "facets": {
                   "provenance": {
-                    "ref": "provenance/ONEOECDHeadlineODA",
+                    "ref": "provenance/OECDDAC1",
                     "state": "value"
                   }
                 },
                 "identity_version": "spec1",
+                "open_roles": [
+                  "origin"
+                ],
                 "requested_window": {
-                  "end_year": 2025,
+                  "end_year": 2022,
                   "kind": "range",
-                  "start_year": 1960
+                  "start_year": 2022
                 },
                 "shape": {
                   "kind": "statvar_schema",
-                  "measured_property": "amount",
+                  "measured_property": "grantEquivalent",
                   "measurement_qualifier": "Nominal",
                   "population_type": "FinancialFlow",
                   "stat_type": "measuredValue"
@@ -256,36 +184,20 @@
                   },
                   {
                     "binding": {
-                      "state": "unbound"
-                    },
-                    "property": "dacTypeOfFinance"
-                  },
-                  {
-                    "binding": {
                       "ref": "Disbursement",
                       "state": "value"
                     },
                     "property": "financialFlowType"
-                  },
-                  {
-                    "binding": {
-                      "ref": "Net",
-                      "state": "value"
-                    },
-                    "property": "nettingBasis"
                   }
                 ]
               },
               "operations": [],
-              "variable_text": "total official development assistance"
+              "variable_text": "Official development assistance grant equivalents across all donors in 2022"
             },
             "operations": [],
             "restatement": {
-              "entities": [
-                {
-                  "role_text": "donor",
-                  "text": "DAC"
-                }
+              "open_roles": [
+                "donor"
               ],
               "operations": [],
               "sources": [
@@ -295,8 +207,8 @@
                   "text": "OECD DAC1"
                 }
               ],
-              "time_text": "1960 to 2025",
-              "variable_text": "total official development assistance"
+              "time_text": "2022 to 2022",
+              "variable_text": "Official development assistance grant equivalents across all donors in 2022"
             },
             "sources": [
               {
@@ -305,97 +217,25 @@
                 "kind": "equivalent",
                 "label": "OECD Creditor Reporting System (CRS)",
                 "measure_differs": false,
-                "reason": "role_not_published",
-                "status": "greyed"
-              },
-              {
-                "current": true,
-                "key": "provenance/OECDDAC1",
-                "kind": "equivalent",
-                "label": "OECD DAC1",
-                "measure_differs": false,
-                "measure_label": "OECD headline ODA",
-                "series": 1,
-                "status": "offered",
-                "years": {
-                  "first": 1960,
-                  "last": 2025
-                }
-              },
-              {
-                "current": false,
-                "key": "provenance/OECDDAC2A",
-                "kind": "equivalent",
-                "label": "OECD DAC2a",
-                "measure_differs": false,
-                "measure_label": "net disbursements (bilateral flows)",
+                "measure_label": "grant equivalents",
                 "request": {
                   "entries": [
                     {
-                      "entity_groups": {
-                        "origin": {
-                          "group_id": "groups/OECD.DAC",
-                          "holds_multilaterals": false,
-                          "label": "DAC countries",
-                          "members": [
-                            "country/AUS",
-                            "country/AUT",
-                            "country/BEL",
-                            "country/CAN",
-                            "country/CHE",
-                            "country/CZE",
-                            "country/DEU",
-                            "country/DNK",
-                            "country/ESP",
-                            "country/EST",
-                            "country/FIN",
-                            "country/FRA",
-                            "country/GBR",
-                            "country/GRC",
-                            "country/HUN",
-                            "country/IRL",
-                            "country/ISL",
-                            "country/ITA",
-                            "country/JPN",
-                            "country/KOR",
-                            "country/LTU",
-                            "country/LUX",
-                            "country/LVA",
-                            "country/NLD",
-                            "country/NOR",
-                            "country/NZL",
-                            "country/POL",
-                            "country/PRT",
-                            "country/SVK",
-                            "country/SVN",
-                            "country/SWE",
-                            "country/USA"
-                          ],
-                          "total": "DACCountriesTotal"
-                        }
-                      },
                       "entry_kind": "identity",
                       "identity": {
-                        "entities": {
-                          "origin": [
-                            "DACCountriesTotal"
-                          ]
-                        },
-                        "facets": {
-                          "provenance": {
-                            "ref": "provenance/ONEDAC2aBilateral",
-                            "state": "value"
-                          }
-                        },
+                        "entities": {},
                         "identity_version": "spec1",
+                        "open_roles": [
+                          "origin"
+                        ],
                         "requested_window": {
-                          "end_year": 2025,
+                          "end_year": 2022,
                           "kind": "range",
-                          "start_year": 1960
+                          "start_year": 2022
                         },
                         "shape": {
                           "kind": "statvar_schema",
-                          "measured_property": "amount",
+                          "measured_property": "grantEquivalent",
                           "measurement_qualifier": "Nominal",
                           "population_type": "FinancialFlow",
                           "stat_type": "measuredValue"
@@ -403,16 +243,31 @@
                         "slots": [
                           {
                             "binding": {
-                              "ref": "DAC2aAidType206",
-                              "state": "value"
+                              "state": "unbound"
                             },
-                            "property": "dac2aAidType"
+                            "property": "crsCooperationModality"
                           },
                           {
                             "binding": {
                               "state": "unbound"
                             },
-                            "property": "dacTypeOfFinance"
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "refs": [
+                                "CRSTypeOfFlow10",
+                                "CRSTypeOfFlow60"
+                              ],
+                              "state": "set"
+                            },
+                            "property": "crsTypeOfFlow"
                           },
                           {
                             "binding": {
@@ -420,13 +275,6 @@
                               "state": "value"
                             },
                             "property": "financialFlowType"
-                          },
-                          {
-                            "binding": {
-                              "ref": "Net",
-                              "state": "value"
-                            },
-                            "property": "nettingBasis"
                           }
                         ]
                       },
@@ -438,13 +286,13 @@
                           "measure": [
                             {
                               "axis": "populationType",
-                              "kind": "elected",
+                              "kind": "named",
                               "value": "FinancialFlow"
                             },
                             {
                               "axis": "measuredProperty",
-                              "kind": "elected",
-                              "value": "amount"
+                              "kind": "named",
+                              "value": "grantEquivalent"
                             },
                             {
                               "axis": "measurementQualifier",
@@ -453,42 +301,31 @@
                             },
                             {
                               "axis": "financialFlowType",
-                              "kind": "elected",
+                              "kind": "named",
                               "value": "Disbursement"
-                            },
-                            {
-                              "axis": "nettingBasis",
-                              "kind": "elected",
-                              "value": "Net"
                             }
                           ],
                           "question": {
                             "dataset": "provenance/OECDDAC1",
-                            "entity_readings": {
-                              "DAC countries": {
-                                "group_id": "groups/OECD.DAC",
-                                "reading": "total",
-                                "ref": "groups/OECD.DAC",
-                                "total": "DACCountriesTotal"
-                              },
-                              "OECD Development Assistance Committee": {
-                                "group_id": "groups/OECD.DAC",
-                                "reading": "node",
-                                "ref": "groups/OECD.DAC",
-                                "total": "DACCountriesTotal"
-                              }
-                            },
-                            "entity_words": {
-                              "DAC countries": "DAC",
-                              "OECD Development Assistance Committee": "DAC"
-                            },
+                            "entity_words": {},
                             "members_in_words": false,
                             "named_sets": [],
-                            "named_sides": [
-                              "origin"
-                            ],
+                            "named_sides": [],
                             "noted_words": [
                               "official development assistance"
+                            ],
+                            "stated_scope": [
+                              {
+                                "axis": "measure_basis",
+                                "option_id": "measure_basis:grant_equivalent",
+                                "origin": {
+                                  "end": 49,
+                                  "kind": "text",
+                                  "start": 32,
+                                  "text": "grant equivalents"
+                                },
+                                "provenance": "explicit"
+                              }
                             ],
                             "whole_named": [],
                             "whole_sides": []
@@ -497,69 +334,26 @@
                           "window": "named"
                         },
                         "assumptions": [],
-                        "entity_groups": {
-                          "origin": {
-                            "group_id": "groups/OECD.DAC",
-                            "holds_multilaterals": false,
-                            "label": "DAC countries",
-                            "members": [
-                              "country/AUS",
-                              "country/AUT",
-                              "country/BEL",
-                              "country/CAN",
-                              "country/CHE",
-                              "country/CZE",
-                              "country/DEU",
-                              "country/DNK",
-                              "country/ESP",
-                              "country/EST",
-                              "country/FIN",
-                              "country/FRA",
-                              "country/GBR",
-                              "country/GRC",
-                              "country/HUN",
-                              "country/IRL",
-                              "country/ISL",
-                              "country/ITA",
-                              "country/JPN",
-                              "country/KOR",
-                              "country/LTU",
-                              "country/LUX",
-                              "country/LVA",
-                              "country/NLD",
-                              "country/NOR",
-                              "country/NZL",
-                              "country/POL",
-                              "country/PRT",
-                              "country/SVK",
-                              "country/SVN",
-                              "country/SWE",
-                              "country/USA"
-                            ],
-                            "total": "DACCountriesTotal"
-                          }
-                        },
                         "identity": {
-                          "entities": {
-                            "origin": [
-                              "DACCountriesTotal"
-                            ]
-                          },
+                          "entities": {},
                           "facets": {
                             "provenance": {
-                              "ref": "provenance/ONEOECDHeadlineODA",
+                              "ref": "provenance/OECDDAC1",
                               "state": "value"
                             }
                           },
                           "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
                           "requested_window": {
-                            "end_year": 2025,
+                            "end_year": 2022,
                             "kind": "range",
-                            "start_year": 1960
+                            "start_year": 2022
                           },
                           "shape": {
                             "kind": "statvar_schema",
-                            "measured_property": "amount",
+                            "measured_property": "grantEquivalent",
                             "measurement_qualifier": "Nominal",
                             "population_type": "FinancialFlow",
                             "stat_type": "measuredValue"
@@ -574,28 +368,15 @@
                             },
                             {
                               "binding": {
-                                "state": "unbound"
-                              },
-                              "property": "dacTypeOfFinance"
-                            },
-                            {
-                              "binding": {
                                 "ref": "Disbursement",
                                 "state": "value"
                               },
                               "property": "financialFlowType"
-                            },
-                            {
-                              "binding": {
-                                "ref": "Net",
-                                "state": "value"
-                              },
-                              "property": "nettingBasis"
                             }
                           ]
                         },
                         "offers": [
-                          "spec_5d16d607ac577661ee0449b0484b81d0"
+                          "spec_668a66e741fe4e46fe97e946c297cf2d"
                         ],
                         "publishers": [
                           {
@@ -604,17 +385,40 @@
                           }
                         ]
                       },
-                      "variable_text": "total official development assistance"
+                      "variable_text": "Official development assistance grant equivalents across all donors in 2022"
                     }
                   ],
                   "kind": "dataset_resubmit"
                 },
-                "series": 1,
+                "series": 71192,
                 "status": "offered",
                 "years": {
-                  "first": 1960,
-                  "last": 2024
+                  "first": 2022,
+                  "last": 2022
                 }
+              },
+              {
+                "current": true,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "measure_label": "grant equivalents",
+                "series": 55,
+                "status": "offered",
+                "years": {
+                  "first": 2022,
+                  "last": 2022
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "reason": "measure_not_published",
+                "status": "greyed"
               },
               {
                 "current": false,
@@ -634,33 +438,32 @@
                 "kind": "equivalent",
                 "label": "IATI",
                 "measure_differs": false,
-                "reason": "role_not_published",
+                "reason": "measure_not_published",
                 "status": "greyed"
               }
             ],
             "spec": {
               "definition": {
                 "identity": {
-                  "entities": {
-                    "origin": [
-                      "DACCountriesTotal"
-                    ]
-                  },
+                  "entities": {},
                   "facets": {
                     "provenance": {
-                      "ref": "provenance/ONEOECDHeadlineODA",
+                      "ref": "provenance/OECDDAC1",
                       "state": "value"
                     }
                   },
                   "identity_version": "spec1",
+                  "open_roles": [
+                    "origin"
+                  ],
                   "requested_window": {
-                    "end_year": 2025,
+                    "end_year": 2022,
                     "kind": "range",
-                    "start_year": 1960
+                    "start_year": 2022
                   },
                   "shape": {
                     "kind": "statvar_schema",
-                    "measured_property": "amount",
+                    "measured_property": "grantEquivalent",
                     "measurement_qualifier": "Nominal",
                     "population_type": "FinancialFlow",
                     "stat_type": "measuredValue"
@@ -675,42 +478,40 @@
                     },
                     {
                       "binding": {
-                        "state": "unbound"
-                      },
-                      "property": "dacTypeOfFinance"
-                    },
-                    {
-                      "binding": {
                         "ref": "Disbursement",
                         "state": "value"
                       },
                       "property": "financialFlowType"
-                    },
-                    {
-                      "binding": {
-                        "ref": "Net",
-                        "state": "value"
-                      },
-                      "property": "nettingBasis"
                     }
                   ]
                 },
                 "schema_version": 1,
-                "spec_id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
+                "spec_id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1"
               },
               "resolved": {
                 "alternative_measures": [],
-                "available_at_place": true,
                 "concept_label": "official development assistance",
                 "confidence": "high",
                 "coverage": {
-                  "evidence": "facet_metadata",
+                  "dimensions": [
+                    {
+                      "count": 50,
+                      "label": "providers"
+                    },
+                    {
+                      "count": 1,
+                      "label": "sources"
+                    },
+                    {
+                      "count": 1,
+                      "label": "variables"
+                    }
+                  ],
                   "has_data": true,
-                  "kind": "exact",
-                  "observation_count": 66,
+                  "kind": "breadth",
                   "window": {
-                    "end_year": 2025,
-                    "start_year": 1960
+                    "end_year": 2022,
+                    "start_year": 2022
                   }
                 },
                 "coverage_stamp": "88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f",
@@ -718,67 +519,23 @@
                   "licence": {
                     "label": "OECD Terms and Conditions"
                   },
-                  "rows": 66,
-                  "rows_exact": false,
-                  "series": 2,
+                  "rows": 55,
+                  "rows_exact": true,
+                  "series": 55,
                   "window": {
-                    "end_year": 2025,
-                    "start_year": 1960
+                    "end_year": 2022,
+                    "start_year": 2022
                   }
                 },
-                "entities": [
+                "entities": [],
+                "entity_options": [
                   {
-                    "entity_type": "DACGroup",
-                    "label": "DAC countries",
-                    "multilateral": false,
-                    "party_kind": "total",
-                    "ref": "DACCountriesTotal",
-                    "role": "origin"
+                    "options": [],
+                    "role": "origin",
+                    "source": "observed",
+                    "truncated": true
                   }
                 ],
-                "entity_groups": {
-                  "origin": {
-                    "group_id": "groups/OECD.DAC",
-                    "holds_multilaterals": false,
-                    "label": "DAC countries",
-                    "members": [
-                      "country/AUS",
-                      "country/AUT",
-                      "country/BEL",
-                      "country/CAN",
-                      "country/CHE",
-                      "country/CZE",
-                      "country/DEU",
-                      "country/DNK",
-                      "country/ESP",
-                      "country/EST",
-                      "country/FIN",
-                      "country/FRA",
-                      "country/GBR",
-                      "country/GRC",
-                      "country/HUN",
-                      "country/IRL",
-                      "country/ISL",
-                      "country/ITA",
-                      "country/JPN",
-                      "country/KOR",
-                      "country/LTU",
-                      "country/LUX",
-                      "country/LVA",
-                      "country/NLD",
-                      "country/NOR",
-                      "country/NZL",
-                      "country/POL",
-                      "country/PRT",
-                      "country/SVK",
-                      "country/SVN",
-                      "country/SWE",
-                      "country/USA"
-                    ],
-                    "total": "DACCountriesTotal"
-                  }
-                },
-                "entity_options": [],
                 "facet_options": [
                   {
                     "axis": "provenance",
@@ -821,8 +578,9 @@
                       "id": "dfo",
                       "label": "Development Finance Observatory"
                     },
-                    "label": "OECD headline ODA (net flows to 2017, grant equivalents from 2018)",
-                    "ref": "provenance/ONEOECDHeadlineODA",
+                    "documentation": "/api/graph/documentation/provenance/OECDDAC1",
+                    "label": "OECD DAC1",
+                    "ref": "provenance/OECDDAC1",
                     "source": {
                       "label": "Organisation for Economic Co-operation and Development (OECD)",
                       "ref": "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
@@ -843,46 +601,46 @@
                 },
                 "headline": {
                   "named_window": {
-                    "end_year": 2025,
-                    "start_year": 1960
+                    "end_year": 2022,
+                    "start_year": 2022
                   },
-                  "observations": 1,
+                  "observations": 55,
                   "recent_years": [
                     {
-                      "observations": 1,
+                      "observations": 55,
                       "role_counts": {
-                        "financingProvider": 1
+                        "financingProvider": 55
                       },
-                      "series": 1,
-                      "year": 2025
+                      "series": 55,
+                      "year": 2022
                     },
                     {
-                      "observations": 1,
+                      "observations": 54,
                       "role_counts": {
-                        "financingProvider": 1
+                        "financingProvider": 54
                       },
-                      "series": 1,
-                      "year": 2024
+                      "series": 54,
+                      "year": 2021
                     },
                     {
-                      "observations": 1,
+                      "observations": 54,
                       "role_counts": {
-                        "financingProvider": 1
+                        "financingProvider": 54
                       },
-                      "series": 1,
-                      "year": 2023
+                      "series": 54,
+                      "year": 2020
                     }
                   ],
                   "role_counts": {
-                    "financingProvider": 1
+                    "financingProvider": 55
                   },
-                  "series": 1,
-                  "year": 2025,
+                  "series": 55,
+                  "year": 2022,
                   "year_named": true
                 },
                 "inapplicable_slots": [
-                  "dacTypeOfFinance",
-                  "financialObligationType"
+                  "financialObligationType",
+                  "nettingBasis"
                 ],
                 "measure_axis_values": [
                   {
@@ -895,8 +653,8 @@
                   {
                     "axis": "measuredProperty",
                     "value": {
-                      "label": "amount",
-                      "ref": "amount"
+                      "label": "grant equivalent",
+                      "ref": "grantEquivalent"
                     }
                   },
                   {
@@ -912,22 +670,14 @@
                       "label": "disbursement",
                       "ref": "Disbursement"
                     }
-                  },
-                  {
-                    "axis": "nettingBasis",
-                    "value": {
-                      "label": "net",
-                      "ref": "Net"
-                    }
                   }
                 ],
-                "measure_label": "OECD headline ODA",
+                "measure_label": "grant equivalents",
                 "measure_label_axes": [
                   "populationType",
                   "measuredProperty",
                   "measurementQualifier",
-                  "financialFlowType",
-                  "nettingBasis"
+                  "financialFlowType"
                 ],
                 "price_bases": [
                   {
@@ -940,30 +690,372 @@
                   }
                 ],
                 "published_tables": "OECD DAC1",
-                "rendered_sentence": "OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
+                "rendered_sentence": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
+                "role_axis_facts": [
+                  {
+                    "holds_multilaterals": true,
+                    "member_count": 50,
+                    "members_available": true,
+                    "role": "origin"
+                  }
+                ],
+                "scope": {
+                  "axis": "origin",
+                  "members": [
+                    {
+                      "entity_type": "DACGroup",
+                      "label": "DAC countries",
+                      "ref": "DACCountriesTotal",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "DACGroup",
+                      "label": "DAC EU members",
+                      "ref": "DACEUMembers",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "DACGroup",
+                      "label": "multilaterals (DAC)",
+                      "ref": "DACMultilaterals",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "DACGroup",
+                      "label": "non-DAC countries (DAC)",
+                      "ref": "DACNonDACCountries",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Organization",
+                      "label": "European Union institutions",
+                      "ref": "EuropeanUnionInstitutions",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Grouping",
+                      "label": "Group of Seven",
+                      "ref": "GroupOfSeven",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "United Arab Emirates",
+                      "ref": "country/ARE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Australia",
+                      "ref": "country/AUS",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Austria",
+                      "ref": "country/AUT",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Azerbaijan",
+                      "ref": "country/AZE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Belgium",
+                      "ref": "country/BEL",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Bulgaria",
+                      "ref": "country/BGR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Canada",
+                      "ref": "country/CAN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Switzerland",
+                      "ref": "country/CHE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Republic of Cyprus",
+                      "ref": "country/CYP",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Czech Republic",
+                      "ref": "country/CZE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Germany",
+                      "ref": "country/DEU",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Denmark",
+                      "ref": "country/DNK",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Spain",
+                      "ref": "country/ESP",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Estonia",
+                      "ref": "country/EST",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Finland",
+                      "ref": "country/FIN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "France",
+                      "ref": "country/FRA",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "United Kingdom",
+                      "ref": "country/GBR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Greece",
+                      "ref": "country/GRC",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Croatia",
+                      "ref": "country/HRV",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Hungary",
+                      "ref": "country/HUN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Ireland",
+                      "ref": "country/IRL",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Iceland",
+                      "ref": "country/ISL",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Israel",
+                      "ref": "country/ISR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Italy",
+                      "ref": "country/ITA",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Japan",
+                      "ref": "country/JPN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Kazakhstan",
+                      "ref": "country/KAZ",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "South Korea",
+                      "ref": "country/KOR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Kuwait",
+                      "ref": "country/KWT",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Liechtenstein",
+                      "ref": "country/LIE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Lithuania",
+                      "ref": "country/LTU",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Luxembourg",
+                      "ref": "country/LUX",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Latvia",
+                      "ref": "country/LVA",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Monaco",
+                      "ref": "country/MCO",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Malta",
+                      "ref": "country/MLT",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Netherlands",
+                      "ref": "country/NLD",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Norway",
+                      "ref": "country/NOR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "New Zealand",
+                      "ref": "country/NZL",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Poland",
+                      "ref": "country/POL",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Portugal",
+                      "ref": "country/PRT",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Qatar",
+                      "ref": "country/QAT",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Romania",
+                      "ref": "country/ROU",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Saudi Arabia",
+                      "ref": "country/SAU",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Slovakia",
+                      "ref": "country/SVK",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Slovenia",
+                      "ref": "country/SVN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Sweden",
+                      "ref": "country/SWE",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Thailand",
+                      "ref": "country/THA",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Turkey",
+                      "ref": "country/TUR",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "Taiwan",
+                      "ref": "country/TWN",
+                      "role": "origin"
+                    },
+                    {
+                      "entity_type": "Country",
+                      "label": "United States of America",
+                      "ref": "country/USA",
+                      "role": "origin"
+                    }
+                  ]
+                },
                 "scope_choices": {
                   "base": {
                     "identity": {
-                      "entities": {
-                        "origin": [
-                          "DACCountriesTotal"
-                        ]
-                      },
+                      "entities": {},
                       "facets": {
                         "provenance": {
-                          "ref": "provenance/ONEOECDHeadlineODA",
+                          "ref": "provenance/OECDDAC1",
                           "state": "value"
                         }
                       },
                       "identity_version": "spec1",
+                      "open_roles": [
+                        "origin"
+                      ],
                       "requested_window": {
-                        "end_year": 2025,
+                        "end_year": 2022,
                         "kind": "range",
-                        "start_year": 1960
+                        "start_year": 2022
                       },
                       "shape": {
                         "kind": "statvar_schema",
-                        "measured_property": "amount",
+                        "measured_property": "grantEquivalent",
                         "measurement_qualifier": "Nominal",
                         "population_type": "FinancialFlow",
                         "stat_type": "measuredValue"
@@ -978,248 +1070,36 @@
                         },
                         {
                           "binding": {
-                            "state": "unbound"
-                          },
-                          "property": "dacTypeOfFinance"
-                        },
-                        {
-                          "binding": {
                             "ref": "Disbursement",
                             "state": "value"
                           },
                           "property": "financialFlowType"
-                        },
-                        {
-                          "binding": {
-                            "ref": "Net",
-                            "state": "value"
-                          },
-                          "property": "nettingBasis"
                         }
                       ]
                     },
                     "schema_version": 1,
-                    "spec_id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
+                    "spec_id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1"
                   },
-                  "choices": [
-                    {
-                      "active": "measure_basis:oecd_headline",
-                      "axis": "measure_basis",
-                      "id": "spec_8f6d9c46ec3a86e490d482f406384ad9:measure_basis",
-                      "options": [
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "shape",
-                            "measured_property": "amount",
-                            "netting_basis": "Gross"
-                          },
-                          "label": "gross disbursements, current USD",
-                          "option_id": "measure_basis:gross"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "shape",
-                            "measured_property": "amount",
-                            "netting_basis": "Net"
-                          },
-                          "label": "net disbursements, current USD",
-                          "option_id": "measure_basis:net"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "shape",
-                            "measured_property": "grantEquivalent",
-                            "netting_basis": null
-                          },
-                          "label": "grant equivalents, current USD",
-                          "option_id": "measure_basis:grant_equivalent"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "shape",
-                            "measured_property": "amount",
-                            "netting_basis": null
-                          },
-                          "label": "commitments, current USD",
-                          "option_id": "measure_basis:commitments"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "shape",
-                            "measured_property": "amount",
-                            "netting_basis": "Net",
-                            "provenance": "provenance/ONEOECDHeadlineODA"
-                          },
-                          "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
-                          "option_id": "measure_basis:oecd_headline"
-                        }
-                      ],
-                      "provenance": "default",
-                      "rule": "measure_basis_convention"
-                    },
-                    {
-                      "active": "provider:contributions",
-                      "axis": "provider",
-                      "id": "spec_8f6d9c46ec3a86e490d482f406384ad9:provider",
-                      "options": [
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "slot",
-                            "refs": [
-                              "DAC1AidType1015"
-                            ],
-                            "slot": "dac1AidType",
-                            "state": "value"
-                          },
-                          "label": "bilateral flows only",
-                          "option_id": "provider:bilateral"
-                        },
-                        {
-                          "availability": {
-                            "code": "contributions_counted",
-                            "detail": {
-                              "dataset": "provenance/OECDDAC1"
-                            },
-                            "status": "unavailable"
-                          },
-                          "binding": {
-                            "kind": "provider",
-                            "scope": "inclusive"
-                          },
-                          "label": "bilateral plus imputed multilateral",
-                          "option_id": "provider:inclusive"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "provider",
-                            "scope": "contributions"
-                          },
-                          "label": "bilateral plus core contributions to multilaterals",
-                          "option_id": "provider:contributions"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "slot",
-                            "refs": [
-                              "DAC1AidType2000"
-                            ],
-                            "slot": "dac1AidType",
-                            "state": "value"
-                          },
-                          "label": "core contributions to multilaterals",
-                          "option_id": "provider:multilateral"
-                        }
-                      ],
-                      "provenance": "default",
-                      "rule": "contribution_total"
-                    }
-                  ],
+                  "choices": [],
                   "compiled": {
                     "components": [
                       {
                         "identity": {
-                          "entities": {
-                            "origin": [
-                              "DACCountriesTotal"
-                            ]
-                          },
-                          "identity_version": "spec1",
-                          "requested_window": {
-                            "end_year": 2017,
-                            "kind": "range",
-                            "start_year": 1960
-                          },
-                          "shape": {
-                            "kind": "statvar_schema",
-                            "measured_property": "amount",
-                            "measurement_qualifier": "Nominal",
-                            "population_type": "FinancialFlow",
-                            "stat_type": "measuredValue"
-                          },
-                          "slots": [
-                            {
-                              "binding": {
-                                "ref": "DAC1AidType1010",
-                                "state": "value"
-                              },
-                              "property": "dac1AidType"
-                            },
-                            {
-                              "binding": {
-                                "state": "unbound"
-                              },
-                              "property": "dacTypeOfFinance"
-                            },
-                            {
-                              "binding": {
-                                "ref": "Disbursement",
-                                "state": "value"
-                              },
-                              "property": "financialFlowType"
-                            },
-                            {
-                              "binding": {
-                                "ref": "Net",
-                                "state": "value"
-                              },
-                              "property": "nettingBasis"
+                          "entities": {},
+                          "facets": {
+                            "provenance": {
+                              "ref": "provenance/OECDDAC1",
+                              "state": "value"
                             }
-                          ]
-                        },
-                        "periods": [
-                          [
-                            1960,
-                            2017
-                          ]
-                        ],
-                        "provenance": "provenance/OECDDAC1",
-                        "role": "headline_net",
-                        "stat_vars": 1
-                      },
-                      {
-                        "identity": {
-                          "entities": {
-                            "origin": [
-                              "DACCountriesTotal"
-                            ]
                           },
                           "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
                           "requested_window": {
-                            "end_year": 2025,
+                            "end_year": 2022,
                             "kind": "range",
-                            "start_year": 2018
+                            "start_year": 2022
                           },
                           "shape": {
                             "kind": "statvar_schema",
@@ -1238,12 +1118,6 @@
                             },
                             {
                               "binding": {
-                                "state": "unbound"
-                              },
-                              "property": "dacTypeOfFinance"
-                            },
-                            {
-                              "binding": {
                                 "ref": "Disbursement",
                                 "state": "value"
                               },
@@ -1251,38 +1125,30 @@
                             }
                           ]
                         },
-                        "periods": [
-                          [
-                            2018,
-                            2025
-                          ]
-                        ],
                         "provenance": "provenance/OECDDAC1",
-                        "role": "headline_ge",
-                        "stat_vars": 1
+                        "role": "whole"
                       }
                     ],
                     "identity": {
-                      "entities": {
-                        "origin": [
-                          "DACCountriesTotal"
-                        ]
-                      },
+                      "entities": {},
                       "facets": {
                         "provenance": {
-                          "ref": "provenance/ONEOECDHeadlineODA",
+                          "ref": "provenance/OECDDAC1",
                           "state": "value"
                         }
                       },
                       "identity_version": "spec1",
+                      "open_roles": [
+                        "origin"
+                      ],
                       "requested_window": {
-                        "end_year": 2025,
+                        "end_year": 2022,
                         "kind": "range",
-                        "start_year": 1960
+                        "start_year": 2022
                       },
                       "shape": {
                         "kind": "statvar_schema",
-                        "measured_property": "amount",
+                        "measured_property": "grantEquivalent",
                         "measurement_qualifier": "Nominal",
                         "population_type": "FinancialFlow",
                         "stat_type": "measuredValue"
@@ -1297,31 +1163,34 @@
                         },
                         {
                           "binding": {
-                            "state": "unbound"
-                          },
-                          "property": "dacTypeOfFinance"
-                        },
-                        {
-                          "binding": {
                             "ref": "Disbursement",
                             "state": "value"
                           },
                           "property": "financialFlowType"
-                        },
-                        {
-                          "binding": {
-                            "ref": "Net",
-                            "state": "value"
-                          },
-                          "property": "nettingBasis"
                         }
                       ]
                     },
-                    "spec_id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
+                    "spec_id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1"
                   },
-                  "dropped_entries": [],
+                  "dropped_entries": [
+                    {
+                      "cause": "axis_absent",
+                      "code": "stated_choice_not_applied",
+                      "entry": {
+                        "axis": "measure_basis",
+                        "option_id": "measure_basis:grant_equivalent",
+                        "origin": {
+                          "end": 49,
+                          "kind": "text",
+                          "start": 32,
+                          "text": "grant equivalents"
+                        },
+                        "provenance": "explicit"
+                      }
+                    }
+                  ],
                   "entries": [],
-                  "id": "spec_8f6d9c46ec3a86e490d482f406384ad9",
+                  "id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1",
                   "ledger": [],
                   "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
                 },
@@ -1333,11 +1202,10 @@
                     "segment": "heading",
                     "states": [
                       "how:financialFlowType",
-                      "how:nettingBasis",
                       "axis:populationType",
                       "axis:measuredProperty"
                     ],
-                    "text": "OECD headline ODA"
+                    "text": "Grant equivalents"
                   },
                   {
                     "entity_refs": [],
@@ -1348,16 +1216,14 @@
                   },
                   {
                     "binding_ref": "origin:",
-                    "entity_refs": [
-                      "DACCountriesTotal"
-                    ],
+                    "entity_refs": [],
                     "kind": "slot",
                     "role": "origin",
                     "segment": "heading",
                     "states": [
                       "origin:"
                     ],
-                    "text": "DAC countries"
+                    "text": "50 providers"
                   },
                   {
                     "entity_refs": [],
@@ -1380,30 +1246,10 @@
                   },
                   {
                     "axis": "how",
-                    "binding_ref": "how:dacTypeOfFinance",
-                    "entity_refs": [],
-                    "kind": "slot",
-                    "property_dcid": "dacTypeOfFinance",
-                    "segment": "heading",
-                    "states": [],
-                    "text": ""
-                  },
-                  {
-                    "axis": "how",
                     "binding_ref": "how:financialFlowType",
                     "entity_refs": [],
                     "kind": "slot",
                     "property_dcid": "financialFlowType",
-                    "segment": "heading",
-                    "states": [],
-                    "text": ""
-                  },
-                  {
-                    "axis": "how",
-                    "binding_ref": "how:nettingBasis",
-                    "entity_refs": [],
-                    "kind": "slot",
-                    "property_dcid": "nettingBasis",
                     "segment": "heading",
                     "states": [],
                     "text": ""
@@ -1422,7 +1268,7 @@
                     "kind": "text",
                     "segment": "heading",
                     "states": [],
-                    "text": ", "
+                    "text": " "
                   },
                   {
                     "axis": "when",
@@ -1433,7 +1279,7 @@
                     "states": [
                       "when:"
                     ],
-                    "text": "1960 to 2025"
+                    "text": "in 2022"
                   },
                   {
                     "entity_refs": [],
@@ -1494,10 +1340,10 @@
                       "label": "Development Finance Observatory"
                     }
                   ],
-                  "label": "net disbursements (official development assistance)",
+                  "label": "grant equivalents (official development assistance)",
                   "measured_property": {
-                    "label": "amount",
-                    "ref": "amount"
+                    "label": "grant equivalent",
+                    "ref": "grantEquivalent"
                   },
                   "measurement_denominator_unresolved": false,
                   "measurement_qualifier": {
@@ -1505,13 +1351,13 @@
                     "ref": "Nominal"
                   },
                   "member_count": 1,
-                  "member_digest": "d536c3f6265b1284e5a849244295c0e9f725c37c3da66ce8a8164cba71d9c61b",
+                  "member_digest": "e862a61e69e453ee2beff5a66927f5bbf05b12fe9e905d1097b05486f30db35b",
                   "population_type": {
                     "label": "financial flow",
                     "ref": "FinancialFlow"
                   },
                   "refine_supported": true,
-                  "shape_id": "financialflow_amount_measuredvalue_nominal_family_f1112b09",
+                  "shape_id": "financialflow_grantequivalent_measuredvalue_nominal_family_af81dd0d",
                   "slot_keys": [
                     {
                       "axis": "how",
@@ -1527,22 +1373,6 @@
                       "property": {
                         "label": "financial flow type",
                         "ref": "financialFlowType"
-                      }
-                    },
-                    {
-                      "axis": "how",
-                      "label": "netting basis",
-                      "property": {
-                        "label": "netting basis",
-                        "ref": "nettingBasis"
-                      }
-                    },
-                    {
-                      "axis": "how",
-                      "label": "DAC type of finance",
-                      "property": {
-                        "label": "DAC type of finance",
-                        "ref": "dacTypeOfFinance"
                       }
                     },
                     {
@@ -1564,6 +1394,8 @@
                   }
                 },
                 "skills": [
+                  "oda-dataset-selection",
+                  "oda-measures",
                   "oda-dac1"
                 ],
                 "slot_options": [
@@ -1581,7 +1413,7 @@
                         "member_count": 8,
                         "parent": "DAC1AidType1010",
                         "relation": "child",
-                        "served_rows": 66,
+                        "served_rows": 55,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1595,7 +1427,7 @@
                         "member_count": 8,
                         "parent": "DAC1AidType1010",
                         "relation": "child",
-                        "served_rows": 66,
+                        "served_rows": 55,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1609,7 +1441,7 @@
                         "member_count": 7,
                         "parent": "DAC1AidType1010",
                         "relation": "child",
-                        "served_rows": 27,
+                        "served_rows": 18,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1623,25 +1455,12 @@
                         "member_count": 7,
                         "parent": "DAC1AidType1010",
                         "relation": "child",
-                        "served_rows": 25,
+                        "served_rows": 6,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
                             "label": "contribution to the IDA Debt Reduction Facility",
                             "ref": "DAC1AidType2902"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 2,
-                        "relation": "parent",
-                        "served_rows": 65,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "official and private flow",
-                            "ref": "DAC1AidType5"
                           },
                           "value_kind": "enum_value"
                         }
@@ -1696,41 +1515,6 @@
                   },
                   {
                     "binding": {
-                      "kind": "value",
-                      "value": {
-                        "ref": {
-                          "label": "net",
-                          "ref": "Net"
-                        },
-                        "value_kind": "enum_value"
-                      }
-                    },
-                    "key": {
-                      "axis": "how",
-                      "label": "netting basis",
-                      "property": {
-                        "label": "netting basis",
-                        "ref": "nettingBasis"
-                      }
-                    },
-                    "summable": false
-                  },
-                  {
-                    "binding": {
-                      "kind": "unbound"
-                    },
-                    "key": {
-                      "axis": "how",
-                      "label": "DAC type of finance",
-                      "property": {
-                        "label": "DAC type of finance",
-                        "ref": "dacTypeOfFinance"
-                      }
-                    },
-                    "summable": false
-                  },
-                  {
-                    "binding": {
                       "kind": "unbound"
                     },
                     "key": {
@@ -1744,8 +1528,8 @@
                       "kind": "value",
                       "value": {
                         "time_window": {
-                          "end_year": 2025,
-                          "start_year": 1960
+                          "end_year": 2022,
+                          "start_year": 2022
                         },
                         "value_kind": "time_window"
                       }
@@ -1776,13 +1560,12 @@
                 ],
                 "stat_vars": {
                   "data_date_range": {
-                    "end": "2025",
-                    "start": "1960"
+                    "end": "2022",
+                    "start": "2022"
                   },
-                  "member_count": 2,
+                  "member_count": 1,
                   "member_count_exact": true,
-                  "served_count": 2,
-                  "splices_components": true
+                  "served_count": 1
                 },
                 "trace": {
                   "capability_version": "cap_ee19a69ce9555d4d",
@@ -1802,19 +1585,14 @@
                       ],
                       "selected": [],
                       "slot": "dac1AidType",
-                      "text": "official development assistance"
+                      "text": "Official development assistance"
                     }
                   ],
                   "requested_window": {
-                    "end_year": 2025,
-                    "start_year": 1960
+                    "end_year": 2022,
+                    "start_year": 2022
                   },
-                  "resolved_entities": [
-                    {
-                      "label": "DAC countries",
-                      "ref": "DACCountriesTotal"
-                    }
-                  ],
+                  "resolved_entities": [],
                   "resolved_sources": [
                     {
                       "data_commons": {
@@ -1868,37 +1646,6 @@
                       ]
                     },
                     {
-                      "binding_kind": "value",
-                      "key": {
-                        "axis": "how",
-                        "label": "netting basis",
-                        "property": {
-                          "label": "netting basis",
-                          "ref": "nettingBasis"
-                        }
-                      },
-                      "provenance": "measure_elected",
-                      "refs": [
-                        {
-                          "label": "net",
-                          "ref": "Net"
-                        }
-                      ]
-                    },
-                    {
-                      "binding_kind": "unbound",
-                      "key": {
-                        "axis": "how",
-                        "label": "DAC type of finance",
-                        "property": {
-                          "label": "DAC type of finance",
-                          "ref": "dacTypeOfFinance"
-                        }
-                      },
-                      "provenance": "binder",
-                      "refs": []
-                    },
-                    {
                       "binding_kind": "unbound",
                       "key": {
                         "axis": "where",
@@ -1939,13 +1686,10 @@
                       "base_year_min": 2023,
                       "code": "AED",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2021,
-                        "start_year": 1997
-                      },
+                      "current_years": null,
                       "noun": "UAE dirhams"
                     },
                     {
@@ -1953,12 +1697,12 @@
                       "base_year_min": 2002,
                       "code": "AFN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2002
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Afghan afghanis"
                     },
@@ -1967,12 +1711,12 @@
                       "base_year_min": 1980,
                       "code": "ALL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Albanian leks"
                     },
@@ -1981,12 +1725,12 @@
                       "base_year_min": 1992,
                       "code": "AMD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Armenian drams"
                     },
@@ -1995,12 +1739,12 @@
                       "base_year_min": 1991,
                       "code": "AOA",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1991
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Angolan kwanzas"
                     },
@@ -2009,12 +1753,12 @@
                       "base_year_min": 1980,
                       "code": "ARS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Argentine pesos"
                     },
@@ -2023,12 +1767,12 @@
                       "base_year_min": 1960,
                       "code": "AUD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Australian dollars"
                     },
@@ -2037,12 +1781,12 @@
                       "base_year_min": 1995,
                       "code": "AWG",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1995
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Aruban florins"
                     },
@@ -2051,13 +1795,10 @@
                       "base_year_min": 2023,
                       "code": "AZN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2019,
-                        "start_year": 2014
-                      },
+                      "current_years": null,
                       "noun": "Azerbaijani manats"
                     },
                     {
@@ -2065,12 +1806,12 @@
                       "base_year_min": 1996,
                       "code": "BAM",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1996
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bosnia-Herzegovina convertible marks"
                     },
@@ -2079,12 +1820,12 @@
                       "base_year_min": 1980,
                       "code": "BBD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Barbadian dollars"
                     },
@@ -2093,12 +1834,12 @@
                       "base_year_min": 1980,
                       "code": "BDT",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bangladeshi taka"
                     },
@@ -2107,12 +1848,12 @@
                       "base_year_min": 1980,
                       "code": "BHD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bahraini dinars"
                     },
@@ -2121,12 +1862,12 @@
                       "base_year_min": 1980,
                       "code": "BIF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Burundian francs"
                     },
@@ -2135,12 +1876,12 @@
                       "base_year_min": 1985,
                       "code": "BND",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1985
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Brunei dollars"
                     },
@@ -2149,12 +1890,12 @@
                       "base_year_min": 1980,
                       "code": "BOB",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bolivian bolivianos"
                     },
@@ -2163,12 +1904,12 @@
                       "base_year_min": 1986,
                       "code": "BRL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1986
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Brazilian reais"
                     },
@@ -2177,12 +1918,12 @@
                       "base_year_min": 1980,
                       "code": "BSD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bahamian dollars"
                     },
@@ -2191,12 +1932,12 @@
                       "base_year_min": 1980,
                       "code": "BTN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Bhutanese ngultrums"
                     },
@@ -2205,12 +1946,12 @@
                       "base_year_min": 1980,
                       "code": "BWP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Botswana pula"
                     },
@@ -2219,12 +1960,12 @@
                       "base_year_min": 1992,
                       "code": "BYN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Belarusian rubles"
                     },
@@ -2233,12 +1974,12 @@
                       "base_year_min": 1980,
                       "code": "BZD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Belize dollars"
                     },
@@ -2247,12 +1988,12 @@
                       "base_year_min": 1960,
                       "code": "CAD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Canadian dollars"
                     },
@@ -2261,12 +2002,12 @@
                       "base_year_min": 1991,
                       "code": "CDF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1991
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Congolese francs"
                     },
@@ -2275,12 +2016,12 @@
                       "base_year_min": 1960,
                       "code": "CHF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Swiss francs"
                     },
@@ -2289,12 +2030,12 @@
                       "base_year_min": 1980,
                       "code": "CLP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Chilean pesos"
                     },
@@ -2303,12 +2044,12 @@
                       "base_year_min": 1980,
                       "code": "CNY",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Chinese yuan"
                     },
@@ -2317,12 +2058,12 @@
                       "base_year_min": 1980,
                       "code": "COP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Colombian pesos"
                     },
@@ -2331,12 +2072,12 @@
                       "base_year_min": 1980,
                       "code": "CRC",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Costa Rican colones"
                     },
@@ -2345,12 +2086,12 @@
                       "base_year_min": 1980,
                       "code": "CVE",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Cape Verdean escudos"
                     },
@@ -2359,12 +2100,12 @@
                       "base_year_min": 1998,
                       "code": "CZK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1998
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Czech korunas"
                     },
@@ -2373,12 +2114,12 @@
                       "base_year_min": 1990,
                       "code": "DJF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1990
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Djiboutian francs"
                     },
@@ -2387,12 +2128,12 @@
                       "base_year_min": 1960,
                       "code": "DKK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Danish kroner"
                     },
@@ -2401,12 +2142,12 @@
                       "base_year_min": 1980,
                       "code": "DOP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Dominican pesos"
                     },
@@ -2415,12 +2156,12 @@
                       "base_year_min": 1980,
                       "code": "DZD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Algerian dinars"
                     },
@@ -2429,12 +2170,12 @@
                       "base_year_min": 1980,
                       "code": "EGP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Egyptian pounds"
                     },
@@ -2443,13 +2184,10 @@
                       "base_year_min": 1992,
                       "code": "ERN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2019,
-                        "start_year": 1992
-                      },
+                      "current_years": null,
                       "noun": "Eritrean nakfas"
                     },
                     {
@@ -2457,12 +2195,12 @@
                       "base_year_min": 1980,
                       "code": "ETB",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Ethiopian birr"
                     },
@@ -2471,12 +2209,12 @@
                       "base_year_min": 1973,
                       "code": "EUR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1973
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "euros"
                     },
@@ -2485,12 +2223,12 @@
                       "base_year_min": 1980,
                       "code": "FJD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Fijian dollars"
                     },
@@ -2499,12 +2237,12 @@
                       "base_year_min": 1960,
                       "code": "GBP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "British pounds"
                     },
@@ -2513,12 +2251,12 @@
                       "base_year_min": 1994,
                       "code": "GEL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1994
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Georgian lari"
                     },
@@ -2527,12 +2265,12 @@
                       "base_year_min": 1980,
                       "code": "GHS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Ghanaian cedis"
                     },
@@ -2541,12 +2279,12 @@
                       "base_year_min": 1980,
                       "code": "GMD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Gambian dalasis"
                     },
@@ -2555,12 +2293,12 @@
                       "base_year_min": 1980,
                       "code": "GNF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Guinean francs"
                     },
@@ -2569,12 +2307,12 @@
                       "base_year_min": 1980,
                       "code": "GTQ",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Guatemalan quetzales"
                     },
@@ -2583,12 +2321,12 @@
                       "base_year_min": 1980,
                       "code": "GYD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Guyanese dollars"
                     },
@@ -2597,12 +2335,12 @@
                       "base_year_min": 1980,
                       "code": "HKD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Hong Kong dollars"
                     },
@@ -2611,12 +2349,12 @@
                       "base_year_min": 1980,
                       "code": "HNL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Honduran lempiras"
                     },
@@ -2625,12 +2363,12 @@
                       "base_year_min": 1980,
                       "code": "HTG",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Haitian gourdes"
                     },
@@ -2639,12 +2377,12 @@
                       "base_year_min": 2003,
                       "code": "HUF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2003
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Hungarian forints"
                     },
@@ -2653,12 +2391,12 @@
                       "base_year_min": 1980,
                       "code": "IDR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Indonesian rupiahs"
                     },
@@ -2667,12 +2405,12 @@
                       "base_year_min": 1997,
                       "code": "ILS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1997
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Israeli new shekels"
                     },
@@ -2681,12 +2419,12 @@
                       "base_year_min": 1980,
                       "code": "INR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Indian rupees"
                     },
@@ -2695,12 +2433,12 @@
                       "base_year_min": 2000,
                       "code": "IQD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2000
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Iraqi dinars"
                     },
@@ -2709,12 +2447,12 @@
                       "base_year_min": 1980,
                       "code": "IRR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Iranian rials"
                     },
@@ -2723,12 +2461,12 @@
                       "base_year_min": 1997,
                       "code": "ISK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1997
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Icelandic kr\u00f3nur"
                     },
@@ -2737,12 +2475,12 @@
                       "base_year_min": 1980,
                       "code": "JMD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Jamaican dollars"
                     },
@@ -2751,12 +2489,12 @@
                       "base_year_min": 1980,
                       "code": "JOD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Jordanian dinars"
                     },
@@ -2765,12 +2503,12 @@
                       "base_year_min": 1960,
                       "code": "JPY",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Japanese yen"
                     },
@@ -2779,12 +2517,12 @@
                       "base_year_min": 1980,
                       "code": "KES",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Kenyan shillings"
                     },
@@ -2793,12 +2531,12 @@
                       "base_year_min": 1992,
                       "code": "KGS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Kyrgyz soms"
                     },
@@ -2807,12 +2545,12 @@
                       "base_year_min": 1986,
                       "code": "KHR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1986
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Cambodian riels"
                     },
@@ -2821,12 +2559,12 @@
                       "base_year_min": 1980,
                       "code": "KMF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Comorian francs"
                     },
@@ -2835,12 +2573,12 @@
                       "base_year_min": 1987,
                       "code": "KRW",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1987
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "South Korean won"
                     },
@@ -2849,12 +2587,12 @@
                       "base_year_min": 1995,
                       "code": "KWD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2024,
-                        "start_year": 1995
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Kuwaiti dinars"
                     },
@@ -2863,12 +2601,12 @@
                       "base_year_min": 2013,
                       "code": "KZT",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2024,
-                        "start_year": 2013
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Kazakh tenge"
                     },
@@ -2877,12 +2615,12 @@
                       "base_year_min": 1980,
                       "code": "LAK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Lao kip"
                     },
@@ -2891,12 +2629,12 @@
                       "base_year_min": 1980,
                       "code": "LBP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Lebanese pounds"
                     },
@@ -2905,12 +2643,12 @@
                       "base_year_min": 1980,
                       "code": "LKR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2024,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Sri Lankan rupees"
                     },
@@ -2919,12 +2657,12 @@
                       "base_year_min": 1980,
                       "code": "LSL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Lesotho maloti"
                     },
@@ -2933,12 +2671,12 @@
                       "base_year_min": 1980,
                       "code": "LYD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Libyan dinars"
                     },
@@ -2947,12 +2685,12 @@
                       "base_year_min": 1980,
                       "code": "MAD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Moroccan dirhams"
                     },
@@ -2961,12 +2699,12 @@
                       "base_year_min": 1992,
                       "code": "MDL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Moldovan lei"
                     },
@@ -2975,12 +2713,12 @@
                       "base_year_min": 1980,
                       "code": "MGA",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Malagasy ariary"
                     },
@@ -2989,12 +2727,12 @@
                       "base_year_min": 1992,
                       "code": "MKD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Macedonian denars"
                     },
@@ -3003,12 +2741,12 @@
                       "base_year_min": 1998,
                       "code": "MMK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1998
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Myanmar kyats"
                     },
@@ -3017,12 +2755,12 @@
                       "base_year_min": 1980,
                       "code": "MNT",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Mongolian tugriks"
                     },
@@ -3031,12 +2769,12 @@
                       "base_year_min": 2001,
                       "code": "MOP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2001
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Macanese patacas"
                     },
@@ -3045,12 +2783,12 @@
                       "base_year_min": 1990,
                       "code": "MRU",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1990
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Mauritanian ouguiyas"
                     },
@@ -3059,12 +2797,12 @@
                       "base_year_min": 1980,
                       "code": "MUR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Mauritian rupees"
                     },
@@ -3073,12 +2811,12 @@
                       "base_year_min": 1980,
                       "code": "MVR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Maldivian rufiyaa"
                     },
@@ -3087,12 +2825,12 @@
                       "base_year_min": 1980,
                       "code": "MWK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Malawian kwachas"
                     },
@@ -3101,12 +2839,12 @@
                       "base_year_min": 1980,
                       "code": "MXN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Mexican pesos"
                     },
@@ -3115,12 +2853,12 @@
                       "base_year_min": 1980,
                       "code": "MYR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Malaysian ringgits"
                     },
@@ -3129,12 +2867,12 @@
                       "base_year_min": 1980,
                       "code": "MZN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Mozambican meticais"
                     },
@@ -3143,12 +2881,12 @@
                       "base_year_min": 1989,
                       "code": "NAD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1989
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Namibian dollars"
                     },
@@ -3157,12 +2895,12 @@
                       "base_year_min": 1990,
                       "code": "NGN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1990
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Nigerian naira"
                     },
@@ -3171,12 +2909,12 @@
                       "base_year_min": 1987,
                       "code": "NIO",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1987
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Nicaraguan c\u00f3rdobas"
                     },
@@ -3185,12 +2923,12 @@
                       "base_year_min": 1960,
                       "code": "NOK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Norwegian kroner"
                     },
@@ -3199,12 +2937,12 @@
                       "base_year_min": 1980,
                       "code": "NPR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Nepalese rupees"
                     },
@@ -3213,12 +2951,12 @@
                       "base_year_min": 1961,
                       "code": "NZD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1961
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "New Zealand dollars"
                     },
@@ -3227,12 +2965,12 @@
                       "base_year_min": 1980,
                       "code": "OMR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Omani rials"
                     },
@@ -3241,12 +2979,12 @@
                       "base_year_min": 1980,
                       "code": "PEN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Peruvian soles"
                     },
@@ -3255,12 +2993,12 @@
                       "base_year_min": 1980,
                       "code": "PGK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Papua New Guinean kina"
                     },
@@ -3269,12 +3007,12 @@
                       "base_year_min": 1980,
                       "code": "PHP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Philippine pesos"
                     },
@@ -3283,12 +3021,12 @@
                       "base_year_min": 1980,
                       "code": "PKR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Pakistani rupees"
                     },
@@ -3297,12 +3035,12 @@
                       "base_year_min": 1998,
                       "code": "PLN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1998
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Polish zlotys"
                     },
@@ -3311,12 +3049,12 @@
                       "base_year_min": 1980,
                       "code": "PYG",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Paraguayan guaran\u00eds"
                     },
@@ -3325,13 +3063,10 @@
                       "base_year_min": 2023,
                       "code": "QAR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 1990,
-                        "start_year": 1985
-                      },
+                      "current_years": null,
                       "noun": "Qatari riyals"
                     },
                     {
@@ -3339,12 +3074,12 @@
                       "base_year_min": 2013,
                       "code": "RON",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2013
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Romanian lei"
                     },
@@ -3353,12 +3088,12 @@
                       "base_year_min": 1997,
                       "code": "RSD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1997
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Serbian dinars"
                     },
@@ -3367,13 +3102,10 @@
                       "base_year_min": 2010,
                       "code": "RUB",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2020,
-                        "start_year": 2010
-                      },
+                      "current_years": null,
                       "noun": "Russian rubles"
                     },
                     {
@@ -3381,12 +3113,12 @@
                       "base_year_min": 1980,
                       "code": "RWF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Rwandan francs"
                     },
@@ -3395,12 +3127,12 @@
                       "base_year_min": 2000,
                       "code": "SAR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2023,
-                        "start_year": 2000
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Saudi riyals"
                     },
@@ -3409,12 +3141,12 @@
                       "base_year_min": 1980,
                       "code": "SBD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Solomon Islands dollars"
                     },
@@ -3423,12 +3155,12 @@
                       "base_year_min": 1980,
                       "code": "SCR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Seychellois rupees"
                     },
@@ -3437,12 +3169,12 @@
                       "base_year_min": 1980,
                       "code": "SDG",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Sudanese pounds"
                     },
@@ -3451,12 +3183,12 @@
                       "base_year_min": 1960,
                       "code": "SEK",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Swedish kronor"
                     },
@@ -3465,12 +3197,12 @@
                       "base_year_min": 1980,
                       "code": "SGD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Singapore dollars"
                     },
@@ -3479,12 +3211,12 @@
                       "base_year_min": 1980,
                       "code": "SLE",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Sierra Leonean leones"
                     },
@@ -3493,12 +3225,12 @@
                       "base_year_min": 1980,
                       "code": "SRD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Surinamese dollars"
                     },
@@ -3507,12 +3239,12 @@
                       "base_year_min": 2011,
                       "code": "SSP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2011
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "South Sudanese pounds"
                     },
@@ -3521,12 +3253,12 @@
                       "base_year_min": 1980,
                       "code": "STN",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "S\u00e3o Tom\u00e9 and Pr\u00edncipe dobras"
                     },
@@ -3535,13 +3267,10 @@
                       "base_year_min": 1980,
                       "code": "SYP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2010,
-                        "start_year": 1980
-                      },
+                      "current_years": null,
                       "noun": "Syrian pounds"
                     },
                     {
@@ -3549,12 +3278,12 @@
                       "base_year_min": 1980,
                       "code": "SZL",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Swazi emalangeni"
                     },
@@ -3563,12 +3292,12 @@
                       "base_year_min": 2018,
                       "code": "THB",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2016,
-                        "start_year": 2006
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Thai baht"
                     },
@@ -3577,12 +3306,12 @@
                       "base_year_min": 1992,
                       "code": "TJS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Tajikistani somonis"
                     },
@@ -3591,12 +3320,12 @@
                       "base_year_min": 1992,
                       "code": "TMT",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Turkmenistani manat"
                     },
@@ -3605,12 +3334,12 @@
                       "base_year_min": 1980,
                       "code": "TND",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Tunisian dinars"
                     },
@@ -3619,12 +3348,12 @@
                       "base_year_min": 1980,
                       "code": "TOP",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Tongan pa\u02bbanga"
                     },
@@ -3633,12 +3362,12 @@
                       "base_year_min": 1990,
                       "code": "TRY",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1990
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Turkish lira"
                     },
@@ -3647,12 +3376,12 @@
                       "base_year_min": 1980,
                       "code": "TTD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Trinidad and Tobago dollars"
                     },
@@ -3661,13 +3390,10 @@
                       "base_year_min": 2023,
                       "code": "TWD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
-                      "current_years": {
-                        "end_year": 2016,
-                        "start_year": 2006
-                      },
+                      "current_years": null,
                       "noun": "New Taiwan dollars"
                     },
                     {
@@ -3675,12 +3401,12 @@
                       "base_year_min": 1980,
                       "code": "TZS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Tanzanian shillings"
                     },
@@ -3689,12 +3415,12 @@
                       "base_year_min": 1991,
                       "code": "UAH",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1991
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Ukrainian hryvnias"
                     },
@@ -3703,12 +3429,12 @@
                       "base_year_min": 1980,
                       "code": "UGX",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Ugandan shillings"
                     },
@@ -3717,12 +3443,12 @@
                       "base_year_min": 1960,
                       "code": "USD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "US dollars"
                     },
@@ -3731,12 +3457,12 @@
                       "base_year_min": 1980,
                       "code": "UYU",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Uruguayan pesos"
                     },
@@ -3745,12 +3471,12 @@
                       "base_year_min": 1992,
                       "code": "UZS",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1992
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Uzbekistani soms"
                     },
@@ -3759,12 +3485,12 @@
                       "base_year_min": 2017,
                       "code": "VES",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2017
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Venezuelan bol\u00edvares"
                     },
@@ -3773,12 +3499,12 @@
                       "base_year_min": 1980,
                       "code": "VND",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Vietnamese dong"
                     },
@@ -3787,12 +3513,12 @@
                       "base_year_min": 1980,
                       "code": "VUV",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Vanuatu vatu"
                     },
@@ -3801,12 +3527,12 @@
                       "base_year_min": 1980,
                       "code": "WST",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Samoan tala"
                     },
@@ -3815,12 +3541,12 @@
                       "base_year_min": 1980,
                       "code": "XAF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Central African CFA francs"
                     },
@@ -3829,12 +3555,12 @@
                       "base_year_min": 1980,
                       "code": "XCD",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "East Caribbean dollars"
                     },
@@ -3843,12 +3569,12 @@
                       "base_year_min": 1980,
                       "code": "XOF",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "West African CFA francs"
                     },
@@ -3857,12 +3583,12 @@
                       "base_year_min": 2014,
                       "code": "YER",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 2014
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Yemeni rials"
                     },
@@ -3871,12 +3597,12 @@
                       "base_year_min": 1980,
                       "code": "ZAR",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "South African rand"
                     },
@@ -3885,12 +3611,12 @@
                       "base_year_min": 1980,
                       "code": "ZMW",
                       "constant_years": {
-                        "end_year": 2025,
-                        "start_year": 1960
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "current_years": {
-                        "end_year": 2025,
-                        "start_year": 1980
+                        "end_year": 2022,
+                        "start_year": 2022
                       },
                       "noun": "Zambian kwachas"
                     }
@@ -3899,53 +3625,65 @@
                   "deflation_basis": "donor",
                   "role_currencies": {}
                 },
-                "unresolved_slots": []
+                "unresolved_slots": [],
+                "years_with_data": {
+                  "end_year": 2025,
+                  "gaps_known": true,
+                  "start_year": 2015
+                }
               },
-              "spec_id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
+              "spec_id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 18,
-                "bind": 46,
-                "composite_plans": 1011,
-                "jev_bind": 100,
-                "materialise": 124,
-                "options": 182,
-                "phase_bind": 58,
+                "answer": 20,
+                "bind": 7,
+                "jev_bind": 107,
+                "materialise": 92,
+                "options": 8,
+                "phase_bind": 47,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
-                "phase_facet_requests": 0,
-                "phase_materialise": 11,
-                "phase_outcome": 73,
-                "phase_place_bindings": 125,
+                "phase_derive_shapes": 0,
+                "phase_facet_requests": 1,
+                "phase_materialise": 7,
+                "phase_outcome": 65,
+                "phase_place_bindings": 9,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 18,
+                "phase_settle": 12,
                 "phase_unit_hold_shape": 0,
-                "recall": 453,
-                "shape": 250,
-                "shape_admission": 21,
+                "recall": 305,
+                "shape": 215,
+                "shape_admission": 0,
                 "shape_arcs": 1,
-                "shape_availability": 0,
-                "shape_denominators": 14,
-                "shape_groups": 122,
-                "shape_labels": 1,
+                "shape_denominators": 3,
+                "shape_groups": 100,
+                "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 57,
-                "shape_rank": 20
+                "shape_quantity": 90,
+                "shape_rank": 1
               },
-              "total": 2470
+              "total": 895
             },
-            "variable_text": "total official development assistance",
-            "warnings": []
+            "variable_text": "Official development assistance grant equivalents across all donors in 2022",
+            "warnings": [
+              {
+                "code": "role_scope_defaulted",
+                "message": "No provider was named, so the answer covers all 50 providers with data.",
+                "params": {
+                  "axis": "origin"
+                },
+                "severity": "warn"
+              }
+            ]
           }
         ],
         "query_echo": {
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
+        "rendered_sentence": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -3956,11 +3694,10 @@
             "segment": "heading",
             "states": [
               "how:financialFlowType",
-              "how:nettingBasis",
               "axis:populationType",
               "axis:measuredProperty"
             ],
-            "text": "OECD headline ODA"
+            "text": "Grant equivalents"
           },
           {
             "entity_refs": [],
@@ -3972,9 +3709,7 @@
           },
           {
             "binding_ref": "origin:",
-            "entity_refs": [
-              "DACCountriesTotal"
-            ],
+            "entity_refs": [],
             "kind": "slot",
             "part_index": 0,
             "role": "origin",
@@ -3982,7 +3717,7 @@
             "states": [
               "origin:"
             ],
-            "text": "DAC countries"
+            "text": "50 providers"
           },
           {
             "entity_refs": [],
@@ -4007,33 +3742,11 @@
           },
           {
             "axis": "how",
-            "binding_ref": "how:dacTypeOfFinance",
-            "entity_refs": [],
-            "kind": "slot",
-            "part_index": 0,
-            "property_dcid": "dacTypeOfFinance",
-            "segment": "heading",
-            "states": [],
-            "text": ""
-          },
-          {
-            "axis": "how",
             "binding_ref": "how:financialFlowType",
             "entity_refs": [],
             "kind": "slot",
             "part_index": 0,
             "property_dcid": "financialFlowType",
-            "segment": "heading",
-            "states": [],
-            "text": ""
-          },
-          {
-            "axis": "how",
-            "binding_ref": "how:nettingBasis",
-            "entity_refs": [],
-            "kind": "slot",
-            "part_index": 0,
-            "property_dcid": "nettingBasis",
             "segment": "heading",
             "states": [],
             "text": ""
@@ -4052,7 +3765,7 @@
             "kind": "text",
             "segment": "heading",
             "states": [],
-            "text": ", "
+            "text": " "
           },
           {
             "axis": "when",
@@ -4063,7 +3776,7 @@
             "states": [
               "when:"
             ],
-            "text": "1960 to 2025"
+            "text": "in 2022"
           },
           {
             "entity_refs": [],
@@ -4123,6 +3836,18 @@
             "description": "Context for working with the OECD DAC1 table, the donor-level totals of ODA, OOF, export credits and private flows by aid type. Covers who reports, the flow types (grant equivalent, net and gross disbursements, commitments) and price bases, what the ODA total includes (in-donor costs and core multilateral contributions), private sector instruments, ODA/GNI, and the double-counting traps with donor aggregates, EU Institutions, nested aid-type lines and memo items. Load once DAC1 has been chosen for an analysis, or when working with DAC1 figures. For choosing between DAC datasets, use oda-dataset-selection.",
             "id": "oda-dac1",
             "name": "oda-dac1"
+          },
+          "oda-dataset-selection": {
+            "content_version": "sha256:ab08f7a8e7c88523b5b5123c34931d93a66c4c10ef31b8f05a55f31da650e7f7",
+            "description": "Context for choosing the dataset that answers an ODA or development finance question. Summarises what each dataset covers, which breakdowns each supports, and how their totals relate.",
+            "id": "oda-dataset-selection",
+            "name": "oda-dataset-selection"
+          },
+          "oda-measures": {
+            "content_version": "sha256:5381ee370ca08dc28aa48a294c24011e888b31680b0fdb3a33651aac0b4bd66d",
+            "description": "How the OECD DAC measures and reports ODA. Covers the flow types (gross disbursements, net disbursements, grant equivalents, and commitments) and which questions each fits, current and constant prices, DAC deflators and base years, and the 2018 switch to the grant-equivalent headline. Also covers how grants, concessional loans, and private sector instruments (PSI) qualify as ODA and are counted, including grant elements, discount rates, additionality, the institutional and instrument approaches, PSI transition arrangements, and the policy debate on loan and PSI measurement. Relevant to choosing a measure, comparing ODA across donors or years, explaining what an ODA figure represents, and assessing how a financing instrument counts in ODA.",
+            "id": "oda-measures",
+            "name": "oda-measures"
           }
         },
         "status": "definite"
@@ -4132,77 +3857,52 @@
       "kind": "resolution",
       "parts": [
         {
-          "label": "total official development assistance",
+          "label": "Official development assistance grant equivalents across all donors in 2022",
           "specs": [
             {
-              "label": "OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.",
-              "measure": "net disbursements (official development assistance)",
-              "member_count": 2,
-              "member_count_exact": true,
-              "scope_choices": [
+              "dropped_scope_entries": [
                 {
-                  "active": {
-                    "label": "OECD headline (net flows to 2017, grant equivalents from 2018)",
-                    "option_id": "measure_basis:oecd_headline"
-                  },
                   "axis": "measure_basis",
-                  "other_options": [
-                    {
-                      "label": "gross disbursements, current USD",
-                      "option_id": "measure_basis:gross"
-                    },
-                    {
-                      "label": "net disbursements, current USD",
-                      "option_id": "measure_basis:net"
-                    },
-                    {
-                      "label": "grant equivalents, current USD",
-                      "option_id": "measure_basis:grant_equivalent"
-                    },
-                    {
-                      "label": "commitments, current USD",
-                      "option_id": "measure_basis:commitments"
-                    }
-                  ],
-                  "provenance": "default"
-                },
-                {
-                  "active": {
-                    "label": "bilateral plus core contributions to multilaterals",
-                    "option_id": "provider:contributions"
+                  "cause": "axis_absent",
+                  "provenance": "explicit",
+                  "reason": "this answer has no measure_basis choice",
+                  "requested": {
+                    "label": "measure_basis:grant_equivalent",
+                    "option_id": "measure_basis:grant_equivalent"
                   },
-                  "axis": "provider",
-                  "other_options": [
-                    {
-                      "label": "bilateral flows only",
-                      "option_id": "provider:bilateral"
-                    },
-                    {
-                      "label": "core contributions to multilaterals",
-                      "option_id": "provider:multilateral"
-                    }
-                  ],
-                  "provenance": "default"
+                  "served": null
                 }
               ],
-              "spec_id": "spec_8f6d9c46ec3a86e490d482f406384ad9"
+              "label": "Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.",
+              "measure": "grant equivalents (official development assistance)",
+              "member_count": 1,
+              "member_count_exact": true,
+              "spec_id": "spec_f2b46bedbfa1f9d423a3693b6919cdd1"
             }
           ],
-          "status": "definite"
+          "status": "definite",
+          "warnings": [
+            {
+              "code": "role_scope_defaulted",
+              "message": "No provider was named, so the answer covers all 50 providers with data."
+            }
+          ]
         }
       ],
       "skills": [
+        "oda-dataset-selection",
+        "oda-measures",
         "oda-dac1"
       ],
       "status": "definite",
       "warnings": [
         {
           "code": "artifact_pair_stale",
-          "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added."
+          "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added."
         }
       ]
     },
-    "text": "\"OECD headline ODA from DAC countries for official development assistance, 1960 to 2025. Current US dollars \u00b7 OECD DAC1.\"  [spec_8f6d9c46ec3a86e490d482f406384ad9]\nConfidence high\nMeasure: net disbursements (official development assistance).\nAlso published, in place of OECD headline (net flows to 2017, grant equivalents from 2018): gross disbursements, current USD; net disbursements, current USD; grant equivalents, current USD; commitments, current USD.\nAlso published, in place of bilateral plus core contributions to multilaterals: bilateral flows only; core contributions to multilaterals.\nSearch again naming an option above in `variable` to read it.\nSources: asked for \"OECD DAC1\", read as OECD DAC1 (provenance/OECDDAC1).\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-dac1: Context for working with the OECD DAC1 table, the donor-level totals of ODA, OOF, export credits and private flows by aid type. Covers who reports, the flow ty\u2026"
+    "text": "\"Grant equivalents from 50 providers for official development assistance in 2022. Current US dollars \u00b7 OECD DAC1.\"  [spec_f2b46bedbfa1f9d423a3693b6919cdd1]\nConfidence high\nMeasure: grant equivalents (official development assistance).\nNot applied: asked for measure_basis:grant_equivalent, because this answer has no measure_basis choice.\nSources: asked for \"OECD DAC1\", read as OECD DAC1 (provenance/OECDDAC1).\n\nNo provider was named, so the answer covers all 50 providers with data.\n\nSkills for these results; load the relevant ones with `get_skill` (argument `skill_id`) alongside `get_data`, so you have more context before formulating your reply:\n- oda-dataset-selection: Context for choosing the dataset that answers an ODA or development finance question. Summarises what each dataset covers, which breakdowns each supports, and\u2026\n- oda-measures: How the OECD DAC measures and reports ODA. Covers the flow types (gross disbursements, net disbursements, grant equivalents, and commitments) and which questio\u2026\n- oda-dac1: Context for working with the OECD DAC1 table, the donor-level totals of ODA, OOF, export credits and private flows by aid type. Covers who reports, the flow ty\u2026"
   },
-  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"donor\",\"text\":\"DAC\"}],\"sources\":[{\"text\":\"OECD DAC1\"}],\"time\":\"1960 to 2025\",\"variable\":\"total official development assistance\"}]}"
+  "call": "search {\"parts\":[{\"open_roles\":[\"donor\"],\"sources\":[{\"text\":\"OECD DAC1\"}],\"time\":\"2022 to 2022\",\"variable\":\"Official development assistance grant equivalents across all donors in 2022\"}]}"
 }

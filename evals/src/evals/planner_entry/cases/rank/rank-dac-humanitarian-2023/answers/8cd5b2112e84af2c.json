@@ -8,20 +8,20 @@
       },
       "org.one.dfo/search_envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "timed_out": false,
           "timing_ms": {
             "by_step": {
               "coverage": 0,
-              "sources": 23
+              "sources": 21
             },
-            "total": 2913
+            "total": 2890
           },
-          "trace_id": "589f2416b2aa4839920d31455f87208d",
+          "trace_id": "281004608f0f4f68b42fd25da4bc0328",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -6482,39 +6482,39 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 52,
-                "bind": 1,
+                "answer": 151,
+                "bind": 0,
                 "detect_edits": 0,
                 "finalize_preview": 0,
                 "finalize_related": 0,
-                "finalize_relaunch": 0,
+                "finalize_relaunch": 1,
                 "finalize_wholes": 0,
                 "ground_convert": 0,
                 "ground_facets": 22,
-                "ground_gates": 56,
-                "ground_related": 1,
+                "ground_gates": 15,
+                "ground_related": 18,
                 "ground_units": 0,
-                "materialise": 83,
-                "options": 60,
-                "phase_build_bindings": 0,
+                "materialise": 154,
+                "options": 13,
+                "phase_build_bindings": 1,
                 "phase_build_shape": 0,
                 "phase_detect_edits": 0,
                 "phase_finalize": 0,
-                "phase_ground_build": 2506,
+                "phase_ground_build": 1999,
                 "phase_materialise": 0,
                 "phase_reread_arcs": 0,
                 "phase_resolve_survivors": 0,
                 "phase_validate": 0,
                 "phase_where_places": 0,
-                "reread_arcs": 2,
+                "reread_arcs": 11,
                 "resolve_survivors": 0,
-                "served_entry": 0,
-                "shape": 19,
+                "served_entry": 5,
+                "shape": 18,
                 "validate": 5,
-                "walk": 0,
+                "walk": 380,
                 "where_places": 0
               },
-              "total": 2807
+              "total": 2793
             },
             "variable_text": "spec_a0bae43fbff80e08f0a6982e2bb88ce5",
             "warnings": [

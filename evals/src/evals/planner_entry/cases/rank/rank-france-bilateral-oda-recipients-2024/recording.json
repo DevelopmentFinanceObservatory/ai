@@ -8435,9 +8435,7 @@
           "time": "latest",
           "variable": "aid by sector"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-france-bilateral-oda-recipients-2024",

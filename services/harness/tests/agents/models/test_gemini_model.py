@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -33,6 +34,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models.instrumented import InstrumentationSettings, InstrumentedModel
 from testkit.harness.scripted_genai import (
     Reply,
     ScriptedGenai,
@@ -51,6 +53,7 @@ from ...support.agents.gemini_model import (
     PARAMETERS,
     After,
     HangingGenai,
+    VersionedGenai,
     budget_with,
     pai,
 )
@@ -102,6 +105,167 @@ async def test_a_first_chunk_stall_is_resent_once_and_the_second_answer_delivere
 
     assert len(pai_scripted.requests) == 2
     assert _pai_text(response) == "Accra"
+
+
+_HYDROGEN = "gemini-4-hydrogen"
+_FLASH = "gemini-3.8-flash"
+
+
+@pytest.mark.parametrize(
+    "stream",
+    [{"role": "planner"}, {"role": "orchestrator", "passes_text": True}],
+)
+async def test_a_call_with_no_first_chunk_goes_to_the_fallback_and_the_request_stays_there(
+    stream: dict[str, Any], exported_spans: InMemorySpanExporter
+) -> None:
+    scripted = ScriptedGenai(
+        [
+            Reply(chunks=[[text_part("stalled")]], stall_s=5.0),
+            reply(text_part("Accra")),
+            reply(text_part("Kumasi")),
+            reply(text_part("Tamale")),
+        ]
+    )
+    request_budget = budget_with(first_chunk_s=0.05, fallback_model=_FLASH)
+
+    def model(budget: Any) -> InstrumentedModel:
+        return InstrumentedModel(
+            gemini_model(_HYDROGEN, client=scripted.client, budget=budget, **stream),
+            InstrumentationSettings(include_content=False),
+        )
+
+    responses = [
+        await pai(model(request_budget)),
+        await pai(model(request_budget)),
+        await pai(model(budget_with(first_chunk_s=0.05, fallback_model=_FLASH))),
+    ]
+
+    assert [request.model for request in scripted.requests] == [
+        _HYDROGEN,
+        _FLASH,
+        _FLASH,
+        _HYDROGEN,
+    ]
+    assert [_pai_text(response) for response in responses] == ["Accra", "Kumasi", "Tamale"]
+    assert [response.model_name for response in responses] == [_FLASH, _FLASH, _HYDROGEN]
+    assert request_budget.model_calls == 2
+    switched, later, fresh = (span.attributes or {} for span in exported_spans.get_finished_spans())
+    for attributes in (switched, later):
+        assert attributes["gen_ai.request.model"] == _HYDROGEN
+        assert attributes["gen_ai.response.model"] == _FLASH
+        assert attributes["dfo.model.fallback"] == _FLASH
+        assert attributes["langfuse.observation.model.name"] == _FLASH
+    assert cast(float, switched["dfo.model.fallback_waited_s"]) >= 0.05
+    assert "dfo.model.fallback_waited_s" not in later
+    assert fresh["gen_ai.response.model"] == _HYDROGEN
+    assert "dfo.model.fallback" not in fresh
+
+
+async def test_a_response_is_named_after_the_model_sent_and_replays_its_signature_to_it() -> None:
+    """Gemini may report a dated version of the model it was sent. The response
+    is named after the model sent, so that model reads its signature back."""
+    scripted = VersionedGenai(
+        [reply(call_part("lookup", {"key": "gh"}, signature=b"sig")), reply(text_part("Accra"))],
+        version=f"{_HYDROGEN}-preview-12-2026",
+    )
+    model = gemini_model(_HYDROGEN, client=scripted.client, budget=None, role="planner")
+
+    response = await pai(model)
+    messages = [
+        ModelRequest(parts=[UserPromptPart("Total ODA to Ghana?")], instructions=INSTRUCTION),
+        response,
+        ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="lookup", content="ok", tool_call_id=part.tool_call_id)
+                for part in response.parts
+                if isinstance(part, ToolCallPart)
+            ],
+            instructions=INSTRUCTION,
+        ),
+    ]
+    async with model.request_stream(messages, None, PARAMETERS) as stream:
+        async for _ in stream:
+            pass
+
+    assert response.model_name == _HYDROGEN
+    (call,) = scripted.requests[1].content_list[1].parts or ()
+    assert call.thought_signature == b"sig"
+
+
+@pytest.mark.parametrize(
+    ("stored_name", "signature"),
+    [
+        pytest.param(f"{_HYDROGEN}-preview-12-2026", b"sig", id="dated-version"),
+        pytest.param(_FLASH, b"skip_thought_signature_validator", id="other-model"),
+        pytest.param(None, b"skip_thought_signature_validator", id="unnamed"),
+    ],
+)
+async def test_a_stored_response_replays_its_signature_only_to_the_model_that_made_it(
+    stored_name: str | None, signature: bytes
+) -> None:
+    """A stored response named after a dated version of the model replays its
+    signature to that model. One named after another model, or after none, is
+    sent with the dummy signature."""
+    scripted = ScriptedGenai(
+        [reply(call_part("lookup", {"key": "gh"}, signature=b"sig")), reply(text_part("Accra"))]
+    )
+    model = gemini_model(_HYDROGEN, client=scripted.client, budget=None, role="planner")
+    stored = replace(await pai(model), model_name=stored_name)
+    messages = [
+        ModelRequest(parts=[UserPromptPart("Total ODA to Ghana?")], instructions=INSTRUCTION),
+        stored,
+        ModelRequest(
+            parts=[
+                ToolReturnPart(tool_name="lookup", content="ok", tool_call_id=part.tool_call_id)
+                for part in stored.parts
+                if isinstance(part, ToolCallPart)
+            ],
+            instructions=INSTRUCTION,
+        ),
+    ]
+    async with model.request_stream(messages, None, PARAMETERS) as stream:
+        async for _ in stream:
+            pass
+
+    (call,) = scripted.requests[1].content_list[1].parts or ()
+    assert call.thought_signature == signature
+
+
+async def test_a_switched_call_s_span_carries_the_fallback_s_usage_and_names_the_abandoned(
+    exported_spans: InMemorySpanExporter,
+) -> None:
+    """A call Gemini ended on a malformed function call is sent again. When
+    that second attempt misses its first chunk, the span the fallback serves
+    carries the fallback's usage alone, and the discarded attempt's usage as
+    `dfo.model.abandoned_usage`."""
+    scripted = ScriptedGenai(
+        [
+            malformed_call_reply(usage=usage_metadata(prompt=10, candidates=2)),
+            Reply(chunks=[[text_part("stalled")]], stall_s=5.0),
+            reply(text_part("Accra"), usage=usage_metadata(prompt=20, candidates=3)),
+        ]
+    )
+    model = gemini_model(
+        _HYDROGEN,
+        client=scripted.client,
+        budget=budget_with(first_chunk_s=0.05, fallback_model=_FLASH),
+        role="planner",
+    )
+
+    with trace.get_tracer(__name__).start_as_current_span("chat"):
+        await pai(model)
+
+    (span,) = exported_spans.get_finished_spans()
+    attributes = span.attributes or {}
+    assert [request.model for request in scripted.requests] == [_HYDROGEN, _HYDROGEN, _FLASH]
+    assert json.loads(cast(str, attributes["langfuse.observation.usage_details"])) == {
+        "input": 20,
+        "output": 3,
+    }
+    assert json.loads(cast(str, attributes["dfo.model.abandoned_usage"])) == {
+        "input": 10,
+        "output": 2,
+    }
 
 
 @pytest.mark.parametrize(

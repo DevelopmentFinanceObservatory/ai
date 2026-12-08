@@ -98,21 +98,18 @@ WARNING_AUDIENCE: Mapping[str, Rule] = MappingProxyType(
             # (`data_mcp.get_data.mint.INCOMPLETE_METADATA_WARNING`).
             "metadata_incomplete",
         ),
-        # Caller input the model can fix, and the reason a part refused or a
-        # search declined, which is the only statement of why.
+        # Caller input the model can fix, and the reason a part refused, which
+        # is the only statement of why.
         **_rows(
             _REFUSAL,
             "default_not_declared",
             "role_text_not_recognised",
             "time_text_not_parsed",
             "facet_binding_unsupported",
-            # dfo-ai's own reasons for a refused or declined Studio search part
+            # dfo-ai's own reasons for a refused Studio search part
             # (`harness.pipeline.contracts`).
             "no_data",
             "unsupported",
-            "out_of_scope",
-            "requires_analysis",
-            "declined",
         ),
         # Internal read state, deployment state, build state, or a signal
         # measured to predict nothing; the answer stands without it.

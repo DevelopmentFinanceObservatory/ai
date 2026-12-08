@@ -3275,9 +3275,7 @@
           "time": "2015 to 2023",
           "variable": "official development assistance"
         }
-      ],
-      "question": "What share of all ODA to Uganda did each donor provide from 2015 to 2023?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-each-donor-of-uganda-oda",

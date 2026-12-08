@@ -13,8 +13,6 @@ Arguments, plan rules and worked plans for `run_steps`, with the calls before an
 - `open_roles`: a side listed member by member, such as `["donor"]` for "which donors". A total across a side sends none and names the population as an entity ("all donors").
 - `separate: true` on each part of a comparison, so search does not merge parts that differ in one place or category.
 
-Leave `parts` out and send `raw_query` to have search read one question itself.
-
 ## get_data
 
 `get_data(spec_id, scope?, stat_vars?, breakdown?)` returns the frame a plan reads.

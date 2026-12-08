@@ -5,21 +5,21 @@
     "15375848c191ea59",
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
+    "31be992e76833448",
     "41f4a42766ed094c",
-    "6a9e2d00def51685",
     "6e1c8e30b22889ff",
     "809eab2956587f43",
-    "f70f5e507ec1d34d",
+    "9bfd70f79a0dab65",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:57+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:49:26+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -29,15 +29,15 @@
           "timing_ms": {
             "by_step": {
               "coverage": 0,
-              "response_cache_layer2": 1
+              "response_cache_layer2": 2
             },
-            "total": 15
+            "total": 12
           },
-          "trace_id": "7a15468a370f49aab101c93416dd8e3d",
+          "trace_id": "5b124832a6a24260b5885d67999c6f9d",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -4746,35 +4746,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 409,
-                "bind": 39,
-                "jev_bind": 631,
-                "materialise": 376,
-                "options": 177,
-                "phase_bind": 105,
+                "answer": 203,
+                "bind": 46,
+                "jev_bind": 209,
+                "materialise": 509,
+                "options": 188,
+                "phase_bind": 191,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 239,
-                "phase_outcome": 418,
-                "phase_place_bindings": 542,
+                "phase_materialise": 237,
+                "phase_outcome": 292,
+                "phase_place_bindings": 219,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 129,
+                "phase_resolve_places": 0,
+                "phase_settle": 501,
                 "phase_unit_hold_shape": 0,
-                "recall": 10,
-                "shape": 726,
-                "shape_admission": 2,
-                "shape_arcs": 2,
-                "shape_denominators": 0,
-                "shape_groups": 272,
-                "shape_labels": 15,
-                "shape_probe": 107,
-                "shape_probe_coverage": 4,
-                "shape_quantity": 159,
-                "shape_rank": 92
+                "recall": 403,
+                "shape": 1534,
+                "shape_admission": 595,
+                "shape_arcs": 75,
+                "shape_denominators": 1,
+                "shape_groups": 328,
+                "shape_labels": 38,
+                "shape_probe": 164,
+                "shape_probe_coverage": 1,
+                "shape_quantity": 65,
+                "shape_rank": 196
               },
-              "total": 3802
+              "total": 4532
             },
             "variable_text": "education aid",
             "warnings": [
@@ -9987,35 +9987,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 229,
-                "bind": 38,
-                "jev_bind": 147,
-                "materialise": 653,
-                "options": 227,
-                "phase_bind": 112,
+                "answer": 420,
+                "bind": 40,
+                "jev_bind": 568,
+                "materialise": 346,
+                "options": 293,
+                "phase_bind": 192,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 250,
-                "phase_outcome": 270,
-                "phase_place_bindings": 231,
+                "phase_materialise": 216,
+                "phase_outcome": 385,
+                "phase_place_bindings": 655,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 389,
+                "phase_settle": 115,
                 "phase_unit_hold_shape": 0,
-                "recall": 10,
-                "shape": 1344,
-                "shape_admission": 320,
+                "recall": 403,
+                "shape": 972,
+                "shape_admission": 48,
                 "shape_arcs": 2,
-                "shape_denominators": 1,
-                "shape_groups": 278,
-                "shape_labels": 46,
-                "shape_probe": 203,
-                "shape_probe_coverage": 3,
-                "shape_quantity": 0,
-                "shape_rank": 96
+                "shape_denominators": 7,
+                "shape_groups": 381,
+                "shape_labels": 14,
+                "shape_probe": 121,
+                "shape_probe_coverage": 1,
+                "shape_quantity": 1,
+                "shape_rank": 208
               },
-              "total": 3900
+              "total": 4605
             },
             "variable_text": "health aid",
             "warnings": [
@@ -10119,7 +10119,7 @@
                 "binding_ref": "origin:",
                 "code": "official_donors_read",
                 "shown": "OECD DAC2a",
-                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "entity_refs": [
@@ -14504,36 +14504,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 83,
-                "bind": 13,
-                "composite_plans": 339,
-                "jev_bind": 308,
-                "materialise": 773,
-                "options": 109,
-                "phase_bind": 7,
+                "answer": 447,
+                "bind": 35,
+                "composite_plans": 267,
+                "jev_bind": 85,
+                "materialise": 55,
+                "options": 589,
+                "phase_bind": 119,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 455,
-                "phase_place_bindings": 612,
+                "phase_materialise": 4,
+                "phase_outcome": 72,
+                "phase_place_bindings": 6,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 10,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 9,
-                "shape": 538,
-                "shape_admission": 61,
-                "shape_arcs": 1,
-                "shape_denominators": 19,
-                "shape_groups": 19,
+                "recall": 11,
+                "shape": 234,
+                "shape_admission": 3,
+                "shape_arcs": 2,
+                "shape_denominators": 1,
+                "shape_groups": 9,
                 "shape_labels": 1,
-                "shape_probe": 138,
-                "shape_probe_coverage": 1,
-                "shape_quantity": 217,
-                "shape_rank": 48
+                "shape_probe": 116,
+                "shape_probe_coverage": 2,
+                "shape_quantity": 77,
+                "shape_rank": 15
               },
-              "total": 3261
+              "total": 1937
             },
             "variable_text": "total aid",
             "warnings": [
@@ -14549,7 +14549,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: official development assistance; every provider. Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. Assumed: official development assistance; every provider. Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance. Assumed: official development assistance.",
+        "rendered_sentence": "Gross ODA disbursements to Togo from 34 providers for education, 2016 to 2025. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). Assumed: official development assistance; every provider. Gross ODA disbursements to Togo from 34 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS). You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. Assumed: official development assistance; every provider. Net disbursements (bilateral flows) to Togo from official donors (DAC) for official development assistance, 2016 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 2016 to 2025. The data ends in 2024, so this shows 2016 to 2024. No donor was named, so this shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor']. This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance. Assumed: official development assistance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -15333,7 +15333,7 @@
             "part_index": 2,
             "segment": "departure",
             "states": [],
-            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
           },
           {
             "entity_refs": [],
@@ -15417,16 +15417,14 @@
           "time": "2016 to 2025",
           "variable": "total aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-togo-education-health-of-total-aid",
   "translation": {
     "answers": [
-      "5eef94218c12ba88",
-      "fb7bffdb503fc151"
+      "46297615e7e04615",
+      "d4e1242a7b9f974b"
     ],
     "resolved": {}
   }

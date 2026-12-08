@@ -14,32 +14,36 @@
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:32+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:33+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
+            "jev_input_tokens": 2946,
+            "jev_output_tokens": 552,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
+              "confirm_pins": 0,
               "coverage": 0,
-              "response_cache_layer2": 3
+              "interpret_parts": 0,
+              "sources": 773
             },
-            "total": 7
+            "total": 9338
           },
-          "trace_id": "2520ba861e2e4755ab29b97d4d428426",
+          "trace_id": "279d62338ed3444382d629353d378d78",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -5078,34 +5082,34 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 21,
-                "bind": 25,
-                "jev_bind": 67,
-                "materialise": 19,
-                "options": 19,
-                "phase_bind": 20,
+                "answer": 1711,
+                "bind": 20,
+                "jev_bind": 2259,
+                "materialise": 211,
+                "options": 90,
+                "phase_bind": 17,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 60,
-                "phase_place_bindings": 14,
+                "phase_materialise": 4,
+                "phase_outcome": 381,
+                "phase_place_bindings": 1780,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
                 "phase_settle": 11,
                 "phase_unit_hold_shape": 0,
-                "recall": 3,
-                "shape": 1280,
-                "shape_admission": 2,
+                "recall": 530,
+                "shape": 2304,
+                "shape_admission": 220,
                 "shape_arcs": 1,
-                "shape_denominators": 1,
-                "shape_groups": 155,
-                "shape_labels": 1,
+                "shape_denominators": 0,
+                "shape_groups": 320,
+                "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 288
+                "shape_quantity": 1,
+                "shape_rank": 611
               },
-              "total": 1544
+              "total": 9318
             },
             "variable_text": "ODA",
             "warnings": []
@@ -5359,14 +5363,12 @@
           "time": "2024 to 2025",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -5380,15 +5382,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 300
+              "sources": 212
             },
-            "total": 1373
+            "total": 1325
           },
-          "trace_id": "cb6a93fff283417a928b4040faef9afa",
+          "trace_id": "c52966c34a094f85821828d73b498616",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -9174,34 +9176,34 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 511,
-                "bind": 16,
-                "jev_bind": 84,
-                "materialise": 26,
-                "options": 17,
-                "phase_bind": 15,
+                "answer": 224,
+                "bind": 10,
+                "jev_bind": 83,
+                "materialise": 220,
+                "options": 12,
+                "phase_bind": 41,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
+                "phase_derive_shapes": 0,
                 "phase_facet_requests": 1,
-                "phase_materialise": 5,
-                "phase_outcome": 282,
-                "phase_place_bindings": 20,
+                "phase_materialise": 3,
+                "phase_outcome": 502,
+                "phase_place_bindings": 13,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 16,
+                "phase_settle": 14,
                 "phase_unit_hold_shape": 0,
-                "recall": 5,
-                "shape": 363,
+                "recall": 3,
+                "shape": 193,
                 "shape_admission": 0,
                 "shape_arcs": 1,
                 "shape_denominators": 0,
-                "shape_groups": 189,
-                "shape_labels": 1,
+                "shape_groups": 133,
+                "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 87,
+                "shape_quantity": 1,
                 "shape_rank": 2
               },
-              "total": 1362
+              "total": 1319
             },
             "variable_text": "ODA",
             "warnings": [
@@ -9397,15 +9399,13 @@
           "unit": "constant 2024 USD",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-dac-countries-cut-oda-2024-2025",
   "translation": {
     "answers": [
-      "2eb2ab3f8a66547b"
+      "4ab3a35ade676c47"
     ],
     "resolved": {}
   }

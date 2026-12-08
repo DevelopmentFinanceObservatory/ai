@@ -34,7 +34,6 @@ from common.mcp.meta_keys import (
     COMPONENT_REPLY_META_KEY,
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
-    SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
     SESSION_META_KEY,
     TAGS_META_KEY,
@@ -146,12 +145,12 @@ def test_a_request_timeout_is_raised_tagged_with_its_tool_name() -> None:
     error = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
 
     with pytest.raises(MCPError) as excinfo:
-        _raise_call_tool_error(error, tool="search", arguments={"raw_query": "kenya oda 2023"})
+        _raise_call_tool_error(error, tool="search", arguments={"parts": [{"variable": "oda"}]})
 
     assert excinfo.value is not error  # re-raised as its own _McpTimeoutError, not mutated in place
     assert excinfo.value.error == error.error
     assert excinfo.value.timeout_tool == "search"  # type: ignore[attr-defined]
-    assert excinfo.value.timeout_key == 'search:{"raw_query":"kenya oda 2023"}'  # type: ignore[attr-defined]
+    assert excinfo.value.timeout_key == 'search:{"parts":[{"variable":"oda"}]}'  # type: ignore[attr-defined]
 
 
 def test_a_request_timeout_is_keyed_by_its_arguments_too() -> None:
@@ -163,11 +162,13 @@ def test_a_request_timeout_is_keyed_by_its_arguments_too() -> None:
     different = MCPError(code=REQUEST_TIMEOUT, message="Timed out")
 
     with pytest.raises(MCPError) as first:
-        _raise_call_tool_error(same_a, tool="search", arguments={"raw_query": "kenya"})
+        _raise_call_tool_error(same_a, tool="search", arguments={"parts": [{"variable": "kenya"}]})
     with pytest.raises(MCPError) as second:
-        _raise_call_tool_error(same_b, tool="search", arguments={"raw_query": "kenya"})
+        _raise_call_tool_error(same_b, tool="search", arguments={"parts": [{"variable": "kenya"}]})
     with pytest.raises(MCPError) as third:
-        _raise_call_tool_error(different, tool="search", arguments={"raw_query": "mali"})
+        _raise_call_tool_error(
+            different, tool="search", arguments={"parts": [{"variable": "mali"}]}
+        )
 
     assert first.value.timeout_key == second.value.timeout_key  # type: ignore[attr-defined]
     assert first.value.timeout_key != third.value.timeout_key  # type: ignore[attr-defined]
@@ -193,49 +194,27 @@ async def test_empty_parts_list_refuses_before_the_search_call(
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError) as excinfo:
-        await resolver(question="how much debt does Kenya service", parts=[])
+        await resolver(parts=[])
 
     assert client.calls == []
     assert excinfo.value.refusal.get("code") == "no_search_parts"
 
 
-@pytest.mark.parametrize(
-    ("call", "arguments"),
-    [
-        (
-            {"question": "ODA to Kenya from all official donors", "parts": [], "raw_text": True},
-            {"raw_query": "ODA to Kenya from all official donors"},
-        ),
-        (
-            {"question": None, "parts": [{"variable": "ODA"}]},
-            {"parts": [{"variable": "ODA"}]},
-        ),
-        (
-            {"question": "ODA to Kenya", "parts": [{"variable": "ODA"}]},
-            {"parts": [{"variable": "ODA"}], "raw_query": "ODA to Kenya"},
-        ),
-    ],
-    ids=["raw-text", "parsed", "parsed-with-its-words"],
-)
-async def test_a_search_sends_its_words_or_its_parts_alone(
+async def test_a_search_sends_its_parts_alone(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-    call: dict[str, Any],
-    arguments: dict[str, Any],
 ) -> None:
-    """`raw_text` sends `search` the question alone, so data-mcp reads it
-    through Search's raw-text door instead of refusing for missing parts; a
-    parsed search sends its parts, with its question beside them as the raw
-    query when it has one."""
+    """`search` is sent `parts` and nothing else, so no words ride beside them
+    for Search to echo."""
     client = scripted_presentation_client(
         [SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)]
     )
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError):
-        await resolver(**call)
+        await resolver(parts=[{"variable": "ODA"}])
 
     assert client.calls == ["search"]
-    assert client.arguments == [arguments]
+    assert client.arguments == [{"parts": [{"variable": "ODA"}]}]
 
 
 async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
@@ -271,7 +250,7 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
     _serve(monkeypatch, data_mcp)
     resolver = McpResolver(settings=Settings())
     try:
-        digest = await resolver(question=None, parts=[{"variable": "aid"}], context=context)
+        digest = await resolver(parts=[{"variable": "aid"}], context=context)
     finally:
         client_holder.set_client(None)
 
@@ -2621,7 +2600,7 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
     scripted_presentation_client([_search_success(envelope)])
     resolver = McpResolver(settings=Settings())
 
-    digest = await resolver(question="q", parts=[{"variable": "x"}])
+    digest = await resolver(parts=[{"variable": "x"}])
 
     expected = graph_envelope(envelope)
     expected["spec_block"] = envelope["parts"][0]["spec"]
@@ -2630,40 +2609,18 @@ async def test_the_resolver_reads_a_search_envelope_from_meta_whole(
         summary["candidate_blocks"] = {
             spec["spec_id"]: spec for spec in (part.get("candidates") or {}).get("specs") or []
         }
-    expected["kind"] = envelope.get("kind") or "resolution"
     assert digest == expected
     assert all("spec_block" in summary for summary in digest["part_digests"])
 
 
-async def test_the_resolver_reads_a_catalogue_answers_documents_from_meta(
-    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
-) -> None:
-    """The documentation data-mcp read for each source a catalogue answer names
-    reaches the digest beside the source it documents."""
-    census = {
-        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
-        "label": "Kenya Census",
-        "kind": "dataset",
-    }
-    envelope = {"kind": "catalogue", "scope": {"sources": [census]}}
-    result = _search_success(envelope)
-    result.meta[SEARCH_DOCUMENTS_META_KEY] = {census["ref"]: "# Kenya Census"}
-    scripted_presentation_client([result])
-    resolver = McpResolver(settings=Settings())
-
-    digest = await resolver(question="Kenya Census data", parts=[], raw_text=True)
-
-    assert digest["sources"] == [{**census, "documentation": "# Kenya Census"}]
-
-
-async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
+async def test_the_resolver_puts_each_parts_block_and_skills_on_the_digest(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
     """A three-part envelope: the definite part's own block rides on its
     digest, a candidates part and a `no_data` part carry none, each carries
     the blocks of the series it offers (a `no_data` part's nearest real
-    series, which `fetch` and a pin read), the envelope's `kind` passes
-    through, and its `skills` map reaches the digest as `graph_envelope`'s
+    series, which `fetch` and a pin read), and the envelope's `skills` map
+    reaches the digest as `graph_envelope`'s
     `{"id", "description"}` list."""
     first = json.loads(
         (_DATA_MCP_FIXTURES / "definitions" / f"{_SEARCH_FIXTURES[0]}.json").read_text()
@@ -2693,7 +2650,7 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     resolver = McpResolver(settings=Settings())
 
     digest = await resolver(
-        question="q", parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
+        parts=[{"variable": "x"}, {"variable": "GDP"}, {"variable": "net flows"}]
     )
 
     assert [part["status"] for part in digest["part_digests"]] == [
@@ -2708,7 +2665,6 @@ async def test_the_resolver_puts_each_parts_block_kind_and_skills_on_the_digest(
     }
     assert digest["part_digests"][2]["spec_block"] is None
     assert digest["part_digests"][2]["candidate_blocks"] == {nearest["spec_id"]: nearest}
-    assert digest["kind"] == "resolution"
     assert digest["skills"] == [{"id": "oda-measures", "description": "What counts."}]
     assert digest["spec_block"] == definite["spec"]
 
@@ -2726,7 +2682,7 @@ async def test_the_resolver_refuses_a_search_success_that_carries_no_envelope(
     resolver = McpResolver(settings=Settings())
 
     with pytest.raises(ResolverError, match="no envelope"):
-        await resolver(question="q", parts=[{"variable": "x"}])
+        await resolver(parts=[{"variable": "x"}])
 
 
 # --- a `retry_after_delay` refusal is retried on the executor's own policy ---
@@ -3149,7 +3105,7 @@ async def test_a_call_runs_under_its_tools_own_deadline(
 
     if args is None:
         with pytest.raises(ResolverError):
-            await McpResolver(settings=settings)(question="q", parts=[{"variable": "x"}])
+            await McpResolver(settings=settings)(parts=[{"variable": "x"}])
     else:
         await McpExecutor(settings=settings)(tool=tool, args=args)
 
@@ -3331,7 +3287,7 @@ async def test_one_turn_sends_each_child_what_its_readers_read(
         executor = McpExecutor(settings=settings)
         try:
             with _turn_session():
-                await resolver(question=None, parts=[{"variable": "population"}], context=context)
+                await resolver(parts=[{"variable": "population"}], context=context)
                 fetched = await executor(
                     tool="get_data", args={"spec_id": _PARITY_SPEC}, on_progress=heard.append
                 )
@@ -3522,7 +3478,7 @@ async def _classified_call(
             resolver = McpResolver(settings=settings)
             executor = McpExecutor(settings=settings)
             if child == "data" and kind == "tool-raises":
-                call = partial(resolver, question=None, parts=[{"variable": "aid"}])
+                call = partial(resolver, parts=[{"variable": "aid"}])
             elif child == "data":
                 call = partial(executor, tool="get_data", args={"spec_id": _PARITY_SPEC})
             else:

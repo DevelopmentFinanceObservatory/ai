@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from data_mcp.search.tool import MAX_RAW_QUERY_CHARS
-
 from harness.cards.charts.limits import LINE_CHART_SERIES, SERIES_PER_COMPONENT, TABLE_ROWS
 
 # `Chart.select_json`'s description as written for `gemini-4-hydrogen`
@@ -43,31 +41,11 @@ ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
 LEFT_OUT = {"partial": "partly reported", "projected": "projected"}
 
 
-# `search`'s refusals of a call that sends nothing to search, `text` beside
-# more than one part, or `text` over the search service's limit on words it reads.
-NOTHING_TO_SEARCH = "parts: Field required; send parts, or text"
-TEXT_WITH_PARTS = (
-    "parts: with text, send at most one part; send the parts alone, or text with the one part "
-    "whose result carries retry_with_text"
-)
-TEXT_TOO_LONG = f"text: String should have at most {MAX_RAW_QUERY_CHARS} characters"
-# A parsed search's part reading that a search with the user's words may
-# answer carries this sentence as `retry_with_text`: every part Search found
-# no data for or could not support (`_RETRY_STATUSES`), except one whose cause
-# the user's words cannot repair (`_next_step`), with the one delay
-# `_REPAIRED_FIRST` states. A part Search answered, definite or with
-# candidates, offers no such search, whatever it left out.
-RETRY_WITH_TEXT = (
-    "Search once more for this part alone: `text` set to the user's own words for it, and "
-    "this part alone in `parts`."
-)
-
-
 # The next search for a part Search found no data for or could not support is
-# sent as `next_step`, by the cause the user's own words cannot repair. The causes are a place or group the data does not hold
-# (`entity_not_resolved`), a phrase the data does not record
-# (`qualifier_not_bound`), and a window outside the years it covers (the
-# `year_unavailable` departure). Such a part is offered no `text` search.
+# sent as `next_step`, by its cause. The causes are
+# a place or group the data does not hold (`entity_not_resolved`), a phrase the data
+# does not record (`qualifier_not_bound`), and a window outside the years it covers
+# (the `year_unavailable` departure).
 NEXT_STEP_UNRESOLVED_ENTITY = (
     "Search this measure again without the place or group it could not use, or with the "
     "nearest place or group the data holds."

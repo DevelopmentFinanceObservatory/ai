@@ -512,13 +512,27 @@ mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerif
 install_middleware(mcp)
 
 
-def _renderer_result() -> ResourceResult:
+# How long a host may keep the renderer page it read under the current URI, and
+# share it between users. After a release, a host that kept the page under the
+# previous URI draws with it for up to this long, where `renderer_at_any_version`
+# would give it the new page; five minutes is about as long as a rollout already
+# serves the old and new revisions side by side.
+RENDERER_TTL_MS = 300_000
+
+
+def _renderer_result(*, cacheable: bool) -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
     and stylesheet, and the payload's stylesheets, load from those origins. Read
     through a public parent (`common.mcp.public_shape.is_public_surface`), the page's
-    re-read calls the parent's `describe`."""
+    re-read calls the parent's `describe`.
+
+    `cacheable` marks the read `cacheScope: "public"` for `RENDERER_TTL_MS`. The
+    page is the same for every user of one surface."""
     csp = ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
+    hints: dict[str, Any] = (
+        {"ttl_ms": RENDERER_TTL_MS, "cache_scope": "public"} if cacheable else {}
+    )
     return ResourceResult(
         [
             ResourceContent(
@@ -526,7 +540,8 @@ def _renderer_result() -> ResourceResult:
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )
-        ]
+        ],
+        **hints,
     )
 
 
@@ -535,8 +550,9 @@ _RENDERER_DESCRIPTION = "The renderer page under its current URI."
 
 
 def renderer() -> ResourceResult:
-    """The renderer page under its current URI, `renderer_page_uri()`."""
-    return _renderer_result()
+    """The renderer page under its current URI, `renderer_page_uri()`, marked
+    cacheable, since that URI names this page alone."""
+    return _renderer_result(cacheable=True)
 
 
 _ANY_VERSION_RENDERER = "ui://presentation-mcp/renderer-{version}.html"
@@ -547,9 +563,10 @@ def renderer_at_any_version(version: str) -> ResourceResult:
 
     A host may keep the URI from when its user added the app and read it after
     the server has moved to a new page, so an old URI answers with the
-    current page and CSP, and the view still draws."""
+    current page and CSP, and the view still draws. The read carries no cache
+    hint, since the page an old URI returns changes with each new page."""
     del version
-    return _renderer_result()
+    return _renderer_result(cacheable=False)
 
 
 def _add_renderer() -> str:

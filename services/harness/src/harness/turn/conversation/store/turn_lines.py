@@ -12,6 +12,7 @@ from common.telemetry.tracing import deploy_release, record_turn_outcome, start_
 
 from harness.pipeline.surface.context import ModelCall
 from harness.settings import StudioHistory
+from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.state import ConversationState, recorded_reply
 from harness.turn.conversation.store.serialize import TURN_ITEM_PREFIX, turn_usage
 from harness.turn.conversation.usage import MODEL_CALL_LOG_EVENT, TURN_LOG_EVENT, TurnUsage
@@ -65,7 +66,10 @@ def write_pause_line(conversation_id: str, state: ConversationState) -> None:
     for the user, with the text it streamed so far as its reply. The turn's
     pause write calls it once that write commits
     (`harness.turn.store.TurnStore.pause`), so a turn writes one paused line
-    for each pause its cursor stores. Never raises."""
+    for each pause its cursor stores. The line names the stop and fallback of
+    the request that paused (`harness.turn.budget.current_turn_budget`, read
+    by `harness.turn.conversation.usage.TurnUsage.note_budget`). Never raises."""
+    state.turn.usage.note_budget(current_turn_budget.get())
     write_turn_lines(
         conversation_id,
         [
@@ -98,7 +102,8 @@ def committed_lines(delta: Mapping[str, Any], *, stored: Mapping[str, Any]) -> l
 def write_turn_lines(conversation_id: str, lines: Sequence[_TurnLine]) -> bool:
     """Write each of `lines`: its `TURN_LOG_EVENT` log line, with the turn's
     identity, number, status, when it began, the deployed revision, its error
-    code, the specs it fetched and drew, and its history fields
+    code, the specs it fetched and drew, its history fields, and the budget
+    stop and fallback model of the request that wrote it
     (`harness.turn.conversation.usage.TurnUsage`), as JSON fields
     (`common.service.logging.JSON_FIELDS`) and in the message, then its outcome
     observation, a `turn` for a close and a `turn.pause` for a pause
@@ -127,7 +132,7 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
     logger.info(
         "%s trace_id=%s turn=%s status=%s caller=%s account=%s visitor=%s release=%s error=%s "
         "fetched_specs=%d drawn_specs=%d history=%s history_arm=%s history_mode=%s "
-        "history_assigned_turn=%s history_chain=%s carried_tokens=%s",
+        "history_assigned_turn=%s history_chain=%s carried_tokens=%s stop=%s fallback=%s",
         TURN_LOG_EVENT,
         line.trace_id,
         usage.turn,
@@ -145,6 +150,8 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
         usage.history_assigned_turn,
         usage.history_chain,
         usage.carried_tokens,
+        usage.stop,
+        usage.fallback,
         extra={
             JSON_FIELDS: {
                 "event": TURN_LOG_EVENT,
@@ -167,6 +174,8 @@ def _write_turn_line(conversation_id: str, line: _TurnLine) -> None:
                 "history_assigned_turn": usage.history_assigned_turn,
                 "history_chain": usage.history_chain,
                 "carried_tokens": usage.carried_tokens,
+                "stop": usage.stop,
+                "fallback": usage.fallback,
             }
         },
     )

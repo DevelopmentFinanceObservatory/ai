@@ -252,33 +252,18 @@
       },
       "properties": {
         "parts": {
-          "anyOf": [
-            {
-              "items": {
-                "$ref": "#/$defs/SearchPart"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Parts"
-        },
-        "text": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Text"
+          "items": {
+            "$ref": "#/$defs/SearchPart"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Parts",
+          "type": "array"
         }
       },
+      "required": [
+        "parts"
+      ],
       "title": "searchParams",
       "type": "object"
     }

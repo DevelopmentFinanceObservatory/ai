@@ -14,32 +14,36 @@
     "f780a99f25da9533",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:32+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:33+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
+            "jev_input_tokens": 2946,
+            "jev_output_tokens": 552,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
+              "confirm_pins": 0,
               "coverage": 0,
-              "response_cache_layer2": 2
+              "interpret_parts": 0,
+              "sources": 878
             },
-            "total": 5
+            "total": 9344
           },
-          "trace_id": "e02f0a4a4a4848c88adf82e101250bba",
+          "trace_id": "745087bc9160475b8bad9373fecc02fb",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -5093,34 +5097,34 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 21,
-                "bind": 28,
-                "jev_bind": 82,
-                "materialise": 26,
-                "options": 26,
-                "phase_bind": 24,
+                "answer": 1026,
+                "bind": 244,
+                "jev_bind": 1811,
+                "materialise": 42,
+                "options": 81,
+                "phase_bind": 18,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6,
-                "phase_outcome": 69,
-                "phase_place_bindings": 17,
+                "phase_materialise": 4,
+                "phase_outcome": 386,
+                "phase_place_bindings": 654,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 7,
+                "phase_settle": 4,
                 "phase_unit_hold_shape": 0,
-                "recall": 112,
-                "shape": 4198,
-                "shape_admission": 2,
-                "shape_arcs": 3,
-                "shape_denominators": 1,
-                "shape_groups": 658,
-                "shape_labels": 1,
+                "recall": 435,
+                "shape": 4616,
+                "shape_admission": 1945,
+                "shape_arcs": 2,
+                "shape_denominators": 15,
+                "shape_groups": 417,
+                "shape_labels": 74,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 1543
+                "shape_quantity": 1,
+                "shape_rank": 823
               },
-              "total": 4616
+              "total": 9321
             },
             "variable_text": "ODA",
             "warnings": []
@@ -5374,14 +5378,12 @@
           "time": "2020 to 2024",
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -5395,15 +5397,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 91
+              "sources": 178
             },
-            "total": 1940
+            "total": 1437
           },
-          "trace_id": "ab23692d44104c98bed663c7f1ae994f",
+          "trace_id": "0bdd0853cbee4dd6bd92f81590a59e8e",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -9049,34 +9051,34 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 255,
-                "bind": 16,
-                "jev_bind": 121,
-                "materialise": 50,
-                "options": 17,
-                "phase_bind": 37,
+                "answer": 203,
+                "bind": 6,
+                "jev_bind": 97,
+                "materialise": 18,
+                "options": 11,
+                "phase_bind": 23,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
-                "phase_facet_requests": 11,
-                "phase_materialise": 8,
-                "phase_outcome": 222,
-                "phase_place_bindings": 7,
+                "phase_derive_shapes": 1,
+                "phase_facet_requests": 0,
+                "phase_materialise": 6,
+                "phase_outcome": 559,
+                "phase_place_bindings": 1,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 6,
+                "phase_resolve_places": 1,
+                "phase_settle": 4,
                 "phase_unit_hold_shape": 0,
-                "recall": 695,
-                "shape": 486,
+                "recall": 339,
+                "shape": 162,
                 "shape_admission": 0,
-                "shape_arcs": 3,
-                "shape_denominators": 4,
-                "shape_groups": 109,
+                "shape_arcs": 2,
+                "shape_denominators": 1,
+                "shape_groups": 92,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 1,
-                "shape_rank": 2
+                "shape_quantity": 0,
+                "shape_rank": 1
               },
-              "total": 1931
+              "total": 1431
             },
             "variable_text": "grant equivalents from DAC members for official development assistance",
             "warnings": [
@@ -9305,16 +9307,14 @@
           "unit": "constant 2024 USD",
           "variable": "grant equivalents from DAC members for official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "growth-dac-countries-cut-oda-2020-2024",
   "translation": {
     "answers": [
-      "367f22d3851ad99b",
-      "a781c5e60b7345c3"
+      "1260ae533078752f",
+      "e0e139f0fdbd78f5"
     ],
     "resolved": {}
   }

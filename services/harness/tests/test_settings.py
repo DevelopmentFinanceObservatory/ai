@@ -21,6 +21,7 @@ _FIELDS = (
     "MCP_LIST_TIMEOUT_S",
     "EXECUTOR_MAX_CONCURRENT_STEPS",
     "COMBINED_MCP_MAX_IN_FLIGHT",
+    "STUDIO_FALLBACK_MODEL",
 )
 
 
@@ -42,6 +43,7 @@ def test_defaults_without_env() -> None:
     assert settings.mcp_list_timeout_s == 15.0
     assert settings.executor_max_concurrent_steps == 4
     assert settings.combined_mcp_max_in_flight == 16
+    assert settings.studio_fallback_model == "gemini-3.8-flash"
 
 
 def test_mcp_timeouts_read_from_env(monkeypatch) -> None:
@@ -69,13 +71,21 @@ def test_defaults_the_inherited_port_and_its_own_model() -> None:
     assert settings.model_name == "gemini-4-hydrogen"
 
 
-def test_a_blank_studio_api_token_is_unset(monkeypatch) -> None:
-    monkeypatch.setenv("STUDIO_API_TOKEN", "")
-    assert Settings().studio_api_token is None
-    monkeypatch.setenv("STUDIO_API_TOKEN", "   ")
-    assert Settings().studio_api_token is None
-    monkeypatch.setenv("STUDIO_API_TOKEN", "s3cret")
-    assert Settings().studio_api_token == "s3cret"
+@pytest.mark.parametrize(
+    ("variable", "field", "value"),
+    [
+        ("STUDIO_API_TOKEN", "studio_api_token", "s3cret"),
+        ("STUDIO_FALLBACK_MODEL", "studio_fallback_model", "gemini-3.8-flash"),
+    ],
+    ids=["studio-api-token", "studio-fallback-model"],
+)
+def test_a_blank_optional_setting_is_unset(monkeypatch, variable, field, value) -> None:
+    monkeypatch.setenv(variable, "")
+    assert getattr(Settings(), field) is None
+    monkeypatch.setenv(variable, "   ")
+    assert getattr(Settings(), field) is None
+    monkeypatch.setenv(variable, value)
+    assert getattr(Settings(), field) == value
 
 
 def test_a_blank_mcp_api_token_is_unset(monkeypatch) -> None:

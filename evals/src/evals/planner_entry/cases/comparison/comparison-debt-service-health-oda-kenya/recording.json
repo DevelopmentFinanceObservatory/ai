@@ -7739,9 +7739,7 @@
           "time": "2016 to 2021",
           "variable": "ODA for health"
         }
-      ],
-      "question": "How much larger was Kenya's external debt service than the ODA it received for health in each year from 2016 to 2021?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "comparison-debt-service-health-oda-kenya",

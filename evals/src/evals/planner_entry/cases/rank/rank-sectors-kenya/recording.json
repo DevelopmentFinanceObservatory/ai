@@ -6270,9 +6270,7 @@
           "time": "2015 to 2022",
           "variable": "official development assistance by sector"
         }
-      ],
-      "question": "Which three sectors received the most ODA in Kenya between 2015 and 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-sectors-kenya",

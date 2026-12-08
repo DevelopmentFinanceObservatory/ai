@@ -51,6 +51,7 @@ from harness.pipeline.execution.ledger import RunStatus
 from harness.pipeline.surface.tool_surface import SpecUse
 from harness.plan.model.decisions import PlanStatus
 from harness.settings import DIGEST_HISTORY, HistorySettings
+from harness.turn.budget import current_turn_budget
 from harness.turn.conversation.approval import ApprovalRecord
 from harness.turn.conversation.digest import (
     BLOCK_ID_BYTES,
@@ -861,9 +862,17 @@ class ConversationState:
         `final_text`.
         `user_display` is the line a state read shows as the user's message
         where the record's `user` line is written for a model, such as a
-        unit change naming its spec_id (`harness.studio.edit.events`)."""
+        unit change naming its spec_id (`harness.studio.edit.events`).
+
+        The record's `usage` names the stop and fallback of the request that
+        closes the turn (`harness.turn.budget.current_turn_budget`, read by
+        `TurnUsage.note_budget`), whichever path closes it. Both are None
+        when the request's model calls ran clean, whatever an earlier request
+        of the turn noted at its pause. A request with no budget leaves them
+        as they were."""
         if self.turn.recorded:
             return
+        self.turn.usage.note_budget(current_turn_budget.get())
         record: dict[str, Any]
         try:
             record = self._turn_record(

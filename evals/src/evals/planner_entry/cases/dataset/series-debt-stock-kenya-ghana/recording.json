@@ -1760,9 +1760,7 @@
           "time": "2015 to 2022",
           "variable": "external debt stock"
         }
-      ],
-      "question": "What external debt stock did Kenya and Ghana hold in each year from 2015 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-debt-stock-kenya-ghana",

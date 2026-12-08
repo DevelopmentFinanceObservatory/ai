@@ -8,7 +8,7 @@
       },
       "org.one.dfo/search_envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -22,15 +22,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 62
+              "sources": 106
             },
-            "total": 1416
+            "total": 3581
           },
-          "trace_id": "47649a6d2cbe496e93432ab4444f0611",
+          "trace_id": "02f8fec8e3544e269b77fcf8e833e281",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -107,7 +107,7 @@
                 "binding_ref": "origin:",
                 "code": "official_donors_read",
                 "shown": "OECD DAC2a",
-                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+                "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
               }
             ],
             "entity_refs": [
@@ -3660,36 +3660,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 20,
-                "bind": 40,
-                "composite_plans": 1,
-                "jev_bind": 80,
-                "materialise": 25,
-                "options": 32,
-                "phase_bind": 365,
+                "answer": 51,
+                "bind": 28,
+                "composite_plans": 0,
+                "jev_bind": 161,
+                "materialise": 109,
+                "options": 28,
+                "phase_bind": 297,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
                 "phase_materialise": 4,
-                "phase_outcome": 159,
-                "phase_place_bindings": 225,
+                "phase_outcome": 210,
+                "phase_place_bindings": 860,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 7,
+                "phase_settle": 28,
                 "phase_unit_hold_shape": 0,
-                "recall": 3,
-                "shape": 446,
-                "shape_admission": 3,
-                "shape_arcs": 1,
-                "shape_denominators": 0,
-                "shape_groups": 152,
+                "recall": 273,
+                "shape": 1523,
+                "shape_admission": 108,
+                "shape_arcs": 2,
+                "shape_denominators": 14,
+                "shape_groups": 215,
                 "shape_labels": 1,
-                "shape_probe": 119,
-                "shape_probe_coverage": 3,
-                "shape_quantity": 1,
-                "shape_rank": 85
+                "shape_probe": 193,
+                "shape_probe_coverage": 6,
+                "shape_quantity": 13,
+                "shape_rank": 844
               },
-              "total": 1407
+              "total": 3572
             },
             "variable_text": "ODA",
             "warnings": []
@@ -3699,7 +3699,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance.",
+        "rendered_sentence": "Net disbursements (bilateral flows) to Nigeria from official donors (DAC) for official development assistance in 2020. Current US dollars \u00b7 OECD DAC2a. You asked for official donors (DAC). This shows official donors (DAC), the source's total for every official donor. To list each donor, search again with open_roles ['donor'] in place of official donors (DAC). This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -3913,7 +3913,7 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that also report to OECD DAC2a are left out: ask for private development finance."
+            "text": "This totals the official donors OECD DAC2a reports, since ODA counts official finance. The 46 private donors that report to this table, such as foundations, are left out because their flows are private development finance."
           }
         ],
         "skills": {
@@ -3967,7 +3967,7 @@
       "warnings": [
         {
           "code": "artifact_pair_stale",
-          "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added."
+          "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added."
         }
       ]
     },

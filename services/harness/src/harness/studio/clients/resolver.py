@@ -8,12 +8,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal, NoReturn
 
-from common.mcp.meta_keys import (
-    SEARCH_CONTEXT_META_KEY,
-    SEARCH_DOCUMENTS_META_KEY,
-    SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
-)
+from common.mcp.meta_keys import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from common.telemetry.mcp_middleware import WRITE_TOKEN_KEY
 from common.telemetry.tracing import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from data_mcp.search.tool import SearchContext
@@ -204,26 +199,16 @@ class McpResolver:
     async def __call__(
         self,
         *,
-        question: str | None,
         parts: list[dict[str, Any]],
-        raw_text: bool = False,
         context: SearchContext | None = None,
     ) -> dict[str, Any]:
         """Call data-mcp `search` and digest the envelope it returns.
-
-        A raw-text search (`raw_text`) sends `question` alone, for Search to
-        read itself. A parsed search sends `parts`, and `question`, when set,
-        beside them as `raw_query`, which Search echoes and does not read.
 
         `context` rides in the request's `_meta` under
         `SEARCH_CONTEXT_META_KEY`, where data-mcp reads it and the tool's
         input schema, which outside clients see, does not name it.
         """
-        if raw_text:
-            # The orchestrator's `text` search: Search reads `question` itself
-            # through its raw-text door, so no decomposition is sent.
-            arguments: dict[str, Any] = {"raw_query": question}
-        elif not parts:
+        if not parts:
             # Refused here rather than sending `search` an empty `parts`, which
             # the tool's own schema rejects with a raw MCP validation failure
             # the caller cannot present.
@@ -235,10 +220,7 @@ class McpResolver:
                     "fix": {"detail": "the question could not be decomposed into search parts"},
                 },
             )
-        else:
-            arguments = {"parts": parts}
-            if question is not None:
-                arguments["raw_query"] = question
+        arguments: dict[str, Any] = {"parts": parts}
         meta = (
             {SEARCH_CONTEXT_META_KEY: context.model_dump(mode="json", exclude_none=True)}
             if context is not None
@@ -255,10 +237,4 @@ class McpResolver:
             raise ResolverError(
                 f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
             )
-        documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
-        refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
-        return resolver_digest(
-            envelope,
-            documents=documents if isinstance(documents, Mapping) else None,
-            refused=refused if isinstance(refused, Mapping) else None,
-        )
+        return resolver_digest(envelope)

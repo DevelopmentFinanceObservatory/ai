@@ -1708,9 +1708,7 @@
           "time": "2010 to 2022",
           "variable": "external debt stock"
         }
-      ],
-      "question": "What external debt stock did Zambia owe to China at the end of each year from 2010 to 2022?",
-      "raw_text": false
+      ]
     }
   ],
   "task": "series-zambia-debt-to-china",

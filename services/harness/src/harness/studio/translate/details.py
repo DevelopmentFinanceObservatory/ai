@@ -52,7 +52,7 @@ STEP_DETAIL_CAP = 400
 # one line, so each detail leads with its point.
 LINE_DETAIL_CAP = 110
 
-# The bound on the facts a `sources` read or a catalogue search shows as a
+# The bound on the facts a `sources` read shows as a
 # step's detail, which the Studio UI renders and the turn stores. Facts are
 # kept whole, the counts sentence and the named dataset's first.
 _FACTS_DETAIL_CAP = 1200
@@ -61,6 +61,13 @@ _FACT_SEPARATOR = " \u00b7 "
 # The line from the planner's start, or the agent's hand-off to it, until
 # its first call.
 WORKING_ON_PLAN = "Working on a plan"
+
+# What the running status line shows once a model call misses its first-chunk
+# deadline and the request switches to the fallback model
+# (`harness.turn.budget.ModelSwitched`), until that model's response arrives,
+# and the label of the line the switch opens when none is running.
+MODEL_SWITCH_NOTE = "Gemini is slow, switching to a faster model"
+MODEL_SWITCH_LABEL = "Switching to a faster model"
 
 # The Activity feed's labels for a tool's calls, by the verb an analysis call
 # computes (`harness.pipeline.surface.arguments.step_verb`) and by name for any other tool, so a
@@ -537,16 +544,12 @@ def is_canvas_listing(name: str, args: dict[str, Any]) -> bool:
 
 
 def searched_for(args: dict[str, Any]) -> str | None:
-    """What a `search` call looked for: the `text` it sent, otherwise each
-    part's `variable` with its entities' texts in brackets when it has any
-    ("ODA (Kenya), ODA (Uganda)"), each rendering once, joined by ", ". It is None
-    when the call names neither.
+    """What a `search` call looked for: each part's `variable` with its entities'
+    texts in brackets when it has any ("ODA (Kenya), ODA (Uganda)"), each rendering
+    once, joined by ", ". It is None when the call names no part.
 
     The arguments are the model's, read before any validation, so a value of
     the wrong shape counts as absent."""
-    text = args.get("text")
-    if isinstance(text, str) and text.strip():
-        return text
     parts = args.get("parts")
     if not isinstance(parts, list):
         return None
@@ -570,47 +573,6 @@ def _searched_part(variable: str, entities: object) -> str:
         and entity_text.strip()
     ]
     return f"{variable} ({', '.join(texts)})" if texts else variable
-
-
-def searches_part_again(args: Mapping[str, Any], *, offered: set[str]) -> bool:
-    """Whether a `search` call sends the user's words for one part an earlier
-    result `offered` that search for: `text` beside exactly one part
-    (`harness.tools.texts.RETRY_WITH_TEXT`), whose `_part_key` is
-    among `offered`."""
-    text, parts = args.get("text"), args.get("parts")
-    if not (isinstance(text, str) and text.strip() and isinstance(parts, list) and len(parts) == 1):
-        return False
-    return _part_key(parts[0]) in offered
-
-
-def offered_text(args: Mapping[str, Any], answer: Mapping[str, Any]) -> set[str]:
-    """The `_part_key` of each part a parsed `search` call sent whose result
-    offers a search with the user's words (`retry_with_text`).
-
-    `search` answers parts in the order asked, so a result names the part at
-    its own position when the counts agree. When they do not, a result that
-    offers the search for any part offers it for every part the call sent."""
-    sent = args.get("parts")
-    found = answer.get("parts")
-    if not isinstance(sent, list) or not isinstance(found, list):
-        return set()
-    offered = [isinstance(part, Mapping) and "retry_with_text" in part for part in found]
-    if len(sent) != len(found):
-        offered = [any(offered)] * len(sent)
-    keys = (_part_key(part) for part, due in zip(sent, offered, strict=True) if due)
-    return {key for key in keys if key is not None}
-
-
-def _part_key(part: object) -> str | None:
-    """A search part as the user reads it (`_searched_part`), in lower case
-    with each run of whitespace one space; None for a part with no
-    `variable`. A part sent again unchanged has the same key."""
-    if not isinstance(part, Mapping):
-        return None
-    variable = part.get("variable")
-    if not isinstance(variable, str) or not variable.strip():
-        return None
-    return " ".join(_searched_part(variable, part.get("entities")).lower().split())
 
 
 def _first_and_more(first: str, *, more: int) -> str:
@@ -679,15 +641,9 @@ def search_detail(searched: str | None, answer: dict[str, Any]) -> str | None:
     if found:
         outcome.append("Found " + ", ".join(found))
     outcome.extend(missed)
-    if not answer.get("parts") and answer.get("kind") not in (None, "resolution"):
-        outcome.append(str(answer["kind"]))
     words = "; ".join(outcome)
     text = " · ".join(str(piece) for piece in (searched, words) if piece)
-    text = text[:STEP_DETAIL_CAP]
-    if answer.get("kind") == "catalogue":
-        read = _named_source_facts(answer.get("sources"))
-        return _capped_facts([text, *read.counts, *read.named, *read.listing])
-    return text or None
+    return text[:STEP_DETAIL_CAP] or None
 
 
 def search_limits(answer: dict[str, Any]) -> str | None:
@@ -722,8 +678,6 @@ def year_span(start: int, end: int) -> str:
 # sentence, a dataset's heading, a dataset's `Coverage:` line, or a catalogue
 # line `- label [ref] (years; cadence; licence)`.
 _DOCUMENT_HEADING = re.compile(r"^# (?P<label>.+?) \[[^\]]+\]\s*$")
-# How a named publisher's summary heading opens (`data_mcp.sources.named.publisher_summary`).
-_PUBLISHER_HEADING = "Datasets DFO holds from "
 # The facts run to the last `)` before the line end or the ` -- ` that opens a
 # description, so a licence holding its own parentheses stays whole.
 _CATALOGUE_LINE = re.compile(r"^- (?P<label>.+?) \[[^\]]+\](?: \((?P<facts>.*?)\))?(?: -- .*)?$")
@@ -752,35 +706,11 @@ def _document_facts(text: object) -> _DocumentFacts:
         elif line.startswith("Coverage:"):
             facts.named.append(line)
         elif heading := _DOCUMENT_HEADING.match(line):
-            # A named publisher's heading names no dataset.
-            if not heading["label"].startswith(_PUBLISHER_HEADING):
-                facts.named.append(heading["label"])
+            facts.named.append(heading["label"])
         elif entry := _CATALOGUE_LINE.match(line):
             facts.listing.append(
                 f"{entry['label']} ({entry['facts']})" if entry["facts"] else entry["label"]
             )
-    return facts
-
-
-def _named_source_facts(named: object) -> _DocumentFacts:
-    """The `_document_facts` of each source a catalogue answer names, each
-    source's label first, the groups of all sources joined. A document heading that
-    repeats the label is left out. A source with no `documentation` or
-    `datasets` (unlisted, or refused) adds nothing, its label included."""
-    facts = _DocumentFacts([], [], [])
-    for source in named if isinstance(named, list) else ():
-        if not isinstance(source, Mapping):
-            continue
-        text = source.get("documentation") or source.get("datasets")
-        if not text:
-            continue
-        read = _document_facts(text)
-        label = str(source.get("label") or "")
-        if label:
-            facts.named.append(label)
-        facts.counts.extend(read.counts)
-        facts.named.extend(fact for fact in read.named if fact != label)
-        facts.listing.extend(read.listing)
     return facts
 
 

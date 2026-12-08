@@ -355,9 +355,9 @@ def _every_recipient_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del parts, raw_query
+        del parts
         spec = _spec(
             SPEC_EVERY_RECIPIENT,
             "France's gross disbursements to 266 recipients",
@@ -571,9 +571,8 @@ def _answering_server(spec: dict[str, Any], searched: list[Any]) -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del raw_query
         searched.append(parts)
         envelope = _envelope("definite", [], spec=spec)
         return ToolResult(
@@ -749,9 +748,9 @@ def _donor_open_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         """Find what data exists for the ask."""
-        del parts, raw_query
+        del parts
         envelope = _envelope("definite", [], spec=_KENYA_ODA["donor_open"])
         return ToolResult(
             content="digest",

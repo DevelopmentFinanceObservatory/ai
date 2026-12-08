@@ -18,9 +18,7 @@ from common.mcp.meta_keys import (
     FRAME_REF_META_KEY,
     HOST_KEYS,
     MOVES_META_KEY,
-    SEARCH_DOCUMENTS_META_KEY,
     SEARCH_ENVELOPE_META_KEY,
-    SEARCH_REFUSED_META_KEY,
 )
 from common.mcp.public_shape import PublicShape
 from common.mcp.refusal import RetryMode, internal_error_message, log_unexpected_error
@@ -96,9 +94,7 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     from the tool's declaration, and a new app tool needs no change here. A refusal
     carries no `structuredContent` from any tool, an app tool's included. `search` puts the whole upstream envelope in its result's
     `_meta` under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
-    data-mcp in process, with the documentation of the sources a catalogue answer names
-    (`SEARCH_DOCUMENTS_META_KEY`) and the codes of the reads that were refused
-    (`SEARCH_REFUSED_META_KEY`), which go into the digest rendered again. `get_data`
+    data-mcp in process, and the digest is rendered again from it. `get_data`
     names its frame in `_meta` (`FRAME_REF_META_KEY`), and the line a model copies the
     pair from is written here, last in the digest, before the `Next:` line
     `NextLine` appends.
@@ -112,16 +108,9 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
             content=result.content, structured_content=result.structured_content, meta=meta
         )
     envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
-    documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
-    refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
     content = list(result.content)
     if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
-        digest = render_digest(
-            envelope,
-            sources_pointer=PUBLIC_SOURCES_POINTER,
-            documents=documents if isinstance(documents, Mapping) else None,
-            refused=refused if isinstance(refused, Mapping) else None,
-        )
+        digest = render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
         content = [TextContent(type="text", text=digest)]
     pair = (result.meta or {}).get(FRAME_REF_META_KEY)
     first = content[0] if content else None

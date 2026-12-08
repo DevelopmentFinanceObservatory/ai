@@ -3,39 +3,35 @@
     "1b41b09bf1c33bf0",
     "2a2b9387d8078e6f",
     "41f4a42766ed094c",
-    "b36c4a66bda93571",
+    "4e913f9366f1e2e6",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:39:43+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:48:57+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 5147,
-            "jev_output_tokens": 910,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "sources": 150
+              "response_cache_layer2": 1
             },
-            "total": 773
+            "total": 5
           },
-          "trace_id": "368899be04644d39acd1d39ad493291a",
+          "trace_id": "65115961412e4f28835978e2ad519e64",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -4064,36 +4060,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 19,
+                "answer": 2113,
                 "bind": 14,
-                "composite_plans": 1,
-                "jev_bind": 85,
-                "materialise": 54,
-                "options": 37,
-                "phase_bind": 10,
+                "composite_plans": 180,
+                "jev_bind": 134,
+                "materialise": 467,
+                "options": 1689,
+                "phase_bind": 223,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 45,
-                "phase_outcome": 107,
-                "phase_place_bindings": 175,
+                "phase_materialise": 5,
+                "phase_outcome": 451,
+                "phase_place_bindings": 16,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 4,
-                "phase_settle": 6,
+                "phase_resolve_places": 70,
+                "phase_settle": 479,
                 "phase_unit_hold_shape": 0,
-                "recall": 4,
-                "shape": 200,
-                "shape_admission": 5,
+                "recall": 140,
+                "shape": 174,
+                "shape_admission": 7,
                 "shape_arcs": 1,
-                "shape_availability": 0,
+                "shape_availability": 4,
                 "shape_denominators": 0,
                 "shape_groups": 8,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 166,
-                "shape_rank": 10
+                "shape_quantity": 97,
+                "shape_rank": 44
               },
-              "total": 762
+              "total": 6156
             },
             "variable_text": "aid",
             "warnings": [
@@ -4356,16 +4352,14 @@
           "time": "since the earliest available year",
           "variable": "aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-g7-africa-of-g7-total-aid",
   "translation": {
     "answers": [
-      "1ce4e7acfab39fee",
-      "b759bb5217b85d90"
+      "05925eba4a89ade6",
+      "967f28ddf2b8dd63"
     ],
     "resolved": {}
   }

@@ -26,8 +26,8 @@
     "f83771d6adb9fe1d",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:40:09+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:49:20+00:00",
   "schema": 2,
   "searches": [
     {
@@ -37,12 +37,12 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
             "jev_input_tokens": 6420,
-            "jev_output_tokens": 1631,
+            "jev_output_tokens": 1632,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -53,13 +53,13 @@
               "interpret_parts": 0,
               "sources": 0
             },
-            "total": 6958
+            "total": 8390
           },
-          "trace_id": "d7c5512701dd4b77ab06b6317a3bed49",
+          "trace_id": "8c9745d6ec834604b320b4a8d815d0be",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -69,11 +69,6 @@
           {
             "assumptions": [],
             "departures": [
-              {
-                "asked": "Africa",
-                "code": "measure_not_applied",
-                "text": "You asked for \"Africa\". This check left it out."
-              },
               {
                 "binding_ref": "how:crsTypeOfFlow",
                 "code": "scope_limited",
@@ -117,11 +112,6 @@
                   "code": "retrieval_score_weak",
                   "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                   "severity": "info"
-                },
-                {
-                  "code": "query_qualifier_dropped",
-                  "message": "The requested qualifier \"Africa\" was not applied.",
-                  "severity": "degraded"
                 },
                 {
                   "code": "skills_not_matchable",
@@ -793,18 +783,7 @@
                       "applied": true,
                       "removed_stat_vars": []
                     },
-                    "query_qualifiers": [
-                      {
-                        "disposition": "no_vocabulary",
-                        "end": 13,
-                        "evidence": "uncovered",
-                        "held_by": [],
-                        "named": [],
-                        "selected": [],
-                        "start": 7,
-                        "text": "Africa"
-                      }
-                    ],
+                    "query_qualifiers": [],
                     "requested_window": {
                       "end_year": 2024,
                       "start_year": 1970
@@ -1001,7 +980,7 @@
               "unbound_qualifiers": []
             },
             "operations": [],
-            "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for \"Africa\". This check left it out. This check covered only ODA and gross.",
+            "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. This check covered only ODA and gross.",
             "restatement": {
               "entities": [
                 {
@@ -1096,51 +1075,37 @@
                 "kind": "text",
                 "segment": "departure",
                 "states": [],
-                "text": "You asked for \"Africa\". This check left it out."
-              },
-              {
-                "entity_refs": [],
-                "kind": "text",
-                "segment": "departure",
-                "states": [],
-                "text": " "
-              },
-              {
-                "entity_refs": [],
-                "kind": "text",
-                "segment": "departure",
-                "states": [],
                 "text": "This check covered only ODA and gross."
               }
             ],
             "status": "no_data",
             "timing_ms": {
               "by_step": {
-                "bind": 11,
-                "jev_bind": 81,
+                "bind": 8,
+                "jev_bind": 73,
                 "phase_bind": 7,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5873,
-                "phase_place_bindings": 103,
+                "phase_materialise": 7124,
+                "phase_place_bindings": 101,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 2,
-                "phase_settle": 505,
+                "phase_resolve_places": 0,
+                "phase_settle": 522,
                 "phase_unit_hold_shape": 0,
-                "recall": 6,
-                "shape": 351,
+                "recall": 225,
+                "shape": 310,
                 "shape_admission": 2,
-                "shape_arcs": 2,
-                "shape_availability": 0,
+                "shape_arcs": 1,
+                "shape_availability": 1,
                 "shape_denominators": 1,
-                "shape_groups": 176,
+                "shape_groups": 100,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 117,
-                "shape_rank": 18
+                "shape_quantity": 119,
+                "shape_rank": 27
               },
-              "total": 6939
+              "total": 8370
             },
             "variable_text": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid",
             "warnings": [
@@ -1148,11 +1113,6 @@
                 "code": "retrieval_score_weak",
                 "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
                 "severity": "info"
-              },
-              {
-                "code": "query_qualifier_dropped",
-                "message": "The requested qualifier \"Africa\" was not applied.",
-                "severity": "degraded"
               },
               {
                 "code": "skills_not_matchable",
@@ -1166,7 +1126,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. You asked for \"Africa\". This check left it out. This check covered only ODA and gross.",
+        "rendered_sentence": "No series for \"aid to Africa as a share of aid to all developing countries including imputed multilateral aid\" is in the form it asks for. The closest series is official development assistance gross disbursements for multisector aid (share in collective investment vehicle, core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes) to all recipients from the 7 Group of Seven members, 2011 to 2024. This check covered only ODA and gross.",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -1263,22 +1223,6 @@
             "part_index": 0,
             "segment": "departure",
             "states": [],
-            "text": "You asked for \"Africa\". This check left it out."
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
-            "text": " "
-          },
-          {
-            "entity_refs": [],
-            "kind": "text",
-            "part_index": 0,
-            "segment": "departure",
-            "states": [],
             "text": "This check covered only ODA and gross."
           }
         ],
@@ -1308,9 +1252,7 @@
           "time": "1970 to 2024",
           "variable": "aid to Africa as a share of aid to all developing countries including imputed multilateral aid"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -1319,7 +1261,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -1331,18 +1273,18 @@
           "timing_ms": {
             "by_step": {
               "confirm_pins": 0,
-              "coverage": 1,
-              "interpret_parts": 1,
-              "resolve_entities": 0,
-              "sources": 295
+              "coverage": 0,
+              "interpret_parts": 0,
+              "resolve_entities": 108,
+              "sources": 126
             },
-            "total": 2442
+            "total": 1743
           },
-          "trace_id": "d8c058b61df14bf5b97a307a774a1d44",
+          "trace_id": "2e5d5dc9d1864cb8bd8429c6bd5a00ad",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -5925,36 +5867,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 30,
-                "bind": 24,
-                "composite_plans": 359,
-                "jev_bind": 75,
-                "materialise": 100,
-                "options": 93,
-                "phase_bind": 42,
+                "answer": 39,
+                "bind": 10,
+                "composite_plans": 202,
+                "jev_bind": 105,
+                "materialise": 446,
+                "options": 182,
+                "phase_bind": 56,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6,
-                "phase_outcome": 193,
-                "phase_place_bindings": 13,
+                "phase_materialise": 4,
+                "phase_outcome": 124,
+                "phase_place_bindings": 49,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 1,
-                "phase_settle": 20,
+                "phase_settle": 4,
                 "phase_unit_hold_shape": 0,
-                "recall": 613,
-                "shape": 233,
-                "shape_admission": 17,
-                "shape_arcs": 2,
-                "shape_availability": 1,
-                "shape_denominators": 26,
-                "shape_groups": 107,
+                "recall": 9,
+                "shape": 234,
+                "shape_admission": 19,
+                "shape_arcs": 1,
+                "shape_availability": 3,
+                "shape_denominators": 0,
+                "shape_groups": 187,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 6,
-                "shape_rank": 50
+                "shape_quantity": 0,
+                "shape_rank": 17
               },
-              "total": 1802
+              "total": 1465
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -9144,35 +9086,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 17,
-                "bind": 13,
-                "jev_bind": 115,
-                "materialise": 116,
-                "options": 7,
-                "phase_bind": 113,
+                "answer": 83,
+                "bind": 10,
+                "jev_bind": 148,
+                "materialise": 155,
+                "options": 73,
+                "phase_bind": 16,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 86,
-                "phase_place_bindings": 126,
+                "phase_materialise": 4,
+                "phase_outcome": 141,
+                "phase_place_bindings": 70,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 4,
-                "phase_settle": 23,
+                "phase_resolve_places": 1,
+                "phase_settle": 9,
                 "phase_unit_hold_shape": 0,
-                "recall": 1443,
-                "shape": 69,
-                "shape_admission": 2,
-                "shape_arcs": 2,
-                "shape_availability": 1,
-                "shape_denominators": 1,
-                "shape_groups": 9,
+                "recall": 8,
+                "shape": 338,
+                "shape_admission": 90,
+                "shape_arcs": 0,
+                "shape_availability": 16,
+                "shape_denominators": 11,
+                "shape_groups": 5,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 48
+                "shape_quantity": 104,
+                "shape_rank": 10
               },
-              "total": 2137
+              "total": 1056
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": []
@@ -12755,36 +12697,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 27,
-                "bind": 12,
-                "composite_plans": 364,
-                "jev_bind": 86,
-                "materialise": 168,
-                "options": 146,
-                "phase_bind": 38,
+                "answer": 35,
+                "bind": 9,
+                "composite_plans": 227,
+                "jev_bind": 145,
+                "materialise": 316,
+                "options": 164,
+                "phase_bind": 35,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
+                "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6,
-                "phase_outcome": 221,
-                "phase_place_bindings": 3,
+                "phase_materialise": 4,
+                "phase_outcome": 97,
+                "phase_place_bindings": 5,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 6,
+                "phase_resolve_places": 2,
+                "phase_settle": 4,
                 "phase_unit_hold_shape": 0,
-                "recall": 723,
-                "shape": 203,
-                "shape_admission": 70,
+                "recall": 8,
+                "shape": 408,
+                "shape_admission": 10,
                 "shape_arcs": 1,
-                "shape_availability": 0,
-                "shape_denominators": 1,
-                "shape_groups": 107,
+                "shape_availability": 6,
+                "shape_denominators": 4,
+                "shape_groups": 126,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 7
+                "shape_quantity": 184,
+                "shape_rank": 10
               },
-              "total": 2005
+              "total": 1459
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -15896,35 +15838,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 27,
-                "bind": 13,
-                "jev_bind": 98,
-                "materialise": 18,
-                "options": 6,
-                "phase_bind": 57,
+                "answer": 28,
+                "bind": 7,
+                "jev_bind": 121,
+                "materialise": 93,
+                "options": 16,
+                "phase_bind": 11,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6,
-                "phase_outcome": 51,
-                "phase_place_bindings": 11,
+                "phase_materialise": 4,
+                "phase_outcome": 213,
+                "phase_place_bindings": 71,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 62,
+                "phase_resolve_places": 103,
+                "phase_settle": 5,
                 "phase_unit_hold_shape": 0,
-                "recall": 1741,
-                "shape": 163,
-                "shape_admission": 48,
+                "recall": 9,
+                "shape": 218,
+                "shape_admission": 81,
                 "shape_arcs": 1,
-                "shape_availability": 43,
-                "shape_denominators": 2,
-                "shape_groups": 7,
+                "shape_availability": 11,
+                "shape_denominators": 8,
+                "shape_groups": 11,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 6,
-                "shape_rank": 45
+                "shape_quantity": 94,
+                "shape_rank": 8
               },
-              "total": 2253
+              "total": 899
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": [
@@ -16370,9 +16312,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -16391,30 +16331,25 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 7733,
-            "jev_output_tokens": 1486,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "resolve_entities": 948,
-              "sources": 33
+              "response_cache_layer2": 1
             },
-            "total": 6560
+            "total": 7
           },
-          "trace_id": "ee7a90f83c784feea8d10dce4e07a8a0",
+          "trace_id": "9fda106674ce46ce943021595f15d6d1",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -19983,36 +19918,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 92,
-                "bind": 204,
-                "composite_plans": 133,
-                "jev_bind": 699,
-                "materialise": 856,
-                "options": 181,
-                "phase_bind": 52,
+                "answer": 324,
+                "bind": 25,
+                "composite_plans": 271,
+                "jev_bind": 213,
+                "materialise": 689,
+                "options": 267,
+                "phase_bind": 42,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
+                "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 163,
-                "phase_place_bindings": 198,
+                "phase_materialise": 6,
+                "phase_outcome": 188,
+                "phase_place_bindings": 322,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 86,
-                "phase_settle": 16,
+                "phase_resolve_places": 92,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 725,
-                "shape": 1850,
-                "shape_admission": 726,
-                "shape_arcs": 1,
-                "shape_availability": 66,
-                "shape_denominators": 106,
-                "shape_groups": 233,
+                "recall": 287,
+                "shape": 1185,
+                "shape_admission": 523,
+                "shape_arcs": 183,
+                "shape_availability": 30,
+                "shape_denominators": 145,
+                "shape_groups": 281,
                 "shape_labels": 1,
                 "shape_probe": 0,
                 "shape_quantity": 1,
-                "shape_rank": 74
+                "shape_rank": 14
               },
-              "total": 5261
+              "total": 3924
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -23095,35 +23030,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 232,
-                "bind": 117,
-                "jev_bind": 821,
-                "materialise": 287,
-                "options": 46,
-                "phase_bind": 27,
+                "answer": 499,
+                "bind": 94,
+                "jev_bind": 226,
+                "materialise": 476,
+                "options": 32,
+                "phase_bind": 17,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 7,
-                "phase_outcome": 133,
-                "phase_place_bindings": 359,
+                "phase_materialise": 5,
+                "phase_outcome": 261,
+                "phase_place_bindings": 304,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 86,
-                "phase_settle": 53,
+                "phase_resolve_places": 96,
+                "phase_settle": 13,
                 "phase_unit_hold_shape": 0,
-                "recall": 723,
-                "shape": 1787,
-                "shape_admission": 1335,
+                "recall": 299,
+                "shape": 1144,
+                "shape_admission": 683,
                 "shape_arcs": 3,
-                "shape_availability": 78,
-                "shape_denominators": 68,
-                "shape_groups": 238,
+                "shape_availability": 23,
+                "shape_denominators": 129,
+                "shape_groups": 274,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 2,
-                "shape_rank": 39
+                "shape_quantity": 1,
+                "shape_rank": 17
               },
-              "total": 4678
+              "total": 3466
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": []
@@ -23545,9 +23480,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -23566,7 +23499,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -23580,15 +23513,15 @@
               "confirm_pins": 0,
               "coverage": 0,
               "interpret_parts": 0,
-              "sources": 532
+              "sources": 100
             },
-            "total": 1809
+            "total": 826
           },
-          "trace_id": "b37d0b288fb24891a03f620e838e3c2b",
+          "trace_id": "0f861e7459924a0bb7171eb5328f9d24",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -27243,36 +27176,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 19,
-                "bind": 14,
-                "composite_plans": 805,
-                "jev_bind": 93,
-                "materialise": 50,
-                "options": 138,
-                "phase_bind": 36,
+                "answer": 14,
+                "bind": 9,
+                "composite_plans": 215,
+                "jev_bind": 123,
+                "materialise": 38,
+                "options": 70,
+                "phase_bind": 29,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 6,
-                "phase_outcome": 506,
-                "phase_place_bindings": 4,
+                "phase_materialise": 4,
+                "phase_outcome": 80,
+                "phase_place_bindings": 3,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 5,
+                "phase_resolve_places": 6,
+                "phase_settle": 25,
                 "phase_unit_hold_shape": 0,
-                "recall": 3,
-                "shape": 106,
-                "shape_admission": 2,
+                "recall": 100,
+                "shape": 98,
+                "shape_admission": 1,
                 "shape_arcs": 1,
                 "shape_availability": 0,
                 "shape_denominators": 1,
-                "shape_groups": 80,
+                "shape_groups": 53,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 8
+                "shape_quantity": 1,
+                "shape_rank": 9
               },
-              "total": 1786
+              "total": 815
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -27286,8 +27219,7 @@
         ],
         "query_echo": {
           "entry_path": "parsed",
-          "extract_skipped": true,
-          "raw_query": "G7 net ODA to all developing countries"
+          "extract_skipped": true
         },
         "rendered_sentence": "Net disbursements including imputed multilateral ODA to developing countries (DAC) from Group of Seven for official development assistance, 1975 to 2024. Current US dollars \u00b7 OECD DAC2a. You asked for 1970 to 2024. Imputed multilateral aid covers only 1975 to 2024, so this shows those years.",
         "schema_version": 1,
@@ -27522,9 +27454,7 @@
           "time": "1970 to 2024",
           "variable": "net ODA"
         }
-      ],
-      "question": "G7 net ODA to all developing countries",
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -27552,7 +27482,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -27565,17 +27495,17 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "resolve_entities": 126,
-              "sources": 305
+              "interpret_parts": 1,
+              "resolve_entities": 98,
+              "sources": 306
             },
-            "total": 1628
+            "total": 875
           },
-          "trace_id": "7dce348b22414d17a4fb58696c4f2560",
+          "trace_id": "e14a26b78fa14a47813a96dd720e9845",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -31173,35 +31103,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 156,
-                "bind": 36,
-                "jev_bind": 182,
-                "materialise": 230,
-                "options": 27,
-                "phase_bind": 176,
+                "answer": 140,
+                "bind": 9,
+                "jev_bind": 140,
+                "materialise": 38,
+                "options": 107,
+                "phase_bind": 29,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
+                "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 5,
-                "phase_outcome": 38,
-                "phase_place_bindings": 44,
+                "phase_materialise": 4,
+                "phase_outcome": 31,
+                "phase_place_bindings": 3,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 1,
-                "phase_settle": 11,
+                "phase_settle": 4,
                 "phase_unit_hold_shape": 0,
-                "recall": 181,
-                "shape": 322,
-                "shape_admission": 56,
-                "shape_arcs": 158,
-                "shape_availability": 25,
-                "shape_denominators": 1,
-                "shape_groups": 57,
-                "shape_labels": 2,
+                "recall": 7,
+                "shape": 252,
+                "shape_admission": 5,
+                "shape_arcs": 1,
+                "shape_availability": 2,
+                "shape_denominators": 3,
+                "shape_groups": 155,
+                "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 16
+                "shape_quantity": 1,
+                "shape_rank": 9
               },
-              "total": 1410
+              "total": 765
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -31317,27 +31247,27 @@
             "status": "no_data",
             "timing_ms": {
               "by_step": {
-                "bind": 13,
-                "jev_bind": 119,
-                "phase_bind": 44,
+                "bind": 8,
+                "jev_bind": 140,
+                "phase_bind": 6,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
-                "phase_place_bindings": 7,
+                "phase_derive_shapes": 1,
+                "phase_place_bindings": 5,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 19,
-                "phase_settle": 3,
-                "recall": 459,
-                "shape": 337,
-                "shape_admission": 6,
+                "phase_resolve_places": 1,
+                "phase_settle": 4,
+                "recall": 6,
+                "shape": 331,
+                "shape_admission": 88,
                 "shape_arcs": 1,
-                "shape_denominators": 19,
-                "shape_groups": 98,
+                "shape_denominators": 0,
+                "shape_groups": 218,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 7,
-                "shape_rank": 29
+                "shape_quantity": 0,
+                "shape_rank": 5
               },
-              "total": 1001
+              "total": 502
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -35754,35 +35684,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 100,
+                "answer": 12,
                 "bind": 11,
-                "jev_bind": 95,
-                "materialise": 12,
-                "options": 17,
-                "phase_bind": 75,
+                "jev_bind": 107,
+                "materialise": 11,
+                "options": 56,
+                "phase_bind": 43,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
                 "phase_materialise": 8,
-                "phase_outcome": 40,
-                "phase_place_bindings": 19,
+                "phase_outcome": 84,
+                "phase_place_bindings": 6,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 2,
-                "phase_settle": 13,
+                "phase_resolve_places": 1,
+                "phase_settle": 6,
                 "phase_unit_hold_shape": 0,
-                "recall": 690,
-                "shape": 407,
-                "shape_admission": 40,
-                "shape_arcs": 1,
-                "shape_availability": 5,
-                "shape_denominators": 31,
-                "shape_groups": 155,
+                "recall": 6,
+                "shape": 374,
+                "shape_admission": 8,
+                "shape_arcs": 0,
+                "shape_availability": 0,
+                "shape_denominators": 10,
+                "shape_groups": 208,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 100,
-                "shape_rank": 43
+                "shape_quantity": 112,
+                "shape_rank": 12
               },
-              "total": 1489
+              "total": 726
             },
             "variable_text": "official development assistance",
             "warnings": [
@@ -36278,9 +36208,7 @@
           "time": "1970 to 2024",
           "variable": "official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -36308,7 +36236,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -36321,17 +36249,17 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "resolve_entities": 1,
-              "sources": 86
+              "interpret_parts": 20,
+              "resolve_entities": 429,
+              "sources": 340
             },
-            "total": 2862
+            "total": 4341
           },
-          "trace_id": "0e80c7aa299f42009736db57b176a82a",
+          "trace_id": "ca7fee01ce724e2a962276d7bc4fe5b8",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -40607,35 +40535,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 683,
-                "bind": 11,
-                "composite_plans": 195,
-                "jev_bind": 208,
-                "materialise": 808,
-                "options": 163,
-                "phase_bind": 84,
+                "answer": 196,
+                "bind": 12,
+                "composite_plans": 144,
+                "jev_bind": 229,
+                "materialise": 227,
+                "options": 70,
+                "phase_bind": 114,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 116,
-                "phase_place_bindings": 3,
+                "phase_materialise": 11,
+                "phase_outcome": 95,
+                "phase_place_bindings": 86,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 9,
+                "phase_resolve_places": 105,
+                "phase_settle": 27,
                 "phase_unit_hold_shape": 0,
-                "recall": 6,
-                "shape": 410,
-                "shape_admission": 9,
-                "shape_arcs": 1,
-                "shape_denominators": 170,
-                "shape_groups": 109,
+                "recall": 1221,
+                "shape": 944,
+                "shape_admission": 200,
+                "shape_arcs": 261,
+                "shape_denominators": 135,
+                "shape_groups": 186,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 0,
-                "shape_rank": 31
+                "shape_quantity": 1,
+                "shape_rank": 91
               },
-              "total": 2701
+              "total": 3482
             },
             "variable_text": "net ODA",
             "warnings": [
@@ -45186,35 +45114,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 526,
-                "bind": 8,
-                "jev_bind": 239,
-                "materialise": 369,
-                "options": 71,
-                "phase_bind": 98,
+                "answer": 137,
+                "bind": 30,
+                "jev_bind": 86,
+                "materialise": 49,
+                "options": 12,
+                "phase_bind": 91,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 0,
+                "phase_derive_shapes": 1,
                 "phase_facet_requests": 0,
-                "phase_materialise": 4,
-                "phase_outcome": 661,
-                "phase_place_bindings": 202,
+                "phase_materialise": 27,
+                "phase_outcome": 831,
+                "phase_place_bindings": 116,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 33,
+                "phase_resolve_places": 1,
+                "phase_settle": 19,
                 "phase_unit_hold_shape": 0,
-                "recall": 512,
-                "shape": 126,
-                "shape_admission": 3,
-                "shape_arcs": 2,
-                "shape_availability": 1,
-                "shape_denominators": 0,
-                "shape_groups": 77,
+                "recall": 1330,
+                "shape": 1064,
+                "shape_admission": 184,
+                "shape_arcs": 3,
+                "shape_availability": 220,
+                "shape_denominators": 6,
+                "shape_groups": 489,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 1,
-                "shape_rank": 35
+                "shape_quantity": 0,
+                "shape_rank": 88
               },
-              "total": 2849
+              "total": 3794
             },
             "variable_text": "imputed multilateral ODA",
             "warnings": [
@@ -45667,9 +45595,7 @@
           "time": "1970 to 2024",
           "variable": "imputed multilateral ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "context": {
@@ -45697,7 +45623,7 @@
       },
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
@@ -45710,16 +45636,16 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "sources": 1110
+              "interpret_parts": 1,
+              "sources": 734
             },
-            "total": 1680
+            "total": 3975
           },
-          "trace_id": "8422bbf3ab7241d498dc8d466156f32f",
+          "trace_id": "689a65cca1de4c8982fb7d8c05675434",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -49800,35 +49726,35 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 20,
-                "bind": 16,
-                "jev_bind": 69,
-                "materialise": 16,
-                "options": 532,
-                "phase_bind": 52,
+                "answer": 123,
+                "bind": 101,
+                "jev_bind": 162,
+                "materialise": 220,
+                "options": 101,
+                "phase_bind": 108,
                 "phase_check_entities": 0,
-                "phase_derive_shapes": 1,
-                "phase_facet_requests": 0,
+                "phase_derive_shapes": 0,
+                "phase_facet_requests": 1,
                 "phase_materialise": 11,
-                "phase_outcome": 288,
-                "phase_place_bindings": 27,
+                "phase_outcome": 128,
+                "phase_place_bindings": 112,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 1,
-                "phase_settle": 20,
+                "phase_resolve_places": 7,
+                "phase_settle": 44,
                 "phase_unit_hold_shape": 0,
-                "recall": 363,
-                "shape": 248,
-                "shape_admission": 2,
+                "recall": 2102,
+                "shape": 738,
+                "shape_admission": 26,
                 "shape_arcs": 2,
-                "shape_availability": 4,
-                "shape_denominators": 1,
-                "shape_groups": 147,
+                "shape_availability": 41,
+                "shape_denominators": 27,
+                "shape_groups": 235,
                 "shape_labels": 0,
                 "shape_probe": 0,
-                "shape_quantity": 64,
-                "shape_rank": 22
+                "shape_quantity": 94,
+                "shape_rank": 209
               },
-              "total": 1664
+              "total": 3958
             },
             "variable_text": "official development assistance",
             "warnings": [
@@ -50055,16 +49981,14 @@
           "time": "1970 to 2024",
           "variable": "official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-g7-africa-of-g7-developing-inclusive",
   "translation": {
     "answers": [
-      "0b393eb06735848e",
-      "3b308609d0d65968"
+      "2a143b02a29bae5a",
+      "cdf85e2bab0737f3"
     ],
     "resolved": {}
   }

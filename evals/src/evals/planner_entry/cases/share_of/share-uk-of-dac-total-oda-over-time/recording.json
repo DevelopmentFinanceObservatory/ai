@@ -4,39 +4,35 @@
     "34ede75976d1d6a2",
     "35ac4713001f0723",
     "75abe6b9e928f332",
-    "ca19a3ee26f0c558",
+    "9021d58f8bdbd47f",
     "fd11d8d792c5a251"
   ],
-  "dfo_apis_url": "http://localhost:8083",
-  "recorded_at": "2026-12-08T09:40:12+00:00",
+  "dfo_apis_url": "http://127.0.0.1:8084",
+  "recorded_at": "2026-12-08T12:49:27+00:00",
   "schema": 2,
   "searches": [
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 2948,
-            "jev_output_tokens": 552,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 1,
-              "sources": 153
+              "response_cache_layer2": 2
             },
-            "total": 1615
+            "total": 5
           },
-          "trace_id": "6cfa16dd6873476db40106ea48d6900b",
+          "trace_id": "80b8c330feb14f83bcdaeab8dcbae75d",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -4052,36 +4048,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 14,
-                "bind": 29,
-                "composite_plans": 215,
-                "jev_bind": 74,
+                "answer": 13,
+                "bind": 16,
+                "composite_plans": 289,
+                "jev_bind": 64,
                 "materialise": 12,
-                "options": 39,
-                "phase_bind": 25,
+                "options": 48,
+                "phase_bind": 19,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 10,
-                "phase_outcome": 72,
-                "phase_place_bindings": 2,
+                "phase_materialise": 8,
+                "phase_outcome": 76,
+                "phase_place_bindings": 3,
                 "phase_prune_and_rank": 0,
                 "phase_resolve_places": 0,
-                "phase_settle": 9,
+                "phase_settle": 18,
                 "phase_unit_hold_shape": 0,
                 "recall": 3,
-                "shape": 1101,
-                "shape_admission": 30,
+                "shape": 1025,
+                "shape_admission": 33,
                 "shape_arcs": 1,
-                "shape_denominators": 0,
-                "shape_groups": 158,
+                "shape_denominators": 1,
+                "shape_groups": 148,
                 "shape_labels": 1,
-                "shape_probe": 96,
-                "shape_probe_coverage": 6,
-                "shape_quantity": 1,
-                "shape_rank": 234
+                "shape_probe": 142,
+                "shape_probe_coverage": 7,
+                "shape_quantity": 0,
+                "shape_rank": 261
               },
-              "total": 1605
+              "total": 1594
             },
             "variable_text": "ODA",
             "warnings": [
@@ -4296,36 +4292,30 @@
           ],
           "variable": "ODA"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     },
     {
       "envelope": {
         "diagnostics": {
-          "engine_build": "7693b3e8e676393f35176fc2ce89c3a799a63eb0",
+          "engine_build": "bd3a46517ad32353b645c5b99b89ee464f6c9c68",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 5314,
-            "jev_output_tokens": 1020,
             "output_tokens": 0
           },
           "timed_out": false,
           "timing_ms": {
             "by_step": {
-              "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0,
-              "sources": 92
+              "response_cache_layer2": 2
             },
-            "total": 1273
+            "total": 5
           },
-          "trace_id": "cfeeed2a1f0943e4a3017e4e118612f0",
+          "trace_id": "779fa36330844dad823f40c114070f30",
           "warnings": [
             {
               "code": "artifact_pair_stale",
-              "message": "The origin catalogue build '20261207T173019Z-216c1133' read ingestion 'bbeac520-d57c-461f-bfd3-65026e137827' of 2026-12-07 17:07:21.278184+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
+              "message": "The origin catalogue build '20261208T114518Z-499fe2db' read ingestion '28574912-2c52-44a4-b950-66e42673d688' of 2026-12-08 11:26:42.409781+00:00, and the coverage build '88b910125a360ed087fabfc4c1524b56a70658aaddaee5c087391175d988952f' read ingestion '05221c18-5eae-4923-9ceb-9cd6c5cfd8b0' of 2026-12-07T16:48:00.582395+00:00. Until both rebuild from one ingestion, this answer may miss data the newer one added.",
               "severity": "warn"
             }
           ]
@@ -8201,36 +8191,36 @@
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 96,
-                "bind": 18,
-                "composite_plans": 218,
-                "jev_bind": 72,
+                "answer": 18,
+                "bind": 17,
+                "composite_plans": 215,
+                "jev_bind": 70,
                 "materialise": 17,
-                "options": 41,
-                "phase_bind": 56,
+                "options": 49,
+                "phase_bind": 48,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 12,
-                "phase_outcome": 73,
-                "phase_place_bindings": 29,
+                "phase_materialise": 11,
+                "phase_outcome": 72,
+                "phase_place_bindings": 28,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 22,
+                "phase_resolve_places": 1,
+                "phase_settle": 21,
                 "phase_unit_hold_shape": 0,
-                "recall": 325,
-                "shape": 283,
-                "shape_admission": 3,
+                "recall": 256,
+                "shape": 228,
+                "shape_admission": 2,
                 "shape_arcs": 1,
                 "shape_availability": 0,
-                "shape_denominators": 0,
-                "shape_groups": 128,
+                "shape_denominators": 1,
+                "shape_groups": 120,
                 "shape_labels": 1,
                 "shape_probe": 0,
-                "shape_quantity": 113,
-                "shape_rank": 25
+                "shape_quantity": 75,
+                "shape_rank": 23
               },
-              "total": 1262
+              "total": 1051
             },
             "variable_text": "total official development assistance",
             "warnings": []
@@ -8439,16 +8429,14 @@
           "time": "1960 to 2025",
           "variable": "total official development assistance"
         }
-      ],
-      "question": null,
-      "raw_text": false
+      ]
     }
   ],
   "task": "share-uk-of-dac-total-oda-over-time",
   "translation": {
     "answers": [
-      "81878e4e945231ad",
-      "cdc62bdc0430bd6c"
+      "112d3072f268f329",
+      "98cb5b389c77de77"
     ],
     "resolved": {}
   }

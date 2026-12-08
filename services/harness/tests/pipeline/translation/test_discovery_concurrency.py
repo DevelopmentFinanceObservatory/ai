@@ -95,7 +95,7 @@ def _slow_server(*, calls: list[dict[str, Any]], concurrency: list[int]) -> Fast
     in_flight = 0
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         nonlocal in_flight
         calls.append({"parts": parts})
         in_flight += 1
@@ -164,7 +164,7 @@ def _never_answers_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         await asyncio.sleep(3600)
         raise AssertionError("never reached: the deadline should have cut this off first")
 
@@ -181,7 +181,7 @@ def _fast_search_hangs_describe_server() -> FastMCP:
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="search")
-    async def search(parts: list[dict[str, Any]], raw_query: str | None = None) -> ToolResult:
+    async def search(parts: list[dict[str, Any]]) -> ToolResult:
         envelope = {
             "schema_version": 1,
             "status": "definite",

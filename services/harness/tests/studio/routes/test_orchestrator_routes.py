@@ -1,10 +1,19 @@
-"""The orchestrator's turns over the Studio routes: a plain answer, and a
-search, fetch and chart that lands a card."""
+"""The orchestrator's turns over the Studio routes: a plain answer, a search,
+fetch and chart that lands a card, and the request's budget switching to the
+fallback model and closing a call."""
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
+from common.service.logging import JSON_FIELDS
 from google.genai import types
+from harness.agents.models.surface import STUDIO_FALLBACK_MODEL, STUDIO_MODEL
+from harness.settings import Settings
+from harness.studio.translate.details import MODEL_SWITCH_NOTE
 from sqlalchemy.ext.asyncio import AsyncEngine
+from testkit.harness.scripted_genai import Reply
 from testkit.harness.scripted_tools import (
     CannedSearch,
     chart,
@@ -61,9 +70,9 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     async with studio_client(app) as client:
         frames = await stream(client, "/api/studio/turn", turn_body("Life expectancy in Kenya?"))
 
-    assert [(c["question"], c["parts"]) for c in search.calls] == [
-        (None, [{"variable": "life expectancy"}])
-    ]
+    (call,) = search.calls
+    assert call["parts"] == [{"variable": "life expectancy"}]
+    assert call["context"] is not None
     tools = [f.get("tool") for f in frames if f["event"] == "activity.step"]
     assert {"search", "fetch", "make_charts", "write_component"} <= set(tools)
     created = [f for f in frames if f["event"] == "component.created"]
@@ -78,3 +87,78 @@ async def test_a_search_fetch_and_chart_turn_lands_a_card_over_the_studio_routes
     assert card["reply_figures"] == [
         {"series": "Kenya", "value": 63.6, "unit": "Year", "period": "2023"}
     ]
+
+
+# A reply that sends nothing for longer than any test's budget allows.
+_STALLED = Reply(chunks=[[types.Part.from_text(text="too late")]], stall_s=30.0)
+
+
+def _turn_lines(caplog: Any) -> list[dict[str, Any]]:
+    """The JSON fields of every `studio.turn` line logged."""
+    return [
+        fields
+        for record in caplog.records
+        if isinstance(fields := getattr(record, JSON_FIELDS, None), dict)
+        and fields.get("event") == "studio.turn"
+    ]
+
+
+async def test_a_call_with_no_first_chunk_switches_the_turn_to_the_fallback_model(
+    pg_engine: AsyncEngine, caplog: Any
+) -> None:
+    """The first call misses its first-chunk deadline. The status line says
+    Studio is switching, the call is sent again to the fallback model, which
+    answers, and the turn's line names the fallback."""
+    app, model = orchestrator_app(
+        _STALLED,
+        types.Part.from_text(text="Kenya's GDP was $101 billion."),
+        engine=pg_engine,
+        settings=Settings(model_first_chunk_s=0.05),
+        model_name=STUDIO_MODEL,
+    )
+
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
+        async with studio_client(app) as client:
+            frames = await stream(client, "/api/studio/turn", turn_body("Kenya's GDP in 2020?"))
+
+    assert [r.model for r in model.requests] == [STUDIO_MODEL, STUDIO_FALLBACK_MODEL]
+    notes = [
+        f for f in frames if f["event"] == "activity.step" and f.get("detail") == MODEL_SWITCH_NOTE
+    ]
+    assert len(notes) == 1
+    complete = next(f for f in frames if f["event"] == "message.complete")
+    assert complete["text"] == "Kenya's GDP was $101 billion."
+    [line] = _turn_lines(caplog)
+    assert (line["status"], line["error"], line["stop"], line["fallback"]) == (
+        "closed",
+        None,
+        None,
+        STUDIO_FALLBACK_MODEL,
+    )
+
+
+async def test_a_call_cut_on_model_time_closes_the_turn_with_its_stop_and_no_error(
+    pg_engine: AsyncEngine, caplog: Any
+) -> None:
+    """A call the request's model time cuts closes the turn normally, and the
+    turn's line names the stop and no error."""
+    app, model = orchestrator_app(
+        _STALLED,
+        engine=pg_engine,
+        settings=Settings(turn_model_time_s=0.05),
+        model_name=STUDIO_MODEL,
+    )
+
+    with caplog.at_level(logging.INFO, logger="harness.turn.conversation.store"):
+        async with studio_client(app) as client:
+            frames = await stream(client, "/api/studio/turn", turn_body("Kenya's GDP in 2020?"))
+
+    assert [r.model for r in model.requests] == [STUDIO_MODEL]
+    assert frames[-1]["event"] == "done"
+    [line] = _turn_lines(caplog)
+    assert (line["status"], line["error"], line["stop"], line["fallback"]) == (
+        "closed",
+        None,
+        "turn_model_time_spent",
+        None,
+    )

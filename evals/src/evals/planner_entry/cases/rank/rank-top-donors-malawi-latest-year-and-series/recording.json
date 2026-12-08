@@ -3249,9 +3249,7 @@
           ],
           "variable": "official development assistance"
         }
-      ],
-      "question": "Rank the top donors to Malawi in the latest year and chart them over time",
-      "raw_text": false
+      ]
     }
   ],
   "task": "rank-top-donors-malawi-latest-year-and-series",
