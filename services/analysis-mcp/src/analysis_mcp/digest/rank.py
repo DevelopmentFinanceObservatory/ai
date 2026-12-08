@@ -49,10 +49,11 @@ _FRACTION = unit_reading(RELATIVE_CHANGE_UNIT)
 
 
 def _pooled_sentence(pooled: Bounded[PooledParties]) -> str:
-    """`Each value adds up to 3 recipients.`: the most parties of each role a rank's
-    value pools; empty when no entry is shown."""
+    """`Each value adds up to at most 3 recipients.`: the most parties of each role one
+    kept value pools, which may be fewer than the frame holds; empty when no entry is
+    shown."""
     parts = [f"{entry.count} {role_nouns(entry.role)[1]}" for entry in pooled.shown]
-    return f"Each value adds up to {' and '.join(parts)}." if parts else ""
+    return f"Each value adds up to at most {' and '.join(parts)}." if parts else ""
 
 
 def _nouns(rank_by: Sequence[str]) -> tuple[str, str]:

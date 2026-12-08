@@ -53,7 +53,7 @@ from analysis_mcp.summary.models import (
 )
 from analysis_mcp.summary.result import AnalysisWarning
 from common.mcp.echoed_text import escape_control_chars, truncate_value
-from dfo_analysis_engine.artifact import Exclusion, Interval
+from dfo_analysis_engine.artifact import ENTITY_CAP, Exclusion, Interval
 from dfo_analysis_engine.engine.join import run_join
 from dfo_client_contract.analysis_summary import LIST_CAP
 from dfo_frame_grammar import Frame
@@ -2660,6 +2660,26 @@ def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> 
         ),
     )
     assert digest.splitlines()[2:] == ["3 rows with no unit are left out."]
+
+
+def test_an_exclusion_cut_to_its_entity_cap_counts_its_entities_as_a_floor() -> None:
+    """A ranking of 2022 recipients leaves out 25 residuals, one row each, and dfo-apis
+    names only the first `ENTITY_CAP` of them. The sentence counts the named ones as a
+    floor, so it never reads 20 where search counts 25."""
+    named = tuple(f"dcid:residual{n}" for n in range(ENTITY_CAP))
+    sentences = shared.exclusions_sentences(
+        (
+            Exclusion(
+                reason="party_residual",
+                rows=25,
+                entities={"financingRecipient": named},
+                entities_truncated=True,
+            ),
+        )
+    )
+    assert sentences == [
+        "At least 20 residuals of unallocated funds are left out of a ranking of members."
+    ]
 
 
 def test_exclusions_block_is_absent_when_every_exclusion_is_hidden() -> None:

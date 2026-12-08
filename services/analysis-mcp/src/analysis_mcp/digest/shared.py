@@ -522,11 +522,14 @@ def _exclusion_sentence(
     side: str | None,
     *,
     entities: Collection[tuple[str, str]],
+    truncated: bool = False,
     rows: int,
     ends: str,
 ) -> str:
     """One reason's sentence: how many distinct `entities` it names, in their role's
-    nouns, else how many `rows`, and why."""
+    nouns, else how many `rows`, and why. `truncated` entities are the first
+    `dfo_analysis_engine.artifact.ENTITY_CAP` of a role's, so their count reads as a floor
+    ("At least 20 residuals")."""
     roles = {role for role, _ in entities}
     role = next(iter(roles)) if len(roles) == 1 else None
     plural = column_nouns(role)[1] if role is not None else "members"
@@ -541,6 +544,8 @@ def _exclusion_sentence(
         nouns = _RESIDUALS
     templates = _EXCLUSION_SENTENCES.get(reason)
     n = counted(count, nouns)
+    if truncated and entities:
+        n = f"at least {n}"
     if templates is None:
         # A reason this service does not word is named as dfo-apis states it.
         sentence = f"{n} {'is' if count == 1 else 'are'} left out ({reason})."
@@ -592,6 +597,7 @@ def exclusions_sentences(
                 for role, values in exclusion.entities.items()
                 for value in values
             },
+            truncated=any(exclusion.entities_truncated for exclusion in group),
             rows=rows(group),
             ends=ends,
         )
