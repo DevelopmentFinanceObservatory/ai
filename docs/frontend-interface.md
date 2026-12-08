@@ -617,7 +617,7 @@ Notes on specific fields:
   hand-back that carries no plan shows a `failed` "No plan could be
   made", then "Reading why no plan was made"; the closing message
   then says what could not be calculated. No model thought text is sent.
-- The agent shows one step per tool call: "Searching for data" (detail: the user's words when the agent searched with `text`, otherwise the measures it asked for, then, on the `complete` frame, what it found, named by the reading each measure resolved to, and what it did not find; on the `running` frame alone the detail is led by `again: ` when the search sends the user's words for one part whose result earlier on the same stream carried `retry_with_text`),
+- The agent shows one step per tool call: "Searching for data" (detail: the measures it asked for, then, on the `complete` frame, what it found, named by the reading each measure resolved to, and what it did not find),
   "Fetching <measure>" (detail: the retrieval's summary), "Making N
   charts" (detail while running: the first chart title, then `· +k more`
   for the other charts, led by `again: ` when it redraws charts a
