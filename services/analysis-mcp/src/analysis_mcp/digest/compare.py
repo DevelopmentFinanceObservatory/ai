@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
+from itertools import combinations
 from typing import Any, Literal
 
 from common.reading.figures import (
+    MAX_WIDENING,
     Printed,
     SeriesPoint,
     UnitReading,
     change_reading,
     difference,
     printed_operands,
+    series_summary,
     total,
     unit_reading,
 )
@@ -86,15 +90,22 @@ def _points(entries: Sequence[_Entry]) -> list[_Point]:
 
 
 def _printed_periods(
-    points: Sequence[_Point], *, unit: UnitReading, toward: Literal["difference", "sum"]
+    points: Sequence[_Point],
+    *,
+    unit: UnitReading,
+    toward: Literal["difference", "sum"],
+    widening: int = 0,
 ) -> list[_Period]:
     """Each of `points` printed: its sides as the operands of their gap (right less left)
-    or their sum (`printed_operands`), and the figure derived from them (`difference`
-    or `total`), so a gap or sum is its printed sides' and a gap of a per-cent unit
-    reads in percentage points. Sides that print alike have a gap of zero."""
+    or their sum (`printed_operands`, widened by `widening` digits), and the figure
+    derived from them (`difference` or `total`), so a gap or sum is its printed sides'
+    and a gap of a per-cent unit reads in percentage points. Sides that print alike
+    have a gap of zero."""
     periods = []
     for point in points:
-        left, right = printed_operands([point.left, point.right], unit=unit, toward=toward).operands
+        left, right = printed_operands(
+            [point.left, point.right], unit=unit, toward=toward, widening=widening
+        ).operands
         figure = difference(left, right) if toward == "difference" else total((left, right))
         periods.append(_Period(point.period, figure, left, right, point.stated))
     return periods
@@ -107,6 +118,69 @@ def _extremes(periods: Sequence[_Period]) -> tuple[_Period, _Period]:
     lowest = min(periods, key=lambda period: (period.stated, period.period))
     highest = min(periods, key=lambda period: (-period.stated, period.period))
     return lowest, highest
+
+
+def _sign(value: float | Decimal) -> int:
+    return (value > 0) - (value < 0)
+
+
+def _in_order(periods: Sequence[_Period]) -> bool:
+    """Whether the printed figures of the first, latest, lowest and highest of
+    `periods` keep the order of their stated values, ties only where those tie, every
+    other period's lies between the lowest and the highest, and the change from the
+    first to the latest reads with the stated change's sign. A figure that reads no
+    value states no order."""
+    first, latest = periods[0], periods[-1]
+    lowest, highest = _extremes(periods)
+    named = [(period.figure.amount, period.stated) for period in (first, latest, lowest, highest)]
+    pairs = [(amount, stated) for amount, stated in named if amount is not None]
+    if len(pairs) < len(named):
+        return True
+    for (one, one_stated), (other, other_stated) in combinations(pairs, 2):
+        if _sign(one - other) != _sign(one_stated - other_stated):
+            return False
+    low, high = pairs[2][0], pairs[3][0]
+    others = (period.figure.amount for period in periods)
+    if not all(low <= amount <= high for amount in others if amount is not None):
+        return False
+    change = difference(first.figure, latest.figure)
+    return change.sign == _sign(latest.stated - first.stated)
+
+
+def _ordered_periods(
+    points: Sequence[_Point], *, unit: UnitReading, toward: Literal["difference", "sum"]
+) -> list[_Period] | None:
+    """`points` printed (`_printed_periods`) at the least widening, up to
+    `MAX_WIDENING` digits, whose figures keep the stated order (`_in_order`), or None
+    when no widening within the cap does."""
+    for widening in range(MAX_WIDENING + 1):
+        periods = _printed_periods(points, unit=unit, toward=toward, widening=widening)
+        if len(periods) < 2 or _in_order(periods):
+            return periods
+    return None
+
+
+def _stated_line(
+    periods: Sequence[_Period], *, unit: UnitReading, toward: Literal["difference", "sum"]
+) -> str:
+    """The first, latest, lowest and highest of `periods` read from their stated gaps
+    or sums at one precision, as a cut list's stated points read (`series_point_line`):
+    the line a whole list prints when no widening within the cap keeps its printed
+    figures in order."""
+    reading, factor = _stated_reading(unit, toward)
+    lowest, highest = _extremes(periods)
+
+    def point(period: _Period) -> SeriesPoint:
+        return SeriesPoint(period.period, period.stated * factor)
+
+    return series_summary(
+        first=point(periods[0]),
+        latest=point(periods[-1]),
+        lowest=point(lowest),
+        highest=point(highest),
+        unit=reading,
+        relative=False,
+    )
 
 
 def _summary_lines(
@@ -142,6 +216,14 @@ def _summary_lines(
     ]
 
 
+def _stated_reading(
+    unit: UnitReading, toward: Literal["difference", "sum"]
+) -> tuple[UnitReading, float]:
+    """The unit a stated gap or sum reads in, with the factor that takes it there: a
+    gap of a per-cent unit in percentage points (`change_reading`)."""
+    return change_reading(unit) if toward == "difference" else (unit, 1.0)
+
+
 def series_point_line(
     points: SeriesPoints[Any],
     *,
@@ -157,7 +239,7 @@ def series_point_line(
     sides are left out: a gap printed from its exact value beside sides that print
     alike would read as wrong arithmetic. The change has no relative change, as
     `_summary_lines` prints it."""
-    reading, factor = change_reading(unit) if toward == "difference" else (unit, 1.0)
+    reading, factor = _stated_reading(unit, toward)
     return stated_series_text(
         points,
         point=lambda entry: SeriesPoint(entry.time_period, _measure(entry) * factor),
@@ -226,14 +308,37 @@ def _full(result: CompareFacts | SumOfFacts) -> bool:
     return result.left_coverage_fraction >= 1 and result.right_coverage_fraction >= 1
 
 
-def _sign_sentence(periods: Sequence[_Period], names: SideNames) -> str | None:
-    """`Uganda is below Kenya in all 14 years.` when every gap `_summary_lines` prints
-    has one sign: a gap that prints as zero, or as no value, has none."""
-    if not periods:
+def _whole_lines(
+    points: Sequence[_Point],
+    *,
+    names: SideNames,
+    unit: UnitReading,
+    toward: Literal["difference", "sum"],
+) -> tuple[list[str], list[tuple[str, int | None]]]:
+    """A whole list's summary lines, with each period and the sign of its gap or sum as
+    the lines read it. The periods print with their sides (`_summary_lines`) at the
+    least widening that keeps their figures in order (`_ordered_periods`); past the
+    cap the list reads as its stated points (`_stated_line`), each sign the stated
+    one's."""
+    if not points:
+        return [], []
+    periods = _ordered_periods(points, unit=unit, toward=toward)
+    if periods is not None:
+        lines = _summary_lines(periods, names=names, toward=toward)
+        return lines, [(period.period, period.figure.sign) for period in periods]
+    stated = _printed_periods(points, unit=unit, toward=toward)
+    line = _stated_line(stated, unit=unit, toward=toward)
+    return [f"  {line}"], [(period.period, _sign(period.stated)) for period in stated]
+
+
+def _sign_sentence(signed: Sequence[tuple[str, int | None]], names: SideNames) -> str | None:
+    """`Uganda is below Kenya in all 14 years.` when every gap the summary reads has
+    one sign: a gap that reads as zero, or as no value, has none."""
+    if not signed:
         return None
-    signs = {period.figure.sign for period in periods}
-    nouns = period_nouns([period.period for period in periods])
-    every = f"all {counted(len(periods), nouns)}" if len(periods) > 1 else periods[0].period
+    signs = {sign for _, sign in signed}
+    nouns = period_nouns([period for period, _ in signed])
+    every = f"all {counted(len(signed), nouns)}" if len(signed) > 1 else signed[0][0]
     if signs == {-1}:
         return f"{sentence_case(names.right)} is below {names.left} in {every}."
     if signs == {1}:
@@ -262,15 +367,16 @@ def render_compare_digest(
     unit = shared_unit(result.left_resolved_unit, result.right_resolved_unit)
     comparisons = result.period_comparisons
     whole = comparisons.complete
-    periods: list[_Period] = []
+    signed: list[tuple[str, int | None]] = []
     if whole:
-        periods = _printed_periods(_points(comparisons.shown), unit=unit, toward="difference")
-        lines = _summary_lines(periods, names=names, toward="difference") if periods else []
+        lines, signed = _whole_lines(
+            _points(comparisons.shown), names=names, unit=unit, toward="difference"
+        )
     else:
         lines = _cut_lines(result.series_points, unit=unit, toward="difference")
     sections = _closed(heading, lines)
-    if whole and periods:
-        if (sign := _sign_sentence(periods, names)) is not None:
+    if whole and signed:
+        if (sign := _sign_sentence(signed, names)) is not None:
             sections.append(sign)
     elif comparisons.count:
         nouns = period_nouns(both.shown)
@@ -312,8 +418,7 @@ def render_sum_of_digest(
     unit = unit_reading(result.unit)
     sums = result.period_sums
     if sums.complete:
-        periods = _printed_periods(_points(sums.shown), unit=unit, toward="sum")
-        lines = _summary_lines(periods, names=names, toward="sum") if periods else []
+        lines, _ = _whole_lines(_points(sums.shown), names=names, unit=unit, toward="sum")
     else:
         lines = _cut_lines(result.series_points, unit=unit, toward="sum")
     sections = _closed(heading, lines)

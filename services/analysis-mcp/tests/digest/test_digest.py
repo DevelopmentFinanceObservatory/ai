@@ -1133,8 +1133,9 @@ def _compare_rows(*rows: tuple[str, float, float]) -> CompareFacts:
             ],
             id="gaps-at-their-own-scale-word",
         ),
-        # Near-equal sides print most gaps as zero, so the extremes are picked on the
-        # stated gaps: picked on the printed ones, the lowest reads the first period.
+        # The extremes are picked on the stated gaps, and near-equal sides that print
+        # gaps out of that order widen until they keep it: unwidened, the -US$88 gap
+        # reads US$0 as the lowest, beside a first and a latest of US$0.
         pytest.param(
             (
                 ("1990", 5e9, 5e9 + 312.5),
@@ -1142,8 +1143,37 @@ def _compare_rows(*rows: tuple[str, float, float]) -> CompareFacts:
                 ("2006", 5e9, 5e9 - 88.0),
                 ("2019", 5e9, 5e9 + 640.25),
             ),
-            ["  lowest US$0 in 2006, highest US$1,180 in 1999; change US$0"],
+            [
+                "  first US$300 in 1990 "
+                "(A (dcid:FRA) US$5.0000003 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  latest US$600 in 2019 "
+                "(A (dcid:FRA) US$5.0000006 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  lowest -US$100 in 2006, highest US$1,180 in 1999; change +US$300",
+            ],
             id="extremes-picked-on-stated-gaps",
+        ),
+        # Unwidened, the US$99 gaps read US$0 and the US$40 one US$40, so the highest
+        # would read below the lowest; five digits more keep the order.
+        pytest.param(
+            (("2019", 5e9, 5e9 + 99.0), ("2020", 5e9, 5e9 + 40.0), ("2021", 5e9, 5e9 + 99.0)),
+            [
+                "  first US$100 in 2019 "
+                "(A (dcid:FRA) US$5.0000001 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  latest US$100 in 2021 "
+                "(A (dcid:FRA) US$5.0000001 billion, A (dcid:USA) US$5.0000000 billion)",
+                "  lowest US$40 in 2020, highest US$100 in 2019; change US$0",
+            ],
+            id="gaps-out-of-order-widen-within-the-cap",
+        ),
+        # Past the widening cap the gaps of US$5 trillion sides cannot keep their order,
+        # so the summary reads the stated gaps at one precision, without the sides.
+        pytest.param(
+            (("2019", 5e12, 5e12 - 88.0), ("2020", 5e12, 5e12 + 40.0), ("2021", 5e12, 5e12 + 99.0)),
+            [
+                "  first -US$88.0 (2019), latest US$99.0 (2021), lowest -US$88.0 (2019), "
+                "highest US$99.0 (2021); change +US$187.0",
+            ],
+            id="gaps-out-of-order-past-the-cap-read-as-stated",
         ),
     ],
 )
@@ -1165,6 +1195,10 @@ _PERIOD_LINE = re.compile(
 )
 _SUM_LINE = re.compile(r"^  (?:first|latest) (.+) in \d{4} \(Left (.+), Right (.+)\)$")
 _EXTREMES_LINE = re.compile(r"^  lowest (.+) in \d{4}, highest (.+) in \d{4}; change (.+)$")
+_STATED_LINE = re.compile(
+    r"^  first (.+) \(\d{4}\), latest (.+) \(\d{4}\), lowest (.+) \(\d{4}\), "
+    r"highest (.+) \(\d{4}\); change (.+)$"
+)
 
 
 def _dollars(text: str) -> tuple[Decimal, Decimal, str | None]:
@@ -1222,14 +1256,36 @@ def _derived(exact: Decimal, operands: Sequence[_Read]) -> _Read:
     return rounded, exponent if rounded else None
 
 
-def _check_two_sided(lines: Sequence[str], *, period_line: re.Pattern[str], sign: int) -> int:
+def _check_signs(lines: Sequence[str], *, lowest: Decimal, highest: Decimal) -> None:
+    """Assert a compare's sign sentence follows its printed lowest and highest gaps."""
+    above = any(" is above " in text for text in lines)
+    below = any(" is below " in text for text in lines)
+    assert (above, below) == (lowest > 0, highest < 0), lines
+
+
+def _check_two_sided(
+    lines: Sequence[str], *, period_line: re.Pattern[str], sign: int
+) -> tuple[int, int]:
     """Assert every relation a compare (`sign` -1) or sum_of (`sign` 1) digest states,
     from its printed text alone: each period's figure is its printed sides' difference
     or sum, the change is the latest figure less the first, and the lowest and highest
-    bound them. Returns how many relations it checked."""
+    bound them. A summary past the widening cap reads its stated gaps or sums at one
+    precision: the lowest and highest bound the first and latest, and the change is
+    the latest less the first. Returns how many relations it checked, and how many
+    summaries read as stated."""
     figures: list[_Read] = []
-    checked = 0
+    checked = stated = 0
     for line in lines:
+        if (match := _STATED_LINE.match(line)) is not None:
+            start, end, lowest, highest = (_operand(match[i]) for i in range(1, 5))
+            assert _dollars(match[5])[0] == _derived(end[0] - start[0], (start, end))[0], lines
+            assert lowest[0] <= min(start[0], end[0]), lines
+            assert max(start[0], end[0]) <= highest[0], lines
+            if sign == -1:
+                _check_signs(lines, lowest=lowest[0], highest=highest[0])
+            checked += 3
+            stated += 1
+            continue
         if (match := period_line.match(line)) is not None:
             first, second = _operand(match[2]), _operand(match[3])
             # A compare prints right before left and reads right less left.
@@ -1244,30 +1300,36 @@ def _check_two_sided(lines: Sequence[str], *, period_line: re.Pattern[str], sign
             assert lowest <= min(start, end) and max(start, end) <= highest, lines
             checked += 1
             if sign == -1:
-                above = any(" is above " in text for text in lines)
-                below = any(" is below " in text for text in lines)
-                assert (above, below) == (lowest > 0, highest < 0), lines
-    return checked
+                _check_signs(lines, lowest=lowest, highest=highest)
+    return checked, stated
 
 
 def test_a_compares_printed_figures_are_computed_from_the_printed_ones_beside_them() -> None:
-    """Over random three-period compares, a third with near-equal sides, every figure
-    the digest computes is computed from the printed figures beside it (`_derived`),
-    and the sign sentence follows the printed gaps."""
+    """Over random three-period compares, some with sides near-equal past the widening
+    cap, every figure the digest computes is computed from the printed figures beside
+    it (`_derived`), the extremes bound the first and latest, and the sign sentence
+    follows the printed gaps."""
     draw = random.Random(20261207)
-    checked = 0
+    checked = stated = 0
     for _ in range(1_000):
         rows = []
         for period in ("2019", "2020", "2021"):
             left = 10 ** draw.uniform(3, 9) * draw.choice((1, 1, -1))
             scale = draw.choice(
-                (draw.uniform(0.3, 3), 1 + draw.uniform(-1e-3, 1e-3), draw.uniform(-2, 2))
+                (
+                    draw.uniform(0.3, 3),
+                    1 + draw.uniform(-1e-3, 1e-3),
+                    1 + draw.uniform(-1e-9, 1e-9),
+                    draw.uniform(-2, 2),
+                )
             )
             rows.append((period, left, left * scale))
         lines = render_compare_digest(result=_compare_rows(*rows)).splitlines()
-        checked += _check_two_sided(lines, period_line=_PERIOD_LINE, sign=-1)
+        counts = _check_two_sided(lines, period_line=_PERIOD_LINE, sign=-1)
+        checked, stated = checked + counts[0], stated + counts[1]
 
     assert checked == 3_000
+    assert stated
 
 
 def _sum_rows(*rows: tuple[str, float, float]) -> SumOfFacts:
@@ -1302,23 +1364,27 @@ def test_a_sum_ofs_printed_figures_are_computed_from_the_printed_ones_beside_the
     its printed sides added and the change is the latest printed sum less the first
     (`_derived`)."""
     draw = random.Random(20261208)
-    checked = 0
+    checked = stated = 0
     for _ in range(1_000):
         rows = []
         for period in ("2019", "2020", "2021"):
             left = 10 ** draw.uniform(2, 10) * draw.choice((1, 1, -1))
             mode = draw.random()
-            if mode < 0.3:
+            if mode < 0.2:
                 right = -left * (1 + draw.uniform(-1e-4, 1e-4))
+            elif mode < 0.3:
+                right = -left * (1 + draw.uniform(-1e-10, 1e-10))
             elif mode < 0.6:
                 right = left * draw.uniform(0.15, 1)
             else:
                 right = left * draw.uniform(-1, 1)
             rows.append((period, left, right))
         lines = render_sum_of_digest(result=_sum_rows(*rows)).splitlines()
-        checked += _check_two_sided(lines, period_line=_SUM_LINE, sign=1)
+        counts = _check_two_sided(lines, period_line=_SUM_LINE, sign=1)
+        checked, stated = checked + counts[0], stated + counts[1]
 
     assert checked == 3_000
+    assert stated
 
 
 @pytest.mark.parametrize(
@@ -1354,6 +1420,25 @@ def test_a_sum_ofs_printed_figures_are_computed_from_the_printed_ones_beside_the
                 "  lowest US$147.0 in 2019, highest US$207.0 in 2022; change +US$60.0",
             ],
             id="a-change-at-its-sums-decimals",
+        ),
+        # Unwidened, the sums print alike while the US$40 one is the lowest.
+        pytest.param(
+            (("2019", 5e9, 5e9 + 99.0), ("2020", 5e9, 5e9 + 40.0), ("2021", 5e9, 5e9 + 99.0)),
+            [
+                "  first US$10.0000001 billion in 2019 "
+                "(Left US$5.0000000 billion, Right US$5.0000001 billion)",
+                "  lowest US$10.0000000 billion in 2020, highest US$10.0000001 billion in "
+                "2019; change US$0",
+            ],
+            id="sums-out-of-order-widen-within-the-cap",
+        ),
+        pytest.param(
+            (("2019", 5e12, -5e12 + 99.0), ("2020", 5e12, -5e12 + 40.0), ("2021", 5e12, -5e12)),
+            [
+                "  first US$99.0 (2019), latest US$0 (2021), lowest US$0 (2021), "
+                "highest US$99.0 (2019); change -US$99.0",
+            ],
+            id="sums-out-of-order-past-the-cap-read-as-stated",
         ),
     ],
 )
